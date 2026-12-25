@@ -5,6 +5,7 @@
 @inject IVideoRepairJobTracker JobTracker
 @inject IFfmpegBinaryResolver FfmpegResolver
 @inject IMovieCleanupService CleanupService
+@inject ILogger<VideoRepairModal> Logger
 @implements IDisposable
 
 @if (Show && ready)
@@ -303,8 +304,7 @@
     private async Task UnmarkBrokenBFrameAsync()
     {
         unmarking = true;
-        errorMessage = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await CleanupService.UnmarkBrokenBFrameAsync(Movie.Id);
             if (!result.Success)
@@ -316,11 +316,8 @@
             Movie.HasBrokenBFrames = false;
             await OnRepaired.InvokeAsync();
             await Close();
-        }
-        finally
-        {
-            unmarking = false;
-        }
+        }, Logger, e => errorMessage = e, "Could not unmark the movie");
+        unmarking = false;
     }
 
     private Task Close()

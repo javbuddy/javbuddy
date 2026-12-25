@@ -4,6 +4,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -275,5 +276,42 @@ public class MovieStillsGenerateModalTests : BunitContext
         // Ids restart with every generation, so a stale cached URL must not survive a regenerate.
         cut.FindAll("button").First(b => b.TextContent.Contains("Regenerate")).Click();
         Assert.Equal("data:image/webp;base64,BAUG", cut.Find(".stills-tile img").GetAttribute("src"));
+    }
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<MovieStillsGenerateModal> cut, string text) =>
+        cut.FindAll("button").First(b => b.TextContent.Contains(text));
+
+    [Fact]
+    public async Task GeneratingThatThrows_ShowsTheError_AndDropsTheStillsThatHadArrived()
+    {
+        service.PreviewAsync(7, 10, ExtraFanartStillsMode.Append, false, Arg.Any<Action<ExtraFanartStill>?>(), Arg.Any<CancellationToken>())
+            .Returns<ExtraFanartStillsPreviewResult>(ci =>
+            {
+                ci.Arg<Action<ExtraFanartStill>?>()!(new ExtraFanartStill(1, 90, [1, 2, 3]));
+                throw new InvalidOperationException("database is locked");
+            });
+        var cut = RenderModal();
+
+        await Button(cut, "Generate previews").ClickAsync();
+
+        Assert.Equal("Could not generate the stills: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".stills-tile"));
+        Assert.False(Button(cut, "Generate previews").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task SavingThatThrows_ShowsTheError_AndKeepsTheSelection()
+    {
+        service.PreviewAsync(7, 10, ExtraFanartStillsMode.Append, false, Arg.Any<Action<ExtraFanartStill>?>(), Arg.Any<CancellationToken>()).Returns(new ExtraFanartStillsPreviewResult(Preview()));
+        service.SaveAsync(7, Arg.Any<ExtraFanartStillsPreview>(), Arg.Any<IReadOnlyCollection<int>>(), 92, ExtraFanartStillsMode.Append, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderModal();
+        await Button(cut, "Generate previews").ClickAsync();
+
+        await Button(cut, "Save 2 selected").ClickAsync();
+
+        Assert.Equal("Could not save the stills: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(Button(cut, "Save 2 selected").HasAttribute("disabled"));
+        Assert.Equal(0, closedCount);
     }
 }

@@ -3,6 +3,7 @@
    or by dropping them on the drop zone (the full-size InputFile accepts drops natively), or one
    image by URL. Shown by Movie Detail's Images section. *@
 @inject IMovieExtraFanartService ExtraFanartService
+@inject ILogger<MovieImageUploadModal> Logger
 
 @if (Show)
 {
@@ -102,8 +103,7 @@
     {
         uploading = true;
         uploadIndex = 0;
-        errorMessage = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var items = files.Select(file => new ExtraFanartUploadItem(() => file.OpenReadStream(UploadSettings.MaxSizeBytes), file.Size)).ToList();
             var progress = new Progress<int>(count =>
@@ -113,15 +113,8 @@
             });
             var result = await ExtraFanartService.AddAsync(MovieId, items, progress);
             if (await HandleResultAsync(result)) files.Clear();
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            uploading = false;
-        }
+        }, Logger, e => errorMessage = e, "Could not add the images");
+        uploading = false;
     }
 
     private async Task FetchFromUrlAsync()
@@ -129,20 +122,12 @@
         if (Busy || string.IsNullOrWhiteSpace(imageUrl)) return;
 
         fetchingUrl = true;
-        errorMessage = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await ExtraFanartService.AddFromUrlAsync(MovieId, imageUrl);
             if (await HandleResultAsync(result)) imageUrl = string.Empty;
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            fetchingUrl = false;
-        }
+        }, Logger, e => errorMessage = e, "Could not add the image");
+        fetchingUrl = false;
     }
 
     private async Task<bool> HandleResultAsync(ExtraFanartResult result)

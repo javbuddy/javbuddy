@@ -8,6 +8,7 @@ using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -287,5 +288,21 @@ public class VideoRepairModalTests : BunitContext
         cut.Render(p => p.Add(x => x.Show, true));
 
         Assert.Empty(cut.FindAll("button.btn-outline-warning"));
+    }
+
+    [Fact]
+    public async Task UnmarkingThatThrows_ShowsTheError_AndLeavesTheButtonUsable()
+    {
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true };
+        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
+            .Returns([new VideoRepairCandidate { MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
+        cleanupService.UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true));
+
+        await cut.Find("button.btn-outline-warning").ClickAsync();
+
+        Assert.Contains("Could not unmark the movie: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find("button.btn-outline-warning").HasAttribute("disabled"));
+        Assert.True(movie.HasBrokenBFrames);
     }
 }

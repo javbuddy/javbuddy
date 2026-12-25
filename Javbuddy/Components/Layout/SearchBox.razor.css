@@ -137,6 +137,10 @@
     font-size: 0.85rem;
 }
 
+.search-dropdown-error {
+    color: #fa5252;
+}
+
 /* Phones: the box fills the header between the logo and the menu button, and results open full width
    under the header rather than 420px from the box's left edge. */
 @media (max-width: 640.98px) {

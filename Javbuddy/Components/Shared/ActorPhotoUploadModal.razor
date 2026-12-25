@@ -1,6 +1,7 @@
 @using Javbuddy.Services.Infrastructure
 @inject IActorPhotoService ActorPhotoService
 @inject ImageUploadSettings UploadSettings
+@inject ILogger<ActorPhotoUploadModal> Logger
 
 @if (Show)
 {
@@ -84,7 +85,12 @@
         uploading = true;
         uploadIndex = 0;
         uploadedCount = 0;
-        errorMessage = null;
+        await UiGuard.RunAsync(UploadFilesAsync, Logger, e => errorMessage = e, "Could not upload the photos");
+        uploading = false;
+    }
+
+    private async Task UploadFilesAsync()
+    {
         try
         {
             var albumId = selectedAlbumId;
@@ -124,14 +130,6 @@
         catch (IOException)
         {
             errorMessage = "One or more selected files could not be read.";
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            uploading = false;
         }
     }
 

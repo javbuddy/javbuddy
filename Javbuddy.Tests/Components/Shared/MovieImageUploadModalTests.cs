@@ -6,6 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -122,5 +123,25 @@ public class MovieImageUploadModalTests : BunitContext
             .Add(m => m.OnGenerateStills, () => { }));
 
         Assert.True(cut.Find(".generate-stills-btn").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task ServiceThatThrows_ShowsTheError_WhenUploadingOrFetching()
+    {
+        service.AddAsync(7, Arg.Any<IReadOnlyList<ExtraFanartUploadItem>>(), Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        service.AddFromUrlAsync(7, Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderModal();
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromBinary([1, 2, 3], "a.jpg", contentType: "image/jpeg"));
+
+        await cut.Find(".upload-btn").ClickAsync();
+        Assert.Equal("Could not add the images: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".upload-btn").HasAttribute("disabled"));
+
+        cut.Find("#movie-image-url-input").Input("https://example.com/a.jpg");
+        await cut.Find(".fetch-btn").ClickAsync();
+        Assert.Equal("Could not add the image: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("https://example.com/a.jpg", cut.Find("#movie-image-url-input").GetAttribute("value"));
+        Assert.False(cut.Find(".fetch-btn").HasAttribute("disabled"));
+        Assert.Equal(0, uploadedCount);
     }
 }

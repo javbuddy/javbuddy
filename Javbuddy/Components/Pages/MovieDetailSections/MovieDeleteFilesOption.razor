@@ -3,6 +3,7 @@
    sees exactly what goes before confirming. The folder is looked up when the dialog opens, and the
    option stays hidden when the movie has no files on disk (e.g. a wanted movie). *@
 @inject IMovieService MovieService
+@inject ILogger<MovieDeleteFilesOption> Logger
 
 @if (hasFolder)
 {
@@ -45,6 +46,11 @@
         preview = null;
         await CheckedChanged.InvokeAsync(isChecked);
         // Re-listed on every check rather than cached, so the list reflects the folder as it is now.
-        if (isChecked) preview = await MovieService.GetFolderDeletePreviewAsync(MovieId);
+        if (!isChecked) return;
+        await UiGuard.RunAsync(
+            async () => preview = await MovieService.GetFolderDeletePreviewAsync(MovieId),
+            Logger,
+            error => preview = error is null ? null : new MovieFolderDeletePreview(null, [], 0, error),
+            "Could not list the movie's files");
     }
 }

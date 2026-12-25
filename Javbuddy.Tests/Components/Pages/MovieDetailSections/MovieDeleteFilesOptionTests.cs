@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Services.Movies;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -41,5 +42,17 @@ public class MovieDeleteFilesOptionTests : BunitContext
         var cut = RenderWith(new MovieFolderDeletePreview("/media/ABC-123", [new MovieFolderFile("ABC-123.mp4", 10)], 10));
 
         Assert.Contains("Delete files from disk", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ListingThatThrows_ShowsTheError_InsteadOfTheFiles()
+    {
+        var cut = RenderWith(new MovieFolderDeletePreview("/media/ABC-123", [new MovieFolderFile("ABC-123.mp4", 10)], 10));
+        movieService.GetFolderDeletePreviewAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        await cut.Find("input[type=checkbox]").ChangeAsync(true);
+        cut.Render(p => p.Add(x => x.Checked, true));
+
+        Assert.Equal("Could not list the movie's files: database is locked", cut.Find(".movie-delete-files-error").TextContent);
     }
 }

@@ -7,6 +7,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -99,5 +100,19 @@ public class MovieDeleteDialogTests : BunitContext
         cut.Render(p => p.Add(x => x.Show, true));
 
         Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Fact]
+    public async Task ADeleteThatThrows_KeepsTheDialogOpenWithTheError()
+    {
+        movieService.DeleteAsync(7, false, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var closed = 0;
+        var cut = RenderDialog(onClose: () => { closed++; return Task.CompletedTask; });
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("Could not delete the movie: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".delete-confirm-confirm-btn").HasAttribute("disabled"));
+        Assert.Equal(0, closed);
     }
 }

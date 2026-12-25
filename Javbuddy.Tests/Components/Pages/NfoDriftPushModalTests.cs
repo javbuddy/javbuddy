@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -144,5 +145,19 @@ public class NfoDriftPushModalTests : BunitContext
         Assert.False(cut.Find("#nfo-push-javbuddy").HasAttribute("disabled"));
         Assert.False(cut.Find("button.btn-primary").HasAttribute("disabled"));
         Assert.Null(cut.Find(".nfo-push-modal-content").GetAttribute("aria-busy"));
+    }
+
+    [Fact]
+    public async Task ConfirmThatThrows_ShowsTheError_AndLeavesTheWriteButtonUsable()
+    {
+        grid.GetNfoDriftMovieIdsAsync(Filter, Arg.Any<IReadOnlyCollection<NfoDriftKind>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var closed = false;
+        var cut = Render<NfoDriftPushModal>(p => p.Add(x => x.Filter, Filter).Add(x => x.OnClose, () => closed = true));
+
+        await cut.Find("button.btn-primary").ClickAsync();
+
+        Assert.Equal("Could not start writing the .nfo files: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find("button.btn-primary").HasAttribute("disabled"));
+        Assert.False(closed);
     }
 }

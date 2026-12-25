@@ -13,7 +13,7 @@ Conventions:
 
 ### Fixed
 
-- **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, and the actor and tag search boxes now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading.
+- **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, adding photos, images or stills, deleting a movie, starting a scene removal or an .nfo write, editing metadata in the sorting wizard, and the search boxes (the one in the header too) now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading.
 - **Sorting the Missing page no longer breaks it when the list can't be loaded.** The movies already shown stay, with the reason above them, and you can click Release Date again.
 - **With `ImageCache:Mode` set to `Thumbnails`, an old full-size file that can't be deleted no longer breaks images.** The new thumbnail was already saved, but the image still failed to load the first time, and the Image Cache task counted it as failed. The leftover file is now skipped, and the Image Cache task removes it once it can be deleted.
 - **Importing an actor from minnano-av.com finds the one you already have when their Japanese name has full-width capital letters.** With SQLite, a name such as "ＲＩＯ" never matched, not even itself, so the import could add the same actor a second time under another reading of the name.

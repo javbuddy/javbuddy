@@ -3,6 +3,7 @@
 @using Javbuddy.Services.Movies
 @inject IMovieService MovieService
 @inject NavigationManager Nav
+@inject ILogger<MovieDeleteDialog> Logger
 
 @* Movie Detail's Delete confirmation: removes the movie from Javbuddy, optionally with its folder on disk (the
    MovieDeleteFilesOption toggle), and goes back to the Movies page. A failed delete keeps the dialog open
@@ -49,17 +50,13 @@
     private async Task DeleteMovie()
     {
         deleting = true;
-        deleteError = null;
-        OperationResult result;
-        try
-        {
-            result = await MovieService.DeleteAsync(Movie.Id, deleteFiles);
-        }
-        finally
-        {
-            deleting = false;
-        }
-        if (!result.Success)
+        OperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = await MovieService.DeleteAsync(Movie.Id, deleteFiles),
+            Logger, e => deleteError = e, "Could not delete the movie");
+        deleting = false;
+        if (!completed) return;
+
+        if (!result!.Success)
         {
             deleteError = result.ErrorMessage;
             return;

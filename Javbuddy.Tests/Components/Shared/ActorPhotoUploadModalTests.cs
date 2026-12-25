@@ -5,6 +5,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -129,5 +130,21 @@ public class ActorPhotoUploadModalTests : BunitContext
         photoService.Received(1).UploadAsync(1,
             Arg.Is<IReadOnlyList<ActorPhotoUploadItem>>(items => items.Select(i => i.FileName).SequenceEqual(new[] { "10.jpg", "2.jpg" })),
             null, Arg.Any<IProgress<int>>());
+    }
+
+    [Fact]
+    public async Task UploadThatThrows_ShowsTheError_AndKeepsTheFilesForAnotherTry()
+    {
+        var photoService = Substitute.For<IActorPhotoService>();
+        photoService.UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), Arg.Any<int?>(), Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(photoService);
+        var cut = Render<ActorPhotoUploadModal>(p => p.Add(m => m.Show, true).Add(m => m.ActorId, 1));
+        cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(InputFileContent.CreateFromText("abc", "photo1.jpg"));
+
+        await cut.Find(".modal-shell-footer .btn-primary").ClickAsync();
+
+        Assert.Equal("Could not upload the photos: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".modal-shell-footer .btn-primary").HasAttribute("disabled"));
     }
 }

@@ -5,6 +5,7 @@
 @inject IR18DevReleaseBrowseService ReleaseBrowseService
 @inject NavigationManager Nav
 @inject TimeProvider Time
+@inject ILogger<SearchBox> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -32,10 +33,14 @@
         @* Keeps focus on the input when a result is pressed, so focusout can't hide the dropdown
            between mousedown and the click that follows on mouseup. *@
         <div class="search-dropdown" @onmousedown:preventDefault>
+            @if (searchError is not null)
+            {
+                <div class="search-dropdown-empty search-dropdown-error" role="alert">@searchError</div>
+            }
             <div class="search-dropdown-heading">Existing Movies</div>
             @if (results is null)
             {
-                <div class="search-dropdown-empty">Searching…</div>
+                <div class="search-dropdown-empty">@(searchError is null ? "Searching…" : "Not available.")</div>
             }
             else if (results.Count == 0)
             {
@@ -72,7 +77,7 @@
             <div class="search-dropdown-heading">Existing Actors</div>
             @if (actorResults is null)
             {
-                <div class="search-dropdown-empty">Searching…</div>
+                <div class="search-dropdown-empty">@(searchError is null ? "Searching…" : "Not available.")</div>
             }
             else if (actorResults.Count == 0)
             {
@@ -142,6 +147,7 @@
     private List<Movie>? results;
     private List<ActorSearchResult>? actorResults;
     private List<R18DevReleaseRow>? catalogResults;
+    private string? searchError;
     private const int CatalogResultCount = 5;
     private Debouncer debouncer = null!;
 
@@ -184,10 +190,16 @@
     {
         debouncer.Cancel();
         query = "";
+        ClearResults();
+        showDropdown = false;
+    }
+
+    private void ClearResults()
+    {
         results = null;
         actorResults = null;
         catalogResults = null;
-        showDropdown = false;
+        searchError = null;
     }
 
     private static string SeeAllUrl(string term) => $"/?q={Uri.EscapeDataString(term)}";
@@ -200,9 +212,7 @@
         if (string.IsNullOrWhiteSpace(query))
         {
             debouncer.Cancel();
-            results = null;
-            actorResults = null;
-            catalogResults = null;
+            ClearResults();
             return;
         }
 
@@ -213,20 +223,37 @@
 
     private async Task SearchAsync(string term, CancellationToken ct)
     {
-        var found = await SearchService.SearchAsync(term, ct: ct);
+        SearchResults? found = null;
+        var searched = await UiGuard.RunAsync(async () => found = await SearchService.SearchAsync(term, ct: ct), Logger, e =>
+        {
+            if (ct.IsCancellationRequested) return;
+            // Whatever is still listed, an earlier query found.
+            if (e is not null) ClearResults();
+            searchError = e;
+        }, "Could not search");
 
-        if (ct.IsCancellationRequested) return;
+        if (!searched || ct.IsCancellationRequested) return;
 
-        results = found.Movies;
+        results = found!.Movies;
         actorResults = found.Actors;
         await InvokeAsync(StateHasChanged);
 
         // After the library results, which shouldn't wait on the dump. Off the circuit's sync
         // context, since Microsoft.Data.Sqlite's async calls complete synchronously.
-        var catalog = await Task.Run(() => ReleaseBrowseService.SuggestAsync(term, CatalogResultCount * 2, ct), ct);
+        await UiGuard.RunAsync(async () =>
+        {
+            var catalog = await Task.Run(() => ReleaseBrowseService.SuggestAsync(term, CatalogResultCount * 2, ct), ct);
+            if (ct.IsCancellationRequested) return;
+
+            catalogResults = catalog.Where(r => !r.InLibrary).Take(CatalogResultCount).ToList();
+        }, Logger, e =>
+        {
+            if (ct.IsCancellationRequested) return;
+            if (e is not null) catalogResults = null;
+            searchError = e;
+        }, "Could not search the r18.dev catalog");
         if (ct.IsCancellationRequested) return;
 
-        catalogResults = catalog.Where(r => !r.InLibrary).Take(CatalogResultCount).ToList();
         await InvokeAsync(StateHasChanged);
     }
 

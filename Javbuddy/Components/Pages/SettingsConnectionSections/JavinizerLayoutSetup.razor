@@ -1,5 +1,6 @@
 @using Javbuddy.Services.Javinizer
 @inject IJavinizerLayoutProfileService LayoutProfileService
+@inject ILogger<JavinizerLayoutSetup> Logger
 
 @* Says whether javinizer-go has Javbuddy's layout profile, and offers to create it. *@
 @if (status is { Error: { } statusError })
@@ -19,12 +20,14 @@ else if (status is not null)
         </button>
         @if (setUpError is not null)
         {
-            <div class="text-danger mt-2" role="alert">Couldn't set it up: @setUpError</div>
+            <div class="text-danger mt-2" role="alert">@setUpError</div>
         }
     </div>
 }
 
 @code {
+    private const string SetUpFailure = "Couldn't set it up";
+
     private LayoutProfileStatus? status;
     private bool settingUp;
     private string? setUpError;
@@ -34,20 +37,16 @@ else if (status is not null)
     private async Task SetUpAsync()
     {
         settingUp = true;
-        setUpError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await LayoutProfileService.SetUpAsync();
             if (!result.Success)
             {
-                setUpError = result.ErrorMessage;
+                setUpError = $"{SetUpFailure}: {result.ErrorMessage}";
                 return;
             }
             status = await LayoutProfileService.GetStatusAsync();
-        }
-        finally
-        {
-            settingUp = false;
-        }
+        }, Logger, e => setUpError = e, SetUpFailure);
+        settingUp = false;
     }
 }

@@ -4,6 +4,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -101,5 +102,20 @@ public class MovieAddTests : BunitContext
         cut.Find("form").Submit();
 
         cut.WaitForAssertion(() => Assert.Contains("the .nfo in its folder couldn't be read (it isn't valid XML)", cut.Find(".alert").TextContent));
+    }
+
+    [Fact]
+    public async Task SuggestionsThatThrow_ShowTheError_UntilTheNextLookupWorks()
+    {
+        catalog.SuggestAsync("ssis", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        catalog.SuggestAsync("ssis-0", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new[] { Row("SSIS-001") });
+        var cut = Render<MovieAdd>();
+
+        await cut.Find("input.form-control").InputAsync("ssis");
+        Assert.Equal("Could not look up suggestions: database is locked", cut.Find(".alert").TextContent);
+
+        await cut.Find("input.form-control").InputAsync("ssis-0");
+        Assert.Empty(cut.FindAll(".alert"));
+        Assert.Single(cut.FindAll("button.add-suggestion"));
     }
 }

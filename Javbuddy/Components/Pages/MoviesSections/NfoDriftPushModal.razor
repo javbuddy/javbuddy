@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @inject IMovieGridQueryService GridQueries
 @inject NfoDriftPushLauncher PushLauncher
+@inject ILogger<NfoDriftPushModal> Logger
 
 @* The Movies page's "Write Javbuddy metadata to .nfo" confirmation: per-direction counts
    for the current filter, Javbuddy-changed movies selected by default and outside edits opt-in,
@@ -79,8 +80,7 @@
     private async Task ConfirmAsync()
     {
         queueing = true;
-        error = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             // Snapshot of the target set now, so the job acts on exactly what was confirmed even
             // if the filter or the drift state changes while it runs.
@@ -91,11 +91,8 @@
                 return;
             }
             await OnClose.InvokeAsync();
-        }
-        finally
-        {
-            queueing = false;
-        }
+        }, Logger, e => error = e, "Could not start writing the .nfo files");
+        queueing = false;
     }
 
     private Task Close() => OnClose.InvokeAsync();

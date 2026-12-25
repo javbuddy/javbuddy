@@ -95,12 +95,18 @@
         }
 
         // A newer keystroke supersedes this lookup.
-        await suggestDebouncer.RunAsync(async ct =>
+        await suggestDebouncer.RunAsync(ct => UiGuard.RunAsync(async () =>
         {
             // Off the circuit's sync context, since Microsoft.Data.Sqlite's async calls complete synchronously.
             var found = await Task.Run(() => ReleaseBrowseService.SuggestAsync(term, SuggestionCount, ct), ct);
             if (!ct.IsCancellationRequested) suggestions = found.ToList();
-        });
+        }, Logger, e =>
+        {
+            if (ct.IsCancellationRequested) return;
+            addError = e;
+            // Those still listed match an earlier text.
+            if (e is not null) suggestions = new();
+        }, "Could not look up suggestions"));
     }
 
     private void PickSuggestion(R18DevReleaseRow release)

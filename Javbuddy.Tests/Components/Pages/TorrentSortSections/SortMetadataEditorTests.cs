@@ -9,6 +9,7 @@ using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.TorrentSortSections;
 
@@ -420,5 +421,64 @@ public class SortMetadataEditorTests : BunitContext
 
         Assert.False(state.ConfirmingDiscard);
         Assert.NotNull(state.EditingMovie);
+    }
+
+    [Fact]
+    public async Task AddingATrackedActorThatThrows_ShowsTheError_AndLeavesTheCastAlone()
+    {
+        var state = Open(new MovieViewDto { Id = "A", Actresses = [new() { FirstName = "Yui" }] });
+        Services.GetRequiredService<IActorService>().SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([new ActorSearchItem(12, "Araki Noa", false)]);
+        lookup.ToActressDtoAsync(12, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
+
+        await cut.Find(".cast-search-input").InputAsync("noa");
+        await cut.Find(".cast-search-candidate").ClickAsync();
+
+        Assert.Equal("Could not add the actor: database is locked", cut.Find(".sme-error").TextContent);
+        Assert.Single(state.EditingMovie!.Actresses!);
+    }
+
+    [Fact]
+    public async Task LookupsThatThrowAfterAnEdit_ShowTheError_AndDontPutAHeadshotOnTheWrongPerson()
+    {
+        var state = Open(new MovieViewDto { Id = "A", Actresses = [new() { FirstName = "Noa" }, new() { FirstName = "Yui" }], Genres = [new() { Name = "Fresh" }] });
+        var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
+        Assert.Single(cut.FindAll("img.sme-avatar"));
+        lookup.MatchTrackedActorsAsync(Arg.Any<IReadOnlyList<ActressViewDto>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        await cut.FindAll(".sme-cast-remove")[0].ClickAsync();
+        Assert.Equal("Could not look up the cast and genres: database is locked", cut.Find(".sme-error").TextContent);
+        Assert.Equal("Yui", Assert.Single(state.EditingMovie!.Actresses!).FirstName);
+        Assert.Empty(cut.FindAll("img.sme-avatar"));
+
+        await cut.Find(".sme-genre-remove").ClickAsync();
+        Assert.Single(cut.FindAll(".sme-error"));
+        Assert.Empty(state.EditingMovie!.Genres!);
+    }
+
+    [Fact]
+    public async Task SaveOverrideAndRescrapeThatThrow_ShowTheError_AndLeaveTheEditorUsable()
+    {
+        var state = Open(new MovieViewDto { Id = "A", Title = "Old" });
+        sortService.GetResultSourcesAsync(default, default!, default)
+            .ReturnsForAnyArgs(new JavinizerSourcesResult(true, [new ScraperSourceResultDto { Source = "dmm", Title = "New" }], null));
+        sortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true, [new ScraperInfoDto { Name = "dmm", Enabled = true }], null));
+        sortService.UpdateResultAsync(default, default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        sortService.OverrideFieldAsync(default, default!, default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        sortService.RescrapeWithScrapersAsync(default, default!, default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
+
+        await cut.Find(".sme-save").ClickAsync();
+        Assert.Equal("Could not save the metadata: database is locked", cut.Find(".sme-error").TextContent);
+        Assert.False(cut.Find(".sme-save").HasAttribute("disabled"));
+
+        await cut.Find(".sme-source-badge[data-field=title]").ClickAsync();
+        await cut.Find(".sme-source-option").ClickAsync();
+        Assert.Equal("Could not use that source's value: database is locked", cut.Find(".sme-error").TextContent);
+
+        await cut.Find(".sme-rescrape-select input").ChangeAsync(true);
+        await cut.Find(".sme-rescrape-btn").ClickAsync();
+        Assert.Equal("Could not re-scrape: database is locked", cut.Find(".sme-error").TextContent);
+        Assert.False(cut.Find(".sme-rescrape-btn").HasAttribute("disabled"));
     }
 }

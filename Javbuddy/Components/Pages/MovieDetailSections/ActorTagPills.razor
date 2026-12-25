@@ -3,6 +3,7 @@
    all of them (own ones, then the clip-derived ones grayed). With Edit Cast on, a "+ tag" pill opens the genre tags' search box
    in the popover and own pills get a remove ×. Saves at once, through IActorTagService. *@
 @inject IActorTagService ActorTagService
+@inject ILogger<ActorTagPills> Logger
 
 @if (Editing || Tags.Count > 0)
 {
@@ -97,10 +98,9 @@
     private async Task<IReadOnlyList<TagListItem>> SearchAsync(string query) =>
         [.. (await ActorTagService.GetActorTagsAsync(query)).Select(t => t.ToTagListItem())];
 
-    private async Task SetAsync(IEnumerable<int> tagIds)
+    private Task SetAsync(IEnumerable<int> tagIds) => UiGuard.RunAsync(async () =>
     {
         busy = true;
-        error = null;
         try
         {
             var result = await ActorTagService.SetAsync(ActorTagLevel.Movie, MovieId, ActorId, [.. tagIds.Distinct()]);
@@ -111,5 +111,5 @@
         {
             busy = false;
         }
-    }
+    }, Logger, e => error = e, "Could not change the actor's tags");
 }
