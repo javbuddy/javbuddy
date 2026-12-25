@@ -193,11 +193,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public void OpenLocalLibraryDrawer_ShowsMediaInfoTrickplayAndArtworkSections()
     {
         var factory = TestDbContextFactory.ForComponents();
-        using (var db = factory.CreateDbContext())
-        {
-            db.MediaInfoSettings.Add(new MediaInfoSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.Add(new MediaInfoSettings { Enabled = true });
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
@@ -231,11 +227,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public void OpenMinnanoAvDrawer_ShowsSettings()
     {
         var factory = TestDbContextFactory.ForComponents();
-        using (var db = factory.CreateDbContext())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
-            db.SaveChanges();
-        }
+        factory.Add(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
@@ -292,11 +284,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public async Task MinnanoAvDrawer_Save_DoesNotPersistTheEnvChallengeSolverOverride()
     {
         var factory = TestDbContextFactory.ForComponents();
-        using (var db = factory.CreateDbContext())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, UseChallengeSolver = true });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new MinnanoAvSettings { Enabled = true, UseChallengeSolver = true });
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
@@ -324,11 +312,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public async Task MinnanoAvBatchEnrichNow_RunsDetachedAndReportsProgressViaTaskActivityTracker_EvenAfterPageIsDisposed()
     {
         var factory = TestDbContextFactory.ForComponents();
-        using (var db = factory.CreateDbContext())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
@@ -455,11 +439,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     private async Task<(IRenderedComponent<SettingsMetadata> Cut, IR18DevDumpStore Store, TestDbContextFactory Factory)> OpenR18DevDrawerAsync()
     {
         var factory = TestDbContextFactory.ForComponents();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows", LastImportError = "dump host unreachable" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows", LastImportError = "dump host unreachable" });
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         var store = Substitute.For<IR18DevDumpStore>();
         store.IsAvailable().Returns(true);

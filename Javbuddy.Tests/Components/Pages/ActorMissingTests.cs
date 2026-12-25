@@ -78,11 +78,7 @@ public class ActorMissingTests : InteractiveBunitContext
     public void KnownActor_R18DevDisabled_ShowsDisabledMessage()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
-            db.SaveChanges();
-        }
+        factory.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
 
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
 
@@ -97,12 +93,7 @@ public class ActorMissingTests : InteractiveBunitContext
         dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(false, []));
         using var factory = SetUpServices(dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
 
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
 
@@ -120,13 +111,10 @@ public class ActorMissingTests : InteractiveBunitContext
                 new R18DevFilmographyEntry("DEF-456", "Untracked", null, null, null),
             ]));
         using var factory = SetUpServices(dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Actor { FirstName = "Hatano", LastName = "Yui" },
+            new Movie { Code = "ABC-123", Status = MovieStatus.Missing },
+            new R18DevSettings { Enabled = true });
 
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
 
@@ -139,12 +127,7 @@ public class ActorMissingTests : InteractiveBunitContext
     {
         var dumpStore = Substitute.For<IR18DevDumpStore>();
         using var factory = SetUpServices(dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
 
         Interactive = false;
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
@@ -169,12 +152,7 @@ public class ActorMissingTests : InteractiveBunitContext
             .Returns(tcs.Task);
 
         using var factory = SetUpServices(dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
 
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
 
@@ -200,12 +178,7 @@ public class ActorMissingTests : InteractiveBunitContext
                 new R18DevFilmographyEntry("XYZ-001", "Other", null, new DateOnly(2024, 2, 1), null),
             ]));
         using var factory = SetUpServices(dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Hatano", LastName = "Yui" });
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
 
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".missing-poster-card").Count));

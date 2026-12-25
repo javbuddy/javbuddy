@@ -87,12 +87,8 @@ public class MovieActorsEditorTests : BunitContext
     [Fact]
     public async Task AnUnidentifiedPerformer_IsListedWithNoRemoveButton_AsTheyAreDeletedFromMovieDetail()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var placeholder = new Actor { FirstName = "Redhead", LastName = "ABC-123", PlaceholderMovieId = movieId };
-            db.MovieActors.Add(new MovieActor { MovieId = movieId, Actor = placeholder });
-            await db.SaveChangesAsync();
-        }
+        var placeholder = new Actor { FirstName = "Redhead", LastName = "ABC-123", PlaceholderMovieId = movieId };
+        await factory.AddAsync(new MovieActor { MovieId = movieId, Actor = placeholder });
         var cut = RenderEditor();
 
         await cut.Find(".movie-actors-toggle").ClickAsync();
@@ -108,11 +104,7 @@ public class MovieActorsEditorTests : BunitContext
     [Fact]
     public async Task Avatars_ShowThePortraitWhenThereIsOne_AndInitialsOtherwise()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ActorImages.Add(new ActorImage { ActorId = yuaId, Variant = "thumb", SourceMovieCode = "X", StorageId = Guid.NewGuid() });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ActorImage { ActorId = yuaId, Variant = "thumb", SourceMovieCode = "X", StorageId = Guid.NewGuid() });
         var cut = RenderEditor();
         await cut.Find(".movie-actors-toggle").ClickAsync();
 
@@ -188,14 +180,7 @@ public class MovieActorsEditorTests : BunitContext
     [Fact]
     public async Task ActorTags_ListOnlyTrackedCast_WithTheirMovieLevelTags()
     {
-        int tagId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var tag = new Tag { Name = "blonde", IsActorTag = true };
-            db.Tags.Add(tag);
-            await db.SaveChangesAsync();
-            tagId = tag.Id;
-        }
+        var tagId = (await factory.AddAsync(new Tag { Name = "blonde", IsActorTag = true })).Id;
 
         await TestServices.ActorTagService(factory).SetAsync(ActorTagLevel.Movie, movieId, yuaId, [tagId]);
         var cut = RenderEditor();

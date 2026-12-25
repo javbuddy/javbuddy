@@ -601,16 +601,10 @@ public class ClipEditorSceneTests : ClipEditorTestBase
     [Fact]
     public async Task Refresh_RereadsTheScenes_AndReportsThemToHost()
     {
-        int sceneId;
-        int tagId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var scene = new Scene { MovieId = movieId, StartSeconds = 0 };
-            var tag = new Tag { Name = "Creampie" };
-            db.AddRange(scene, tag);
-            await db.SaveChangesAsync();
-            (sceneId, tagId) = (scene.Id, tag.Id);
-        }
+        var scene = new Scene { MovieId = movieId, StartSeconds = 0 };
+        var tag = new Tag { Name = "Creampie" };
+        await factory.AddRangeAsync(scene, tag);
+        var (sceneId, tagId) = (scene.Id, tag.Id);
         IReadOnlyList<SceneItem>? reported = null;
         var cut = RenderEditor(onChanged: s => reported = s);
         Assert.Empty(Assert.Single(reported!).Tags);

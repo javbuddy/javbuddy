@@ -28,4 +28,22 @@ public static class DbSeedingExtensions
         db.AddRange(entities);
         await db.SaveChangesAsync();
     }
+    /// <summary><see cref="AddAsync{T}"/> for a synchronous test, as many bUnit tests are.</summary>
+    public static T Add<T>(this IDbContextFactory<AppDbContext> factory, T entity) where T : class
+    {
+        factory.AddRange(entity);
+        return entity;
+    }
+
+    /// <summary><see cref="AddRangeAsync(IDbContextFactory{AppDbContext}, object[])"/> for a synchronous test.</summary>
+    public static void AddRange(this IDbContextFactory<AppDbContext> factory, params object[] entities) =>
+        factory.AddRange((IEnumerable<object>)entities);
+
+    /// <inheritdoc cref="AddRange(IDbContextFactory{AppDbContext}, object[])"/>
+    public static void AddRange(this IDbContextFactory<AppDbContext> factory, IEnumerable<object> entities)
+    {
+        using var db = factory.CreateDbContext();
+        db.AddRange(entities);
+        db.SaveChanges();
+    }
 }

@@ -47,11 +47,7 @@ public class ClipEditorMediaReloadTests : ClipEditorTestBase
         actorTagsSpy.ClearReceivedCalls();
         sceneMedia.ClearReceivedCalls();
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.Add(new Javbuddy.Models.CachedImage { Code = "ABC-123", Role = "scene", Index = sceneId, Variant = "thumb", StorageId = Guid.NewGuid(), SceneStartMs = 600_000, SceneEndMs = 3_600_000 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Javbuddy.Models.CachedImage { Code = "ABC-123", Role = "scene", Index = sceneId, Variant = "thumb", StorageId = Guid.NewGuid(), SceneStartMs = 600_000, SceneEndMs = 3_600_000 });
         workerMedia.GenerateAsync(sceneId, Arg.Any<CancellationToken>()).Returns(movieId);
         await mediaQueue.StartAsync(CancellationToken.None);
         mediaQueue.Enqueue(sceneId, movieId, new SceneMediaWindow(600_000, 3_600_000));

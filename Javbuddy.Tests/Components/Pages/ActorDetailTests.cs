@@ -83,11 +83,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Redhead (ABC-123)"));
 
@@ -366,15 +362,12 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(
-                new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true },
-                new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got, IsFavorite = true });
-            db.MovieActors.AddRange(new MovieActor { ActorId = actor.Id, MovieId = 10 }, new MovieActor { ActorId = actor.Id, MovieId = 11 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true },
+            new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got, IsFavorite = true },
+            new MovieActor { ActorId = actor.Id, MovieId = 10 },
+            new MovieActor { ActorId = actor.Id, MovieId = 11 });
         movieService.ToggleFavoriteAsync(10, Arg.Any<CancellationToken>()).Returns(false);
 
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -413,15 +406,12 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         var (factory, movieService, _, actor) = SetUpFavoritesPage();
         using var _factory = factory;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(
-                new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true, FavoritedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-                new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got });
-            db.MovieActors.AddRange(new MovieActor { ActorId = actor.Id, MovieId = 10 }, new MovieActor { ActorId = actor.Id, MovieId = 11 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true, FavoritedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got },
+            new MovieActor { ActorId = actor.Id, MovieId = 10 },
+            new MovieActor { ActorId = actor.Id, MovieId = 11 });
         movieService.ToggleFavoriteAsync(11, Arg.Any<CancellationToken>()).Returns(true);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
@@ -440,13 +430,10 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         var (factory, _, actorService, actor) = SetUpFavoritesPage();
         using var _factory = factory;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.Add(new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got });
-            db.MovieActors.Add(new MovieActor { ActorId = actor.Id, MovieId = 10 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got },
+            new MovieActor { ActorId = actor.Id, MovieId = 10 });
         actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>()).Returns(true);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
@@ -1101,15 +1088,12 @@ public class ActorDetailTests : InteractiveBunitContext
         var m1 = new Movie { Id = 10, Code = "AAA-001", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
@@ -1142,15 +1126,12 @@ public class ActorDetailTests : InteractiveBunitContext
         var m1 = new Movie { Id = 10, Code = "SIVR-059", Status = MovieStatus.Got, VrType = "VR180 SBS" };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
@@ -1179,15 +1160,12 @@ public class ActorDetailTests : InteractiveBunitContext
         var m1 = new Movie { Id = 10, Code = "IPX-001", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "SSNI-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
@@ -1383,15 +1361,12 @@ public class ActorDetailTests : InteractiveBunitContext
         var m1 = new Movie { Id = 10, Code = "BBB-002", Title = "Bravo", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "AAA-001", Title = "Alpha", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
@@ -1520,16 +1495,14 @@ public class ActorDetailTests : InteractiveBunitContext
             Status = MovieStatus.Missing
         };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(mOld, mNew, mNull);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = mOld.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = mNew.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = mNull.Id });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            mOld,
+            mNew,
+            mNull,
+            new MovieActor { ActorId = actor.Id, MovieId = mOld.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = mNew.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = mNull.Id });
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
@@ -1722,15 +1695,12 @@ public class ActorDetailTests : InteractiveBunitContext
         var m1 = new Movie { Id = 10, Code = "AAA-001", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
@@ -1778,11 +1748,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1895,11 +1861,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Remu"));
 
@@ -2026,11 +1988,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(actor);
 
         sceneWall.GetPageAsync(Arg.Is<SceneWallFilter>(f => f.ActorIds!.SequenceEqual(new[] { 1 })), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new SceneWallPage([new SceneWallCard(5, 10, "ABC-123", "Title", "Scene 1", 0, 60, ["Yua Mikami"], [], false, null, null)], 1));

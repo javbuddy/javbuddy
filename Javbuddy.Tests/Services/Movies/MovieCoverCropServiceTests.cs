@@ -186,11 +186,7 @@ public class MovieCoverCropServiceTests
         {
             Directory.CreateDirectory(MovieDir);
             Directory.CreateDirectory(CacheDir);
-            using (var db = Factory.CreateDbContext())
-            {
-                db.Movies.Add(new Movie { Code = "IPX-535", Title = "Test Movie", Status = MovieStatus.Got });
-                db.SaveChanges();
-            }
+            Factory.Add(new Movie { Code = "IPX-535", Title = "Test Movie", Status = MovieStatus.Got });
 
             Client.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
                 .Returns(MovieDir);

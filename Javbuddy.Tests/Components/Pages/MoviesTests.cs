@@ -144,12 +144,9 @@ public class MoviesTests : BunitContext
     public void MoviesPresent_RendersOnePosterCardPerMovie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got });
 
         var cut = RenderLoaded();
 
@@ -170,12 +167,9 @@ public class MoviesTests : BunitContext
         Assert.True(IsDisabled(cut, "Play all"));
         Assert.True(IsDisabled(cut, "Shuffle"));
 
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got });
         cut = RenderLoaded();
         Assert.False(IsDisabled(cut, "Play all"));
         Assert.False(IsDisabled(cut, "Shuffle"));
@@ -321,12 +315,9 @@ public class MoviesTests : BunitContext
     public void ClickingStatusSort_OrdersMissingBeforeGot()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Got },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Missing });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
@@ -339,13 +330,10 @@ public class MoviesTests : BunitContext
     public void ClickingReleaseDateSort_OrdersNewestFirstWithUndatedMoviesLast()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaReleaseDate = new DateTime(2025, 1, 1) });
-            db.Movies.Add(new Movie { Code = "AAA-002", MetaReleaseDate = null });
-            db.Movies.Add(new Movie { Code = "AAA-003", MetaReleaseDate = new DateTime(2026, 1, 1) });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaReleaseDate = new DateTime(2025, 1, 1) },
+            new Movie { Code = "AAA-002", MetaReleaseDate = null },
+            new Movie { Code = "AAA-003", MetaReleaseDate = new DateTime(2026, 1, 1) });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
@@ -358,13 +346,10 @@ public class MoviesTests : BunitContext
     public void ClickingRuntimeSort_OrdersLongestFirstWithUntimedMoviesLast()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaRuntimeMinutes = 90 });
-            db.Movies.Add(new Movie { Code = "AAA-002", MetaRuntimeMinutes = null });
-            db.Movies.Add(new Movie { Code = "AAA-003", MetaRuntimeMinutes = 180 });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaRuntimeMinutes = 90 },
+            new Movie { Code = "AAA-002", MetaRuntimeMinutes = null },
+            new Movie { Code = "AAA-003", MetaRuntimeMinutes = 180 });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
@@ -424,12 +409,9 @@ public class MoviesTests : BunitContext
     public void ClickingMissingFilter_NarrowsTheGridToMissingMoviesOnly()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got });
 
         var cut = RenderLoaded();
         var missingButton = cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted ("));
@@ -444,12 +426,9 @@ public class MoviesTests : BunitContext
     public void ResetFilters_ClearsTheStatusFilterWithoutChangingSort()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "BBB-002", Status = MovieStatus.Missing },
+            new Movie { Code = "AAA-001", Status = MovieStatus.Got });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
@@ -468,11 +447,7 @@ public class MoviesTests : BunitContext
     public void ResetFilters_FromEmptyResultRestoresTheGrid()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
@@ -488,12 +463,9 @@ public class MoviesTests : BunitContext
     public void ResetFilters_ClearsSearchQuery()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaStudio = "Studio A" },
+            new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
 
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?q=AAA");
@@ -511,12 +483,9 @@ public class MoviesTests : BunitContext
     public void ResetFilters_FromDropdownFilter_ClearsMultiSelectAndCountWithoutChangingSort()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaWidth = 1920, MediaHeight = 1080 });
-            db.Movies.Add(new Movie { Code = "BBB-002", MediaWidth = 720, MediaHeight = 480 });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaWidth = 1920, MediaHeight = 1080 },
+            new Movie { Code = "BBB-002", MediaWidth = 720, MediaHeight = 480 });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -538,13 +507,10 @@ public class MoviesTests : BunitContext
     public void ResolutionFilter_NotActiveByDefault_ShowsAllMovies()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaWidth = 720 });
-            db.Movies.Add(new Movie { Code = "AAA-002", MediaWidth = 1920 });
-            db.Movies.Add(new Movie { Code = "AAA-003", MediaWidth = null });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaWidth = 720 },
+            new Movie { Code = "AAA-002", MediaWidth = 1920 },
+            new Movie { Code = "AAA-003", MediaWidth = null });
 
         var cut = RenderLoaded();
 
@@ -569,16 +535,12 @@ public class MoviesTests : BunitContext
     public void ScanTypeFilter_MatchesProgressiveOrEveryOtherProbedScanType_AndCombinesWithResolution()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "AAA-001", MediaWidth = 1920, MediaScanType = " progressive " },
-                new Movie { Code = "AAA-002", MediaWidth = 1920, MediaScanType = "Interlaced" },
-                new Movie { Code = "AAA-003", MediaWidth = 720, MediaScanType = "MBAFF" },
-                new Movie { Code = "AAA-004", MediaWidth = 720, MediaScanType = "Mixed" },
-                new Movie { Code = "AAA-005", MediaWidth = 720, MediaScanType = null });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaWidth = 1920, MediaScanType = " progressive " },
+            new Movie { Code = "AAA-002", MediaWidth = 1920, MediaScanType = "Interlaced" },
+            new Movie { Code = "AAA-003", MediaWidth = 720, MediaScanType = "MBAFF" },
+            new Movie { Code = "AAA-004", MediaWidth = 720, MediaScanType = "Mixed" },
+            new Movie { Code = "AAA-005", MediaWidth = 720, MediaScanType = null });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -605,11 +567,7 @@ public class MoviesTests : BunitContext
     public void InterlacedMovie_ShowsHeightWithInterlacedSuffixOnPoster()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Interlaced" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Interlaced" });
 
         var cut = RenderLoaded();
 
@@ -620,15 +578,12 @@ public class MoviesTests : BunitContext
     public void ClickingHdFilter_NarrowsToHdOnly_AndClickingAgainClears()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaWidth = 720 });   // SD
-            db.Movies.Add(new Movie { Code = "AAA-002", MediaWidth = 1920 });  // HD (1080p)
-            db.Movies.Add(new Movie { Code = "AAA-003", MediaWidth = 1280 }); // HD (720p)
-            db.Movies.Add(new Movie { Code = "AAA-004", MediaWidth = 3840 }); // 4K
-            db.Movies.Add(new Movie { Code = "AAA-005", MediaWidth = null }); // never probed
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaWidth = 720 },   // SD
+            new Movie { Code = "AAA-002", MediaWidth = 1920 },  // HD (1080p)
+            new Movie { Code = "AAA-003", MediaWidth = 1280 }, // HD (720p)
+            new Movie { Code = "AAA-004", MediaWidth = 3840 }, // 4K
+            new Movie { Code = "AAA-005", MediaWidth = null }); // never probed
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -652,14 +607,11 @@ public class MoviesTests : BunitContext
     public void SelectingTwoResolutionBuckets_ShowsMoviesMatchingEither()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaWidth = 720 });   // SD
-            db.Movies.Add(new Movie { Code = "AAA-002", MediaWidth = 1920 });  // HD
-            db.Movies.Add(new Movie { Code = "AAA-003", MediaWidth = 3840 }); // 4K
-            db.Movies.Add(new Movie { Code = "AAA-004", MediaWidth = 7680 }); // 8K
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaWidth = 720 },   // SD
+            new Movie { Code = "AAA-002", MediaWidth = 1920 },  // HD
+            new Movie { Code = "AAA-003", MediaWidth = 3840 }, // 4K
+            new Movie { Code = "AAA-004", MediaWidth = 7680 }); // 8K
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -676,13 +628,10 @@ public class MoviesTests : BunitContext
     public void ActivatingResolutionFilter_UpdatesAllMissingGotCountsToMatch()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing, MediaWidth = 720 });   // SD, Missing
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got, MediaWidth = 720 });      // SD, Got
-            db.Movies.Add(new Movie { Code = "AAA-003", Status = MovieStatus.Missing, MediaWidth = 3840 });  // 4K, Missing — excluded once filtered
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing, MediaWidth = 720 },   // SD, Missing
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got, MediaWidth = 720 },      // SD, Got
+            new Movie { Code = "AAA-003", Status = MovieStatus.Missing, MediaWidth = 3840 });  // 4K, Missing — excluded once filtered
 
         var cut = RenderLoaded();
         Assert.Contains("All (3)", cut.Markup);
@@ -704,13 +653,10 @@ public class MoviesTests : BunitContext
     public void ClickingCodecFilter_NarrowsToThatCodecOnly()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaVideoCodec = "AVC" });
-            db.Movies.Add(new Movie { Code = "AAA-002", MediaVideoCodec = "VP9" });
-            db.Movies.Add(new Movie { Code = "AAA-003", MediaVideoCodec = null });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaVideoCodec = "AVC" },
+            new Movie { Code = "AAA-002", MediaVideoCodec = "VP9" },
+            new Movie { Code = "AAA-003", MediaVideoCodec = null });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -724,15 +670,11 @@ public class MoviesTests : BunitContext
     public void ClickingActorCupSizeFilter_NarrowsToMoviesWithThatCupSize_AndResetClearsIt()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            var e = new Movie { Code = "AAA-001" };
-            e.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Eve", CupSize = "E" } });
-            var b = new Movie { Code = "AAA-002" };
-            b.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Bea", CupSize = "B" } });
-            db.Movies.AddRange(e, b, new Movie { Code = "AAA-003" });
-            db.SaveChanges();
-        }
+        var e = new Movie { Code = "AAA-001" };
+        e.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Eve", CupSize = "E" } });
+        var seededB = new Movie { Code = "AAA-002" };
+        seededB.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Bea", CupSize = "B" } });
+        factory.AddRange(e, seededB, new Movie { Code = "AAA-003" });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -901,11 +843,7 @@ public class MoviesTests : BunitContext
     public void RememberedExclusions_OfAStudioOrGenreNoMovieHas_AreDropped()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(new Movie { Code = "AAA-001", MetaStudio = "S1" }, new Movie { Code = "AAA-002", MetaStudio = "S2" });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Movie { Code = "AAA-001", MetaStudio = "S1" }, new Movie { Code = "AAA-002", MetaStudio = "S2" });
         RememberedMoviesState("""{"ExcludedStudioFilter":["S1","Gone"],"ExcludedGenreFilter":["Gone"]}""");
 
         var cut = RenderLoaded();
@@ -918,13 +856,10 @@ public class MoviesTests : BunitContext
     public void VrMovie_ShowsAVrBadgeOnItsPoster_AndItsFormatBesideTheResolution()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "SIVR-059", Status = MovieStatus.Got, MediaWidth = 3840, MediaHeight = 1920, MediaScanType = "Progressive", VrType = "VR180 SBS" });
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Progressive", VrType = "3D HSBS" });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got, MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Progressive" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "SIVR-059", Status = MovieStatus.Got, MediaWidth = 3840, MediaHeight = 1920, MediaScanType = "Progressive", VrType = "VR180 SBS" },
+            new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Progressive", VrType = "3D HSBS" },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got, MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Progressive" });
 
         var cut = RenderLoaded();
 
@@ -940,11 +875,7 @@ public class MoviesTests : BunitContext
     public void UncheckingShowVrBadge_HidesTheVrBadge_ButKeepsTheFormatBesideTheResolution()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Progressive", VrType = "3D HSBS" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Progressive", VrType = "3D HSBS" });
 
         var cut = RenderLoaded();
         Assert.Single(cut.FindAll(".poster-corner-badge")); // Show VR Badge defaults to on
@@ -960,13 +891,10 @@ public class MoviesTests : BunitContext
     public void VrFeatureFilter_ShowsOnlyVrAnd3DMovies()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", VrType = "VR180 SBS" });
-            db.Movies.Add(new Movie { Code = "AAA-002", VrType = "3D" });
-            db.Movies.Add(new Movie { Code = "AAA-003" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", VrType = "VR180 SBS" },
+            new Movie { Code = "AAA-002", VrType = "3D" },
+            new Movie { Code = "AAA-003" });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -1153,14 +1081,11 @@ public class MoviesTests : BunitContext
     public void ClickingHasSubtitlesFeature_MatchesEitherSidecarFileOrEmbeddedTrack()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaHasSubtitleFile = true });               // sidecar file
-            db.Movies.Add(new Movie { Code = "AAA-002", MediaSubtitleCount = 2 });                     // embedded track
-            db.Movies.Add(new Movie { Code = "AAA-003", MediaHasSubtitleFile = false, MediaSubtitleCount = 0 });
-            db.Movies.Add(new Movie { Code = "AAA-004" });                                             // never scanned
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaHasSubtitleFile = true },               // sidecar file
+            new Movie { Code = "AAA-002", MediaSubtitleCount = 2 },                     // embedded track
+            new Movie { Code = "AAA-003", MediaHasSubtitleFile = false, MediaSubtitleCount = 0 },
+            new Movie { Code = "AAA-004" });                                             // never scanned
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -1176,13 +1101,10 @@ public class MoviesTests : BunitContext
     public void ClickingHasTrailersFeature_MatchesOnlyMoviesWithATrailerFile()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaHasTrailerFile = true });
-            db.Movies.Add(new Movie { Code = "AAA-002", MediaHasTrailerFile = false });
-            db.Movies.Add(new Movie { Code = "AAA-003" });                                              // never scanned
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MediaHasTrailerFile = true },
+            new Movie { Code = "AAA-002", MediaHasTrailerFile = false },
+            new Movie { Code = "AAA-003" });                                              // never scanned
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -1198,12 +1120,7 @@ public class MoviesTests : BunitContext
     public void ClickingFavoritesFeature_MatchesOnlyFavoritedMovies()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", IsFavorite = true });
-            db.Movies.Add(new Movie { Code = "AAA-002" });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Movie { Code = "AAA-001", IsFavorite = true }, new Movie { Code = "AAA-002" });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -1218,12 +1135,9 @@ public class MoviesTests : BunitContext
     public void WriteNfoButton_OnlyShowsWithAnNfoDriftFilter_AndOpensTheConfirmation()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", NfoDriftKind = NfoDriftKind.JavbuddyChanged });
-            db.Movies.Add(new Movie { Code = "AAA-002", NfoDriftKind = NfoDriftKind.ExternalEdit });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", NfoDriftKind = NfoDriftKind.JavbuddyChanged },
+            new Movie { Code = "AAA-002", NfoDriftKind = NfoDriftKind.ExternalEdit });
 
         var cut = RenderLoaded();
         Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Contains("Write Javbuddy metadata to .nfo"));
@@ -1244,14 +1158,11 @@ public class MoviesTests : BunitContext
     public void DateFavoritedSort_PutsNewestFavoritesFirstThenTheRestByCode()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001" });
-            db.Movies.Add(new Movie { Code = "AAA-002", IsFavorite = true, FavoritedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
-            db.Movies.Add(new Movie { Code = "AAA-003" });
-            db.Movies.Add(new Movie { Code = "AAA-004", IsFavorite = true, FavoritedAt = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc) });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001" },
+            new Movie { Code = "AAA-002", IsFavorite = true, FavoritedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Movie { Code = "AAA-003" },
+            new Movie { Code = "AAA-004", IsFavorite = true, FavoritedAt = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc) });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
@@ -1264,11 +1175,7 @@ public class MoviesTests : BunitContext
     public void ClickingPosterHeart_FavoritesTheMovieAndFillsTheHeart()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001" });
 
         var cut = RenderLoaded();
         var heart = cut.Find("button.poster-favorite");
@@ -1285,12 +1192,7 @@ public class MoviesTests : BunitContext
     public void UnfavoritingUnderFavoritesFilter_DropsTheMovieFromTheGrid()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", IsFavorite = true });
-            db.Movies.Add(new Movie { Code = "AAA-002", IsFavorite = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Movie { Code = "AAA-001", IsFavorite = true }, new Movie { Code = "AAA-002", IsFavorite = true });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -1368,12 +1270,9 @@ public class MoviesTests : BunitContext
     public void PosterMetaLine_ShowsTheMoviesActualStatus()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got });
 
         var cut = RenderLoaded();
 
@@ -1455,11 +1354,7 @@ public class MoviesTests : BunitContext
     public void TogglingShowQuality_AddsAndRemovesTheResolutionMetaLine()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MediaWidth = 1920 }); // HD bucket
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", MediaWidth = 1920 }); // HD bucket
 
         var cut = RenderLoaded();
         Assert.Contains("HD", cut.Markup); // Show Quality defaults to on
@@ -1477,11 +1372,7 @@ public class MoviesTests : BunitContext
         // "Total File Size" figure formats the same way and isn't gated by this per-card toggle,
         // so with a single 1GB movie it would otherwise also read "1 GB" and mask a real failure.
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", LocalFileSizeBytes = 1024L * 1024 * 1024 }); // "1 GB"
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", LocalFileSizeBytes = 1024L * 1024 * 1024 }); // "1 GB"
 
         var cut = RenderLoaded();
         Assert.Contains(cut.FindAll(".poster-meta-sub"), e => e.TextContent == "1 GB"); // Show Size defaults to on
@@ -1496,11 +1387,7 @@ public class MoviesTests : BunitContext
     public void ReleaseYear_IsNeverRenderedOnAPosterCard()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaReleaseDate = new DateTime(2019, 1, 1) });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", MetaReleaseDate = new DateTime(2019, 1, 1) });
 
         var cut = RenderLoaded();
 
@@ -1520,12 +1407,7 @@ public class MoviesTests : BunitContext
         // after the input event fires — before that delay elapses — the grid must still be
         // showing whatever it had before this keystroke.
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001" });
-            db.Movies.Add(new Movie { Code = "BBB-002" });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Movie { Code = "AAA-001" }, new Movie { Code = "BBB-002" });
 
         var cut = RenderLoaded();
 
@@ -1538,12 +1420,7 @@ public class MoviesTests : BunitContext
     public void TypingInTextFilter_AfterTheDebounceDelay_FiltersTheGrid()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001" });
-            db.Movies.Add(new Movie { Code = "BBB-002" });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Movie { Code = "AAA-001" }, new Movie { Code = "BBB-002" });
 
         var cut = RenderLoaded();
 
@@ -1561,13 +1438,7 @@ public class MoviesTests : BunitContext
         // last one's Task.Delay ever completes — the first two never reach ResetAndLoadAsync.
         var (factory, counting) = SetUpServicesWithCallCounting();
         using var disposableFactory = factory;
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001" });
-            db.Movies.Add(new Movie { Code = "AAB-002" });
-            db.Movies.Add(new Movie { Code = "BBB-003" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "AAA-001" }, new Movie { Code = "AAB-002" }, new Movie { Code = "BBB-003" });
 
         // The debounce runs on this clock, so a slow runner can't let a keystroke's 250ms window
         // elapse before the next keystroke arrives.
@@ -1603,12 +1474,9 @@ public class MoviesTests : BunitContext
     public void Studio_QueryParameter_IsIgnored()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaStudio = "Studio A" },
+            new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
 
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?studio=Studio%20A");
@@ -1622,12 +1490,9 @@ public class MoviesTests : BunitContext
     public void Genre_QueryParameter_IsIgnored()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaGenres = "Drama, Romance" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaGenres = "Comedy" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaGenres = "Drama, Romance" },
+            new Movie { Code = "BBB-002", MetaGenres = "Comedy" });
 
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?genre=Drama");
@@ -1641,12 +1506,9 @@ public class MoviesTests : BunitContext
     public void Studio_PendingNavigationState_FiltersGridToMatchingMovies()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaStudio = "Studio A" },
+            new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A"));
@@ -1661,12 +1523,9 @@ public class MoviesTests : BunitContext
     public async Task PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "AAA-001", MetaStudio = "Studio A" },
+            new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         var clickedInTabA = filterState.SetPendingFilter(studio: "Studio A");
         var clickedInTabB = filterState.SetPendingFilter(studio: "Studio B");
@@ -1688,12 +1547,9 @@ public class MoviesTests : BunitContext
     public void PendingNavigationState_ReachingAnOpenPage_IsAppliedAndConsumed()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaStudio = "Studio A" },
+            new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A"));
         var cut = RenderLoaded();
@@ -1708,13 +1564,10 @@ public class MoviesTests : BunitContext
     public void ContentType_PendingNavigationState_FiltersGridToThatType()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001" });
-            db.Movies.Add(new Movie { Code = "BBB-002", ContentType = MovieContentType.Uncensored });
-            db.Movies.Add(new Movie { Code = "CCC-003", ContentType = MovieContentType.Decensored });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001" },
+            new Movie { Code = "BBB-002", ContentType = MovieContentType.Uncensored },
+            new Movie { Code = "CCC-003", ContentType = MovieContentType.Decensored });
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         Nav.NavigateTo(filterState.SetPendingContentTypeFilter(MovieContentType.Uncensored));
@@ -1748,13 +1601,10 @@ public class MoviesTests : BunitContext
     public void CodePrefix_PendingNavigationState_FiltersCodesWithoutMatchingTitles()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "HMN-869", MetaTitle = "Matching code" });
-            db.Movies.Add(new Movie { Code = "ABC-123", MetaTitle = "HMN appears only in this title" });
-            db.Movies.Add(new Movie { Code = "IPX-456", Title = "Different movie" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "HMN-869", MetaTitle = "Matching code" },
+            new Movie { Code = "ABC-123", MetaTitle = "HMN appears only in this title" },
+            new Movie { Code = "IPX-456", Title = "Different movie" });
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         Nav.NavigateTo(filterState.SetPendingFilter(codePrefix: "HMN"));
@@ -1770,13 +1620,10 @@ public class MoviesTests : BunitContext
     public void ClearingTextFilter_AfterCodePrefixNavigation_ReturnsToNormalSearch()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "HMN-869" });
-            db.Movies.Add(new Movie { Code = "ABC-123", MetaTitle = "HMN appears only in this title" });
-            db.Movies.Add(new Movie { Code = "IPX-456", Title = "Different movie" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "HMN-869" },
+            new Movie { Code = "ABC-123", MetaTitle = "HMN appears only in this title" },
+            new Movie { Code = "IPX-456", Title = "Different movie" });
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         Nav.NavigateTo(filterState.SetPendingFilter(codePrefix: "HMN"));
@@ -1793,12 +1640,9 @@ public class MoviesTests : BunitContext
     public void ViewStateCookie_RestoresStatusFilterOnFreshLoad()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Got });
 
         var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
         var httpContext = new DefaultHttpContext();
@@ -1815,13 +1659,10 @@ public class MoviesTests : BunitContext
     public void ViewStateCookie_WithLegacyNfoFeatureOption_MovesItIntoTheNfoDriftGroup()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", NfoDriftKind = NfoDriftKind.Unreadable });
-            db.Movies.Add(new Movie { Code = "AAA-002", NfoDriftKind = NfoDriftKind.ExternalEdit });
-            db.Movies.Add(new Movie { Code = "AAA-003" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", NfoDriftKind = NfoDriftKind.Unreadable },
+            new Movie { Code = "AAA-002", NfoDriftKind = NfoDriftKind.ExternalEdit },
+            new Movie { Code = "AAA-003" });
 
         // 3 = the old "NFO drift: any" Features option (now LegacyNfoConflict).
         var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
@@ -1841,12 +1682,9 @@ public class MoviesTests : BunitContext
     public void PendingNavigationState_OverridesPersistedStudioFilterCookie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
-            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", MetaStudio = "Studio A" },
+            new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
 
         var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
         var httpContext = new DefaultHttpContext();
@@ -1932,11 +1770,7 @@ public class MoviesTests : BunitContext
     public void ChangingFilter_WritesViewStateCookie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
@@ -1948,34 +1782,30 @@ public class MoviesTests : BunitContext
     public void MultiVersionMovie_RendersVersionCountInMetaSubLinesAndStatusCount()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                FileCount = 2,
-                LocalFileSizeBytes = 2_000_000_000,
-                MediaWidth = 1920,
-                MediaHeight = 1080,
-            };
-            movie.MovieFiles.Add(new MovieFile
-            {
-                FileName = "ABC-123.mp4",
-                VersionTag = "Original",
-                IsPrimary = true,
-                FileSizeBytes = 1_000_000_000,
-            });
-            movie.MovieFiles.Add(new MovieFile
-            {
-                FileName = "ABC-123-RIFE.mp4",
-                VersionTag = "RIFE",
-                IsPrimary = false,
-                FileSizeBytes = 1_000_000_000,
-            });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            FileCount = 2,
+            LocalFileSizeBytes = 2_000_000_000,
+            MediaWidth = 1920,
+            MediaHeight = 1080,
+        };
+        movie.MovieFiles.Add(new MovieFile
+        {
+            FileName = "ABC-123.mp4",
+            VersionTag = "Original",
+            IsPrimary = true,
+            FileSizeBytes = 1_000_000_000,
+        });
+        movie.MovieFiles.Add(new MovieFile
+        {
+            FileName = "ABC-123-RIFE.mp4",
+            VersionTag = "RIFE",
+            IsPrimary = false,
+            FileSizeBytes = 1_000_000_000,
+        });
+        factory.Add(movie);
 
         var cut = RenderLoaded();
 
@@ -1992,14 +1822,10 @@ public class MoviesTests : BunitContext
     public void MultipleVersionsFilter_NarrowsTheGridToMoviesWithMoreThanOneFile()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "AAA-001", FileCount = 1 },
-                new Movie { Code = "BBB-002", FileCount = 2 },
-                new Movie { Code = "CCC-003", FileCount = 3 });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", FileCount = 1 },
+            new Movie { Code = "BBB-002", FileCount = 2 },
+            new Movie { Code = "CCC-003", FileCount = 3 });
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(button => button.TextContent.StartsWith("Filter")).Click();
@@ -2014,11 +1840,7 @@ public class MoviesTests : BunitContext
     public void MovieChangeNotifier_NotifyChanged_ReloadsCountsAndWindowInPlace()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
 
         var cut = RenderLoaded();
 
@@ -2031,11 +1853,7 @@ public class MoviesTests : BunitContext
         Assert.Equal("1", spacer.GetAttribute("data-total-count"));
 
         // Add a new Got movie directly to DB, simulating a background import/sync
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Got });
 
         // Fire the cross-circuit change notification
         var notifier = Services.GetRequiredService<MovieChangeNotifier>();
@@ -2064,12 +1882,9 @@ public class MoviesTests : BunitContext
     public void FilterChange_RereadsOnlyStatusCounts_NotTheLibraryOptions()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.Movies.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing },
+            new Movie { Code = "BBB-002", Status = MovieStatus.Got });
         var grid = CountGridQueries(factory);
 
         var cut = RenderLoaded();
@@ -2088,11 +1903,7 @@ public class MoviesTests : BunitContext
     public void MovieChangeNotifier_NotifyChanged_ReloadsLibraryOptions()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "S1" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", MetaStudio = "S1" });
         var grid = CountGridQueries(factory);
         var cut = RenderLoaded();
         Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
@@ -2106,11 +1917,7 @@ public class MoviesTests : BunitContext
     public void MovieChangeNotifier_Burst_ReadsTheLibraryOptionsOncePerInterval_ButKeepsTheCountsAndWindowFresh()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "S1" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", MetaStudio = "S1" });
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         Services.AddSingleton<TimeProvider>(time);
         var grid = CountGridQueries(factory);
@@ -2124,11 +1931,7 @@ public class MoviesTests : BunitContext
 
         // ...the ones right after it only the counts and the window.
         var statusBefore = grid.Calls("GetStatusCountsAsync");
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Got });
         notifier.NotifyChanged();
         notifier.NotifyChanged();
         cut.WaitForAssertion(() =>
@@ -2251,11 +2054,7 @@ public class MoviesTests : BunitContext
         // The catalog's own filter options never arrive: this test doesn't use them, and their background
         // re-render of the menu would race the clicks below.
         SetUpReleaseBrowsing().GetFilterOptionsAsync(default).ReturnsForAnyArgs(new TaskCompletionSource<R18DevCatalogOptions>().Task);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(new Movie { Code = "AAA-001", MetaStudio = "S1" }, new Movie { Code = "AAA-002", MetaStudio = "S2" });
-            db.SaveChanges();
-        }
+        factory.AddRange(new Movie { Code = "AAA-001", MetaStudio = "S1" }, new Movie { Code = "AAA-002", MetaStudio = "S2" });
         var cut = RenderLoaded();
         AngleSharp.Dom.IElement? S1() => cut.FindAll("button.sort-dropdown-subitem").SingleOrDefault(b => b.TextContent.Trim().StartsWith("S1"));
         void OpenStudios()

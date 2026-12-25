@@ -487,11 +487,7 @@ public class ClipEditorHighlightTests : ClipEditorTestBase
     [Fact]
     public async Task SavingAHighlightThatChangesTheMovieTags_RaisesOnMovieTagsMayHaveChanged_OnlyThen()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Scenes.Add(new Scene { MovieId = movieId, StartSeconds = 0, EndSeconds = 600 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Scene { MovieId = movieId, StartSeconds = 0, EndSeconds = 600 });
         PlayerAt(100);
         var propagated = 0;
         var cut = RenderClipEditor(onMovieTags: () => propagated++);

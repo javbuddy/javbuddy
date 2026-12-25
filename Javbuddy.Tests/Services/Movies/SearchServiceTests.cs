@@ -92,13 +92,9 @@ public class SearchServiceTests
     public async Task SearchAsync_RanksPrefixMatchesBeforeSubstringMatches()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "XSIVR-001" }, // SIVR appears mid-string
-                new Movie { Code = "SIVR-002" });  // SIVR is a prefix
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "XSIVR-001" }, // SIVR appears mid-string
+            new Movie { Code = "SIVR-002" });  // SIVR is a prefix
 
         var service = new SearchService(factory);
         var result = await service.SearchAsync("SIVR");

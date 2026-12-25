@@ -281,18 +281,14 @@ public class ActivityHistoryTests : InteractiveBunitContext
     public void DeletedView_CallsAnUnownedMoviesPreviousStatusWanted()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        factory.Add(new DeletedMovie
         {
-            db.DeletedMovies.Add(new DeletedMovie
-            {
-                Code = "ABC-009",
-                NormalizedCode = "ABC009",
-                CanonicalKey = "ABC-009",
-                PreviousStatus = MovieStatus.Missing,
-                DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            });
-            db.SaveChanges();
-        }
+            Code = "ABC-009",
+            NormalizedCode = "ABC009",
+            CanonicalKey = "ABC-009",
+            PreviousStatus = MovieStatus.Missing,
+            DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        });
 
         var cut = RenderAt("/activity/history?view=deleted");
 

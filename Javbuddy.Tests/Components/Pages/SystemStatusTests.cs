@@ -179,11 +179,7 @@ public class SystemStatusTests : InteractiveBunitContext
     public void HealthyConfiguredService_LinksToItsExternalUrl_WithoutTheRedundantSuccessMessage()
     {
         var (factory, javinizer, _, _, _) = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
-            db.SaveChanges();
-        }
+        factory.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully."));
         javinizer.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("https://javinizer.example.test");
@@ -202,14 +198,11 @@ public class SystemStatusTests : InteractiveBunitContext
     public void HealthyConfiguredServices_RendersVersions_WhenAvailable()
     {
         var (factory, javinizer, prowlarr, qbittorrent, jellyfin) = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://127.0.0.1:9696", ApiKey = "prowlarr_key" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://127.0.0.1:8096", ApiKey = "jf_key", Enabled = true });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" },
+            new ProwlarrSettings { BaseUrl = "http://127.0.0.1:9696", ApiKey = "prowlarr_key" },
+            new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" },
+            new JellyfinSettings { BaseUrl = "http://127.0.0.1:8096", ApiKey = "jf_key", Enabled = true });
 
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully.", "v0.5.2"));
@@ -240,12 +233,9 @@ public class SystemStatusTests : InteractiveBunitContext
     public void HealthyConfiguredService_OmitsVersion_WhenVersionIsNull()
     {
         var (factory, javinizer, _, qbittorrent, _) = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" },
+            new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully.", null));
         qbittorrent.TestConnectionAsync(Arg.Any<CancellationToken>())
@@ -263,11 +253,7 @@ public class SystemStatusTests : InteractiveBunitContext
     public void UnconfiguredService_IsOmittedFromSubServicesList_WhenOthersAreConfigured()
     {
         var (factory, javinizer, _, _, _) = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
-            db.SaveChanges();
-        }
+        factory.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully."));
 
@@ -322,11 +308,7 @@ public class SystemStatusTests : InteractiveBunitContext
     public async Task ClickingRefresh_ReRunsTheChecks()
     {
         var (factory, javinizer, _, _, _) = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully."));
 

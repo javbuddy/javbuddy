@@ -23,14 +23,7 @@ public class TorrentSortStepNavigationTests : BunitContext
     public async Task Back_ShowsThePreviousStep(WizardStep from, string button, WizardStep to, string activeLabel)
     {
         using var factory = TestDbContextFactory.ForComponents();
-        int torrentDownloadId;
-        using (var db = factory.CreateDbContext())
-        {
-            var torrent = new TorrentDownload { Movie = new Movie { Code = "ABC-123" }, MovieCode = "ABC-123", SavePath = "/downloads/ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            db.SaveChanges();
-            torrentDownloadId = torrent.Id;
-        }
+        var torrentDownloadId = (await factory.AddAsync(new TorrentDownload { Movie = new Movie { Code = "ABC-123" }, MovieCode = "ABC-123", SavePath = "/downloads/ABC-123" })).Id;
 
         var pathMapping = Substitute.For<IPathMappingService>();
         pathMapping.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>());

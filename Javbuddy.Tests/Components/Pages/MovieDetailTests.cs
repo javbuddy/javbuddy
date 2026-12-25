@@ -138,11 +138,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ExistingMovie_RendersItsCode()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -165,11 +161,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void Delete_DeleteFilesToggle_DefaultsOff_AndLeavesFilesOnDisk()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
         var folder = CreateLocalMovieFolder("ABC-123");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
         try
@@ -197,11 +189,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void Delete_DeleteFilesToggle_ListsTheFilesAndDeletesTheFolder()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
         var folder = CreateLocalMovieFolder("ABC-123");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), new string('x', 2048));
         File.WriteAllText(Path.Combine(folder, "ABC-123.nfo"), new string('x', 1024));
@@ -235,11 +223,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void Delete_DeleteFilesFailure_ShowsTheErrorAndKeepsTheMovie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
         var folder = CreateLocalMovieFolder("ABC-123");
         // The folder resolves outside every configured root, so the guard refuses to delete it.
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/nonexistent-library-root"]);
@@ -266,11 +250,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void BackButton_DefaultsToAllMovies()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -283,11 +263,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void BackButton_ReturnsToTheActorPage_WhenOpenedFromActorDetail()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
         Services.GetRequiredService<NavigationManager>().NavigateTo("/movies/ABC-123?actor=Mikami%20Yua");
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
@@ -301,11 +277,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ClickingMainPoster_OpensImageLightbox()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Local" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Local" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -343,11 +315,7 @@ public class MovieDetailTests : InteractiveBunitContext
         var imageServing = Substitute.For<IImageServingService>();
         imageServing.GetPosterVersionAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("v1");
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Local" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Local" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -363,11 +331,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void InterlacedMovie_RendersHeightWithInterlacedSuffixInDetailBadge()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Interlaced" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", MediaWidth = 1920, MediaHeight = 1080, MediaScanType = "Interlaced" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -501,11 +465,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ClickingMarkAsGot_TogglesStatusViaMovieService_AndRerendersWithNewStatus()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         var toggleButton = cut.FindAll("button").Single(b => b.TextContent.Contains("Mark as Got"));
@@ -522,11 +482,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ClickingFavorite_TogglesFavoriteViaMovieService()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Trim() == "Favorite").Click();
@@ -656,13 +612,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public void EditTags_SearchResults_ExcludeTagsNotYetApproved()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            var pending = new Tag { Name = "Solowork", NeedsReview = true };
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
-            db.AddRange(pending, movie);
-            db.SaveChanges();
-        }
+        var pending = new Tag { Name = "Solowork", NeedsReview = true };
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+        factory.AddRange(pending, movie);
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.Find("button.movie-detail-edit-tags-btn").Click();
@@ -764,14 +716,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void EditCast_UnmatchedCastEntry_HasRemoveButton_AndRemovesActor()
     {
         using var factory = SetUpServices();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaActresses = "Unknown Person" };
-            db.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaActresses = "Unknown Person" }).Id;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         Assert.Empty(cut.FindAll(".movie-detail-cast-remove-btn"));
@@ -824,11 +769,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void CodePrefixBadge_ClickingFiltersMoviesByTheFullPrefix()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "FC2-PPV-123456", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "FC2-PPV-123456", Status = MovieStatus.Got });
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         var nav = Services.GetRequiredService<NavigationManager>();
@@ -851,20 +792,15 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         using var factory = SetUpServices();
         var nfoSync = Services.GetRequiredService<INfoSyncService>();
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                NfoDriftKind = NfoDriftKind.ExternalEdit,
-                NfoConflictDetails = ".nfo has 'Mikami Yua', canonical is 'Yua Mikami'"
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            NfoDriftKind = NfoDriftKind.ExternalEdit,
+            NfoConflictDetails = ".nfo has 'Mikami Yua', canonical is 'Yua Mikami'"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -889,21 +825,15 @@ public class MovieDetailTests : InteractiveBunitContext
     public void CastList_MatchesActorByAlias_AndRendersLink()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
+        var movie = new Movie
         {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
-            var movie = new Movie
-            {
-                Code = "ABC-456",
-                Status = MovieStatus.Got,
-                MetaActresses = "Momona Kito"
-            };
-            db.Actors.Add(actor);
-            db.Movies.Add(movie);
-            db.MovieActors.Add(new MovieActor { Actor = actor, Movie = movie });
-            db.SaveChanges();
-        }
+            Code = "ABC-456",
+            Status = MovieStatus.Got,
+            MetaActresses = "Momona Kito"
+        };
+        factory.AddRange(actor, movie, new MovieActor { Actor = actor, Movie = movie });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-456"));
 
@@ -918,11 +848,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ExistingMovie_RendersRescanButton()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -934,14 +860,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         using var factory = SetUpServices();
         var rescanService = Services.GetRequiredService<IMovieRescanService>();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -954,11 +873,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ExistingMovie_RendersRefreshWithJavinizerButton()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -969,11 +884,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task ClickingRefreshWithJavinizer_OpensTheFieldPickerModal()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -989,17 +900,13 @@ public class MovieDetailTests : InteractiveBunitContext
     public void MissingMovie_DoesNotDisplayEditNfoOrMediaInfoButtons()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        factory.Add(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Missing,
-                NfoDriftKind = NfoDriftKind.ExternalEdit,
-                NfoConflictDetails = ".nfo conflict"
-            });
-            db.SaveChanges();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            NfoDriftKind = NfoDriftKind.ExternalEdit,
+            NfoConflictDetails = ".nfo conflict"
+        });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1013,11 +920,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void GotMovie_DisplaysEditNfoAndMediaInfoButtons()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1032,11 +935,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ShowsTheContentTypeBadgeNextToTheStatus(MovieContentType type, string label)
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, ContentType = type });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, ContentType = type });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1050,11 +949,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ClickingTheContentTypeBadge_FiltersTheMoviesPageByThatType()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, ContentType = MovieContentType.Uncensored });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, ContentType = MovieContentType.Uncensored });
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         var nav = Services.GetRequiredService<NavigationManager>();
@@ -1073,11 +968,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void GotMovieWithoutNfo_OffersCreateNfoInTheToolsMenu()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Generated" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaSourceName = "Generated" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1088,11 +979,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void MarkingMissingMovieAsGot_RevealsEditNfoAndMediaInfoButtons()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1110,11 +997,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task ExistingMovie_RendersCropCoverButton_AndOpensModal()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1131,14 +1014,7 @@ public class MovieDetailTests : InteractiveBunitContext
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.UnblacklistAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         using var factory = SetUpServices(cleanupService);
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = true };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = true }).Id;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         Assert.Contains("Blacklisted from Cleanup", cut.Markup);
@@ -1152,11 +1028,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void NonBlacklistedMovie_ShowsNoIndicator()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = false });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = false });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1188,11 +1060,7 @@ public class MovieDetailTests : InteractiveBunitContext
                 ["https://pics.dmm.co.jp/digital/video/mgmj00077/mgmj00077-1.jpg"]));
 
         using var factory = SetUpServices(r18DevDumpStore: dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.Add(new R18DevSettings { Enabled = true });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
 
@@ -1210,11 +1078,7 @@ public class MovieDetailTests : InteractiveBunitContext
             .Returns(new R18DevMovieDetail("MGMJ-077", "Preview Title", null, "Preview Description", null, 120,
                 null, null, null, null, null, null, [], [], null, [], []));
         using var factory = SetUpServices(r18DevDumpStore: dumpStore);
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new R18DevSettings { Enabled = true });
         Services.GetRequiredService<IMovieAddService>().AddAsync("MGMJ-077", Arg.Any<CancellationToken>())
             .Returns(Task.FromException<MovieAddResult>(new InvalidOperationException("lookup exploded")));
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
@@ -1230,18 +1094,14 @@ public class MovieDetailTests : InteractiveBunitContext
     public void LinkedToJellyfin_RendersPlayBadgeButtonBeforeOpenInJellyfin()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        factory.Add(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                JellyfinItemId = "jf-item-42",
-                LocalFileSizeBytes = 1_000_000,
-                JellyfinServerId = "jf-srv-1",
-            });
-            db.SaveChanges();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            JellyfinItemId = "jf-item-42",
+            LocalFileSizeBytes = 1_000_000,
+            JellyfinServerId = "jf-srv-1",
+        });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1293,13 +1153,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public void SingleVersion_HasNoVersionPicker()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
+        factory.Add(movie);
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1349,11 +1205,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void LocalFileWithoutJellyfin_StillRendersThePlayBadge()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1365,11 +1217,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void LinkedToJellyfinWithoutALocalFile_HasNoPlayBadge()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", JellyfinServerId = "jf-srv-1" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", JellyfinServerId = "jf-srv-1" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1381,21 +1229,16 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task Scenes_SpanTheFullWidth_AndACardPlaysInTheClipPlayer_WhoseEditOpensTheFullPlayer()
     {
         using var factory = SetUpServices();
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                JellyfinItemId = "jf-item-42",
-                LocalFileSizeBytes = 1_000_000,
-                MediaDurationSeconds = 3600,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            JellyfinItemId = "jf-item-42",
+            LocalFileSizeBytes = 1_000_000,
+            MediaDurationSeconds = 3600,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var sceneService = TestServices.MovieSceneService(factory);
         await sceneService.AddSceneAsync(movieId, 0, 750, "Interview");
         await sceneService.AddSceneAsync(movieId, 750, null, null);
@@ -1432,14 +1275,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task Scenes_ShowHowManyHighlightsStartInThem_AndFollowPlayerEdits()
     {
         using var factory = SetUpServices();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var sceneService = TestServices.MovieSceneService(factory);
         await sceneService.AddSceneAsync(movieId, 0, 750, "Interview");
         await sceneService.AddSceneAsync(movieId, 750, null, null);
@@ -1469,17 +1307,11 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task Scenes_ANewSceneTag_ShowsUpInTheMovieTags()
     {
         using var factory = SetUpServices();
-        int movieId;
-        int tagId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 };
-            var tag = new Tag { Name = "Bath" };
-            db.AddRange(movie, tag);
-            db.SaveChanges();
-            movieId = movie.Id;
-            tagId = tag.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 };
+        var tag = new Tag { Name = "Bath" };
+        await factory.AddRangeAsync(movie, tag);
+        var movieId = movie.Id;
+        var tagId = tag.Id;
         var sceneService = TestServices.MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
         var sceneId = (await sceneService.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value;
 
@@ -1498,17 +1330,11 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task Scenes_RemovingTheOnlySceneTag_DropsTheRolledUpMovieTag()
     {
         using var factory = SetUpServices();
-        int movieId;
-        int tagId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 };
-            var tag = new Tag { Name = "Bath" };
-            db.AddRange(movie, tag);
-            db.SaveChanges();
-            movieId = movie.Id;
-            tagId = tag.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 };
+        var tag = new Tag { Name = "Bath" };
+        await factory.AddRangeAsync(movie, tag);
+        var movieId = movie.Id;
+        var tagId = tag.Id;
         var sceneService = TestServices.MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
         var sceneId = (await sceneService.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value;
         await sceneService.AddSceneTagAsync(sceneId, tagId);
@@ -1528,17 +1354,11 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task ClosingThePlayer_ShowsTagsAddedInItsMovieTagsEditor()
     {
         using var factory = SetUpServices();
-        int movieId;
-        int tagId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 };
-            var tag = new Tag { Name = "Bath" };
-            db.AddRange(movie, tag);
-            db.SaveChanges();
-            movieId = movie.Id;
-            tagId = tag.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 };
+        var tag = new Tag { Name = "Bath" };
+        await factory.AddRangeAsync(movie, tag);
+        var movieId = movie.Id;
+        var tagId = tag.Id;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         Assert.DoesNotContain(cut.FindAll(".movie-detail-badge"), b => b.TextContent.Contains("Bath"));
@@ -1554,14 +1374,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task ClosingThePlayer_ShowsCastRemovedInItsMovieActorsEditor()
     {
         using var factory = SetUpServices();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MetaActresses = "Unknown Person" };
-            db.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MetaActresses = "Unknown Person" };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         Assert.Contains(cut.FindAll(".movie-detail-cast-name"), n => n.TextContent.Trim() == "Unknown Person");
@@ -1579,14 +1394,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task DeepLink_OpensThePlayerAtTheSceneOrTime(string query, double expectedStart)
     {
         using var factory = SetUpServices();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var sceneService = TestServices.MovieSceneService(factory);
         await sceneService.AddSceneAsync(movieId, 0, null, null);
         var sceneId = (await sceneService.AddSceneAsync(movieId, 750, null, null)).SceneId!.Value;
@@ -1602,14 +1412,9 @@ public class MovieDetailTests : InteractiveBunitContext
 
     private async Task<int> AddPlayableMovieWithClipsAsync(TestDbContextFactory factory, int highlightCount, int apexCount)
     {
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         for (var i = 0; i < highlightCount; i++) await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 100 + i * 500, 140 + i * 500, null);
         for (var i = 0; i < apexCount; i++) await TestServices.MovieApexService(factory).AddApexAsync(movieId, 300 + i * 400, []);
         return movieId;
@@ -1698,14 +1503,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public async Task HighlightDeepLink_OpensThePlayerForJustTheClip()
     {
         using var factory = SetUpServices();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var highlightId = (await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 700, 760, null)).HighlightId!.Value;
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo($"/movies/ABC-123?highlight={highlightId}");
 
@@ -1721,11 +1521,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void HighlightDeepLink_UnknownId_DoesNotOpenThePlayer()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/ABC-123?highlight=999999");
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
@@ -1737,11 +1533,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void DeepLink_UnknownScene_DoesNotOpenThePlayer()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/ABC-123?scene=999");
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
@@ -1753,11 +1545,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void Scenes_EditScenesOpensThePlayerFromTheStart()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1774,11 +1562,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void Scenes_SectionHidden_WhenNotPlayableAndNoScenes()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1789,16 +1573,12 @@ public class MovieDetailTests : InteractiveBunitContext
     public void NotLinkedToJellyfin_DoesNotRenderPlayBadgeButton()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        factory.Add(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                JellyfinItemId = null,
-            });
-            db.SaveChanges();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            JellyfinItemId = null,
+        });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1812,17 +1592,13 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ClickingPlayBadgeButton_OpensVideoPlayerModal()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        factory.Add(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                JellyfinItemId = "jf-item-42",
-                LocalFileSizeBytes = 1_000_000,
-            });
-            db.SaveChanges();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            JellyfinItemId = "jf-item-42",
+            LocalFileSizeBytes = 1_000_000,
+        });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1842,18 +1618,14 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ClickingCover_OpensPosterLightbox()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
+        factory.Add(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                MetaSourceName = "javinizer",
-                Status = MovieStatus.Got,
-                JellyfinItemId = "jf-item-42",
-                LocalFileSizeBytes = 1_000_000,
-            });
-            db.SaveChanges();
-        }
+            Code = "ABC-123",
+            MetaSourceName = "javinizer",
+            Status = MovieStatus.Got,
+            JellyfinItemId = "jf-item-42",
+            LocalFileSizeBytes = 1_000_000,
+        });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -1870,11 +1642,7 @@ public class MovieDetailTests : InteractiveBunitContext
     private IRenderedComponent<MovieDetail> RenderMovieWithMetadata()
     {
         var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", MetaSourceName = "javinizer", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", MetaSourceName = "javinizer", Status = MovieStatus.Got });
 
         return Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
     }
@@ -1947,11 +1715,7 @@ public class MovieDetailTests : InteractiveBunitContext
     private IRenderedComponent<MovieDetail> RenderWithExtraFanart(List<string> files, bool hasLocalFolder)
     {
         var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "IPX-535", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "IPX-535", Status = MovieStatus.Got });
         localLibraryClient.ListExtraFanartFileNamesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(_ => files.ToList());
         localLibraryClient.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
             .Returns(hasLocalFolder ? "/library/IPX-535" : null);
@@ -2099,12 +1863,9 @@ public class MovieDetailTests : InteractiveBunitContext
         var series = new R18DevCatalogRef(20, "Series A");
         var label = new R18DevCatalogRef(10, "Label B");
         using var factory = SetUpServices(r18DevDumpStore: CatalogStore("ABC-123", series, label));
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "Label B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new R18DevSettings { Enabled = true },
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "Label B" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -2126,12 +1887,9 @@ public class MovieDetailTests : InteractiveBunitContext
         var series = new R18DevCatalogRef(20, "Series A");
         var label = new R18DevCatalogRef(10, "Label B");
         using var factory = SetUpServices(r18DevDumpStore: CatalogStore("ABC-123", series, label));
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "Label B" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new R18DevSettings { Enabled = true },
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "Label B" });
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button.movie-detail-badge"), b => b.TextContent == "Label B"));
@@ -2144,11 +1902,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void TrackedMovie_R18DevDisabled_HasNoShelfAndAPlainLabel()
     {
         using var factory = SetUpServices(r18DevDumpStore: CatalogStore("ABC-123", new R18DevCatalogRef(20, "Series A"), new R18DevCatalogRef(10, "Label B")));
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "Label B" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "Label B" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -2162,11 +1916,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var series = new R18DevCatalogRef(20, "Series A");
         using var factory = SetUpServices(r18DevDumpStore: CatalogStore("XYZ-001", series, null));
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.Add(new R18DevSettings { Enabled = true });
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "XYZ-001"));
 
         cut.WaitForAssertion(() => Assert.Contains("More from this series: Series A", cut.Markup));
@@ -2182,11 +1932,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var series = new R18DevCatalogRef(20, "Series A");
         using var factory = SetUpServices(r18DevDumpStore: CatalogStore("XYZ-001", series, null));
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.SaveChanges();
-        }
+        factory.Add(new R18DevSettings { Enabled = true });
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "XYZ-001"));
         cut.WaitForAssertion(() => Assert.Contains("More from this series: Series A", cut.Markup));
 
@@ -2200,12 +1946,9 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var label = new R18DevCatalogRef(10, "S1 NO.1 STYLE");
         using var factory = SetUpServices(r18DevDumpStore: CatalogStore("ABC-123", null, label));
-        using (var db = factory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "S1 NO.1 STYLE" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new R18DevSettings { Enabled = true },
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaStudio = "Studio", MetaLabel = "S1 NO.1 STYLE" });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -2218,12 +1961,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ChangingTheRouteCode_LoadsTheOtherMovie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" });
-            db.Movies.Add(new Movie { Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" },
+            new Movie { Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.WaitForAssertion(() => Assert.Contains("First movie", cut.Markup));
 
@@ -2300,11 +2040,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.AddRange(new Tag { Name = "Solo" }, JellyfinLinkedMovie());
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Tag { Name = "Solo" }, JellyfinLinkedMovie());
         var spies = SpyOnReads(factory, imageServing);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         await AssertEveryPartReadTimesAsync(spies, localLibraryClient, times: 1, castTimes: 1);
@@ -2328,11 +2064,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(JellyfinLinkedMovie());
-            db.SaveChanges();
-        }
+        await factory.AddAsync(JellyfinLinkedMovie());
         var spies = SpyOnReads(factory, imageServing);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         Assert.Equal("Got", cut.Find(".movie-detail-badge-status-got").TextContent.Trim());
@@ -2354,12 +2086,8 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            var mikami = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.AddRange(mikami, new Actor { FirstName = "Yui", LastName = "Hatano" }, JellyfinLinkedMovie());
-            db.SaveChanges();
-        }
+        var mikami = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        await factory.AddRangeAsync(mikami, new Actor { FirstName = "Yui", LastName = "Hatano" }, JellyfinLinkedMovie());
         var spies = SpyOnReads(factory, imageServing);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -2381,11 +2109,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(JellyfinLinkedMovie());
-            db.SaveChanges();
-        }
+        await factory.AddAsync(JellyfinLinkedMovie());
         var spies = SpyOnReads(factory, imageServing);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
@@ -2400,12 +2124,9 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" });
-            db.Movies.Add(new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" },
+            new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
         var spies = SpyOnReads(factory, imageServing);
         var late = new TaskCompletionSource<MovieClips>();
         spies.Clips.GetClipsAsync(1, Arg.Any<CancellationToken>()).Returns(late.Task);
@@ -2428,12 +2149,9 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, MetaActresses = "First Person" });
-            db.Movies.Add(new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got, MetaActresses = "Second Person" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, MetaActresses = "First Person" },
+            new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got, MetaActresses = "Second Person" });
         var spies = SpyOnReads(factory, imageServing);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         var tags = new TaskCompletionSource<List<MovieTag>>();
@@ -2457,11 +2175,7 @@ public class MovieDetailTests : InteractiveBunitContext
     {
         var imageServing = Substitute.For<IImageServingService>();
         using var factory = SetUpServices(imageServing: imageServing);
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(JellyfinLinkedMovie());
-            db.SaveChanges();
-        }
+        await factory.AddAsync(JellyfinLinkedMovie());
         var spies = SpyOnReads(factory, imageServing);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         var late = new TaskCompletionSource<string>();
@@ -2482,12 +2196,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ChangingTheRouteCode_DropsAnNfoEditorLoadingStateOfThePreviousMovie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" });
-            db.Movies.Add(new Movie { Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" },
+            new Movie { Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.InvokeAsync(() => cut.FindComponent<NfoEditor>().Instance.LoadingChanged.InvokeAsync(true));
         Assert.Contains("Loading…", cut.Find(".page-toolbar").TextContent);
@@ -2502,11 +2213,7 @@ public class MovieDetailTests : InteractiveBunitContext
     public void ToolbarDialogs_OpenAndCloseAndOpenAgain_ThroughTheOneDialogValue()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "A title" });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "A title" });
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.WaitForAssertion(() => Assert.False(cut.Find("button[aria-label='Edit metadata']").HasAttribute("disabled")));
 
@@ -2535,12 +2242,9 @@ public class MovieDetailTests : InteractiveBunitContext
     public void OnlyOneDialogIsOpen_AndOpeningAnotherMovieClosesIt()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" });
-            db.Movies.Add(new Movie { Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" },
+            new Movie { Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         cut.WaitForAssertion(() => Assert.False(cut.Find("button[aria-label='Edit metadata']").HasAttribute("disabled")));
         cut.Find("button[aria-label='Edit metadata']").Click();

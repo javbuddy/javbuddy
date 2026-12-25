@@ -36,12 +36,9 @@ public class MissingTests : BunitContext
     public void SortDescendingByDefault_ShowsNewestReleaseFirst()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2020, 1, 1) });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2023, 1, 1) });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2020, 1, 1) },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2023, 1, 1) });
 
         var cut = Render<Missing>();
 
@@ -53,12 +50,9 @@ public class MissingTests : BunitContext
     public void ViewStateCookie_RestoresAscendingSortOnFreshLoad()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2020, 1, 1) });
-            db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2023, 1, 1) });
-            db.SaveChanges();
-        }
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2020, 1, 1) },
+            new Movie { Code = "AAA-002", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2023, 1, 1) });
 
         var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
         var httpContext = new DefaultHttpContext();
@@ -252,11 +246,7 @@ public class MissingTests : BunitContext
     public void TogglingSort_WritesViewStateCookie()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
 
         var cut = Render<Missing>();
         cut.Find(".missing-sortable").Click();
@@ -269,11 +259,7 @@ public class MissingTests : BunitContext
     public void TogglingSort_WhenCircuitDisconnected_DoesNotThrow()
     {
         using var factory = SetUpServices();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        factory.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Missing });
         JSInterop.SetupVoid("lsJsonCookie.set", _ => true).SetException(new JSDisconnectedException("Circuit disconnected."));
 
         var cut = Render<Missing>();

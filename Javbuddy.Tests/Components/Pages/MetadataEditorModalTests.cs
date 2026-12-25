@@ -214,11 +214,7 @@ public class MetadataEditorModalTests : BunitContext
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
         var movie = VrMovie();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
         var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, movie));
         cut.Render(p => p.Add(x => x.Show, true));
         await using (var db = await factory.CreateDbContextAsync())
@@ -244,11 +240,7 @@ public class MetadataEditorModalTests : BunitContext
     {
         Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
         var movie = new Movie { Code = "ABC-123", MetaTitle = "Old", MetaStudio = "Old" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
         async Task Elsewhere(Action<Movie> edit)
         {
             await using var db = await factory.CreateDbContextAsync();
