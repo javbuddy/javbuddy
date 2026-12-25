@@ -275,12 +275,15 @@ function resizeSpacers(state) {
     state.columns = columns;
 
     const leadingRows = Math.floor(state.windowStart / columns);
-    const trailingItems = Math.max(0, state.totalCount - state.windowStart - state.windowCount);
+    // Whole rows, not items: a window ending mid-row already takes up that row's height, so the items missing
+    // from it need no row of their own.
+    const renderedRows = Math.ceil(state.windowCount / columns);
+    const trailingRows = Math.max(0, Math.ceil(state.totalCount / columns) - leadingRows - renderedRows);
     setHeight(state.leadingSpacer, leadingRows * rowHeight);
-    setHeight(state.trailingSpacer, Math.ceil(trailingItems / columns) * rowHeight);
+    setHeight(state.trailingSpacer, trailingRows * rowHeight);
     paintSkeleton(state.leadingSpacer, geometry, false, 0);
     // The list's last row is usually partial, and it's the trailing spacer's last row.
-    paintSkeleton(state.trailingSpacer, geometry, true, trailingItems % columns);
+    paintSkeleton(state.trailingSpacer, geometry, true, state.totalCount % columns);
 
     return geometry;
 }
@@ -398,11 +401,13 @@ function evaluate(state) {
     // nothing more. Asking before the margin is gone (at 60% of the wish, so 48% of what a request holds) keeps
     // the next window on its way while the viewport is still inside the current one. Measured against what
     // allocateRows can actually deliver, so a side the budget has squeezed doesn't ask on every row.
-    const totalRows = Math.ceil(state.totalCount / columns);
+    // The end is reached by item, not by row: the window can stop partway through the list's last row. A row it
+    // stops partway through isn't loaded yet, so only full rows count.
+    const windowEnd = state.windowStart + state.windowCount;
     const windowFirstRow = Math.floor(state.windowStart / columns);
-    const windowEndRow = Math.ceil((state.windowStart + state.windowCount) / columns);
+    const windowEndRow = Math.floor(windowEnd / columns);
     const behindMargin = windowFirstRow <= 0 ? Infinity : firstVisibleRow - windowFirstRow;
-    const forwardMargin = windowEndRow >= totalRows ? Infinity : windowEndRow - (firstVisibleRow + viewportRows);
+    const forwardMargin = windowEnd >= state.totalCount ? Infinity : windowEndRow - (firstVisibleRow + viewportRows);
     if (behindMargin >= Math.floor(behind * 0.48) && forwardMargin >= Math.floor(forward * 0.48) && state.windowCount > 0) return;
 
     const startRow = Math.max(0, firstVisibleRow - behind);
