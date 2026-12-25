@@ -1,27 +1,19 @@
 /* Timeline */
 .scene-removal-timeline {
-    position: relative;
-    padding-top: 1.6rem;
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.6rem;
 }
 
-/* Room for the hover preview: above the bar it would otherwise be cut off by the dialog's scrolling body. */
-.scene-removal-timeline-with-frames {
-    padding-top: 150px;
-}
-
+/* Fixed, and placed by the script: it floats over the dialog's header, which the scrolling body would cut it off from. */
 .scene-removal-preview {
-    position: absolute;
-    /* Just above the bar and the axis under it. */
-    bottom: calc(30px + 1.3rem + 6px);
+    position: fixed;
+    top: 0;
     left: 0;
-    transform: translateX(-50%);
     display: none;
     flex-direction: column;
     align-items: center;
     gap: 2px;
     pointer-events: none;
-    z-index: 5;
+    z-index: 45;
 }
 
 .scene-removal-preview-visible {
@@ -124,6 +116,103 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* Keep only */
+.scene-removal-keep {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+}
+
+/* Fixed, but where it would be anyway: the dialog's body would cut it off when there are only a few scenes. Phones have
+   it at the bottom of the screen. */
+@media (min-width: 641px) {
+    .scene-removal-keep-menu ::deep .sort-dropdown-menu {
+        position: fixed;
+        top: auto;
+        left: auto;
+        max-width: 360px;
+        max-height: 45vh;
+        margin-top: 0.35rem;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+    }
+}
+
+.scene-removal-keep-menu ::deep .scene-removal-keep-choice {
+    padding: 0.3rem 1rem;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.scene-removal-keep-heading {
+    padding: 0.4rem 1rem 0.15rem;
+    color: var(--jb-dark-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.scene-removal-chip {
+    appearance: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    min-width: 0;
+    max-width: min(100%, 240px);
+    padding: 0.2rem 0.7rem;
+    color: #fff;
+    background-color: #2f5f96;
+    border: 0;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.scene-removal-chip:hover {
+    background-color: #3a70ad;
+}
+
+.scene-removal-chip:focus-visible,
+.scene-removal-link:focus-visible {
+    outline: 2px solid #3d8bfd;
+    outline-offset: 1px;
+}
+
+.scene-removal-chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scene-removal-keep-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-left: auto;
+}
+
+.scene-removal-link {
+    appearance: none;
+    padding: 0.2rem 0.35rem;
+    color: #0a58ca;
+    background: none;
+    border: 0;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.scene-removal-link:hover {
+    text-decoration: underline;
+}
+
+/* Always there, for screen readers to announce what comes into it. */
+.scene-removal-keep-note {
+    margin: 0.35rem 0 0.25rem;
+    color: #8a5300;
+    font-size: 0.85rem;
+}
+
 /* List */
 .scene-removal-list {
     margin: 0;
@@ -155,12 +244,39 @@
         accent-color: var(--jb-danger);
     }
 
-.scene-removal-name {
+.scene-removal-what {
     flex: 1;
+    min-width: 0;
+}
+
+.scene-removal-title {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.scene-removal-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.scene-removal-favorite {
+    flex: none;
+    color: #c98a00;
+}
+
+.scene-removal-actors {
+    display: block;
+    overflow: hidden;
+    color: var(--jb-muted);
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scene-removal-actors-unset {
+    color: #8a5300;
 }
 
 .scene-removal-name-gap {
@@ -184,13 +300,36 @@
     text-align: right;
 }
 
-.scene-removal-summary {
+/* Footer */
+.scene-removal-footer {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.25rem 1.1rem;
-    margin: 0.75rem 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.scene-removal-error {
+    flex: 1 0 100%;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
     font-size: 0.88rem;
+}
+
+.scene-removal-outcome {
+    flex: 1 1 260px;
+    min-width: 0;
+    font-size: 0.88rem;
+}
+
+.scene-removal-sizes {
+    color: var(--jb-muted);
+}
+
+.scene-removal-irreversible {
+    color: var(--jb-danger);
+    font-size: 0.8rem;
 }
 
 .scene-removal-warning {
@@ -229,6 +368,25 @@
     color: var(--jb-dark-muted);
 }
 
+:root[data-theme="dark"] .scene-removal-actors,
+:root[data-theme="dark"] .scene-removal-sizes {
+    color: var(--jb-dark-muted);
+}
+
+:root[data-theme="dark"] .scene-removal-irreversible {
+    color: #ff9aa4;
+}
+
+:root[data-theme="dark"] .scene-removal-link {
+    color: #6ea8fe;
+}
+
+:root[data-theme="dark"] .scene-removal-keep-note,
+:root[data-theme="dark"] .scene-removal-actors-unset,
+:root[data-theme="dark"] .scene-removal-favorite {
+    color: #ffc46b;
+}
+
 :root[data-theme="dark"] .scene-removal-list li + li {
     border-top-color: var(--jb-dark-border);
 }
@@ -245,5 +403,9 @@
 @media (max-width: 575.98px) {
     .scene-removal-row .scene-removal-range {
         display: none;
+    }
+
+    .scene-removal-outcome {
+        flex-basis: 100%;
     }
 }

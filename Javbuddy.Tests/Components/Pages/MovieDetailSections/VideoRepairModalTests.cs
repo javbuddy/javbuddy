@@ -169,6 +169,23 @@ public class VideoRepairModalTests : BunitContext
     }
 
     [Fact]
+    public void EverythingCopied_SaysTheFileIsBeingFinishedInsteadOfAPercentage()
+    {
+        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
+            .Returns([new VideoRepairCandidate { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
+        var job = new VideoRepairJob { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = new TaskCompletionSource<VideoRepairResult>().Task };
+        // The first of two files.
+        job.LatestProgress = new FfmpegProgress(50, TimeSpan.FromSeconds(1000), Finishing: true);
+        jobTracker.Get(1).Returns(job);
+        jobTracker.IsRunning(1).Returns(true);
+
+        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got }));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        Assert.Equal("Finishing and checking the new file…", cut.Find(".videorepair-progress-label").TextContent.Trim());
+    }
+
+    [Fact]
     public async Task AJobThatEndsAfterThePageMovedToAnotherMovie_DoesNotWriteIntoItsDialog()
     {
         var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got };

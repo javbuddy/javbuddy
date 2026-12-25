@@ -404,6 +404,27 @@ public class FfmpegClientTests
     }
 
     [Fact]
+    public void CopyProgressParser_IsFinishingOnceTheIndexIsBeingMoved()
+    {
+        var parse = FfmpegClient.CopyProgressParser();
+        var total = TimeSpan.FromSeconds(100);
+
+        Assert.Equal(new FfmpegProgress(97, TimeSpan.FromSeconds(97)), parse("frame=1 time=00:01:37.00 bitrate=1", total));
+        Assert.Equal(new FfmpegProgress(100, total, Finishing: true), parse("[mp4 @ 0x55] Starting second pass: moving the moov atom to the beginning of the file", total));
+        Assert.Null(parse("frame=1 time=00:01:39.90 bitrate=1", total));
+    }
+
+    [Fact]
+    public void KeptDuration_LastStretchLeftOpen_CountsOnlyToTheEndOfTheFile()
+    {
+        var info = new FfprobeMediaInfo { DurationSeconds = 7200 };
+
+        var kept = FfmpegClient.KeptDuration(new FfmpegCutRequest("in.mp4", info, [(0, 100), (200, 1000000)], null, "out.mp4"));
+
+        Assert.Equal(TimeSpan.FromSeconds(7100), kept);
+    }
+
+    [Fact]
     public void BuildCutArguments_DropsAndShiftsByDisplayTime_LeavingCoversAlone()
     {
         var info = new FfprobeMediaInfo { VideoStreamCount = 2, CoverStreamPositions = [0], AudioStreamCount = 1 };

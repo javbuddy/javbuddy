@@ -1,7 +1,8 @@
-import { bindTouchScrub, formatTime, placePreview, releaseTrickplayThumbnails, trickplayThumbnails } from '../../Shared/ScrubBar.razor.js';
+import { bindTouchScrub, formatTime, releaseTrickplayThumbnails, trickplayThumbnails } from '../../Shared/ScrubBar.razor.js';
 
 // Keyed by a per-component string: the dialog's elements are gone by the time the component is disposed.
 const timelines = new Map();
+const EDGE_PX = 6;
 
 // Hovering the timeline (or dragging along it on a touch screen) shows the frame, time and part at that moment. In the
 // browser, as in ScrubBar: a round trip per pointer move would lag. Clicks are the segments' own, and select them.
@@ -25,8 +26,8 @@ export function init(root, trickplay, durationSeconds, key) {
         showThumbnail?.(seconds);
         label.textContent = part ? `${formatTime(seconds)} · ${part.dataset.name}` : formatTime(seconds);
         preview.classList.toggle('scene-removal-preview-removed', part?.getAttribute('aria-pressed') === 'true');
-        placePreview(preview, bar, event.clientX);
         preview.classList.add('scene-removal-preview-visible');
+        place(preview, rect, event.clientX);
     };
     const hide = () => preview.classList.remove('scene-removal-preview-visible');
     const preload = () => showThumbnail?.preload();
@@ -44,6 +45,14 @@ export function init(root, trickplay, durationSeconds, key) {
         unbindTouchScrub();
         if (thumb) releaseTrickplayThumbnails(thumb);
     });
+}
+
+// Above the bar, over the dialog's header; below it where the window has no room above. Sideways it stays in the window.
+function place(preview, bar, clientX) {
+    const { offsetWidth: width, offsetHeight: height } = preview;
+    const left = Math.max(EDGE_PX, Math.min(clientX - width / 2, document.documentElement.clientWidth - width - EDGE_PX));
+    const above = bar.top - height - EDGE_PX;
+    preview.style.transform = `translate(${left}px, ${above >= 0 ? above : bar.bottom + EDGE_PX}px)`;
 }
 
 export function dispose(key) {

@@ -148,6 +148,28 @@ public sealed class SceneRemovalServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Overview_OffersToKeepScenesByWhatTheyHave()
+    {
+        var movieId = await SeedAsync(m =>
+        {
+            var (hana, sora) = (new MovieActor { Actor = new Actor { FirstName = "Hana" } }, new MovieActor { Actor = new Actor { FirstName = "Sora" } });
+            m.MovieActors.Add(hana);
+            m.MovieActors.Add(sora);
+            m.Scenes.First().SceneActors.Add(new SceneActor { MovieActor = hana });
+            m.Highlights.Single(h => h.Title == "Moved").HighlightActors.Add(new HighlightActor { MovieActor = sora });
+            m.Highlights.Single(h => h.Title == "Moved").HighlightTags.Add(new HighlightTag { Tag = new Tag { Name = "Outdoor" } });
+            m.Apexes.First().IsFavorite = true;
+        });
+
+        var overview = await CreateService().GetOverviewAsync(movieId);
+
+        var titles = overview.Parts.Where(p => !p.IsGap).ToDictionary(p => p.SceneId!.Value, p => p.Title);
+        Assert.Equal(
+            ["Hana: One", "Sora: Three", "Favorites: One", "With highlights or apexes: One, Three, Two", "Outdoor: Three"],
+            overview.Keep.Choices.Select(c => $"{c.Label}: {string.Join(", ", c.SceneIds.Select(id => titles[id]).Order())}"));
+    }
+
+    [Fact]
     public async Task Remove_CutsTheFile_AndMovesEverythingAfterIt()
     {
         var movieId = await SeedAsync();

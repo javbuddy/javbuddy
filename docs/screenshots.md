@@ -64,7 +64,7 @@ A movie's scenes, highlights and apexes as one tree next to the player, with tag
 
 ## Removing scenes
 
-**Tools > Remove scenes…** on Movie detail cuts whole scenes, or the footage outside them, out of the video file to save disk space. Hovering the timeline previews that moment, with a red border on a part marked for removal, and the dialog shows roughly how much space it frees. This can't be undone: the original file is deleted.
+**Tools > Remove scenes…** on Movie detail cuts whole scenes, or the footage outside them, out of the video file to save disk space. Hovering the timeline previews that moment, with a red border on a part marked for removal, and the dialog shows roughly how much space it frees. The **Keep only** menu selects everything except the scenes with an actor, a tag, a favorite or a highlight, as a start you can still change. This can't be undone: the original file is deleted.
 
 ![Remove scenes dialog](assets/scene-removal.png)
 

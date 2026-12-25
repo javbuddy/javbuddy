@@ -77,8 +77,8 @@
                 var percent = progress?.PercentComplete ?? 0;
                 <div class="videorepair-progress-box">
                     <div class="videorepair-progress-label">
-                        <span>Repairing in progress…</span>
-                        <span>@percent.ToString("F1")%</span>
+                        <span>@(progress?.Finishing == true ? "Finishing and checking the new file…" : "Repairing in progress…")</span>
+                        <span>@(progress?.Finishing == true ? null : $"{percent:F1}%")</span>
                     </div>
                     <div class="progress mb-2" style="height: 10px;">
                         <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: @percent%;" aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100"></div>
