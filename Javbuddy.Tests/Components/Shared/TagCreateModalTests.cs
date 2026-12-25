@@ -286,4 +286,21 @@ public class TagCreateModalTests : BunitContext
         Assert.Equal("Cosplay", cut.Find("#new-tag-name").GetAttribute("value"));
         Assert.False(cut.Find(".btn-primary").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public async Task OpeningThatThrows_ShowsTheError_AndATagCanStillBeCreated()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync().ThrowsAsync(new InvalidOperationException("database is locked"));
+        tagService.CreateTagAsync("Cosplay", Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 3, Name = "Cosplay" }));
+        Services.AddSingleton(tagService);
+        Tag? created = null;
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true).Add(x => x.OnCreated, (Tag tag) => created = tag));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+
+        cut.Find("#new-tag-name").Input("Cosplay");
+        await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
+        Assert.Equal(3, created?.Id);
+    }
 }

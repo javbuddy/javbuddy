@@ -102,4 +102,15 @@ public class JavinizerDestinationAccessWarningTests : BunitContext
         Assert.Equal("Couldn't update javinizer-go: connection reset", cut.Find(".alert-danger").TextContent);
         Assert.False(cut.Find(".alert-warning button").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public void CheckThatThrows_ShowsTheError_OnlyWhereAFailedCheckIsShown()
+    {
+        var service = Substitute.For<IJavinizerDestinationAccessService>();
+        service.CheckAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(service);
+
+        Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
+        Assert.Contains("The check failed: database is locked", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+    }
 }

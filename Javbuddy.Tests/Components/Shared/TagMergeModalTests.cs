@@ -313,4 +313,22 @@ public class TagMergeModalTests : BunitContext
         Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
         Assert.False(merged);
     }
+
+    [Fact]
+    public async Task OpeningThatThrows_ShowsTheError_AndASearchLoadsTheList()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        tagService.GetMergeCandidatesAsync(1, "solo", Arg.Any<CancellationToken>()).Returns([new TagMergeCandidate(2, "Solo", 5, false)]);
+        Services.AddSingleton(tagService);
+
+        var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+
+        await cut.Find("input[type=text]").InputAsync("solo");
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Solo", cut.Find(".tag-candidate-list").TextContent);
+    }
 }

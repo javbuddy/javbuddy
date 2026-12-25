@@ -76,14 +76,18 @@
         if (Show && !wasShown && Tag is not null)
         {
             selectedParentId = Tag.ParentTagId;
-            errorMessage = null;
             isSaving = false;
 
-            var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
-            eligibleParents = all
-                .Where(t => t.Id != Tag.Id && t.ParentTagId == null && !t.NeedsReview)
-                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var loaded = await UiGuard.RunAsync(async () =>
+            {
+                var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
+                eligibleParents = all
+                    .Where(t => t.Id != Tag.Id && t.ParentTagId == null && !t.NeedsReview)
+                    .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }, Logger, e => errorMessage = e, "Could not load the tags");
+            // The list of the tag the dialog was last open for could offer this tag itself.
+            if (!loaded) eligibleParents = [];
         }
         wasShown = Show;
     }

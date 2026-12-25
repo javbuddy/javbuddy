@@ -57,7 +57,11 @@
     private static string Consequence(DestinationAccessPathKind kind) =>
         kind == DestinationAccessPathKind.Destination ? "sorting to it" : "scanning downloads there";
 
-    protected override async Task OnInitializedAsync() => report = await DestinationAccessService.CheckAsync();
+    protected override Task OnInitializedAsync() => UiGuard.RunAsync(
+        async () => report = await DestinationAccessService.CheckAsync(),
+        Logger,
+        error => report = error is null ? null : new DestinationAccessReport([], error),
+        "The check failed");
 
     private async Task AllowAsync(string path)
     {

@@ -162,7 +162,9 @@
             createReplacementRule = false;
             candidates = [];
             candidatesLoaded = false;
-            await LoadCandidatesAsync();
+            // A failure is dropped when the dialog has moved on to other tags meanwhile.
+            await UiGuard.RunAsync(() => LoadCandidatesAsync(), Logger,
+                e => { if (ReferenceEquals(loadedForIds, sourceIds)) errorMessage = e; }, "Could not load the tags");
         }
         else if (!Show)
         {

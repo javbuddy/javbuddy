@@ -127,4 +127,16 @@ public class ActorTagsEditorTests : BunitContext
         Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
         Assert.Empty(changes);
     }
+
+    [Fact]
+    public void LoadThatThrows_IsContainedByTheEditorsErrorBoundary()
+    {
+        service.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        var cut = Render<IslandErrorBoundary>(p => p
+            .Add(x => x.What, "The editor")
+            .AddChildContent<ActorTagsEditor>(e => e.Add(x => x.Level, ActorTagLevel.Movie).Add(x => x.OwnerId, 5).Add(x => x.Actors, []).Add(x => x.Tags, [])));
+
+        Assert.Contains("The editor hit an unexpected error.", cut.Find(".island-error").TextContent);
+    }
 }

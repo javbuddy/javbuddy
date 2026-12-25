@@ -359,4 +359,29 @@ public class ActorMergeModalTests : BunitContext
         Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
         Assert.False(merged);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpeningThatThrows_ShowsTheError_WithoutEndlessSlots_AndASearchLoadsTheList(bool imageLookupFails)
+    {
+        var actorService = Substitute.For<IActorService>();
+        if (imageLookupFails) actorService.HasImageAsync(1, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var mergeService = Substitute.For<IActorMergeService>();
+        mergeService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false)]);
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(mergeService);
+
+        var cut = Render<ActorMergeModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
+
+        Assert.Equal("Could not load the actors: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+
+        await cut.Find("input[type=text]").InputAsync("yui");
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Yui Hatano", cut.Find(".candidate-list").TextContent);
+    }
 }

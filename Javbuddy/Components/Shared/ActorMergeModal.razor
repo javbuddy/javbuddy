@@ -270,7 +270,8 @@
     {
         if (Show && SourceActor is not null && loadedForActorId != SourceActor.Id)
         {
-            loadedForActorId = SourceActor.Id;
+            var actorId = SourceActor.Id;
+            loadedForActorId = actorId;
             searchDebouncer.Cancel();
             searchQuery = "";
             selectedTarget = null;
@@ -279,17 +280,28 @@
             candidates = [];
             candidatesLoaded = false;
 
-            if (SourceHasImage is true)
+            await UiGuard.RunAsync(async () =>
             {
-                sourceHasImage = true;
-            }
-            else
-            {
-                sourceHasImage = null;
-                sourceHasImage = await ActorService.HasImageAsync(SourceActor.Id);
-            }
+                if (SourceHasImage is true)
+                {
+                    sourceHasImage = true;
+                }
+                else
+                {
+                    sourceHasImage = null;
+                    sourceHasImage = await ActorService.HasImageAsync(actorId);
+                }
 
-            await LoadCandidatesAsync();
+                await LoadCandidatesAsync();
+            }, Logger, e =>
+            {
+                // Not when the dialog has moved on to another actor meanwhile.
+                if (e is null || loadedForActorId != actorId) return;
+                errorMessage = e;
+                // No slots that never fill: the initials, and an empty list. Searching loads the list again.
+                sourceHasImage ??= false;
+                candidatesLoaded = true;
+            }, "Could not load the actors");
         }
         else if (Show && SourceActor is not null && SourceHasImage.HasValue && sourceHasImage != SourceHasImage.Value)
         {

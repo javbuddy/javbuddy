@@ -144,4 +144,21 @@ public class TagParentModalTests : BunitContext
         Assert.False(cut.Find(".btn-primary").HasAttribute("disabled"));
         Assert.False(updated);
     }
+
+    [Fact]
+    public void OpeningThatThrows_ShowsTheError_AndOffersNoParentsOfThePreviousTag()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync().Returns([new TagListItem(2, "Cosplay", 1, false, DateTime.UtcNow, null, null, 0)]);
+        Services.AddSingleton(tagService);
+        var cut = Render<TagParentModal>(p => p.Add(x => x.Show, true).Add(x => x.Tag, new TagListItem(1, "ram", 1, false, DateTime.UtcNow, null, null, 0)));
+        Assert.Equal(2, cut.FindAll("option").Count);
+        cut.Render(p => p.Add(x => x.Show, false));
+        tagService.GetTagsAsync().ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.Tag, new TagListItem(2, "Cosplay", 1, false, DateTime.UtcNow, null, null, 0)));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Single(cut.FindAll("option"));
+    }
 }
