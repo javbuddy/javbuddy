@@ -321,45 +321,29 @@ public class ActorImageCacheService(
         var sourceStorageId = Guid.NewGuid();
         var sourceExtension = await dataStore.WriteAsync(sourceStorageId, await File.ReadAllBytesAsync(srcPath, ct), ct);
 
-        var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
-        var destFullPath = imageCache.GetStoragePath(fullStorageId);
+        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
+            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
+            upsertRows: async () =>
+            {
+                var updatedAt = DateTime.UtcNow;
+                await db.UpsertActorImagePairAsync(
+                    actorId: actorId,
+                    sourceMovieCode: sourceCode,
+                    thumbStorageId: thumbStorageId,
+                    fullStorageId: fullStorageId,
+                    sourceStorageId: sourceStorageId,
+                    sourceExtension: sourceExtension,
+                    sourceLength: srcInfo.Length,
+                    sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
+                    updatedAt: updatedAt,
+                    ct: ct);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
+                await DeletePreviousSourcesAsync(existingList, sourceStorageId);
+            },
+            deleteFullRow: ThumbnailsOnly ? () => DeleteFullRowsAsync(db, actorId, ct) : null,
+            ct);
 
-        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        if (!ThumbnailsOnly) await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
-
-        var updatedAt = DateTime.UtcNow;
-        await db.UpsertActorImagePairAsync(
-            actorId: actorId,
-            sourceMovieCode: sourceCode,
-            thumbStorageId: thumbStorageId,
-            fullStorageId: fullStorageId,
-            sourceStorageId: sourceStorageId,
-            sourceExtension: sourceExtension,
-            sourceLength: srcInfo.Length,
-            sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
-            updatedAt: updatedAt,
-            ct: ct);
-
-        await DeletePreviousSourcesAsync(existingList, sourceStorageId);
-
-        var resultFullPath = destFullPath;
-        var addedBytes = (long)thumbBytes.Length + fullBytes.Length;
-        if (ThumbnailsOnly)
-        {
-            addedBytes = thumbBytes.Length;
-            // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
-            BestEffortFile.TryDeleteFile(destFullPath);
-            await db.ActorImages.Where(image => image.ActorId == actorId && image.Variant == VariantFull)
-                .ExecuteDeleteAsync(ct);
-            resultFullPath = srcPath;
-        }
-
-        cacheMaintenance.ReportWritten(addedBytes);
-
-        return (destThumbPath, resultFullPath);
+        return (destThumbPath, ThumbnailsOnly ? srcPath : destFullPath);
     }
 
     /// <summary>What the lookup for this actor's portrait goes by, as a key for <see cref="MissingActorPortraits"/>: the
@@ -489,35 +473,31 @@ public class ActorImageCacheService(
         var thumbStorageId = thumbExisting?.StorageId ?? Guid.NewGuid();
         var fullStorageId = fullExisting?.StorageId ?? Guid.NewGuid();
 
-        var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
-        var destFullPath = imageCache.GetStoragePath(fullStorageId);
+        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
+            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
+            upsertRows: async () =>
+            {
+                var updatedAt = DateTime.UtcNow;
+                await db.UpsertActorImagePairAsync(
+                    actorId: actorId,
+                    sourceMovieCode: SourceMovieCodeCustom,
+                    thumbStorageId: thumbStorageId,
+                    fullStorageId: fullStorageId,
+                    sourceStorageId: sourceStorageId,
+                    sourceExtension: sourceExtension,
+                    cropX: cropRect?.X,
+                    cropY: cropRect?.Y,
+                    cropWidth: cropRect?.Width,
+                    cropHeight: cropRect?.Height,
+                    sourceLength: imageBytes.Length,
+                    sourceLastWriteUtc: updatedAt,
+                    updatedAt: updatedAt,
+                    ct: ct);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
-
-        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
-
-        var updatedAt = DateTime.UtcNow;
-        await db.UpsertActorImagePairAsync(
-            actorId: actorId,
-            sourceMovieCode: SourceMovieCodeCustom,
-            thumbStorageId: thumbStorageId,
-            fullStorageId: fullStorageId,
-            sourceStorageId: sourceStorageId,
-            sourceExtension: sourceExtension,
-            cropX: cropRect?.X,
-            cropY: cropRect?.Y,
-            cropWidth: cropRect?.Width,
-            cropHeight: cropRect?.Height,
-            sourceLength: imageBytes.Length,
-            sourceLastWriteUtc: updatedAt,
-            updatedAt: updatedAt,
-            ct: ct);
-
-        await DeletePreviousSourcesAsync(existingList, sourceStorageId);
-
-        cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
+                await DeletePreviousSourcesAsync(existingList, sourceStorageId);
+            },
+            deleteFullRow: null,
+            ct);
 
         return (destThumbPath, destFullPath);
     }
@@ -728,47 +708,30 @@ public class ActorImageCacheService(
         var sourceStorageId = Guid.NewGuid();
         var sourceExtension = await dataStore.WriteAsync(sourceStorageId, sourceBytes, ct);
 
-        var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
-        var destFullPath = imageCache.GetStoragePath(fullStorageId);
+        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
+            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
+            upsertRows: async () =>
+            {
+                var updatedAt = DateTime.UtcNow;
+                await db.UpsertActorImagePairAsync(
+                    actorId: actorId,
+                    sourceMovieCode: SourceMovieCodeRemote,
+                    thumbStorageId: thumbStorageId,
+                    fullStorageId: fullStorageId,
+                    sourceStorageId: sourceStorageId,
+                    sourceExtension: sourceExtension,
+                    sourceLength: sourceBytes.Length,
+                    sourceLastWriteUtc: updatedAt,
+                    sourceUrl: remoteImageUrl,
+                    updatedAt: updatedAt,
+                    ct: ct);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
+                await DeletePreviousSourcesAsync(existingList, sourceStorageId);
+            },
+            deleteFullRow: ThumbnailsOnly ? () => DeleteFullRowsAsync(db, actorId, ct) : null,
+            ct);
 
-        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        if (!ThumbnailsOnly) await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
-
-        var updatedAt = DateTime.UtcNow;
-        await db.UpsertActorImagePairAsync(
-            actorId: actorId,
-            sourceMovieCode: SourceMovieCodeRemote,
-            thumbStorageId: thumbStorageId,
-            fullStorageId: fullStorageId,
-            sourceStorageId: sourceStorageId,
-            sourceExtension: sourceExtension,
-            sourceLength: sourceBytes.Length,
-            sourceLastWriteUtc: updatedAt,
-            sourceUrl: remoteImageUrl,
-            updatedAt: updatedAt,
-            ct: ct);
-
-        await DeletePreviousSourcesAsync(existingList, sourceStorageId);
-
-        var resultFullPath = destFullPath;
-        var addedBytes = (long)thumbBytes.Length + fullBytes.Length;
-        if (ThumbnailsOnly)
-        {
-            addedBytes = thumbBytes.Length;
-            // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
-            BestEffortFile.TryDeleteFile(destFullPath);
-            await db.ActorImages
-                .Where(image => image.ActorId == actorId && image.Variant == VariantFull)
-                .ExecuteDeleteAsync(ct);
-            resultFullPath = destThumbPath;
-        }
-
-        cacheMaintenance.ReportWritten(addedBytes);
-
-        return (destThumbPath, resultFullPath);
+        return (destThumbPath, ThumbnailsOnly ? destThumbPath : destFullPath);
     }
 
     public async Task<ActorImageDownloadResult> DownloadImageFromUrlAsync(string url, CancellationToken ct = default)
@@ -825,6 +788,9 @@ public class ActorImageCacheService(
 
         return new(true, Bytes: imageBytes, ContentType: contentType);
     }
+
+    private static Task DeleteFullRowsAsync(AppDbContext db, int actorId, CancellationToken ct) =>
+        db.ActorImages.Where(image => image.ActorId == actorId && image.Variant == VariantFull).ExecuteDeleteAsync(ct);
 
     /// <summary>
     /// Deletes every source the actor's rows referenced before an upsert replaced them, whatever its origin

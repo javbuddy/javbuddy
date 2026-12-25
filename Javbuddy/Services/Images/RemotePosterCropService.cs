@@ -92,31 +92,21 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
         var thumbStorageId = thumbExisting?.StorageId ?? Guid.NewGuid();
         var fullStorageId = fullExisting?.StorageId ?? Guid.NewGuid();
 
-        var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
-        var destFullPath = imageCache.GetStoragePath(fullStorageId);
-
-        Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
-
-        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
-
-        var updatedAt = DateTime.UtcNow;
-        await db.UpsertCachedImagePairAsync(
-            code: code,
-            role: LocalImageCacheService.RolePoster,
-            index: 0,
-            thumbStorageId: thumbStorageId,
-            fullStorageId: fullStorageId,
-            sourceLength: 0L,
-            sourceLastWriteUtc: DateTime.MinValue,
-            sourceUrl: coverUrl,
-            updatedAt: updatedAt,
-            blurHash: BlurHashes.FromEncoded(thumbBytes),
-            ct: ct);
-
-        cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
-
-        return (destThumbPath, destFullPath);
+        return await ImagePairWriter.WriteAsync(
+            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
+            upsertRows: () => db.UpsertCachedImagePairAsync(
+                code: code,
+                role: LocalImageCacheService.RolePoster,
+                index: 0,
+                thumbStorageId: thumbStorageId,
+                fullStorageId: fullStorageId,
+                sourceLength: 0L,
+                sourceLastWriteUtc: DateTime.MinValue,
+                sourceUrl: coverUrl,
+                updatedAt: DateTime.UtcNow,
+                blurHash: BlurHashes.FromEncoded(thumbBytes),
+                ct: ct),
+            deleteFullRow: null,
+            ct);
     }
 }
