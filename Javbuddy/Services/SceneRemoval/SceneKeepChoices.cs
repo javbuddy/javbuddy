@@ -23,6 +23,9 @@ public sealed record SceneKeepInfo(IReadOnlyList<string> Actors, bool IsFavorite
 /// <summary>A clip, reduced to what the choices go by. Scenes have their effective end; an apex starts where it ends.</summary>
 public sealed record SceneKeepClip(double StartSeconds, double EndSeconds, bool IsFavorite, IReadOnlyCollection<int> ActorIds, IReadOnlyCollection<int> TagIds);
 
+/// <summary>A tag, and the parent tag it counts for as well.</summary>
+public sealed record SceneKeepTag(string Name, int? ParentId = null);
+
 /// <summary>The "Keep only" choices of the Remove scenes dialog: they preselect the scenes to remove, by what those that stay
 /// have. In doubt a scene stays: one with a highlight or apex that matches does too, and picking an actor never selects a
 /// scene whose actors aren't set, which may well have that actor in it.</summary>
@@ -38,6 +41,8 @@ public sealed record SceneKeepChoices(IReadOnlyList<SceneKeepChoice> Choices, IR
         var ofScenes = (await db.Scenes.AsNoTracking().Where(s => s.MovieId == movieId)
             .Select(s => new { s.Id, Actors = s.SceneActors.Select(a => a.ActorId).ToList(), Tags = s.SceneTags.Select(t => t.TagId).ToList() })
             .ToListAsync(ct)).ToDictionary(s => s.Id);
+        // Computed, not read from the stored rows: a background job updates those, so after an edit they can be out of date.
+        var inherited = (await ClipAssignments.LoadInheritedTagsAsync(db, movieId, ct)).Scenes;
         var highlights = await db.MovieHighlights.AsNoTracking().Where(h => h.MovieId == movieId)
             .Select(h => new { h.StartSeconds, h.EndSeconds, h.IsFavorite, Actors = h.HighlightActors.Select(a => a.ActorId).ToList(), Tags = h.HighlightTags.Select(t => t.TagId).ToList() })
             .ToListAsync(ct);
@@ -48,23 +53,31 @@ public sealed record SceneKeepChoices(IReadOnlyList<SceneKeepChoice> Choices, IR
 
         var clips = scenes.Where(s => ofScenes.ContainsKey(s.Scene.Id)).ToDictionary(
             s => s.Scene.Id,
-            s => new SceneKeepClip(s.Scene.StartSeconds, s.EffectiveEndSeconds ?? durationSeconds, s.Scene.IsFavorite, ofScenes[s.Scene.Id].Actors, ofScenes[s.Scene.Id].Tags));
+            s => new SceneKeepClip(
+                s.Scene.StartSeconds,
+                // A highlight or apex can be marked a little past where the file's streams end; it belongs to the last scene.
+                s.EffectiveEndSeconds is { } end && end < durationSeconds ? end : double.PositiveInfinity,
+                s.Scene.IsFavorite,
+                ofScenes[s.Scene.Id].Actors,
+                [.. ofScenes[s.Scene.Id].Tags, .. inherited.GetValueOrDefault(s.Scene.Id, []).Where(t => !t.IsExcluded).Select(t => t.Tag.TagId)]));
         IReadOnlyList<SceneKeepClip> inside =
         [
             .. highlights.Select(h => new SceneKeepClip(h.StartSeconds, h.EndSeconds, h.IsFavorite, h.Actors, h.Tags)),
             .. apexes.Select(a => new SceneKeepClip(a.Seconds, a.Seconds, a.IsFavorite, a.Actors, a.Tags)),
         ];
         var tagIds = clips.Values.Concat(inside).SelectMany(c => c.TagIds).Distinct().ToList();
-        var tags = await db.Tags.AsNoTracking().Where(t => tagIds.Contains(t.Id)).Select(t => new { t.Id, t.Name }).ToListAsync(ct);
-        return Compute(clips, inside, cast.ToDictionary(a => a.Id, a => a.DisplayName), tags.ToDictionary(t => t.Id, t => t.Name));
+        var tags = await db.Tags.AsNoTracking().Where(t => tagIds.Contains(t.Id)).Select(t => new { t.Id, t.Name, t.ParentTagId }).ToListAsync(ct);
+        return Compute(clips, inside, cast.ToDictionary(a => a.Id, a => a.DisplayName), tags.ToDictionary(t => t.Id, t => new SceneKeepTag(t.Name, t.ParentTagId)));
     }
 
     /// <summary>The choices, most useful first: actors and tags by how many scenes they keep. Left out are those no scene has
     /// and those every scene has, which would select nothing.</summary>
     /// <param name="scenes">The movie's scenes by id.</param>
     /// <param name="inside">Its highlights and apexes.</param>
+    /// <param name="tags">Every tag they have. A parent tag also keeps the scenes with one of its subtags, as in the tag filters
+    /// (TagFilterQueries).</param>
     public static SceneKeepChoices Compute(
-        IReadOnlyDictionary<int, SceneKeepClip> scenes, IReadOnlyList<SceneKeepClip> inside, IReadOnlyDictionary<int, string> cast, IReadOnlyDictionary<int, string> tags)
+        IReadOnlyDictionary<int, SceneKeepClip> scenes, IReadOnlyList<SceneKeepClip> inside, IReadOnlyDictionary<int, string> cast, IReadOnlyDictionary<int, SceneKeepTag> tags)
     {
         var contents = scenes.ToDictionary(s => s.Key, s => inside.Where(c => IsInside(s.Value, c)).ToList());
 
@@ -79,7 +92,7 @@ public sealed record SceneKeepChoices(IReadOnlyList<SceneKeepChoice> Choices, IR
         }
         choices.Add(Choice(SceneKeepKind.Favorites, 0, "Favorites", c => c.IsFavorite));
         choices.Add(Choice(SceneKeepKind.Marked, 0, "With highlights or apexes", _ => false, _ => true));
-        choices.AddRange(MostScenesFirst(tags.Select(t => Choice(SceneKeepKind.Tag, t.Key, t.Value, c => c.TagIds.Contains(t.Key)))));
+        choices.AddRange(MostScenesFirst(tags.Select(t => Choice(SceneKeepKind.Tag, t.Key, t.Value.Name, c => c.TagIds.Any(id => id == t.Key || tags.GetValueOrDefault(id)?.ParentId == t.Key)))));
 
         return new SceneKeepChoices(
             [.. choices.Where(c => c.SceneIds.Count > 0 && c.SceneIds.Count < scenes.Count)],

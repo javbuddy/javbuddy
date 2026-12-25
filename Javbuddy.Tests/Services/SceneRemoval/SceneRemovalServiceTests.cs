@@ -170,6 +170,37 @@ public sealed class SceneRemovalServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Overview_CountsTheTagsASceneInheritsFromTheMovie()
+    {
+        var movieId = await SeedAsync(m =>
+        {
+            var night = new Tag { Name = "Night" };
+            m.MovieTags.Add(new MovieTag { Tag = night, IsExplicit = true, PropagatesDown = true });
+            m.Scenes.First().SceneTags.Add(new SceneTag { Tag = night });
+        });
+
+        var overview = await CreateService().GetOverviewAsync(movieId);
+
+        // Every scene has it, so there is nothing to choose; going by the scene's own tag alone, the others would be removed.
+        Assert.DoesNotContain(overview.Keep.Choices, c => c.Label == "Night");
+    }
+
+    [Fact]
+    public async Task Overview_ApexPastTheEndOfTheFile_CountsForTheLastScene()
+    {
+        var movieId = await SeedAsync(m =>
+        {
+            m.Scenes.Last().EndSeconds = null;
+            m.Apexes.Add(new MovieApex { Seconds = 100000, IsFavorite = true });
+        });
+
+        var overview = await CreateService().GetOverviewAsync(movieId);
+
+        var favorites = overview.Keep.Choices.Single(c => c.Kind == SceneKeepKind.Favorites);
+        Assert.Equal([overview.Parts.Last(p => !p.IsGap).SceneId!.Value], favorites.SceneIds);
+    }
+
+    [Fact]
     public async Task Remove_CutsTheFile_AndMovesEverythingAfterIt()
     {
         var movieId = await SeedAsync();

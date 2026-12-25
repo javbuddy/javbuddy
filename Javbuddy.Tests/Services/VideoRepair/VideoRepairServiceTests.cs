@@ -274,6 +274,26 @@ public class VideoRepairServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RepairAsync_NextVersion_IsNoLongerFinishing()
+    {
+        var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
+        using var _ = dbFactory;
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        ffmpegClient.When(f => f.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>()))
+            .Do(call => call.ArgAt<IProgress<FfmpegProgress>>(4).Report(new FfmpegProgress(100, TimeSpan.FromSeconds(60), Finishing: true)));
+        var progress = Substitute.For<IProgress<FfmpegProgress>>();
+
+        await service.RepairAsync(1, progress: progress);
+
+        Received.InOrder(() =>
+        {
+            progress.Report(new FfmpegProgress(50, TimeSpan.FromSeconds(60), Finishing: true));
+            progress.Report(new FfmpegProgress(50, TimeSpan.Zero));
+            progress.Report(new FfmpegProgress(100, TimeSpan.FromSeconds(60), Finishing: true));
+        });
+    }
+
+    [Fact]
     public async Task RepairAsync_OneVersionOfMultiVersionMovie_KeepsBrokenFlagForUntouchedVersions()
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();

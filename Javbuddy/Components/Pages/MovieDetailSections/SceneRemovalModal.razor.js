@@ -35,6 +35,7 @@ export function init(root, trickplay, durationSeconds, key) {
     bar.addEventListener('pointerenter', preload);
     bar.addEventListener('pointermove', onMove);
     bar.addEventListener('pointerleave', hide);
+    const unbindScroll = followScroll(root, hide);
     const unbindTouchScrub = bindTouchScrub(bar, { onMove, onSeek: () => { }, onEnd: hide });
 
     timelines.set(key, () => {
@@ -43,8 +44,36 @@ export function init(root, trickplay, durationSeconds, key) {
         bar.removeEventListener('pointermove', onMove);
         bar.removeEventListener('pointerleave', hide);
         unbindTouchScrub();
+        unbindScroll();
         if (thumb) releaseTrickplayThumbnails(thumb);
     });
+}
+
+// The Keep only menu is fixed, so that the dialog's body doesn't cut it off; this keeps it under its button when the body
+// scrolls or the dialog changes size. The preview just goes: the pointer may not be over the bar any more.
+function followScroll(root, hidePreview) {
+    const body = root.closest('.modal-shell-body');
+    if (!body) return () => { };
+    const placeMenu = () => {
+        const button = body.querySelector('.scene-removal-keep-menu')?.getBoundingClientRect();
+        if (!button) return;
+        body.style.setProperty('--scene-removal-menu-top', `${button.bottom}px`);
+        body.style.setProperty('--scene-removal-menu-left', `${button.left}px`);
+    };
+    const onScroll = () => {
+        hidePreview();
+        placeMenu();
+    };
+    const resized = new ResizeObserver(placeMenu);
+    resized.observe(body.parentElement);
+    body.addEventListener('scroll', onScroll);
+    window.addEventListener('resize', placeMenu);
+    placeMenu();
+    return () => {
+        resized.disconnect();
+        body.removeEventListener('scroll', onScroll);
+        window.removeEventListener('resize', placeMenu);
+    };
 }
 
 // Above the bar, over the dialog's header; below it where the window has no room above. Sideways it stays in the window.

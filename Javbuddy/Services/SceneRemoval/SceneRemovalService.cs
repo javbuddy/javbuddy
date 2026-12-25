@@ -79,7 +79,7 @@ public sealed class SceneRemovalService(
         jobTracker.Get(movieId) is { Kind: VideoFileJobKind.SceneRemoval, Task.IsCompleted: false } job ? job : null;
 
     public async Task<SceneRemovalOverview> GetOverviewAsync(int movieId, CancellationToken ct = default) =>
-        (await LoadAsync(movieId, ct)).Overview;
+        (await LoadAsync(movieId, ct, withKeepChoices: true)).Overview;
 
     public async Task<VideoRepairJob> StartAsync(int movieId, IReadOnlyList<SceneRemovalPart> parts, CancellationToken ct = default)
     {
@@ -326,7 +326,7 @@ public sealed class SceneRemovalService(
         await SqlitePragmaInterceptor.SaveDurablyAsync(db, ct);
     }
 
-    private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info)> LoadAsync(int movieId, CancellationToken ct)
+    private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info)> LoadAsync(int movieId, CancellationToken ct, bool withKeepChoices = false)
     {
         static (SceneRemovalOverview, MovieVideoFile?, FfprobeMediaInfo?) No(string reason) => (SceneRemovalOverview.Unavailable(reason), null, null);
 
@@ -372,7 +372,7 @@ public sealed class SceneRemovalService(
             Parts = SceneRemovalPlan.Parts(scenes, duration),
             Highlights = await db.MovieHighlights.Where(h => h.MovieId == movieId).OrderBy(h => h.StartSeconds).Select(h => new RemovalRange(h.StartSeconds, h.EndSeconds)).ToListAsync(ct),
             Apexes = await db.MovieApexes.Where(a => a.MovieId == movieId).OrderBy(a => a.Seconds).Select(a => a.Seconds).ToListAsync(ct),
-            Keep = await SceneKeepChoices.LoadAsync(db, movieId, scenes, duration, ct),
+            Keep = withKeepChoices ? await SceneKeepChoices.LoadAsync(db, movieId, scenes, duration, ct) : SceneKeepChoices.None,
             FixedSubtitles = [.. SubtitleRetimer.FindBeside(file.Path).Other.Select(p => Path.GetFileName(p)!)],
         }, file, info);
     }

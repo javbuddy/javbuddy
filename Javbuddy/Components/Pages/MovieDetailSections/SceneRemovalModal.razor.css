@@ -124,13 +124,13 @@
     gap: 0.4rem 0.6rem;
 }
 
-/* Fixed, but where it would be anyway: the dialog's body would cut it off when there are only a few scenes. Phones have
-   it at the bottom of the screen. */
+/* Fixed, or the dialog's body would cut it off when there are only a few scenes; the script keeps it under its button.
+   Phones have it at the bottom of the screen. */
 @media (min-width: 641px) {
     .scene-removal-keep-menu ::deep .sort-dropdown-menu {
         position: fixed;
-        top: auto;
-        left: auto;
+        top: var(--scene-removal-menu-top, auto);
+        left: var(--scene-removal-menu-left, auto);
         max-width: 360px;
         max-height: 45vh;
         margin-top: 0.35rem;
