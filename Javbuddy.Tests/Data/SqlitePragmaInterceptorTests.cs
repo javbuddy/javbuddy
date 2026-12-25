@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -99,6 +100,21 @@ public sealed class SqlitePragmaInterceptorTests : IDisposable
         using var command = keepAlive.CreateCommand();
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("memory", command.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task SaveDurably_Saves_AndLeavesTheConnectionAsItWas()
+    {
+        await using var db = new AppDbContext(Options(pooling: false));
+        await db.Database.EnsureCreatedAsync();
+        await db.Database.OpenConnectionAsync();
+        var usual = await Scalar(db.Database.GetDbConnection(), "PRAGMA synchronous;");
+        db.Tags.Add(new Tag { Name = "saved" });
+
+        await SqlitePragmaInterceptor.SaveDurablyAsync(db, CancellationToken.None);
+
+        Assert.Equal(usual, await Scalar(db.Database.GetDbConnection(), "PRAGMA synchronous;"));
+        Assert.True(await db.Tags.AnyAsync(t => t.Name == "saved"));
     }
 
     private DbContextOptions<AppDbContext> Options(bool pooling) =>

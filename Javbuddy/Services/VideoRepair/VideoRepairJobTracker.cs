@@ -1,6 +1,7 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.SceneRemoval;
 
 namespace Javbuddy.Services.VideoRepair;
 
@@ -112,7 +113,7 @@ public class VideoRepairJobTracker(
             job.Task = jobRunner.RunTracked(
                 $"{VideoFileJobs.Describe(kind)} ({movieCode})",
                 job.Cts.Token,
-                (services, ct) => RunAndRecordAsync(job, (p, token) => runRepair(services, p, token), progress, ct));
+                (services, ct) => RunAndRecordAsync(job, (p, token) => RunAsync(job, services, runRepair, p, token), progress, ct));
             jobs[movieId] = job;
             // Nothing reads a finished job back out of the tracker (the modal only reattaches to a
             // running one and awaits the Task it already holds), so retire it as soon as it ends
@@ -121,6 +122,23 @@ public class VideoRepairJobTracker(
             _ = job.Task.ContinueWith(_ => Retire(job), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             return job;
         }
+    }
+
+    /// <summary>Runs the job once an earlier scene removal of the movie is finished: it recognises its file by the length, so
+    /// a rewrite before that would leave the clips with the times of the old file for good.</summary>
+    private static async Task<VideoRepairResult> RunAsync(
+        VideoRepairJob job, IServiceProvider services, Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>> runRepair, IProgress<FfmpegProgress> progress, CancellationToken ct)
+    {
+        // A removal does this itself, under the lock it keeps until it is done.
+        if (job.Kind != VideoFileJobKind.SceneRemoval && services.GetService<ISceneRemovalFinisher>() is { } finisher)
+        {
+            using var held = await SceneRemovalLock.TakeAsync(ct);
+            if (!await finisher.FinishAsync(job.MovieId, ct))
+            {
+                return VideoRepairResult.Failed("An earlier scene removal of this movie couldn't be finished yet, because its video file can't be found.");
+            }
+        }
+        return await runRepair(services, progress, ct);
     }
 
     private void Retire(VideoRepairJob job)
@@ -158,6 +176,7 @@ public class VideoRepairJobTracker(
                 activityId = job.Kind switch
                 {
                     VideoFileJobKind.Chapters => activities.Start($"Writing chapters · {job.MovieCode}", $"Writing scene chapters into {job.FileName}…"),
+                    VideoFileJobKind.SceneRemoval => activities.Start($"Removing scenes · {job.MovieCode}", $"Cutting scenes out of {job.FileName}…"),
                     VideoFileJobKind.Detection => activities.Start($"Detecting scenes · {job.MovieCode}", $"Scanning {job.FileName} for scene boundaries…"),
                     _ => activities.Start($"Repairing · {job.MovieCode}", $"Lossless video repair of {job.FileName}…"),
                 };
@@ -167,6 +186,7 @@ public class VideoRepairJobTracker(
                     CompleteActivity(activityId, job.Kind switch
                     {
                         VideoFileJobKind.Chapters => $"Wrote chapters into {job.FileName} ({job.MovieCode}).",
+                        VideoFileJobKind.SceneRemoval => $"Removed scenes from {job.FileName} ({job.MovieCode}).",
                         VideoFileJobKind.Detection => $"Scanned {job.FileName} for scene boundaries ({job.MovieCode}).",
                         _ => $"Repaired {job.FileName} ({job.MovieCode}).",
                     });

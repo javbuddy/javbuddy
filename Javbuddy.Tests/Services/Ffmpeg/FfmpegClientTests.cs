@@ -402,4 +402,42 @@ public class FfmpegClientTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void BuildCutArguments_DropsAndShiftsByDisplayTime_LeavingCoversAlone()
+    {
+        var info = new FfprobeMediaInfo { VideoStreamCount = 2, CoverStreamPositions = [0], AudioStreamCount = 1 };
+
+        var arguments = FfmpegClient.BuildCutArguments(new FfmpegCutRequest("in.mp4", info, [(0, 100), (195.5, 1000000)], "chapters", "out.mp4"), "meta.txt");
+
+        const string filter = "noise=amount=0:drop=not(lt(pts*tb\\,99.999500)+gte(pts*tb\\,195.499500)*lt(pts*tb\\,999999.999500)),"
+            + "setts=pts=PTS-round((gte(PTS*TB\\,-0.000500)*0.000000+gte(PTS*TB\\,195.499500)*95.500000)/TB):dts=DTS-round((gte(PTS*TB\\,-0.000500)*0.000000+gte(PTS*TB\\,195.499500)*95.500000)/TB)";
+        Assert.Equal(
+            ["-hide_banner", "-nostdin", "-y", "-i", "in.mp4", "-i", "meta.txt", "-map", "0", "-map", "-0:d?", "-map_metadata", "0", "-map_chapters", "1", "-c", "copy",
+             "-bsf:v:1", filter, "-bsf:a", filter, "-movflags", "+faststart", "out.mp4"],
+            arguments);
+    }
+
+    [Fact]
+    public void BuildCutArguments_Matroska_ClearsTheUncutTracksStatistics()
+    {
+        var arguments = FfmpegClient.BuildCutArguments(new FfmpegCutRequest("in.mkv", new FfprobeMediaInfo { VideoStreamCount = 1 }, [(0, 100)], null, "out.mkv"), null);
+
+        Assert.Contains("BPS-eng=", arguments);
+        Assert.DoesNotContain("-movflags", arguments);
+        Assert.Equal("-1", arguments[arguments.IndexOf("-map_chapters") + 1]);
+    }
+
+    [Fact]
+    public void VideoPackets_AreReadFromTheMainVideo_AndCountedFromTheContentsStart()
+    {
+        var info = new FfprobeMediaInfo { VideoStreamCount = 2, CoverStreamPositions = [0], StartSeconds = 1.5 };
+
+        Assert.Equal(
+            ["-select_streams", "v:1", "-read_intervals", "11.5%15.5", "-show_entries", "packet=pts_time,flags", "in.mkv"],
+            FfmpegClient.BuildVideoPacketsArguments("in.mkv", info, 10, 14));
+        Assert.Equal(
+            [new VideoPacket(8.5, true), new VideoPacket(9, false)],
+            FfmpegClient.ParseVideoPackets("""{"packets":[{"pts_time":"10.000000","flags":"K__"},{"pts_time":"10.500000","flags":"___"},{"flags":"___"}]}""", 1.5));
+    }
 }

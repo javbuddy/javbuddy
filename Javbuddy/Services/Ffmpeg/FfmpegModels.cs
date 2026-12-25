@@ -11,6 +11,9 @@ public record FfprobeMediaInfo
     /// DurationSeconds when an MKV has a subtitle that outlasts the video or timestamps that don't start at 0. Null when
     /// the file doesn't say it for every video and audio stream.</summary>
     public double? MediaSeconds { get; init; }
+
+    /// <summary>The timestamp the file's content starts at; 0 for nearly every file. ffmpeg subtracts it from what it reads.</summary>
+    public double StartSeconds { get; init; }
     public string? VideoCodec { get; init; }
     public int? Width { get; init; }
     public int? Height { get; init; }
@@ -39,6 +42,14 @@ public record FfprobeMediaInfo
 
 /// <summary>One embedded chapter as ffprobe reports it; Title is null when the chapter has none.</summary>
 public record FfprobeChapterInfo(double StartSeconds, double EndSeconds, string? Title);
+
+/// <summary>One video packet, in file (decoding) order. PtsSeconds is when it is shown, counted from the start of the
+/// file's content.</summary>
+public readonly record struct VideoPacket(double PtsSeconds, bool IsKeyframe);
+
+/// <summary>A lossless cut: the stretches of the input to keep, in order and in seconds from the start of its content.
+/// ChapterMetadata is FFMETADATA1 text with the new file's chapters; null leaves it without any.</summary>
+public sealed record FfmpegCutRequest(string InputPath, FfprobeMediaInfo InputInfo, IReadOnlyList<(double Start, double End)> Keep, string? ChapterMetadata, string OutputPath);
 
 public record FfmpegProgress(double PercentComplete, TimeSpan Elapsed);
 

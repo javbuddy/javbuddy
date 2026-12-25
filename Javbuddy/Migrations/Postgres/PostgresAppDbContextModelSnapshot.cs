@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224105157_AddMovieLocalGroupFolder";
+    public override string LastMigrationId => "20261224224444_AddPendingSceneRemoval";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1862,6 +1862,45 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PathMappings");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.PendingSceneRemoval", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("ClipsMoved")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("FilePath")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<long>("NewLength")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("OriginalLength")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("WorkJson")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId")
+                    .IsUnique();
+
+                b.ToTable("PendingSceneRemovals");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.ProwlarrSettings", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2922,6 +2961,17 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Javbuddy.Models.NfoGeneration", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.PendingSceneRemoval", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
                     .WithMany()

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.SceneRemoval;
 
 namespace Javbuddy.Services.VideoRepair;
 
@@ -283,9 +284,12 @@ public sealed class LibraryStagingRecord(LibraryStagingJournal journal, string i
 }
 
 /// <summary>Runs <see cref="LibraryStagingJournal.RecoverAsync"/> once at startup, in the background,
-/// so a library on a slow or unreachable share never delays the app starting.</summary>
-public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal, ILogger<LibraryStagingRecoveryService> logger) : BackgroundService
+/// so a library on a slow or unreachable share never delays the app starting. Then finishes the scene removals that were
+/// interrupted, which need to know which file ended up in place.</summary>
+public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal, IServiceScopeFactory scopeFactory, ILogger<LibraryStagingRecoveryService> logger) : BackgroundService
 {
+    private static readonly TimeSpan SceneRemovalRetry = TimeSpan.FromMinutes(5);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
@@ -295,6 +299,7 @@ public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal,
             {
                 logger.LogInformation("Cleaned up after {Count} interrupted video rewrite(s) or merge(s)", resolved);
             }
+
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -302,6 +307,38 @@ public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal,
         catch (Exception ex)
         {
             logger.LogError(ex, "Cleaning up after interrupted video rewrites failed");
+        }
+
+        try
+        {
+            await FinishSceneRemovalsAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    // Again and again, not only at the start: until a removal is finished, the movie's clips have the times of the old file.
+    private async Task FinishSceneRemovalsAsync(CancellationToken ct)
+    {
+        var waitingBefore = 0;
+        while (true)
+        {
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var waiting = await scope.ServiceProvider.GetRequiredService<ISceneRemovalFinisher>().FinishAllAsync(ct);
+                if (waiting > 0 && waiting != waitingBefore)
+                {
+                    logger.LogWarning("{Count} scene removal(s) can't be finished yet; it is tried again every {Minutes} minutes", waiting, SceneRemovalRetry.TotalMinutes);
+                }
+                waitingBefore = waiting;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Finishing interrupted scene removals failed");
+            }
+            await Task.Delay(SceneRemovalRetry, ct);
         }
     }
 }

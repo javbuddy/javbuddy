@@ -56,6 +56,18 @@ public interface IFfmpegClient
     /// the video (not cover art) and audio streams only.</summary>
     Task<FfmpegRunResult> ExportClipCopyAsync(string inputPath, double startSeconds, double durationSeconds, string muxer, string outputPath, CancellationToken ct = default);
 
+    /// <summary>The main video stream's packets from the keyframe at or before <paramref name="fromSeconds"/> up to
+    /// <paramref name="toSeconds"/>, in file order. Null if ffprobe fails.</summary>
+    Task<IReadOnlyList<VideoPacket>?> ProbeVideoPacketsAsync(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds, CancellationToken ct = default);
+
+    /// <summary>Stream-copies only the kept stretches of the input, closed up, with every stream but data ones. Each
+    /// stretch must start on a keyframe and end where no kept frame needs a later one (SceneRemovalPlan finds both).</summary>
+    Task<FfmpegRunResult> CutAsync(FfmpegCutRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
+
+    /// <summary>Decodes the main video from <paramref name="fromSeconds"/> to <paramref name="toSeconds"/> the way a player
+    /// going through it would, and returns when each frame is shown. Null when ffmpeg fails.</summary>
+    Task<IReadOnlyList<double>?> DecodeFrameTimesAsync(string path, double fromSeconds, double toSeconds, CancellationToken ct = default);
+
     /// <summary>Decodes the whole file (downscaled) through blackdetect and scdet and returns every
     /// black stretch and hard cut they report; null when ffmpeg fails. Slow: a full
     /// decode, so callers run it as a background job. sink, when given, gets each signal as soon as
@@ -203,6 +215,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return new FfprobeMediaInfo
         {
             DurationSeconds = durationSeconds,
+            StartSeconds = ParseSeconds(parsed.Format?.StartTime),
             MediaSeconds = MediaSeconds(parsed, durationSeconds),
             VideoCodec = videoStream?.CodecName,
             Width = videoStream?.Width,
@@ -427,6 +440,205 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             BestEffortFile.TryDeleteFile(metadataPath);
         }
     }
+
+    public async Task<IReadOnlyList<VideoPacket>?> ProbeVideoPacketsAsync(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds, CancellationToken ct = default)
+    {
+        if (binaryResolver.FfprobePath is not { } ffprobePath) return null;
+
+        return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, async scope =>
+        {
+            var stdout = await RunFfprobeAsync(scope, ffprobePath, BuildVideoPacketsArguments(path, info, fromSeconds, toSeconds), scope.Token);
+            return stdout is null ? null : ParseVideoPackets(stdout, info.StartSeconds);
+        }, r => r is not null, timeouts.Probe * 4, path, () => null);
+    }
+
+    public static List<string> BuildVideoPacketsArguments(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds) =>
+    [
+        "-select_streams", string.Create(CultureInfo.InvariantCulture, $"v:{MainVideoPosition(info)}"),
+        "-read_intervals", $"{FormatSeconds(fromSeconds + info.StartSeconds)}%{FormatSeconds(toSeconds + info.StartSeconds)}",
+        "-show_entries", "packet=pts_time,flags",
+        path,
+    ];
+
+    // Cover art can come before the real video.
+    private static int MainVideoPosition(FfprobeMediaInfo info) =>
+        Enumerable.Range(0, Math.Max(info.VideoStreamCount, 1)).Except(info.CoverStreamPositions).FirstOrDefault();
+
+    public static IReadOnlyList<VideoPacket>? ParseVideoPackets(string json, double startSeconds)
+    {
+        try
+        {
+            return (JsonSerializer.Deserialize<FfprobeOutput>(json, JsonOptions)?.Packets ?? [])
+                .Where(p => p.PtsTime is not null)
+                .Select(p => new VideoPacket(ParseSeconds(p.PtsTime) - startSeconds, p.Flags?.Contains('K') == true))
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<FfmpegRunResult> CutAsync(FfmpegCutRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default)
+    {
+        if (binaryResolver.FfmpegPath is not { } ffmpegPath)
+        {
+            return FfmpegRunResult.Failed("ffmpeg is not available.");
+        }
+
+        // Ungated, like writing chapters: the user is waiting for it, and a stream copy needs almost no CPU.
+        var total = TimeSpan.FromSeconds(request.Keep.Sum(k => k.End - k.Start));
+        return await RunInstrumentedAsync("cut", null, total, new RunIo([request.InputPath], request.OutputPath), ct, async scope =>
+        {
+            var metadataPath = request.ChapterMetadata is null ? null : Path.Combine(Path.GetTempPath(), $"javbuddy-chapters-{Guid.NewGuid():N}.metadata.txt");
+            try
+            {
+                if (metadataPath is not null) await File.WriteAllTextAsync(metadataPath, request.ChapterMetadata, ct);
+                var startInfo = new ProcessStartInfo(ffmpegPath)
+                {
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                foreach (var argument in BuildCutArguments(request, metadataPath))
+                {
+                    startInfo.ArgumentList.Add(argument);
+                }
+
+                using var process = new Process { StartInfo = startInfo };
+                scope.StartAtLowPriority(process);
+                var stderrTask = ReadStderrForProgressAsync(scope, process, total, progress, ct);
+                try
+                {
+                    await process.WaitForExitAsync(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    scope.Kill(process);
+                    throw;
+                }
+
+                await stderrTask;
+                return process.ExitCode == 0
+                    ? FfmpegRunResult.Ok()
+                    : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode} while cutting the file.");
+            }
+            finally
+            {
+                if (metadataPath is not null) BestEffortFile.TryDeleteFile(metadataPath);
+            }
+        }, r => r.Success);
+    }
+
+    // mkvmerge's per-track statistics describe the uncut track, and MediaInfo reports them as the file's bit rate and size.
+    private static readonly string[] TrackStatisticsTags =
+        ["BPS", "NUMBER_OF_FRAMES", "NUMBER_OF_BYTES", "_STATISTICS_WRITING_APP", "_STATISTICS_WRITING_DATE_UTC", "_STATISTICS_TAGS"];
+
+    /// <summary>One pass over the input: the noise filter drops every packet shown outside the kept stretches and setts moves
+    /// the rest up. Not the concat demuxer with in and out points: that one cuts by decoding time, so it keeps frames that
+    /// refer to removed ones, and an open-GOP HEVC file then lost its first five seconds after a cut (checked with ffmpeg 9.1).
+    /// Cover art is copied without the filters, as in <see cref="BuildDts2PtsRemuxArguments"/>.</summary>
+    public static List<string> BuildCutArguments(FfmpegCutRequest request, string? metadataPath)
+    {
+        var info = request.InputInfo;
+        var arguments = new List<string> { "-hide_banner", "-nostdin", "-y", "-i", request.InputPath };
+        if (metadataPath is not null) arguments.AddRange(["-i", metadataPath]);
+        arguments.AddRange(["-map", "0", "-map", "-0:d?", "-map_metadata", "0", "-map_chapters", metadataPath is null ? "-1" : "1", "-c", "copy"]);
+
+        var filter = BuildCutFilter(request.Keep);
+        foreach (var position in Enumerable.Range(0, info.VideoStreamCount).Except(info.CoverStreamPositions))
+        {
+            arguments.AddRange([string.Create(CultureInfo.InvariantCulture, $"-bsf:v:{position}"), filter]);
+        }
+        if (info.AudioStreamCount > 0) arguments.AddRange(["-bsf:a", filter]);
+        if (info.SubtitleStreamCount > 0) arguments.AddRange(["-bsf:s", filter]);
+
+        if (SceneChapterPlan.IsMp4Family(request.OutputPath))
+        {
+            arguments.AddRange(["-movflags", "+faststart"]);
+        }
+        else
+        {
+            foreach (var tag in TrackStatisticsTags)
+            {
+                arguments.AddRange(["-metadata:s", $"{tag}=", "-metadata:s", $"{tag}-eng="]);
+            }
+        }
+        arguments.Add(request.OutputPath);
+        return arguments;
+    }
+
+    private static string BuildCutFilter(IReadOnlyList<(double Start, double End)> keep)
+    {
+        // Half a millisecond early at both ends, so a timestamp rounded to milliseconds falls on the right side.
+        static string At(double seconds) => (seconds - 0.0005).ToString("0.000000", CultureInfo.InvariantCulture);
+
+        var inside = string.Join('+', keep.Select(k => InsideOf(k.Start, k.End)));
+        // A stretch from the very start has no lower bound: in a file that was trimmed without re-encoding, the keyframe its
+        // first frames are built from has a time before zero.
+        static string InsideOf(double start, double end) =>
+            start <= 0 ? $"lt(pts*tb\\,{At(end)})" : $"gte(pts*tb\\,{At(start)})*lt(pts*tb\\,{At(end)})";
+
+        var shift = new List<string>();
+        var previousEnd = 0.0;
+        foreach (var (start, end) in keep)
+        {
+            var removed = (start - previousEnd).ToString("0.000000", CultureInfo.InvariantCulture);
+            shift.Add($"gte(PTS*TB\\,{At(start)})*{removed}");
+            previousEnd = end;
+        }
+        var ticks = $"round(({string.Join('+', shift)})/TB)";
+        return $"noise=amount=0:drop=not({inside}),setts=pts=PTS-{ticks}:dts=DTS-{ticks}";
+    }
+
+    public async Task<IReadOnlyList<double>?> DecodeFrameTimesAsync(string path, double fromSeconds, double toSeconds, CancellationToken ct = default)
+    {
+        if (binaryResolver.FfmpegPath is not { } ffmpegPath) return null;
+
+        var from = Math.Max(fromSeconds, 0);
+        return await RunInstrumentedAsync("cut_check", null, TimeSpan.Zero, RunIo.None, ct, async scope =>
+        {
+            var startInfo = new ProcessStartInfo(ffmpegPath)
+            {
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var argument in BuildFrameTimesArguments(path, from, toSeconds))
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = new Process { StartInfo = startInfo };
+            scope.StartAtLowPriority(process);
+            var times = new List<double>();
+            try
+            {
+                while (await process.StandardError.ReadLineAsync(scope.Token) is { } line)
+                {
+                    scope.Observe(line);
+                    if (ShowinfoTimePattern().Match(line) is { Success: true } match)
+                    {
+                        times.Add(from + double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture));
+                    }
+                }
+                await process.WaitForExitAsync(scope.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                scope.Kill(process);
+                throw;
+            }
+            return process.ExitCode == 0 ? (IReadOnlyList<double>)times : null;
+        }, r => r is not null, timeouts.Short, path, () => null);
+    }
+
+    public static List<string> BuildFrameTimesArguments(string path, double fromSeconds, double toSeconds) =>
+    [
+        "-hide_banner", "-nostdin", "-nostats",
+        "-ss", FormatSeconds(fromSeconds), "-t", FormatSeconds(toSeconds - fromSeconds), "-i", path,
+        "-map", "0:V:0", "-vf", "showinfo", "-f", "null", "-",
+    ];
 
     public async Task<FfmpegSceneSignals?> DetectSceneSignalsAsync(string inputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, IFfmpegSceneSignalSink? sink = null, CancellationToken ct = default)
     {
@@ -1061,6 +1273,8 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
         [JsonPropertyName("pts_time")]
         public string? PtsTime { get; set; }
+
+        public string? Flags { get; set; }
     }
 
     private class FfprobeChapter

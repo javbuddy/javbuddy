@@ -26,6 +26,7 @@ using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.SceneRemoval;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
 using Javbuddy.Services.Statistics;
@@ -260,6 +261,8 @@ public static class ServiceRegistration
         services.AddScoped<IMovieClipMediaQueueService, MovieClipMediaQueueService>();
         services.AddScoped<IMainVideoChangeHandler, MainVideoChangeHandler>();
         services.AddScoped<ISceneChapterWriteService, SceneChapterWriteService>();
+        services.AddScoped<ISceneRemovalFinisher, SceneRemovalFinisher>();
+        services.AddScoped<ISceneRemovalService, SceneRemovalService>();
         services.AddScoped<ISceneDetectionService, SceneDetectionService>();
         services.AddScoped<ISceneWallQueryService, SceneWallQueryService>();
         services.AddSingleton<SceneMediaQueue>();

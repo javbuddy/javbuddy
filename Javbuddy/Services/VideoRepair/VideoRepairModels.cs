@@ -12,6 +12,12 @@ public record VideoRepairResult
     public static VideoRepairResult Failed(string message) => new() { Success = false, ErrorMessage = message };
 }
 
+/// <summary>For a rewrite that changes the video on purpose (cutting scenes out), what VideoFileReplacer should expect.</summary>
+/// <param name="ExpectedSeconds">How long the new file's video and audio must be, instead of the original's length.</param>
+/// <param name="BeforeSwap">Runs once the new file is verified, just before it takes the original's place, with its path and
+/// size; an error message keeps the original.</param>
+public sealed record IntendedChange(double ExpectedSeconds, Func<string, long, Task<string?>> BeforeSwap);
+
 public record VideoRepairCandidate
 {
     public int MovieId { get; init; }
@@ -38,6 +44,9 @@ public enum VideoFileJobKind
     /// <summary>Scanning the file for scene boundaries — reads, never writes, but is a
     /// full decode, so it takes the same one-at-a-time slot.</summary>
     Detection,
+
+    /// <summary>Cutting scenes out of the file.</summary>
+    SceneRemoval,
 }
 
 public class VideoRepairJob
@@ -59,6 +68,7 @@ public static class VideoFileJobs
     {
         VideoFileJobKind.Chapters => "chapter writing",
         VideoFileJobKind.Detection => "scene detection",
+        VideoFileJobKind.SceneRemoval => "scene removal",
         _ => "video repair",
     };
 }

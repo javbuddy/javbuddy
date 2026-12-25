@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,42 @@ public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
 
     public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default) =>
         ApplyAsync(connection, async: true, cancellationToken);
+
+    /// <summary>Saves the changes so that they survive a power cut, which a commit in WAL mode otherwise may not
+    /// (<c>synchronous=NORMAL</c>). For what must be on record before something outside the database changes for good.
+    /// PostgreSQL commits like that anyway.</summary>
+    public static async Task SaveDurablyAsync(DbContext db, CancellationToken ct)
+    {
+        if (!db.Database.IsSqlite())
+        {
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "PRAGMA synchronous;";
+            var usual = Convert.ToInt64(await command.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+            command.CommandText = "PRAGMA synchronous=FULL;";
+            await command.ExecuteNonQueryAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            finally
+            {
+                // The connection goes back to the pool.
+                command.CommandText = string.Create(CultureInfo.InvariantCulture, $"PRAGMA synchronous={usual};");
+                await command.ExecuteNonQueryAsync(CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
 
     /// <summary>Switches the database to WAL. Called once at startup: the mode is stored in the database file, so
     /// every later connection opens in it. Needs shared memory next to the file, so on a filesystem that can't provide
