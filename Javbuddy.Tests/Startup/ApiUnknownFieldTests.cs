@@ -25,13 +25,6 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
 {
     private const string Unknown = "notAField";
 
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
@@ -115,7 +108,7 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
         Assert.Contains(routes, r => r is { Method: "POST", Pattern: "/api/v1/nfo/push" });
         Assert.Contains(routes, r => r is { Method: "PATCH", Pattern: "/api/v1/movies/{id:int}/metadata" });
         Assert.Contains(routes, r => r is { Method: "PUT", Pattern: "/api/v1/actors/{id:int}/portrait" });
-        var client = Client();
+        var client = factory.CreateApiClient();
         var failures = new List<string>();
 
         foreach (var (method, pattern, type) in routes)
@@ -153,11 +146,11 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
             Assert.True(declared is not null, $"{method} {pattern} doesn't declare its form with WithFormBody.");
             using var form = new MultipartFormDataContent
             {
-                { new ByteArrayContent(ActorPhotoApiEndpointsTests.Png()), declared.FileField, "a.png" },
+                { new ByteArrayContent(TestImages.Png()), declared.FileField, "a.png" },
                 { new StringContent("1"), Unknown },
             };
 
-            var response = await Client().SendAsync(new HttpRequestMessage(new HttpMethod(method), url(pattern)) { Content = form });
+            var response = await factory.CreateApiClient().SendAsync(new HttpRequestMessage(new HttpMethod(method), url(pattern)) { Content = form });
 
             var error = Assert.Single((await ErrorsAsync(response, $"{method} {pattern}")).EnumerateObject());
             Assert.Equal(Unknown, error.Name);
@@ -174,7 +167,7 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
     {
         var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
 
-        var errors = await ErrorsAsync(await Client().PostAsync("/api/v1/nfo/push", Body(json)), json);
+        var errors = await ErrorsAsync(await factory.CreateApiClient().PostAsync("/api/v1/nfo/push", Body(json)), json);
 
         Assert.Equal(field, Assert.Single(errors.EnumerateObject()).Name);
         Assert.False(launcher.IsRunning);
@@ -224,8 +217,8 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
     {
         var movie = await SeedAsync(new Movie { Code = "APIUNK-2" });
 
-        var set = await Client().PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"VALUE":true}"""));
-        var query = await Client().PostAsync("/api/v1/movies/query", Body("""{"Filter":{"CODEPREFIX":"APIUNK-2"},"take":5}"""));
+        var set = await factory.CreateApiClient().PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"VALUE":true}"""));
+        var query = await factory.CreateApiClient().PostAsync("/api/v1/movies/query", Body("""{"Filter":{"CODEPREFIX":"APIUNK-2"},"take":5}"""));
 
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         Assert.Equal(1, JsonNode.Parse(await query.Content.ReadAsStringAsync())!["total"]!.GetValue<int>());

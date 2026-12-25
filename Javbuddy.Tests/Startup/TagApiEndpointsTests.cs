@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Tests.TestSupport;
@@ -12,21 +11,6 @@ namespace Javbuddy.Tests.Startup;
 /// class shares one app and database.</summary>
 public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
     /// <summary>"{prefix}" with a subtag "{prefix} Sub" (on two movies) and an actor tag, which is never listed.</summary>
     private async Task<(int ParentId, int SubId)> SeedAsync(string prefix)
     {
@@ -48,10 +32,10 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     public async Task List_SearchesAndSorts_WithoutActorTags()
     {
         var (parentId, subId) = await SeedAsync("Taglist");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var byName = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist"))).GetProperty("items").EnumerateArray().ToList();
-        var byUse = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist&sort=mostUsed"))).GetProperty("items").EnumerateArray().ToList();
+        var byName = (await (await client.GetAsync("/api/v1/tags?q=taglist")).JsonAsync()).GetProperty("items").EnumerateArray().ToList();
+        var byUse = (await (await client.GetAsync("/api/v1/tags?q=taglist&sort=mostUsed")).JsonAsync()).GetProperty("items").EnumerateArray().ToList();
 
         Assert.Equal([parentId, subId], byName.Select(t => t.GetProperty("id").GetInt32()));
         var sub = byName[1];
@@ -73,7 +57,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     [InlineData("least-used", HttpStatusCode.BadRequest)]
     public async Task List_TakesTheUsageSorts_ByTheirCamelCaseNames(string sort, HttpStatusCode expected)
     {
-        var response = await Client().GetAsync($"/api/v1/tags?sort={sort}");
+        var response = await factory.CreateApiClient().GetAsync($"/api/v1/tags?sort={sort}");
 
         Assert.Equal(expected, response.StatusCode);
         if (expected == HttpStatusCode.BadRequest)
@@ -88,10 +72,10 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     public async Task Tags_UseParentTagIdAndAddedAt_Everywhere()
     {
         var (parentId, subId) = await SeedAsync("Tagnames");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var one = await JsonAsync(await client.GetAsync($"/api/v1/tags/{subId}"));
-        var tree = (await JsonAsync(await client.GetAsync("/api/v1/tags/tree"))).EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == parentId);
+        var one = await (await client.GetAsync($"/api/v1/tags/{subId}")).JsonAsync();
+        var tree = (await (await client.GetAsync("/api/v1/tags/tree")).JsonAsync()).EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == parentId);
 
         Assert.Equal(parentId, one.GetProperty("parentTagId").GetInt32());
         Assert.EndsWith("Z", one.GetProperty("addedAt").GetString());
@@ -109,11 +93,11 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     public async Task List_PagesWithSkipAndTake_CountingEveryMatch()
     {
         var (parentId, subId) = await SeedAsync("Tagpage");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var first = await JsonAsync(await client.GetAsync("/api/v1/tags?q=tagpage&take=1"));
-        var second = await JsonAsync(await client.GetAsync("/api/v1/tags?q=tagpage&skip=1&take=1"));
-        var defaults = await JsonAsync(await client.GetAsync("/api/v1/tags?q=tagpage"));
+        var first = await (await client.GetAsync("/api/v1/tags?q=tagpage&take=1")).JsonAsync();
+        var second = await (await client.GetAsync("/api/v1/tags?q=tagpage&skip=1&take=1")).JsonAsync();
+        var defaults = await (await client.GetAsync("/api/v1/tags?q=tagpage")).JsonAsync();
 
         Assert.Equal([parentId], first.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("id").GetInt32()));
         Assert.Equal(2, first.GetProperty("total").GetInt32());
@@ -130,7 +114,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     [InlineData("skip=-1")]
     public async Task List_BadPaging_Is400(string query)
     {
-        var response = await Client().GetAsync($"/api/v1/tags?{query}");
+        var response = await factory.CreateApiClient().GetAsync($"/api/v1/tags?{query}");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -141,7 +125,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     {
         var (parentId, subId) = await SeedAsync("Tagtree");
 
-        var tree = (await JsonAsync(await Client().GetAsync("/api/v1/tags/tree"))).EnumerateArray().ToList();
+        var tree = (await (await factory.CreateApiClient().GetAsync("/api/v1/tags/tree")).JsonAsync()).EnumerateArray().ToList();
 
         var parent = Assert.Single(tree, t => t.GetProperty("id").GetInt32() == parentId);
         Assert.Equal(0, parent.GetProperty("movieCount").GetInt32());
@@ -156,7 +140,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     [Fact]
     public async Task List_BadSort_Is400()
     {
-        var response = await Client().GetAsync("/api/v1/tags?sort=popular");
+        var response = await factory.CreateApiClient().GetAsync("/api/v1/tags?sort=popular");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);

@@ -15,30 +15,6 @@ namespace Javbuddy.Tests.Startup;
 /// the class shares one app and database.</summary>
 public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
-    }
-
     /// <summary>Seeds through the DB directly, which the library snapshot doesn't hear about, so it's dropped here.</summary>
     private async Task SeedAsync(Action<AppDbContext> seed)
     {
@@ -84,12 +60,12 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
             db.DeletedMovies.Add(new DeletedMovie { Code = "APIDL-001", NormalizedCode = "APIDL001", CanonicalKey = "APIDL-1" });
         });
 
-        var response = await Client().PostAsJsonAsync("/api/v1/movies/status", new
+        var response = await factory.CreateApiClient().PostAsJsonAsync("/api/v1/movies/status", new
         {
             codes = new[] { "118APIST-001", "garbage!!", "apiwt100", "APIDN-200", "APIDL-1", "APINO-999", "APIST-1" },
         });
 
-        var items = (await JsonAsync(response)).GetProperty("items").EnumerateArray().ToList();
+        var items = (await response.JsonAsync()).GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["118APIST-001", "garbage!!", "apiwt100", "APIDN-200", "APIDL-1", "APINO-999", "APIST-1"], items.Select(i => i.GetProperty("code").GetString()));
         Assert.Equal(["got", "untracked", "wanted", "downloading", "deleted", "untracked", "got"], items.Select(i => i.GetProperty("status").GetString()));
 
@@ -116,20 +92,20 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [Fact]
     public async Task Status_BadBatch_Is400ValidationProblem()
     {
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await AssertProblemAsync(await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = Array.Empty<string>() }), HttpStatusCode.BadRequest);
-        await AssertProblemAsync(await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = Enumerable.Range(1, 501).Select(i => $"ABP-{i}") }), HttpStatusCode.BadRequest);
-        await AssertProblemAsync(await PostJsonAsync(client, "/api/v1/movies/status", "{}"), HttpStatusCode.BadRequest);
-        await AssertProblemAsync(await PostJsonAsync(client, "/api/v1/movies/status", """{"codes":["ABP-1",null]}"""), HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = Array.Empty<string>() })).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = Enumerable.Range(1, 501).Select(i => $"ABP-{i}") })).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await PostJsonAsync(client, "/api/v1/movies/status", "{}")).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await PostJsonAsync(client, "/api/v1/movies/status", """{"codes":["ABP-1",null]}""")).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
     public async Task Status_500Codes_IsAccepted()
     {
-        var response = await Client().PostAsJsonAsync("/api/v1/movies/status", new { codes = Enumerable.Range(1, 500).Select(i => $"NOPE-{i}") });
+        var response = await factory.CreateApiClient().PostAsJsonAsync("/api/v1/movies/status", new { codes = Enumerable.Range(1, 500).Select(i => $"NOPE-{i}") });
 
-        Assert.Equal(500, (await JsonAsync(response)).GetProperty("items").GetArrayLength());
+        Assert.Equal(500, (await response.JsonAsync()).GetProperty("items").GetArrayLength());
     }
 
     [Fact]
@@ -137,8 +113,8 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         await SeedMovieAsync(new Movie { Code = "APIPR-5", Status = MovieStatus.Missing });
 
-        var found = await JsonAsync(await Client().GetAsync("/api/v1/parse?title=" + Uri.EscapeDataString("[Grp] APIPR-005 1080p.mp4")));
-        var none = await JsonAsync(await Client().GetAsync("/api/v1/parse?title=holiday%20video"));
+        var found = await (await factory.CreateApiClient().GetAsync("/api/v1/parse?title=" + Uri.EscapeDataString("[Grp] APIPR-005 1080p.mp4"))).JsonAsync();
+        var none = await (await factory.CreateApiClient().GetAsync("/api/v1/parse?title=holiday%20video")).JsonAsync();
 
         Assert.Equal("APIPR-005", found.GetProperty("code").GetString());
         Assert.Equal("APIPR005", found.GetProperty("normalizedCode").GetString());
@@ -152,7 +128,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [Fact]
     public async Task Parse_NoTitle_Is400()
     {
-        await AssertProblemAsync(await Client().GetAsync("/api/v1/parse?title=%20"), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/parse?title=%20")).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -168,15 +144,15 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
                 new Movie { Code = "APILS-002", Status = MovieStatus.Got, MetaStudio = "ApiStudio" },
                 new Movie { Code = "APILS-003", Status = MovieStatus.Missing, MetaStudio = "Other" });
         });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var page = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&sort=code&desc=false&take=2"));
-        var studio = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&studio=ApiStudio&status=got"));
-        var wanted = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&status=wanted"));
-        var favorites = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&favorite=true"));
+        var page = await (await client.GetAsync("/api/v1/movies?q=APILS&sort=code&desc=false&take=2")).JsonAsync();
+        var studio = await (await client.GetAsync("/api/v1/movies?q=APILS&studio=ApiStudio&status=got")).JsonAsync();
+        var wanted = await (await client.GetAsync("/api/v1/movies?q=APILS&status=wanted")).JsonAsync();
+        var favorites = await (await client.GetAsync("/api/v1/movies?q=APILS&favorite=true")).JsonAsync();
         var tagId = await ReadAsync(db => db.Tags.Where(t => t.Name == "ApiListTag").Select(t => t.Id).SingleAsync());
-        var tagged = await JsonAsync(await client.GetAsync($"/api/v1/movies?tagId={tagId}"));
-        var descending = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&sort=code&desc=true&skip=1&take=1"));
+        var tagged = await (await client.GetAsync($"/api/v1/movies?tagId={tagId}")).JsonAsync();
+        var descending = await (await client.GetAsync("/api/v1/movies?q=APILS&sort=code&desc=true&skip=1&take=1")).JsonAsync();
 
         Assert.Equal(3, page.GetProperty("total").GetInt32());
         Assert.Equal(0, page.GetProperty("skip").GetInt32());
@@ -207,7 +183,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
             new Movie { Code = "APIFF-002" },
             new Movie { Code = "APIFF-003" }));
 
-        var others = await JsonAsync(await Client().GetAsync("/api/v1/movies?q=APIFF&favorite=false&sort=code"));
+        var others = await (await factory.CreateApiClient().GetAsync("/api/v1/movies?q=APIFF&favorite=false&sort=code")).JsonAsync();
 
         Assert.Equal(["APIFF-002", "APIFF-003"], Codes(others));
     }
@@ -220,8 +196,8 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
             new Movie { Code = "APIDD-002", FileAddedAt = now.AddDays(-3), LocalFileSizeBytes = 300 },
             new Movie { Code = "APIDD-001", FileAddedAt = now.AddDays(-1), LocalFileSizeBytes = 100 },
             new Movie { Code = "APIDD-003", FileAddedAt = now.AddDays(-2), LocalFileSizeBytes = 200 }));
-        var client = Client();
-        async Task<IEnumerable<string?>> CodesAsync(string query) => Codes(await JsonAsync(await client.GetAsync($"/api/v1/movies?q=APIDD{query}")));
+        var client = factory.CreateApiClient();
+        async Task<IEnumerable<string?>> CodesAsync(string query) => Codes(await (await client.GetAsync($"/api/v1/movies?q=APIDD{query}")).JsonAsync());
 
         // The default sort (added) and an explicit sort=added both go newest first.
         Assert.Equal(["APIDD-001", "APIDD-003", "APIDD-002"], await CodesAsync(""));
@@ -252,7 +228,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("/api/v1/movies/lookup")]
     public async Task BadQueryParameters_Are400ValidationProblem(string url)
     {
-        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -263,10 +239,10 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
             new Movie { Code = "APIQY-002", Status = MovieStatus.Got, IsFavorite = true },
             new Movie { Code = "APIQY-003", Status = MovieStatus.Got }));
 
-        var response = await PostJsonAsync(Client(), "/api/v1/movies/query",
+        var response = await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query",
             """{"filter":{"codePrefix":"APIQY","features":["favorites"],"excludedContentTypes":["decensored"]},"sort":"code"}""");
 
-        var page = await JsonAsync(response);
+        var page = await response.JsonAsync();
         Assert.Equal(1, page.GetProperty("total").GetInt32());
         Assert.Equal("APIQY-002", page.GetProperty("items")[0].GetProperty("code").GetString());
     }
@@ -274,7 +250,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [Fact]
     public async Task Query_EmptyBody_ListsEverything()
     {
-        var page = await JsonAsync(await PostJsonAsync(Client(), "/api/v1/movies/query", "{}"));
+        var page = await (await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", "{}")).JsonAsync();
 
         Assert.Equal(50, page.GetProperty("take").GetInt32());
         Assert.True(page.GetProperty("total").GetInt32() >= 0);
@@ -295,7 +271,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("""{"filter":""")]
     public async Task Query_BadBody_Is400(string json)
     {
-        await AssertProblemAsync(await PostJsonAsync(Client(), "/api/v1/movies/query", json), HttpStatusCode.BadRequest);
+        await (await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", json)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -303,8 +279,8 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         await SeedMovieAsync(new Movie { Code = "APIOP-1", Status = MovieStatus.Got, MetaStudio = "OptionStudio", LocalRootPath = "/media/secret-root" });
 
-        var response = await Client().GetAsync("/api/v1/movies/options");
-        var options = await JsonAsync(response);
+        var response = await factory.CreateApiClient().GetAsync("/api/v1/movies/options");
+        var options = await response.JsonAsync();
 
         Assert.Contains("OptionStudio", options.GetProperty("studios").EnumerateArray().Select(s => s.GetString()));
         Assert.True(options.TryGetProperty("ranges", out _));
@@ -319,7 +295,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
             new Movie { Code = "APIMS-1", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2030, 1, 2), MetaTitle = "Future One" },
             new Movie { Code = "APIMS-2", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2030, 1, 1) }));
 
-        var page = await JsonAsync(await Client().GetAsync("/api/v1/movies/missing?desc=true&take=2"));
+        var page = await (await factory.CreateApiClient().GetAsync("/api/v1/movies/missing?desc=true&take=2")).JsonAsync();
 
         var items = page.GetProperty("items").EnumerateArray().ToList();
         Assert.Equal(["APIMS-1", "APIMS-2"], items.Select(m => m.GetProperty("code").GetString()));
@@ -334,7 +310,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var before = await MovieCountAsync();
 
-        await AssertProblemAsync(await Client().GetAsync("/api/v1/movies/lookup?code=APILK-123"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-123")).ProblemAsync(HttpStatusCode.NotFound);
 
         Assert.Equal(before, await MovieCountAsync());
     }
@@ -358,7 +334,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "ApiShort", ParentTag = parent } });
         await SeedMovieAsync(movie);
 
-        var detail = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}"));
+        var detail = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}")).JsonAsync();
 
         Assert.Equal("APIDT-1", detail.GetProperty("code").GetString());
         Assert.Equal("Detail", detail.GetProperty("title").GetString());
@@ -385,7 +361,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APIBC-7", Status = MovieStatus.Got });
 
-        var detail = await JsonAsync(await Client().GetAsync("/api/v1/movies/by-code/118apibc-007"));
+        var detail = await (await factory.CreateApiClient().GetAsync("/api/v1/movies/by-code/118apibc-007")).JsonAsync();
 
         Assert.Equal(movie.Id, detail.GetProperty("id").GetInt32());
         Assert.Equal("APIBC-7", detail.GetProperty("matchedCode").GetString());
@@ -399,7 +375,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         movie.MovieFiles.Add(new MovieFile { FileName = "APIFL-1.mp4", VersionTag = "Original", IsPrimary = true, FileSizeBytes = 1, OverallBitRateKbps = 4000 });
         await SeedMovieAsync(movie);
 
-        var files = (await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/files"))).EnumerateArray().ToList();
+        var files = (await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/files")).JsonAsync()).EnumerateArray().ToList();
 
         Assert.Equal(["APIFL-1.mp4", "APIFL-1-4K.mkv"], files.Select(f => f.GetProperty("fileName").GetString()));
         Assert.True(files[0].GetProperty("isPrimary").GetBoolean());
@@ -415,7 +391,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APICS-1", MetaActresses = "First Actress, Second Actress" });
 
-        var cast = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/cast"));
+        var cast = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/cast")).JsonAsync();
 
         Assert.Equal(["First Actress", "Second Actress"], cast.EnumerateArray().Select(c => c.GetProperty("name").GetString()));
     }
@@ -425,7 +401,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APINF-1", Status = MovieStatus.Got });
 
-        var nfo = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/nfo"));
+        var nfo = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/nfo")).JsonAsync();
 
         Assert.Equal(movie.Id, nfo.GetProperty("movieId").GetInt32());
         Assert.False(nfo.GetProperty("hasConflict").GetBoolean());
@@ -438,11 +414,11 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APINF-2", Status = MovieStatus.Got });
 
-        var nfo = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null));
+        var nfo = await (await factory.CreateApiClient().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null)).JsonAsync();
 
         Assert.Equal("APINF-2", nfo.GetProperty("code").GetString());
         Assert.Equal("none", nfo.GetProperty("nfoDrift").GetString());
-        await AssertProblemAsync(await Client().PostAsync("/api/v1/movies/987654/nfo/check", content: null), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/movies/987654/nfo/check", content: null)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // API-10 (#293): the GET reports a stale recorded drift as it is now, without correcting it; the POST records it.
@@ -452,11 +428,11 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var movie = await SeedMovieAsync(new Movie { Code = "APINF-3", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "stale" });
         Task<NfoDriftKind> RecordedAsync() => ReadAsync(db => db.Movies.Where(m => m.Id == movie.Id).Select(m => m.NfoDriftKind).SingleAsync());
 
-        var read = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/nfo"));
+        var read = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/nfo")).JsonAsync();
         Assert.Equal("none", read.GetProperty("nfoDrift").GetString());
         Assert.Equal(NfoDriftKind.ExternalEdit, await RecordedAsync());
 
-        var check = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null));
+        var check = await (await factory.CreateApiClient().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null)).JsonAsync();
         Assert.Equal("none", check.GetProperty("nfoDrift").GetString());
         Assert.Equal(NfoDriftKind.None, await RecordedAsync());
     }
@@ -466,7 +442,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APIDP-1", Status = MovieStatus.Got });
 
-        var preview = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/delete-preview"));
+        var preview = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/delete-preview")).JsonAsync();
 
         Assert.Equal(0, preview.GetProperty("files").GetArrayLength());
         Assert.Equal(0, preview.GetProperty("totalBytes").GetInt64());
@@ -484,7 +460,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("/api/v1/movies/not-a-number")]
     public async Task UnknownMovie_Is404ProblemDetails(string url)
     {
-        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -492,8 +468,8 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var client = factory.CreateClient();
 
-        await AssertProblemAsync(await client.GetAsync("/api/v1/movies"), HttpStatusCode.Unauthorized);
-        await AssertProblemAsync(await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = new[] { "ABP-1" } }), HttpStatusCode.Unauthorized);
+        await (await client.GetAsync("/api/v1/movies")).ProblemAsync(HttpStatusCode.Unauthorized);
+        await (await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = new[] { "ABP-1" } })).ProblemAsync(HttpStatusCode.Unauthorized);
     }
 
     [Theory]
@@ -511,7 +487,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var known = kind == "actor" ? actor.Id : tag.Id;
         var other = kind == "actor" ? 987655 : plain.Id;
 
-        var response = await PostJsonAsync(Client(), "/api/v1/movies/query", $$$"""{"filter":{"{{{list}}}":[987654,{{{known}}},{{{other}}},987654]}}""");
+        var response = await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", $$$"""{"filter":{"{{{list}}}":[987654,{{{known}}},{{{other}}},987654]}}""");
 
         await AssertUnknownAsync(response, $"filter.{list}", $"No {kind} has the ids 987654, {other}." + (kind == "actor tag" ? " A tag that isn't an actor tag can't be used here." : ""));
     }
@@ -519,7 +495,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [Fact]
     public async Task NfoPush_UnknownFilterIds_Are400()
     {
-        var response = await PostJsonAsync(Client(), "/api/v1/nfo/push", """{"filter":{"actorIds":[987654],"actorTagIds":[987653]}}""");
+        var response = await PostJsonAsync(factory.CreateApiClient(), "/api/v1/nfo/push", """{"filter":{"actorIds":[987654],"actorTagIds":[987653]}}""");
 
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         await AssertUnknownAsync(response, "filter.actorIds", "No actor has the id 987654.");
@@ -533,15 +509,15 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var tag = new Tag { Name = "Known filter tag", IsActorTag = true };
         await SeedAsync(db => db.AddRange(actor, tag));
 
-        var page = await JsonAsync(await PostJsonAsync(Client(), "/api/v1/movies/query",
-            $$$"""{"filter":{"actorIds":[{{{actor.Id}}}],"excludedActorIds":[{{{actor.Id}}}],"actorTagIds":[{{{tag.Id}}}],"excludedActorTagIds":[]}}"""));
+        var page = await (await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query",
+            $$$"""{"filter":{"actorIds":[{{{actor.Id}}}],"excludedActorIds":[{{{actor.Id}}}],"actorTagIds":[{{{tag.Id}}}],"excludedActorTagIds":[]}}""")).JsonAsync();
 
         Assert.Equal(0, page.GetProperty("total").GetInt32());
     }
 
     private static async Task AssertUnknownAsync(HttpResponseMessage response, string field, string message)
     {
-        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        await response.ProblemAsync(HttpStatusCode.BadRequest);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(message, problem.RootElement.GetProperty("errors").GetProperty(field)[0].GetString());
     }

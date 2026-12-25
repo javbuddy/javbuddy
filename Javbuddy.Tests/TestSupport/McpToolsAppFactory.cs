@@ -49,7 +49,7 @@ public sealed class McpToolsAppFactory : ApiAppFactory
 
     private static HttpResponseMessage Png()
     {
-        var content = new ByteArrayContent(ActorPhotoApiEndpointsTests.Png());
+        var content = new ByteArrayContent(TestImages.Png());
         content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
     }

@@ -1,10 +1,21 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using SkiaSharp;
 
 namespace Javbuddy.Tests.TestSupport;
 
 public static class TestImages
 {
+    /// <summary>A real, one-colour PNG of this size.</summary>
+    public static byte[] Png(int width = 4, int height = 3)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
+
     /// <summary>A PNG that declares <paramref name="width"/> × <paramref name="height"/> pixels but holds almost no data:
     /// a decoder that trusts the header allocates the whole image.</summary>
     public static byte[] PngHeaderOnly(int width, int height)

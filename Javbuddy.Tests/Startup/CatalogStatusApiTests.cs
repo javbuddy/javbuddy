@@ -77,11 +77,10 @@ public sealed class CatalogStatusApiTests(FakeCatalogApiAppFactory factory) : IC
     public async Task EveryRoute_GivesTheSameStatusForACode()
     {
         await SeedAsync();
-        var client = CatalogApiTestHelpers.Client(factory);
-        async Task<JsonElement> GetAsync(string url) => await CatalogApiTestHelpers.JsonAsync(await client.GetAsync(url));
+        var client = factory.CreateApiClient();
+        async Task<JsonElement> GetAsync(string url) => await (await client.GetAsync(url)).JsonAsync();
 
-        var statuses = await CatalogApiTestHelpers.JsonAsync(
-            await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = Releases.Select(r => r.Code) }));
+        var statuses = await (await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = Releases.Select(r => r.Code) })).JsonAsync();
 
         Assert.Equal(Expected(), Statuses(statuses.GetProperty("items")));
         Assert.Equal(Expected(), Statuses((await GetAsync("/api/v1/catalog/releases")).GetProperty("items")));
@@ -128,7 +127,7 @@ public sealed class CatalogStatusApiTests(FakeCatalogApiAppFactory factory) : IC
     {
         await SeedAsync();
 
-        var movie = await CatalogApiTestHelpers.JsonAsync(await CatalogApiTestHelpers.Client(factory).GetAsync("/api/v1/movies/by-code/CSTA-002"));
+        var movie = await (await factory.CreateApiClient().GetAsync("/api/v1/movies/by-code/CSTA-002")).JsonAsync();
 
         Assert.Equal("CSTA-2", movie.GetProperty("code").GetString());
         Assert.Equal("wanted", movie.GetProperty("status").GetString());
@@ -139,7 +138,7 @@ public sealed class CatalogStatusApiTests(FakeCatalogApiAppFactory factory) : IC
     [Fact]
     public async Task OpenApiDocument_ExplainsTheFilter_AndKeepsTheTwoStatusesApart()
     {
-        var document = await CatalogApiTestHelpers.JsonAsync(await factory.CreateClient().GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateClient().GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var browse = document.GetProperty("paths").GetProperty("/api/v1/catalog/releases").GetProperty("get");
         Assert.Contains("say wanted or downloading", browse.GetProperty("description").GetString());

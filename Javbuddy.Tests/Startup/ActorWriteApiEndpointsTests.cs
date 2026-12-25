@@ -15,33 +15,7 @@ namespace Javbuddy.Tests.Startup;
 /// class shares one app and database.</summary>
 public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private static HttpContent Body(string json) => new StringContent(json, Encoding.UTF8, "application/json");
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(body);
-        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
-        return problem.RootElement.Clone();
-    }
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
@@ -64,9 +38,9 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [Fact]
     public async Task Create_Is201_WithLocationAndTheActor()
     {
-        var response = await Client().PostAsync("/api/v1/actors", Body("""{"firstName":" Yua ","lastName":"Actcreate"}"""));
+        var response = await factory.CreateApiClient().PostAsync("/api/v1/actors", Body("""{"firstName":" Yua ","lastName":"Actcreate"}"""));
 
-        var actor = await JsonAsync(response, HttpStatusCode.Created);
+        var actor = await response.JsonAsync(HttpStatusCode.Created);
         var id = actor.GetProperty("id").GetInt32();
         Assert.Equal($"/api/v1/actors/{id}", response.Headers.Location?.OriginalString);
         Assert.Equal("Actcreate Yua", actor.GetProperty("name").GetString());
@@ -77,7 +51,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [Fact]
     public async Task Create_OneName_Is201()
     {
-        var actor = await JsonAsync(await Client().PostAsync("/api/v1/actors", Body("""{"firstName":"Actonename"}""")), HttpStatusCode.Created);
+        var actor = await (await factory.CreateApiClient().PostAsync("/api/v1/actors", Body("""{"firstName":"Actonename"}"""))).JsonAsync(HttpStatusCode.Created);
 
         Assert.Equal("Actonename", actor.GetProperty("name").GetString());
         Assert.Equal(JsonValueKind.Null, actor.GetProperty("lastName").ValueKind);
@@ -88,9 +62,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var existing = await SeedAsync(new Actor { FirstName = "Rin", LastName = "Actdup" });
 
-        var problem = await ProblemAsync(
-            await Client().PostAsync("/api/v1/actors", Body("""{"firstName":"Rin","lastName":"Actdup"}""")),
-            HttpStatusCode.Conflict);
+        var problem = await (await factory.CreateApiClient().PostAsync("/api/v1/actors", Body("""{"firstName":"Rin","lastName":"Actdup"}"""))).ProblemAsync(HttpStatusCode.Conflict);
 
         Assert.Equal(existing.Id, problem.GetProperty("actorId").GetInt32());
     }
@@ -101,7 +73,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [InlineData("""{"firstName":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}""")]
     public async Task Create_BadBody_Is400(string json)
     {
-        await ProblemAsync(await Client().PostAsync("/api/v1/actors", Body(json)), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/actors", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     // ---- PATCH /actors/{id} ----
@@ -113,9 +85,9 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         seeded.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2021, 1, 1), CupSize = "D" });
         var actor = await SeedAsync(seeded);
 
-        var json = await JsonAsync(await Client().PatchAsync(
+        var json = await (await factory.CreateApiClient().PatchAsync(
             $"/api/v1/actors/{actor.Id}",
-            Body("""{"heightCm":160,"bustCm":null,"birthDate":"1995-02-03","isRetired":false,"cupSize":"E"}""")));
+            Body("""{"heightCm":160,"bustCm":null,"birthDate":"1995-02-03","isRetired":false,"cupSize":"E"}"""))).JsonAsync();
 
         Assert.Equal(160, json.GetProperty("heightCm").GetInt32());
         Assert.Equal(JsonValueKind.Null, json.GetProperty("bustCm").ValueKind);
@@ -133,7 +105,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedAsync(new Actor { FirstName = "Old", LastName = "Actrename" });
 
-        var json = await JsonAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"firstName":"New"}""")));
+        var json = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"firstName":"New"}"""))).JsonAsync();
 
         Assert.Equal("Actrename New", json.GetProperty("name").GetString());
         Assert.Contains("Actrename Old", json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
@@ -145,9 +117,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var taken = await SeedAsync(new Actor { FirstName = "Taken", LastName = "Actpatchdup" });
         var actor = await SeedAsync(new Actor { FirstName = "Free", LastName = "Actpatchdup" });
 
-        var problem = await ProblemAsync(
-            await Client().PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"firstName":"Taken"}""")),
-            HttpStatusCode.Conflict);
+        var problem = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"firstName":"Taken"}"""))).ProblemAsync(HttpStatusCode.Conflict);
 
         Assert.Equal(taken.Id, problem.GetProperty("actorId").GetInt32());
         Assert.Equal("Free", (await ReadActorAsync(actor.Id)).FirstName);
@@ -158,7 +128,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedAsync(new Actor { FirstName = "Cup", LastName = "Actcup" });
 
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"cupSize":"Z"}""")), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"cupSize":"Z"}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
     }
 
     [Theory]
@@ -171,13 +141,13 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedAsync(new Actor { FirstName = "Bad", LastName = "Actpatchbad" + Guid.NewGuid().ToString("N")[..6] });
 
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}", Body(json)), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
     public async Task Patch_UnknownActor_Is404()
     {
-        await ProblemAsync(await Client().PatchAsync("/api/v1/actors/999999", Body("""{"heightCm":150}""")), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PatchAsync("/api/v1/actors/999999", Body("""{"heightCm":150}"""))).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- PUT /actors/{id}/favorite ----
@@ -186,18 +156,18 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task SetFavorite_SetsIt_AndSettingItAgainIsTheSame()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Fav", LastName = "Actfav" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var first = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":true}""")));
+        var first = await (await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":true}"""))).JsonAsync();
         var favoritedAt = (await ReadActorAsync(actor.Id)).FavoritedAt;
-        var again = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":true}""")));
+        var again = await (await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":true}"""))).JsonAsync();
 
         Assert.True(first.GetProperty("isFavorite").GetBoolean());
         Assert.True(again.GetProperty("isFavorite").GetBoolean());
         Assert.NotNull(favoritedAt);
         Assert.Equal(favoritedAt, (await ReadActorAsync(actor.Id)).FavoritedAt);
 
-        var cleared = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":false}""")));
+        var cleared = await (await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":false}"""))).JsonAsync();
         Assert.False(cleared.GetProperty("isFavorite").GetBoolean());
     }
 
@@ -207,7 +177,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var movie = await SeedAsync(new Movie { Code = "ACTFAVPH-1" });
         var placeholder = await SeedAsync(new Actor { FirstName = "Unidentified 1", LastName = "ACTFAVPH-1", PlaceholderMovieId = movie.Id });
 
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{placeholder.Id}/favorite", Body("""{"value":true}""")), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{placeholder.Id}/favorite", Body("""{"value":true}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]
@@ -215,8 +185,8 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedAsync(new Actor { FirstName = "Nofav", LastName = "Actfav" });
 
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await Client().PutAsync("/api/v1/actors/999999/favorite", Body("""{"value":true}""")), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PutAsync("/api/v1/actors/999999/favorite", Body("""{"value":true}"""))).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- POST /actors/{id}/refresh ----
@@ -226,8 +196,8 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedAsync(new Actor { FirstName = "Refresh", LastName = "Actrefresh" });
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/refresh", null), HttpStatusCode.UnprocessableEntity);
-        await ProblemAsync(await Client().PostAsync("/api/v1/actors/999999/refresh", null), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/refresh", null)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/actors/999999/refresh", null)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- aliases ----
@@ -236,13 +206,13 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task AddAlias_ThenRemoveIt_ByTheIdTheActorLists()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Ali", LastName = "Actalias" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var added = await JsonAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":" Ali-chan "}""")));
+        var added = await (await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":" Ali-chan "}"""))).JsonAsync();
         var alias = Assert.Single(added.GetProperty("aliases").EnumerateArray());
         Assert.Equal("Ali-chan", alias.GetProperty("name").GetString());
 
-        var removed = await JsonAsync(await client.DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/{alias.GetProperty("id").GetInt32()}"));
+        var removed = await (await client.DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/{alias.GetProperty("id").GetInt32()}")).JsonAsync();
         Assert.Empty(removed.GetProperty("aliases").EnumerateArray());
         Assert.Empty((await ReadActorAsync(actor.Id)).Aliases);
     }
@@ -254,17 +224,17 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         other.Aliases.Add(new ActorAlias { Name = "Actaliasdup Shared" });
         await SeedAsync(other);
         var actor = await SeedAsync(new Actor { FirstName = "Mine", LastName = "Actaliasdup" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
         foreach (var taken in new[] { "Actaliasdup Shared", "Actaliasdup Other" })
         {
-            var conflict = await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body($$"""{"name":"{{taken}}"}""")), HttpStatusCode.Conflict);
+            var conflict = await (await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body($$"""{"name":"{{taken}}"}"""))).ProblemAsync(HttpStatusCode.Conflict);
             Assert.Equal(other.Id, conflict.GetProperty("actorId").GetInt32());
         }
-        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":"Actaliasdup Mine"}""")), HttpStatusCode.UnprocessableEntity);
+        await (await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":"Actaliasdup Mine"}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
         Assert.Empty((await ReadActorAsync(actor.Id)).Aliases);
-        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":" "}""")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync("/api/v1/actors/999999/aliases", Body("""{"name":"Anyone"}""")), HttpStatusCode.NotFound);
+        await (await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":" "}"""))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.PostAsync("/api/v1/actors/999999/aliases", Body("""{"name":"Anyone"}"""))).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -276,9 +246,9 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedAsync(new Actor { FirstName = "Mine", LastName = "Actaliasrm" });
         var theirs = Assert.Single((await ReadActorAsync(other.Id)).Aliases);
 
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/{theirs.Id}"), HttpStatusCode.NotFound);
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/999999"), HttpStatusCode.NotFound);
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/actors/999999/aliases/{theirs.Id}"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/{theirs.Id}")).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/{actor.Id}/aliases/999999")).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/999999/aliases/{theirs.Id}")).ProblemAsync(HttpStatusCode.NotFound);
         Assert.Single((await ReadActorAsync(other.Id)).Aliases);
     }
 
@@ -290,12 +260,12 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var source = await SeedAsync(new Actor { FirstName = "Source", LastName = "Actmerge", HeightCm = 161 });
         var target = await SeedAsync(new Actor { FirstName = "Target", LastName = "Actmerge" });
 
-        var json = await JsonAsync(await Client().PostAsync($"/api/v1/actors/{source.Id}/merge", Body($$"""{"targetActorId":{{target.Id}}}""")));
+        var json = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{source.Id}/merge", Body($$"""{"targetActorId":{{target.Id}}}"""))).JsonAsync();
 
         Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
         Assert.Equal(161, json.GetProperty("heightCm").GetInt32());
         Assert.Contains("Actmerge Source", json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
-        await ProblemAsync(await Client().GetAsync($"/api/v1/actors/{source.Id}"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{source.Id}")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -304,10 +274,10 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var movie = await SeedAsync(new Movie { Code = "ACTMERGE-1" });
         var placeholder = await SeedAsync(new Actor { FirstName = "Unidentified 1", LastName = "ACTMERGE-1", PlaceholderMovieId = movie.Id });
         var actor = await SeedAsync(new Actor { FirstName = "Self", LastName = "Actmerge" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body($$"""{"targetActorId":{{actor.Id}}}""")), HttpStatusCode.UnprocessableEntity);
-        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body($$"""{"targetActorId":{{placeholder.Id}}}""")), HttpStatusCode.UnprocessableEntity);
+        await (await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body($$"""{"targetActorId":{{actor.Id}}}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+        await (await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body($$"""{"targetActorId":{{placeholder.Id}}}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
         Assert.Equal("Self", (await ReadActorAsync(actor.Id)).FirstName);
     }
 
@@ -315,11 +285,11 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task Merge_NoTarget_Is400_AnUnknownSourceOrTarget_Is404()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Known", LastName = "Actmerge404" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var noTarget = await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body("{}")), HttpStatusCode.BadRequest);
-        var unknownTarget = await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body("""{"targetActorId":999999}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync("/api/v1/actors/999999/merge", Body($$"""{"targetActorId":{{actor.Id}}}""")), HttpStatusCode.NotFound);
+        var noTarget = await (await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
+        var unknownTarget = await (await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body("""{"targetActorId":999999}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/actors/999999/merge", Body($$"""{"targetActorId":{{actor.Id}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
 
         Assert.True(noTarget.GetProperty("errors").TryGetProperty("targetActorId", out _));
         Assert.Equal("No actor has the id 999999.", unknownTarget.GetProperty("detail").GetString());
@@ -332,14 +302,14 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task Delete_Is204_ThenTheActorIs404()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Gone", LastName = "Actdelete" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
         var response = await client.DeleteAsync($"/api/v1/actors/{actor.Id}");
         var again = await client.DeleteAsync($"/api/v1/actors/{actor.Id}");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
-        await ProblemAsync(again, HttpStatusCode.NotFound);
-        await ProblemAsync(await client.GetAsync($"/api/v1/actors/{actor.Id}"), HttpStatusCode.NotFound);
+        await again.ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.GetAsync($"/api/v1/actors/{actor.Id}")).ProblemAsync(HttpStatusCode.NotFound);
     }
 }

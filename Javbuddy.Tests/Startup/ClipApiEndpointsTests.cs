@@ -14,30 +14,6 @@ namespace Javbuddy.Tests.Startup;
 /// in the editor. Each test seeds its own movie, since the class shares one app and database.</summary>
 public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
-    }
-
     private sealed record Seeded(int MovieId, string Code, int SceneId, int HighlightId, int ApexId, int ActorId, int SceneTagId, int ApexTagId);
 
     /// <summary>A movie (cast: one actor) with a scene 0–100 that has the actor and a tag of its own, a highlight 10–20
@@ -85,7 +61,7 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     {
         var seeded = await SeedAsync("CLPA-001");
 
-        var json = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{seeded.MovieId}/clips"));
+        var json = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{seeded.MovieId}/clips")).JsonAsync();
 
         Assert.Equal(seeded.MovieId, json.GetProperty("movieId").GetInt32());
         Assert.Equal("CLPA-001", json.GetProperty("code").GetString());
@@ -125,7 +101,7 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     [Fact]
     public async Task MovieClips_UnknownMovie_Is404()
     {
-        await AssertProblemAsync(await Client().GetAsync("/api/v1/movies/987654/clips"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/987654/clips")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -133,9 +109,9 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     {
         var seeded = await SeedAsync("CLPB-001");
         await SeedAsync("CLPB-002");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var scenes = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=scene&movieId={seeded.MovieId}"));
+        var scenes = await (await client.GetAsync($"/api/v1/clips?kind=scene&movieId={seeded.MovieId}")).JsonAsync();
         Assert.Equal(1, scenes.GetProperty("total").GetInt32());
         Assert.Equal(0, scenes.GetProperty("skip").GetInt32());
         Assert.Equal(50, scenes.GetProperty("take").GetInt32());
@@ -145,23 +121,23 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
         Assert.Equal([(seeded.SceneTagId, "own"), (seeded.ApexTagId, "rolledUp")], Tags(scene));
         Assert.Equal("own", scene.GetProperty("actorsFrom").GetString());
 
-        var byActor = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=highlight&actorId={seeded.ActorId}"));
+        var byActor = await (await client.GetAsync($"/api/v1/clips?kind=highlight&actorId={seeded.ActorId}")).JsonAsync();
         var highlight = Assert.Single(byActor.GetProperty("items").EnumerateArray());
         Assert.Equal(seeded.HighlightId, highlight.GetProperty("id").GetInt32());
         Assert.Equal(seeded.ActorId, Assert.Single(highlight.GetProperty("actors").EnumerateArray()).GetProperty("id").GetInt32());
 
-        var byApexTag = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=apex&tagId={seeded.ApexTagId}"));
+        var byApexTag = await (await client.GetAsync($"/api/v1/clips?kind=apex&tagId={seeded.ApexTagId}")).JsonAsync();
         var apex = Assert.Single(byApexTag.GetProperty("items").EnumerateArray());
         Assert.Equal(seeded.ApexId, apex.GetProperty("id").GetInt32());
         Assert.Equal(15, apex.GetProperty("apexSeconds").GetDouble());
 
-        var bySceneTag = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=scene&tagId={seeded.SceneTagId}"));
+        var bySceneTag = await (await client.GetAsync($"/api/v1/clips?kind=scene&tagId={seeded.SceneTagId}")).JsonAsync();
         Assert.Equal(seeded.SceneId, Assert.Single(bySceneTag.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
 
-        var favorites = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=highlight&movieId={seeded.MovieId}&favorite=true"));
+        var favorites = await (await client.GetAsync($"/api/v1/clips?kind=highlight&movieId={seeded.MovieId}&favorite=true")).JsonAsync();
         Assert.Equal(0, favorites.GetProperty("total").GetInt32());
         // API-4 (#279): favorite=false is a filter, not a 400.
-        var others = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=highlight&movieId={seeded.MovieId}&favorite=false"));
+        var others = await (await client.GetAsync($"/api/v1/clips?kind=highlight&movieId={seeded.MovieId}&favorite=false")).JsonAsync();
         Assert.Equal(seeded.HighlightId, Assert.Single(others.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
     }
 
@@ -169,10 +145,10 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     public async Task Options_ListTheTagsAndActorsOfThatKind()
     {
         var seeded = await SeedAsync("CLPC-001");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var scene = await JsonAsync(await client.GetAsync("/api/v1/clips/options?kind=scene"));
-        var apex = await JsonAsync(await client.GetAsync("/api/v1/clips/options?kind=apex"));
+        var scene = await (await client.GetAsync("/api/v1/clips/options?kind=scene")).JsonAsync();
+        var apex = await (await client.GetAsync("/api/v1/clips/options?kind=apex")).JsonAsync();
 
         Assert.Contains(scene.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == seeded.SceneTagId);
         Assert.Contains(scene.GetProperty("actors").EnumerateArray(), a => a.GetProperty("id").GetInt32() == seeded.ActorId);
@@ -194,7 +170,7 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     [InlineData("/api/v1/clips/options?kind=movie")]
     public async Task BadParameters_Are400ValidationProblem(string url)
     {
-        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Theory]

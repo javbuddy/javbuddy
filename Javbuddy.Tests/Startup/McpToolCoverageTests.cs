@@ -402,7 +402,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, 10, 20, "Kiss");
         await scope.ServiceProvider.GetRequiredService<IMovieApexService>().AddApexAsync(movie.Id, 15, []);
         var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
-        Assert.True((await photos.UploadAsync(actor.Id, [ActorPhotoApiEndpointsTests.Png()], null)).Success);
+        Assert.True((await photos.UploadAsync(actor.Id, [TestImages.Png()], null)).Success);
         var photoId = (await photos.GetGalleryAsync(actor.Id)).Photos.Single().Id;
         await using var client = await ConnectAsync();
         var album = Structured(await CallAsync(client, "create_actor_album", new() { ["actorId"] = actor.Id, ["name"] = "Seeded" }));

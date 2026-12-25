@@ -15,13 +15,6 @@ namespace Javbuddy.Tests.Startup;
 /// (<see cref="FakeIntegrationsApiAppFactory"/>): what a refresh found, and the 502 when a source is blocked.</summary>
 public sealed class ActorWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAppFactory factory) : IClassFixture<FakeIntegrationsApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private async Task<Actor> SeedActorAsync(Actor actor)
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -39,7 +32,7 @@ public sealed class ActorWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
             .EnrichActorAsync(actor.Id, Arg.Is<ActorEnrichmentOptions>(o => o.Source == LocalActorMetadataSource.SourceNameConstant), Arg.Any<CancellationToken>())
             .Returns(ActorEnrichmentResult.Ok("Local", 2, ["JapaneseNameKanji", "Hips"], ["Found-chan"], imageRefreshed: false));
 
-        var response = await Client().PostAsync($"/api/v1/actors/{actor.Id}/refresh", null);
+        var response = await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/refresh", null);
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, body);
@@ -60,7 +53,7 @@ public sealed class ActorWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
             .EnrichActorAsync(actor.Id, Arg.Any<ActorEnrichmentOptions>(), Arg.Any<CancellationToken>())
             .Returns(ActorEnrichmentResult.BlockedBy("The site served a challenge."));
 
-        var response = await Client().PostAsync($"/api/v1/actors/{actor.Id}/refresh", null);
+        var response = await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/refresh", null);
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
