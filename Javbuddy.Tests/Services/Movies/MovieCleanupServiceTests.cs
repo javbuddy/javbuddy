@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
-using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -12,37 +11,10 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public class MovieCleanupServiceTests
 {
-    private sealed class TempRoot : IDisposable
+    private static (MovieCleanupService Service, TempDirectory Root) CreateService(TestDbContextFactory factory)
     {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-cleanup-tests-" + Guid.NewGuid().ToString("N"));
-
-        public TempRoot() => Directory.CreateDirectory(Path);
-
-        public string AddMovieFolder(string folderName)
-        {
-            var folder = System.IO.Path.Combine(Path, folderName);
-            Directory.CreateDirectory(folder);
-            return folder;
-        }
-
-        public void Dispose()
-        {
-            try { Directory.Delete(Path, recursive: true); }
-            catch (DirectoryNotFoundException) { }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-
-    private static (MovieCleanupService Service, TempRoot Root) CreateService(TestDbContextFactory factory)
-    {
-        var root = new TempRoot();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
-            .Build();
-        var localLibraryClient = new TestLocalLibrary(
-            factory, config, TestServices.LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>());
+        var root = new TempDirectory();
+        var localLibraryClient = TestLocalLibrary.Over(factory, root.Path);
         return (TestServices.MovieCleanupService(factory, localLibraryClient), root);
     }
 
@@ -330,8 +302,8 @@ public class MovieCleanupServiceTests
     public async Task DeleteAsync_FolderOutsideTheLibraryRoots_IsRefusedAndKeepsTheDbRow()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        using var elsewhere = new TempRoot();
+        using var root = new TempDirectory();
+        using var elsewhere = new TempDirectory();
         var folder = elsewhere.AddMovieFolder("OUT-1");
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("OUT-1", Arg.Any<CancellationToken>()).Returns(folder);
@@ -366,8 +338,8 @@ public class MovieCleanupServiceTests
     public async Task DeleteAsync_NotifiesOnlyWhenTheMovieWasDeleted()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        using var elsewhere = new TempRoot();
+        using var root = new TempDirectory();
+        using var elsewhere = new TempDirectory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("OUT-1", Arg.Any<CancellationToken>()).Returns(elsewhere.AddMovieFolder("OUT-1"));
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);

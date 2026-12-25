@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
@@ -27,49 +26,15 @@ public class TagServiceTests
         Assert.Equal([missing, plain.Id], unknown);
     }
 
-    private sealed class TempRoot : IDisposable
-    {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-
-        public TempRoot() => Directory.CreateDirectory(Path);
-
-        public string AddMovieFolder(string folderName)
-        {
-            var folder = System.IO.Path.Combine(Path, folderName);
-            Directory.CreateDirectory(folder);
-            return folder;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
-    }
-
     /// <summary>Most tests below don't touch .nfo conflict detection at all, so they get a
     /// no-op fake — only the tests exercising AddTagToMovieAsync/RemoveTagFromMovieAsync's
     /// immediate conflict re-check need a real NfoSyncService (see CreateServiceWithRealNfoSync).</summary>
     private static TagService CreateService(TestDbContextFactory factory) =>
         TestServices.TagService(factory, Substitute.For<INfoSyncService>());
 
-    private static (TagService Service, NfoSyncService NfoSync) CreateServiceWithRealNfoSync(TestDbContextFactory factory, TempRoot root)
+    private static (TagService Service, NfoSyncService NfoSync) CreateServiceWithRealNfoSync(TestDbContextFactory factory, TempDirectory root)
     {
-        var inMemory = new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var localLibraryClient = new TestLocalLibrary(
-            factory,
-            config,
-            TestServices.LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>());
+        var localLibraryClient = TestLocalLibrary.Over(factory, root.Path);
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         return (TestServices.TagService(factory, nfoSync), nfoSync);
     }
@@ -908,7 +873,7 @@ public class TagServiceTests
     public async Task AddTagToMovieAsync_ImmediatelyFlagsNfoConflict_WithoutWaitingForRescan()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("TAG-001");
         await File.WriteAllTextAsync(Path.Combine(folder, "TAG-001.nfo"), "<movie><genre>Drama</genre></movie>");
@@ -939,7 +904,7 @@ public class TagServiceTests
     public async Task RemoveTagFromMovieAsync_ImmediatelyFlagsNfoConflict_WithoutWaitingForRescan()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("TAG-002");
         await File.WriteAllTextAsync(Path.Combine(folder, "TAG-002.nfo"), "<movie><genre>Comedy</genre><genre>Drama</genre></movie>");

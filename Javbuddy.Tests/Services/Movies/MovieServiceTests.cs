@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
@@ -14,44 +13,10 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public class MovieServiceTests
 {
-    private sealed class TempRoot : IDisposable
-    {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-
-        public TempRoot() => Directory.CreateDirectory(Path);
-
-        public string AddMovieFolder(string folderName)
-        {
-            var folder = System.IO.Path.Combine(Path, folderName);
-            Directory.CreateDirectory(folder);
-            return folder;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
-    }
-
     private static (MovieService Service, NfoSyncService NfoSync) CreateServiceWithRealNfoSync(
-        TestDbContextFactory factory, TempRoot root, IJavinizerClient? javinizerClient = null, MovieChangeNotifier? movieChangeNotifier = null)
+        TestDbContextFactory factory, TempDirectory root, IJavinizerClient? javinizerClient = null, MovieChangeNotifier? movieChangeNotifier = null)
     {
-        var inMemory = new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var localLibraryClient = new TestLocalLibrary(
-            factory,
-            config,
-            TestServices.LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>());
+        var localLibraryClient = TestLocalLibrary.Over(factory, root.Path);
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         return (TestServices.MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
     }
@@ -366,13 +331,7 @@ public class MovieServiceTests
 
     private static MovieService CreateServiceWithLocalLibrary(TestDbContextFactory factory, string rootPath)
     {
-        var inMemory = new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = rootPath };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var localLibraryClient = new TestLocalLibrary(
-            factory,
-            config,
-            TestServices.LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>());
+        var localLibraryClient = TestLocalLibrary.Over(factory, rootPath);
         return TestServices.MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
     }
 
@@ -389,7 +348,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithoutDeleteFiles_LeavesTheFolderOnDisk()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
         var movieId = await AddMovieAsync(factory, "ABC-123");
@@ -406,7 +365,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_DeletesTheFolderAndTheRecord()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
         Directory.CreateDirectory(Path.Combine(folder, "extrafanart"));
@@ -428,7 +387,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_AndNoLocalFolder_StillDeletesTheRecord()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var movieId = await AddMovieAsync(factory, "ABC-123");
 
         var result = await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles: true);
@@ -442,8 +401,8 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_RefusesAFolderOutsideTheLibraryRoots()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        using var elsewhere = new TempRoot();
+        using var root = new TempDirectory();
+        using var elsewhere = new TempDirectory();
         var folder = elsewhere.AddMovieFolder("ABC-123");
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
@@ -467,7 +426,7 @@ public class MovieServiceTests
     public async Task GetFolderDeletePreviewAsync_ListsEveryFileRecursivelyWithTotalSize()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "12345");
         File.WriteAllText(Path.Combine(folder, "ABC-123.nfo"), "123");
@@ -489,7 +448,7 @@ public class MovieServiceTests
     public async Task GetFolderDeletePreviewAsync_NoLocalFolder_ReturnsEmptyPreview()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var movieId = await AddMovieAsync(factory, "ABC-123");
 
         var preview = await CreateServiceWithLocalLibrary(factory, root.Path).GetFolderDeletePreviewAsync(movieId);
@@ -504,7 +463,7 @@ public class MovieServiceTests
     {
         // "ABC-1" has no folder of its own, so the zero-padding-tolerant lookup lands on ABC-001's.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-001");
         File.WriteAllText(Path.Combine(folder, "ABC-001.mp4"), "video");
         var missingId = await AddMovieAsync(factory, "ABC-1");
@@ -533,7 +492,7 @@ public class MovieServiceTests
     {
         // The second row is what a library rescan up to 0.17.0 added: its code is the whole folder name.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder(folderName);
         File.WriteAllText(Path.Combine(folder, "video.mp4"), "video");
         var movieId = await AddMovieAsync(factory, code);
@@ -558,7 +517,7 @@ public class MovieServiceTests
         // "ABC-1"'s lookup lands on "ABC-001/" only through the zero-padding-tolerant key; the
         // folder is named exactly ABC-001, so it is that movie's to delete.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-001");
         File.WriteAllText(Path.Combine(folder, "ABC-001.mp4"), "video");
         var gotId = await AddMovieAsync(factory, "ABC-001");
@@ -576,8 +535,8 @@ public class MovieServiceTests
         if (OperatingSystem.IsWindows()) return; // creating symlinks there needs elevation
 
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        using var elsewhere = new TempRoot();
+        using var root = new TempDirectory();
+        using var elsewhere = new TempDirectory();
         var real = elsewhere.AddMovieFolder("real");
         File.WriteAllText(Path.Combine(real, "ABC-123.mp4"), "video");
         var link = Path.Combine(root.Path, "ABC-123");
@@ -599,7 +558,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_DuringDatabaseMaintenance_KeepsTheFolder()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
@@ -622,7 +581,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_RefusesAFolderNamingAnotherTrackedMovie()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123 + ABC-124");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
         var movieId = await AddMovieAsync(factory, "ABC-123");
@@ -639,7 +598,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_RefusesAFolderWhoseNameIsntTheMoviesCode()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("Some Other Movie");
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
@@ -657,7 +616,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_WithDeleteFiles_DeletesAZeroPaddedFolderNoOtherMovieClaims()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("SAVR-01195");
         File.WriteAllText(Path.Combine(folder, "SAVR-01195.mp4"), "video");
         var movieId = await AddMovieAsync(factory, "SAVR-1195");
@@ -675,8 +634,8 @@ public class MovieServiceTests
         if (OperatingSystem.IsWindows()) return; // creating symlinks there needs elevation
 
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        using var elsewhere = new TempRoot();
+        using var root = new TempDirectory();
+        using var elsewhere = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "12345");
         var outside = elsewhere.AddMovieFolder("precious");
@@ -932,7 +891,7 @@ public class MovieServiceTests
     public async Task AddActorToMovieAsync_ImmediatelyFlagsNfoConflict_WithoutWaitingForRescan()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("ACT-001");
         await File.WriteAllTextAsync(Path.Combine(folder, "ACT-001.nfo"), "<movie><actor><name>Hashimoto Arina</name></actor></movie>");
@@ -1156,7 +1115,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_NeverWritesToDisk_ButFlagsConflictForAnyFieldThatNowDiffers()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         // The metadata editor modal only ever updates the DB — Save must never
         // touch the .nfo file itself, even for a field whose element already has a value.
@@ -1206,7 +1165,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_NoLocalNfo_StillUpdatesDatabase()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var movieId = (await factory.AddAsync(new Movie { Code = "MET-002", Status = MovieStatus.Missing })).Id;
 
@@ -1225,7 +1184,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_EditedFieldHasNoExistingNfoElementValue_FlagsNfoConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         // <director></director> exists but is blank. The modal never writes to the .nfo, so
         // this must surface as a conflict rather than silently vanish.
@@ -1255,7 +1214,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_FieldWithNoNfoElementAtAll_FlagsNfoConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("MET-004");
         await File.WriteAllTextAsync(Path.Combine(folder, "MET-004.nfo"), "<movie><title>T</title></movie>");
@@ -1278,7 +1237,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_FieldNowMatchesNfo_ClearsPriorConflictForThatField()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("MET-005");
         await File.WriteAllTextAsync(Path.Combine(folder, "MET-005.nfo"), "<movie><label>Matching</label></movie>");
@@ -1310,7 +1269,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_PreservesUnrelatedActorConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("MET-006");
         await File.WriteAllTextAsync(Path.Combine(folder, "MET-006.nfo"), "<movie><title>Old</title><actor><name>Someone Else</name></actor></movie>");
@@ -1568,7 +1527,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_ExistingNfoDiffers_FlagsNfoConflictWithoutModifyingDisk()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("ABC-100");
         var nfoPath = Path.Combine(folder, "ABC-100.nfo");
@@ -1598,7 +1557,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_FieldMissingFromNfo_FlagsConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("ABC-100");
         var nfoPath = Path.Combine(folder, "ABC-100.nfo");
@@ -1623,7 +1582,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_MatchesExistingNfo_DoesNotFlagConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var folder = root.AddMovieFolder("ABC-100");
         var nfoPath = Path.Combine(folder, "ABC-100.nfo");
@@ -1647,7 +1606,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_NoLocalNfo_StillUpdatesDatabase()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", Status = MovieStatus.Missing })).Id;
 

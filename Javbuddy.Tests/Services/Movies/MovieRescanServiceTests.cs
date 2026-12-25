@@ -3,7 +3,6 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
-using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.MediaServer;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
@@ -456,8 +455,7 @@ public class MovieRescanServiceTests
         using var factory = new TestDbContextFactory();
         var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root })).Id;
-        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
-        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var library = TestLocalLibrary.Over(factory, root);
 
         var result = await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
         Directory.Delete(root);
@@ -484,8 +482,7 @@ public class MovieRescanServiceTests
         var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = recorded };
         await factory.AddAsync(movie);
         var movieId = movie.Id;
-        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
-        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var library = TestLocalLibrary.Over(factory, root);
 
         var result = await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
         Directory.Delete(root, recursive: true);
@@ -525,8 +522,7 @@ public class MovieRescanServiceTests
         var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = "vr" };
         await factory.AddAsync(movie);
         var movieId = movie.Id;
-        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
-        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var library = TestLocalLibrary.Over(factory, root);
         Assert.Null(await library.ResolveMovieFolderPathAsync("ABC-123"));
         Directory.CreateDirectory(Path.Combine(root, "vr", "ABC-123"));
 
@@ -550,8 +546,7 @@ public class MovieRescanServiceTests
         movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
         await factory.AddAsync(movie);
         var movieId = movie.Id;
-        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
-        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var library = TestLocalLibrary.Over(factory, root);
         Assert.Equal(folder, await library.ResolveMovieFolderPathAsync("ABC-123"));
         Directory.Delete(folder, recursive: true);
 

@@ -57,6 +57,26 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
             trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(), mainVideoChanged ?? Substitute.For<IMainVideoChangeHandler>());
     }
 
+    /// <summary>The library in this root folder, set the way an environment variable sets it. The prober is a bare
+    /// substitute unless the test brings one.</summary>
+    public static TestLocalLibrary Over(
+        IDbContextFactory<AppDbContext> dbFactory, string root, IMediaInfoProber? mediaInfoProber = null,
+        ITrickplayTrigger? trickplayTrigger = null, IMainVideoChangeHandler? mainVideoChanged = null) =>
+        Over(dbFactory, [root], mediaInfoProber, trickplayTrigger, mainVideoChanged);
+
+    /// <summary>The library in several root folders, in this order.</summary>
+    public static TestLocalLibrary Over(
+        IDbContextFactory<AppDbContext> dbFactory, IReadOnlyList<string> roots, IMediaInfoProber? mediaInfoProber = null,
+        ITrickplayTrigger? trickplayTrigger = null, IMainVideoChangeHandler? mainVideoChanged = null)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(roots.Select((root, i) => KeyValuePair.Create($"LocalLibrary:RootPaths:{i}", (string?)root)))
+            .Build();
+        return new TestLocalLibrary(
+            dbFactory, configuration, TestServices.LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(),
+            trickplayTrigger, mainVideoChanged);
+    }
+
     public Task<List<string>> GetRootPathsAsync(CancellationToken ct = default) => folders.GetRootPathsAsync(ct);
     public Task<bool> AnyRootReachableAsync(CancellationToken ct = default) => folders.AnyRootReachableAsync(ct);
     public Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default) => folders.GetUnreachableFoldersAsync(ct);
