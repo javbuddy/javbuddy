@@ -416,7 +416,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
     }
 
     /// <summary>The refusal for a name another writer took between the check and the save, naming that tag.</summary>
-    private static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct)
+    internal static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct)
     {
         var error = $"A tag named \"{name}\" already exists.";
         return await FindNamedAsync(db, name, exceptTagId, ct) is { } existingId
@@ -426,7 +426,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     /// <summary>The id of the tag already named <paramref name="name"/> (other than <paramref name="exceptTagId"/>), or
     /// null.</summary>
-    private static Task<int?> FindNamedAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct) =>
+    internal static Task<int?> FindNamedAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct) =>
         db.Tags
             .Where(t => t.Name == name && (exceptTagId == null || t.Id != exceptTagId))
             .Select(t => (int?)t.Id)
