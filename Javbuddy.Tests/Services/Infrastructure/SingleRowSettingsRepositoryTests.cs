@@ -10,8 +10,6 @@ public class SettingsRepositoryTests
     private static SingleRowSettingsRepository<JavinizerSettings> CreateRepository(TestDbContextFactory factory) =>
         new(
             factory,
-            db => db.JavinizerSettings,
-            x => x.Id,
             (existing, form) =>
             {
                 existing.BaseUrl = form.BaseUrl;

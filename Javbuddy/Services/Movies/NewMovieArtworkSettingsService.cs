@@ -29,7 +29,7 @@ public interface INewMovieArtworkSettingsService
 
 public sealed class NewMovieArtworkSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : INewMovieArtworkSettingsService
 {
-    private readonly SingleRowSettingsRepository<NewMovieArtworkSettings> repository = new(dbFactory, db => db.NewMovieArtworkSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<NewMovieArtworkSettings> repository = new(dbFactory,
         (existing, form) =>
         {
             existing.GenerateExtraFanart = form.GenerateExtraFanart;

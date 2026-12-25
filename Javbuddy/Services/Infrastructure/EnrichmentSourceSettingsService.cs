@@ -9,11 +9,9 @@ namespace Javbuddy.Services.Infrastructure;
 /// fields; LastEnrichedAt/LastEnrichSummary are owned by the batch job
 /// (<see cref="SaveEnrichmentOutcomeAsync"/>), so a form save from a page loaded before the batch
 /// finished can't roll them back.</summary>
-public abstract class EnrichmentSourceSettingsService<TSettings>(
-    IDbContextFactory<AppDbContext> dbFactory,
-    Func<AppDbContext, DbSet<TSettings>> selectDbSet) where TSettings : class, IEnrichmentSourceSettings, new()
+public abstract class EnrichmentSourceSettingsService<TSettings>(IDbContextFactory<AppDbContext> dbFactory) where TSettings : class, IEnrichmentSourceSettings, new()
 {
-    private readonly SingleRowSettingsRepository<TSettings> repository = new(dbFactory, selectDbSet, x => x.Id,
+    private readonly SingleRowSettingsRepository<TSettings> repository = new(dbFactory,
         (existing, form) =>
         {
             existing.Enabled = form.Enabled;

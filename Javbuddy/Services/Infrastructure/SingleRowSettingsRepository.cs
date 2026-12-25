@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Javbuddy.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,8 +10,6 @@ namespace Javbuddy.Services.Infrastructure;
 /// ever see, so every write of a settings row goes through here, one at a time per settings type.</summary>
 public sealed class SingleRowSettingsRepository<TSettings>(
     IDbContextFactory<AppDbContext> dbFactory,
-    Func<AppDbContext, DbSet<TSettings>> selectDbSet,
-    Expression<Func<TSettings, int>> idSelector,
     Action<TSettings, TSettings> copyFields) where TSettings : class
 {
     // So that two writes can't both find the table empty and each insert a row. Static, since every circuit and
@@ -24,7 +21,7 @@ public sealed class SingleRowSettingsRepository<TSettings>(
     public async Task<TSettings> GetAsync(Func<TSettings> createDefault, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await selectDbSet(db).AsNoTracking().OrderBy(idSelector).FirstOrDefaultAsync(ct) ?? createDefault();
+        return await db.Set<TSettings>().ReadSingleRowAsync(ct) ?? createDefault();
     }
 
     /// <summary>Upserts <paramref name="formModel"/> as the single settings row: copies its
@@ -36,8 +33,8 @@ public sealed class SingleRowSettingsRepository<TSettings>(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var dbSet = selectDbSet(db);
-            var existing = await dbSet.OrderBy(idSelector).FirstOrDefaultAsync(ct);
+            var dbSet = db.Set<TSettings>();
+            var existing = await dbSet.OrderBy(s => EF.Property<int>(s, "Id")).FirstOrDefaultAsync(ct);
             if (existing is null)
             {
                 dbSet.Add(formModel);
@@ -64,8 +61,8 @@ public sealed class SingleRowSettingsRepository<TSettings>(
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var dbSet = selectDbSet(db);
-            var row = await dbSet.OrderBy(idSelector).FirstOrDefaultAsync(ct);
+            var dbSet = db.Set<TSettings>();
+            var row = await dbSet.OrderBy(s => EF.Property<int>(s, "Id")).FirstOrDefaultAsync(ct);
             if (row is null)
             {
                 row = createIfMissing();

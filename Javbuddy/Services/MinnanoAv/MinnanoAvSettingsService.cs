@@ -19,4 +19,4 @@ public interface IMinnanoAvSettingsService
 /// <summary>Backs the Settings &gt; Metadata page's minnano-av.com "Save settings" button — a
 /// single-row upsert onto <see cref="MinnanoAvSettings"/>.</summary>
 public class MinnanoAvSettingsService(IDbContextFactory<AppDbContext> dbFactory)
-    : EnrichmentSourceSettingsService<MinnanoAvSettings>(dbFactory, db => db.MinnanoAvSettings), IMinnanoAvSettingsService;
+    : EnrichmentSourceSettingsService<MinnanoAvSettings>(dbFactory), IMinnanoAvSettingsService;
