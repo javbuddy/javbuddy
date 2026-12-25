@@ -59,20 +59,31 @@ public class SettingsMetadataTests : InteractiveBunitContext
     private static TaskActivityTracker NewTaskActivityTracker() =>
         new(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
 
-    [Fact]
-    public void R18DevEnabledEnvironmentVariable_ShowsTheTileEnabledAndLocksTheCheckbox()
+    /// <summary>
+    /// The page's database and services: an empty configuration, a dump store that finds no dump and two studio sources,
+    /// unless the test brings its own. The test disposes the factory.
+    /// </summary>
+    private TestDbContextFactory SetUpPage(IConfiguration? configuration = null, IR18DevDumpStore? store = null)
     {
+        configuration ??= new ConfigurationBuilder().Build();
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = "true" }).Build();
-        Services.AddSingleton<IConfiguration>(configuration);
+        Services.AddSingleton(store ?? Substitute.For<IR18DevDumpStore>());
+        Services.AddSingleton(configuration);
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
         Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
+        return factory;
+    }
+
+    [Fact]
+    public void R18DevEnabledEnvironmentVariable_ShowsTheTileEnabledAndLocksTheCheckbox()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = "true" }).Build();
+        using var factory = SetUpPage(configuration);
 
         var cut = Render<SettingsMetadata>();
 
@@ -89,7 +100,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public void UntilTheSettingsLoad_EachTileStandsWithSlots_NotDisabled()
     {
-        var factory = TestDbContextFactory.ForComponents();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
         var configuration = new ConfigurationBuilder().Build();
@@ -122,22 +133,9 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public void RendersMoviesAndActorsSectionsWithStatusTiles()
     {
-        var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-
         var dumpStore = Substitute.For<IR18DevDumpStore>();
         dumpStore.IsAvailable().Returns(false);
-        Services.AddSingleton(dumpStore);
-
-        var configuration = new ConfigurationBuilder().Build();
-        Services.AddSingleton<IConfiguration>(configuration);
-
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
+        using var factory = SetUpPage(store: dumpStore);
 
         var cut = Render<SettingsMetadata>();
 
@@ -169,17 +167,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     {
         connectionStatusService.GetLocalLibraryStatusAsync(Arg.Any<CancellationToken>())
             .Returns(new ConnectionStatus("locallibrary", true, true, "2 root paths configured"));
-        var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        var dumpStore = Substitute.For<IR18DevDumpStore>();
-        Services.AddSingleton(dumpStore);
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
+        using var factory = SetUpPage();
 
         var cut = Render<SettingsMetadata>();
 
@@ -192,23 +180,8 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public void OpenLocalLibraryDrawer_ShowsMediaInfoTrickplayAndArtworkSections()
     {
-        var factory = TestDbContextFactory.ForComponents();
+        using var factory = SetUpPage();
         factory.Add(new MediaInfoSettings { Enabled = true });
-
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-
-        var dumpStore = Substitute.For<IR18DevDumpStore>();
-        Services.AddSingleton(dumpStore);
-
-        var configuration = new ConfigurationBuilder().Build();
-        Services.AddSingleton<IConfiguration>(configuration);
-
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
 
         var cut = Render<SettingsMetadata>();
 
@@ -226,23 +199,8 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public void OpenMinnanoAvDrawer_ShowsSettings()
     {
-        var factory = TestDbContextFactory.ForComponents();
+        using var factory = SetUpPage();
         factory.Add(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
-
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-
-        var dumpStore = Substitute.For<IR18DevDumpStore>();
-        Services.AddSingleton(dumpStore);
-
-        var configuration = new ConfigurationBuilder().Build();
-        Services.AddSingleton<IConfiguration>(configuration);
-
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
 
         var cut = Render<SettingsMetadata>();
 
@@ -260,17 +218,9 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [InlineData("true", true, true)]
     public void MinnanoAvDrawer_ChallengeSolverCheckbox_DefaultsOnAndIsLockedByEnv(string? env, bool expectedChecked, bool expectedLocked)
     {
-        var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(env is null ? [] : new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = env }).Build());
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(env is null ? [] : new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = env }).Build();
+        using var factory = SetUpPage(configuration);
 
         var cut = Render<SettingsMetadata>();
         cut.FindAll(".status-tile").First(t => t.TextContent.Contains("minnano-av.com")).Click();
@@ -283,18 +233,10 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public async Task MinnanoAvDrawer_Save_DoesNotPersistTheEnvChallengeSolverOverride()
     {
-        var factory = TestDbContextFactory.ForComponents();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = "false" }).Build();
+        using var factory = SetUpPage(configuration);
         await factory.AddAsync(new MinnanoAvSettings { Enabled = true, UseChallengeSolver = true });
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = "false" }).Build());
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
 
         var cut = Render<SettingsMetadata>();
         cut.FindAll(".status-tile").First(t => t.TextContent.Contains("minnano-av.com")).Click();
@@ -311,7 +253,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public async Task MinnanoAvBatchEnrichNow_RunsDetachedAndReportsProgressViaTaskActivityTracker_EvenAfterPageIsDisposed()
     {
-        var factory = TestDbContextFactory.ForComponents();
+        using var factory = TestDbContextFactory.ForComponents();
         await factory.AddAsync(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
@@ -412,16 +354,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public async Task DiscoveryDrawer_SavesTheCheckedSources_AndTheTileSummaryFollows()
     {
-        var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton(NewTaskActivityTracker());
+        using var factory = SetUpPage();
         var cut = Render<SettingsMetadata>();
 
         cut.FindAll(".status-tile").Single(t => t.TextContent.Contains("Studio sources")).Click();
@@ -438,21 +371,11 @@ public class SettingsMetadataTests : InteractiveBunitContext
     // The r18.dev drawer open on an enabled source with an imported dump.
     private async Task<(IRenderedComponent<SettingsMetadata> Cut, IR18DevDumpStore Store, TestDbContextFactory Factory)> OpenR18DevDrawerAsync()
     {
-        var factory = TestDbContextFactory.ForComponents();
-        await factory.AddAsync(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows", LastImportError = "dump host unreachable" });
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         var store = Substitute.For<IR18DevDumpStore>();
         store.IsAvailable().Returns(true);
         store.When(s => s.DeleteDump()).Do(_ => store.IsAvailable().Returns(false));
-        Services.AddSingleton(store);
-        var configuration = new ConfigurationBuilder().Build();
-        Services.AddSingleton<IConfiguration>(configuration);
-        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration));
-        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
-        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton(NewTaskActivityTracker());
+        var factory = SetUpPage(store: store);
+        await factory.AddAsync(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows", LastImportError = "dump host unreachable" });
         JSInterop.AllowModalShell();
         var cut = Render<SettingsMetadata>();
         cut.FindAll(".status-tile").First(t => t.TextContent.Contains("r18.dev")).Click();
@@ -468,7 +391,8 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public async Task R18DevDrawer_ShowsAFailedImportBesideTheLastSuccessfulOne()
     {
-        var (cut, _, _) = await OpenR18DevDrawerAsync();
+        var (cut, _, factory) = await OpenR18DevDrawerAsync();
+        using var _factory = factory;
 
         var status = cut.Find(".metadata-modal-status").TextContent;
         Assert.Contains("10 rows", status);
@@ -479,6 +403,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public async Task DeleteDump_AsksFirst_AndLeavesTheFormsUnsavedEditsUnsaved()
     {
         var (cut, store, factory) = await OpenR18DevDrawerAsync();
+        using var _factory = factory;
         cut.Find("input[placeholder^='Default: https://r18.dev']").Change("/dumps/typed.sql");
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Delete dump").Click();
@@ -506,6 +431,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public async Task SwitchingTheSourceOff_SaysTheDumpIsDeleted_BeforeItSaves(string button)
     {
         var (cut, store, factory) = await OpenR18DevDrawerAsync();
+        using var _factory = factory;
         cut.Find("#r18dev-enabled").Change(false);
         // Closing the drawer doesn't save, so it's still the saved state the next save is compared with.
         cut.Find(".slide-over-drawer-close-btn").Click();
@@ -533,6 +459,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public async Task SwitchingTheSourceOff_WhenTheDumpCannotBeDeleted_SaysSo_AndDeleteDumpTriesAgain(string button)
     {
         var (cut, store, factory) = await OpenR18DevDrawerAsync();
+        using var _factory = factory;
         var stuck = true;
         store.When(s => s.DeleteDump()).Do(_ =>
         {
