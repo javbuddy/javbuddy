@@ -1747,7 +1747,7 @@ public class NfoSyncServiceTests
     public async Task SyncRuntimeToNfoAsync_WritesOnlyTheRuntime()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var nfoPath = Path.Combine(root.AddMovieFolder("SYN-009"), "SYN-009.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Edited by hand</title><runtime>120</runtime></movie>");
@@ -1773,7 +1773,7 @@ public class NfoSyncServiceTests
     public async Task SyncRuntimeToNfoAsync_MovieWithoutARuntime_ReplacesOnlyOneTheFileHas(string before, string? expected)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var nfoPath = Path.Combine(root.AddMovieFolder("SYN-010"), "SYN-010.nfo");
         await File.WriteAllTextAsync(nfoPath, before);
