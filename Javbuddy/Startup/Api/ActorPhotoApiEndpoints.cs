@@ -232,17 +232,17 @@ public static class ActorPhotoApiEndpoints
             : NotFormOrJson();
     }
 
-    public static async Task<IResult> MovePhotoAsync(HttpContext http, int id, int photoId, IActorService actors, IActorPhotoService photos, CancellationToken ct)
-    {
-        if (await MovieWriteApiEndpoints.ReadJsonBodyAsync(http, ct) is not { } body)
-        {
-            return MovieWriteApiEndpoints.NotJson();
-        }
-        var albumId = ApiActorPhotoOperations.ReadMoveBody(body);
-        return albumId.IsSuccess
-            ? await ApiActorPhotoOperations.MovePhotoAsync(id, photoId, albumId.Value, actors, photos, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok)
-            : albumId.Error.ToProblem();
-    }
+    public static Task<IResult> MovePhotoAsync(HttpContext http, int id, int photoId, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
+        ApiPatchBody.ApplyAsync(
+            http,
+            async body =>
+            {
+                var albumId = ApiActorPhotoOperations.ReadMoveBody(body);
+                return albumId.IsSuccess
+                    ? await ApiActorPhotoOperations.MovePhotoAsync(id, photoId, albumId.Value, actors, photos, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok)
+                    : albumId.Error.ToProblem();
+            },
+            ct);
 
     public static Task<IResult> DeletePhotoAsync(int id, int photoId, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
         ApiActorPhotoOperations.DeletePhotoAsync(id, photoId, actors, photos, ct).ToResultAsync(_ => TypedResults.NoContent());

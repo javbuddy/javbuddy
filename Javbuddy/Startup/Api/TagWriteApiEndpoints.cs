@@ -83,11 +83,7 @@ public static class TagWriteApiEndpoints
         {
             return ApiError.TagNotFound(id).ToProblem();
         }
-        if (await MovieWriteApiEndpoints.ReadJsonBodyAsync(http, ct) is not { } body)
-        {
-            return MovieWriteApiEndpoints.NotJson();
-        }
-        return await ApiTagOperations.PatchAsync(current, body, tags, ct).ToResultAsync(TypedResults.Ok);
+        return await ApiPatchBody.ApplyAsync(http, body => ApiTagOperations.PatchAsync(current, body, tags, ct).ToResultAsync(TypedResults.Ok), ct);
     }
 
     public static Task<IResult> ApproveAsync(int id, ITagService tags, CancellationToken ct) =>

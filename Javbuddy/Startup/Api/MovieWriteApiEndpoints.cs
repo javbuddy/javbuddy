@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
@@ -242,35 +241,16 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> SetBlacklistedAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
-    /// <summary>The request's JSON body, or null when it isn't JSON. A PATCH body is read here rather than bound, so
-    /// a field left out and a field sent as null differ, and the route's <c>Accepts</c> stays its documented schema.</summary>
-    internal static async Task<JsonElement?> ReadJsonBodyAsync(HttpContext http, CancellationToken ct)
-    {
-        try
-        {
-            using var document = await JsonDocument.ParseAsync(http.Request.Body, cancellationToken: ct);
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    internal static IResult NotJson() => Invalid("", "The body must be a JSON object.");
-
     public static async Task<IResult> PatchMetadataAsync(HttpContext http, int id, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (await details.GetByIdAsync(id, ct) is not { } current)
         {
             return ApiError.MovieNotFound(id).ToProblem();
         }
-        if (await ReadJsonBodyAsync(http, ct) is not { } body)
-        {
-            return NotJson();
-        }
-        return await ApiMovieWriteOperations.PatchMetadataAsync(current, body, createMissingNfo: true, movies, details, http.ApiPathBase(), ct)
-            .ToResultAsync(TypedResults.Ok);
+        return await ApiPatchBody.ApplyAsync(
+            http,
+            body => ApiMovieWriteOperations.PatchMetadataAsync(current, body, createMissingNfo: true, movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok),
+            ct);
     }
 
     public static async Task<IResult> PatchFileAsync(HttpContext http, int id, int fileId, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
@@ -283,11 +263,10 @@ public static class MovieWriteApiEndpoints
         {
             return versionNotFound.ToProblem();
         }
-        if (await ReadJsonBodyAsync(http, ct) is not { } body)
-        {
-            return NotJson();
-        }
-        return await ApiMovieWriteOperations.PatchFileAsync(id, fileId, body, movies, details, ct).ToResultAsync(TypedResults.Ok);
+        return await ApiPatchBody.ApplyAsync(
+            http,
+            body => ApiMovieWriteOperations.PatchFileAsync(id, fileId, body, movies, details, ct).ToResultAsync(TypedResults.Ok),
+            ct);
     }
 
     public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
