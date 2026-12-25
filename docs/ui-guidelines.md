@@ -189,6 +189,7 @@ The exception is chrome that many components render identically: the sort/filter
 - **Chip remove button** — one rule for `.clip-tag-chip-remove`, `.inherited-chip-button` and `.movie-tags-chip-remove`, the bare × in a tag chip. A new chip with the same button adds its class to that selector list.
 - **Trickplay thumbnail** — one rule for `.scrub-bar-thumb`, `.clip-controls-thumb`, `.movie-scenes-timeline-thumb` and `.scene-removal-thumb`, the framed preview over a hovered timeline.
 - **Spinner animation** — `@keyframes jb-spin`, one full turn. A component's own spinner uses it as `animation: jb-spin 0.8s linear infinite` and keeps its size, colors and reduced-motion rule in its `.razor.css`. (CSS isolation renames only the keyframes a `.razor.css` defines itself, so a global name works from any of them.)
+- **Scene editor colors** — the defaults (dark) of `--scene-editor-muted`, `-accent`, `-btn-bg`, `-input-bg`, `-form-bg`, `-dialog-bg` and `-group-*` stand on `:root`, so a rule reads them without a fallback; a light host overrides them on a wrapping element. `--scene-editor-border`, `-fg` and `-hover-bg` have no shared default (their fallback differs between rules), so those still need one inline.
 
 New pages with the same chrome should use these instead of copying the rules.
 

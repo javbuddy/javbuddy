@@ -1,5 +1,5 @@
 /* Colors come from the host's --scene-editor-* custom properties (ClipEditor's pattern);
-   the fallbacks are the player modal's dark look. */
+   the defaults in app.css are the player modal's dark look. */
 .movie-tags-editor {
     display: flex;
     flex-direction: column;
@@ -31,7 +31,7 @@
 }
 
 .movie-tags-hint {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .movie-tags-error {

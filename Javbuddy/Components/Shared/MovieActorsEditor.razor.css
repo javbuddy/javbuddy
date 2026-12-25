@@ -1,5 +1,5 @@
 /* Colors come from the host's --scene-editor-* custom properties (ClipEditor's pattern);
-   the fallbacks are the player modal's dark look. */
+   the defaults in app.css are the player modal's dark look. */
 .movie-actors-editor {
     display: flex;
     flex-direction: column;
@@ -31,7 +31,7 @@
 }
 
 .movie-actors-hint {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .movie-actors-error {
@@ -134,7 +134,7 @@
 }
 
 .movie-actors-item-unmatched .movie-actors-name {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 /* CastSearchAdd's own top margin is sized for Movie Detail's Cast section. */
@@ -152,5 +152,5 @@
 .movie-actors-tags-label {
     font-size: 0.75rem;
     font-weight: 700;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }

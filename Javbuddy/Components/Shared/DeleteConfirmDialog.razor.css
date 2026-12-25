@@ -1,15 +1,15 @@
 .delete-confirm-message {
     margin: 0 0 0.5rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     font-size: 0.85rem;
 }
 
 .delete-confirm-btn {
     appearance: none;
-    background-color: var(--scene-editor-btn-bg, rgba(255, 255, 255, 0.08));
+    background-color: var(--scene-editor-btn-bg);
     border: 1px solid var(--scene-editor-border, rgba(255, 255, 255, 0.14));
     border-radius: 4px;
-    color: var(--scene-editor-accent, #6ea8fe);
+    color: var(--scene-editor-accent);
     cursor: pointer;
     font-size: 0.85rem;
     font-weight: 600;

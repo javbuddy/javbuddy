@@ -510,15 +510,32 @@ h1:focus {
     gap: 0.5rem;
 }
 
+/* The scene editor's colors (ClipEditor and the components it is built from, some of which also show outside it: the
+   delete dialogs, the tag editors): dark by default. A page on a light background overrides them on a wrapping element
+   (MovieCleanup, its delete dialog, ActorDetail). --scene-editor-border, --scene-editor-fg and --scene-editor-hover-bg have no default
+   here, because their fallback differs from rule to rule. */
+:root {
+    --scene-editor-muted: var(--jb-dark-muted-cool);
+    --scene-editor-accent: #6ea8fe;
+    --scene-editor-btn-bg: rgba(255, 255, 255, 0.08);
+    --scene-editor-input-bg: rgba(255, 255, 255, 0.06);
+    --scene-editor-form-bg: rgba(255, 255, 255, 0.03);
+    --scene-editor-dialog-bg: #1f2430;
+    --scene-editor-group-fg: #ffc9a3;
+    --scene-editor-group-border: rgba(247, 103, 7, 0.65);
+    --scene-editor-group-bg: rgba(247, 103, 7, 0.14);
+    --scene-editor-group-row-bg: rgba(247, 103, 7, 0.07);
+}
+
 /* The clip editor's shared form pieces (ClipEditor, its scene/highlight/apex forms, ClipTimeField, SceneDetector,
    SceneChapterWriter). Global so each component's isolated CSS doesn't need its own copy; they read the editor's
    --scene-editor-* custom properties, which a page can override for its theme. */
 .clip-btn {
     appearance: none;
-    background-color: var(--scene-editor-btn-bg, rgba(255, 255, 255, 0.08));
+    background-color: var(--scene-editor-btn-bg);
     border: 1px solid var(--scene-editor-border, rgba(255, 255, 255, 0.14));
     border-radius: 4px;
-    color: var(--scene-editor-accent, #6ea8fe);
+    color: var(--scene-editor-accent);
     cursor: pointer;
     font-size: 0.75rem;
     font-weight: 600;
@@ -551,7 +568,7 @@ h1:focus {
     background: transparent;
     border: none;
     border-radius: 4px;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     cursor: pointer;
     font-size: 0.9rem;
     line-height: 1;
@@ -574,7 +591,7 @@ h1:focus {
     padding: 0.5rem;
     border: 1px solid var(--scene-editor-border, rgba(255, 255, 255, 0.14));
     border-radius: 6px;
-    background-color: var(--scene-editor-form-bg, rgba(255, 255, 255, 0.03));
+    background-color: var(--scene-editor-form-bg);
 }
 
 .clip-form-field {
@@ -597,7 +614,7 @@ h1:focus {
 .clip-form-label {
     font-size: 0.72rem;
     font-weight: 600;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .clip-form-hint {
@@ -610,7 +627,7 @@ h1:focus {
     padding: 0.25rem 0.4rem;
     font-size: 0.8rem;
     color: var(--scene-editor-fg, #e2e8f0);
-    background-color: var(--scene-editor-input-bg, rgba(255, 255, 255, 0.06));
+    background-color: var(--scene-editor-input-bg);
     border: 1px solid var(--scene-editor-border, rgba(255, 255, 255, 0.14));
     border-radius: 4px;
     box-sizing: border-box;

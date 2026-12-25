@@ -27,7 +27,7 @@
 
 .scene-chapter-writer-status,
 .scene-chapter-writer-done {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .scene-chapter-writer-actions {
