@@ -38,10 +38,17 @@ public class SceneBoundaryStreamTests
         return (timeline.Select(t => t.Item2).OrderBy(b => b.Seconds).ToList(), timeline);
     }
 
+    /// <summary>What thinning every candidate of the file at once gives, which the stream has to match.</summary>
+    private static IReadOnlyList<DetectedBoundary> WholeFile(FfmpegSceneSignals signals, double duration, SceneDetectionOptions options, IReadOnlyList<double>? blocked = null) =>
+        SceneBoundaryDetector.Thin(
+            signals.BlackStretches.Select(b => SceneBoundaryDetector.ToCandidate(b, duration, options))
+                .Concat(signals.Cuts.Select(c => SceneBoundaryDetector.ToCandidate(c, duration, options)))
+                .OfType<DetectedBoundary>(),
+            blocked ?? [], options);
+
     private static void AssertSameAsWholeFile(FfmpegSceneSignals signals, double duration, SceneDetectionOptions options, IReadOnlyList<double>? blocked = null)
     {
-        var whole = SceneBoundaryDetector.Suggest(signals, duration, options, blocked ?? [], []);
-        Assert.Equal(whole, Stream(signals, duration, options, blocked).All);
+        Assert.Equal(WholeFile(signals, duration, options, blocked), Stream(signals, duration, options, blocked).All);
     }
 
     // The full MIDE-536 run from SceneBoundaryDetectorTests (research).
@@ -57,7 +64,7 @@ public class SceneBoundaryStreamTests
     {
         var (all, timeline) = Stream(Mide536, 7127.794722, new SceneDetectionOptions());
 
-        Assert.Equal(SceneBoundaryDetector.Suggest(Mide536, 7127.794722, new SceneDetectionOptions(), [], []), all);
+        Assert.Equal(WholeFile(Mide536, 7127.794722, new SceneDetectionOptions()), all);
         // Each is known about a minute into the decode after it, long before the scan ends.
         Assert.All(timeline, t => Assert.InRange(t.DecodedSeconds - t.Boundary.Seconds, 60, 67));
     }

@@ -14,8 +14,19 @@ public class SceneBoundaryDetectorTests
         double duration = 3600,
         IEnumerable<double>? existing = null,
         IEnumerable<double>? dismissed = null,
-        SceneDetectionOptions? options = null) =>
-        SceneBoundaryDetector.Suggest(new FfmpegSceneSignals(blacks ?? [], cuts ?? []), duration, options ?? Options, existing ?? [], dismissed ?? []);
+        SceneDetectionOptions? options = null)
+    {
+        // Through the stream, as a scan does it: every signal in file order, then the end of the file.
+        var stream = new SceneBoundaryStream(duration, options ?? Options);
+        foreach (var (_, add) in (blacks ?? []).Select(b => (Seconds: b.EndSeconds, Add: (Action)(() => stream.Add(b))))
+                     .Concat((cuts ?? []).Select(c => (c.Seconds, Add: (Action)(() => stream.Add(c)))))
+                     .OrderBy(s => s.Seconds))
+        {
+            add();
+        }
+        stream.Complete();
+        return stream.TakeSettled((existing ?? []).Concat(dismissed ?? []));
+    }
 
     [Fact]
     public void BlackStretch_SuggestsWhereThePictureReturns_IgnoringShortFlashes()
@@ -76,7 +87,7 @@ public class SceneBoundaryDetectorTests
         ];
         FfmpegSceneCut[] cuts = [new(1500, 34), new(3000, 25)];
 
-        var result = SceneBoundaryDetector.Suggest(new FfmpegSceneSignals(blacks, cuts), 7127.794722, new SceneDetectionOptions(), [], []);
+        var result = Suggest(blacks, cuts, 7127.794722, options: new SceneDetectionOptions());
 
         Assert.Equal([9.910178, 1154.955222, 2921.755356, 4592.592856], result.Select(b => b.Seconds));
     }

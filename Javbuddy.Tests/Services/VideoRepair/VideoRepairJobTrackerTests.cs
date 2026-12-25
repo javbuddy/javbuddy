@@ -154,7 +154,7 @@ public class VideoRepairJobTrackerTests
     }
 
     [Fact]
-    public async Task GetActiveJobs_IncludesQueuedJobsUntilTheyFinish()
+    public async Task IsRunning_IncludesQueuedJobsUntilTheyFinish()
     {
         var tracker = TestServices.VideoRepairJobTracker();
         var started = new TaskCompletionSource();
@@ -171,12 +171,14 @@ public class VideoRepairJobTrackerTests
         var queuedJob = tracker.GetOrStart(2, null, "QUEUE-02", "QUEUE-02.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/queued.mp4")));
 
-        Assert.Equal([1, 2], tracker.GetActiveJobs().Select(j => j.MovieId).Order());
+        Assert.True(tracker.IsRunning(1));
+        Assert.True(tracker.IsRunning(2));
 
         gate.SetResult();
         await runningJob.Task!;
         await queuedJob.Task!;
-        Assert.Empty(tracker.GetActiveJobs());
+        Assert.False(tracker.IsRunning(1));
+        Assert.False(tracker.IsRunning(2));
     }
 
     [Fact]
@@ -282,7 +284,6 @@ public class VideoRepairJobTrackerTests
         }
 
         Assert.All(jobs, j => Assert.Null(tracker.Get(j.MovieId)));
-        Assert.Empty(tracker.GetActiveJobs());
     }
 
     [Fact]

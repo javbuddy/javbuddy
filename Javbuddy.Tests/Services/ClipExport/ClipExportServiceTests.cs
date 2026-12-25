@@ -162,8 +162,8 @@ public sealed class ClipExportServiceTests : IDisposable
 
         var result = await service.PrepareAsync(ClipKind.Highlight, highlight.Id);
 
+        Assert.Equal(100, result.RequestedStartSeconds, 3);
         Assert.Equal(92.5, result.ActualStartSeconds, 3);
-        Assert.Equal(7.5, result.LeadSeconds, 3);
         Assert.Equal("ABC-123 - Highlight 1 [00-01-32 - 00-02-10].mp4", result.FileName);
     }
 

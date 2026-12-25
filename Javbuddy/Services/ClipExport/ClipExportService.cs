@@ -13,9 +13,6 @@ namespace Javbuddy.Services.ClipExport;
 /// before <see cref="RequestedStartSeconds"/>.</summary>
 public sealed record ClipExportResult(bool Success, string? Token, string? FileName, double RequestedStartSeconds, double ActualStartSeconds, double EndSeconds, string? Error)
 {
-    /// <summary>How many seconds before the requested start the file begins (0 when the start was a keyframe).</summary>
-    public double LeadSeconds => Math.Max(RequestedStartSeconds - ActualStartSeconds, 0);
-
     /// <summary>Where the browser downloads the clip from.</summary>
     public string? DownloadUrl => Token is null ? null : ClipExportService.DownloadUrl(Token);
 

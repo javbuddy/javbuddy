@@ -911,7 +911,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         "-hide_banner", "-nostdin", "-y",
         "-ss", FormatSeconds(seconds), "-i", inputPath,
         "-frames:v", "1", "-an",
-        "-vf", SceneVideoFilter(leftEyeOnly, fps: null),
+        "-vf", SceneVideoFilter(leftEyeOnly),
         "-c:v", "libwebp", "-quality", "85", "-compression_level", "6",
         outputPath,
     ];
@@ -931,7 +931,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         "-hide_banner", "-nostdin", "-y",
         "-ss", FormatSeconds(seconds), "-t", FormatSeconds(durationSeconds), "-i", inputPath,
         "-an", "-sn", "-dn",
-        "-vf", SceneVideoFilter(leftEyeOnly, fps: null, bt709: true),
+        "-vf", SceneVideoFilter(leftEyeOnly, bt709: true),
         "-fpsmax", "60",
         "-c:v", "libsvtav1", "-crf", "34", "-preset", "6",
         "-pix_fmt", "yuv420p", "-f", "webm",
@@ -940,11 +940,10 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
     // Still settings chosen from the encoder comparison on (compression_level 6 is worth
     // it on a single still).
-    private static string SceneVideoFilter(bool leftEyeOnly, int? fps, bool bt709 = false)
+    private static string SceneVideoFilter(bool leftEyeOnly, bool bt709 = false)
     {
         var filters = new List<string>();
         if (leftEyeOnly) filters.Add("crop=iw/2:ih:0:0");
-        if (fps is { } rate) filters.Add($"fps={rate}");
         filters.Add($"scale=-2:360:{(bt709 ? VideoScaleOptions : WebpScaleOptions)}");
         if (bt709) filters.Add(Bt709Tags);
         return string.Join(',', filters);
