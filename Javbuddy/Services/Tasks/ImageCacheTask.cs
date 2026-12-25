@@ -275,145 +275,103 @@ public class ImageCacheTask(
         return (codes, processed, failed, sourcelessRoles, offlineCodes, extraFanartCounts);
     }
 
-    private async Task<(List<int> ActorIds, int Processed, int Failed)> CacheActorsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
+    private Task<(List<int> Ids, int Processed, int Failed)> CacheActorsAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
+        CacheEachAsync("Caching actor images", db => db.Actors.Select(a => a.Id), CacheActorBothAsync, progress, ct);
+
+    /// <summary>Runs <paramref name="cacheBoth"/> for every id <paramref name="ids"/> selects, reporting progress as
+    /// <paramref name="stage"/>. Each id counts as two images, its thumbnail and its full size.</summary>
+    private async Task<(List<int> Ids, int Processed, int Failed)> CacheEachAsync(string stage, Func<AppDbContext, IQueryable<int>> ids, Func<int, CancellationToken, Task<bool?>> cacheBoth, IProgress<TaskProgress> progress, CancellationToken ct)
     {
-        const string stage = "Caching actor images";
         progress.Report(new TaskProgress(0, null, stage));
 
-        List<int> actorIds;
+        List<int> found;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            actorIds = await db.Actors.Select(a => a.Id).ToListAsync(ct);
+            found = await ids(db).ToListAsync(ct);
         }
 
         var scanned = 0;
         var processed = 0;
         var failed = 0;
 
-        foreach (var actorId in actorIds)
+        foreach (var id in found)
         {
             ct.ThrowIfCancellationRequested();
             scanned++;
-            progress.Report(new TaskProgress(scanned, actorIds.Count, stage));
+            progress.Report(new TaskProgress(scanned, found.Count, stage));
 
-            switch (await CacheActorBothAsync(actorId, ct))
+            switch (await cacheBoth(id, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
             }
         }
 
-        return (actorIds, processed, failed);
+        return (found, processed, failed);
+    }
+
+    /// <summary>Runs one item's caching; when it fails, logs that through <paramref name="logFailure"/> and returns false.
+    /// Broad by design: a single bad source image (undecodable, wrong format, corrupt file) can fail at several different
+    /// points in the decode/convert/write pipeline with different exception types (InvalidOperationException from
+    /// ImageConverter, ArgumentException from ActorImageDataStore, IOException/UnauthorizedAccessException from disk I/O).
+    /// Skip this one item and keep the run going rather than enumerating every failure mode one exception type at a
+    /// time.</summary>
+    private static async Task<bool?> TryCacheAsync(Func<Task<bool?>> cache, Action<Exception> logFailure)
+    {
+        try
+        {
+            return await cache();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logFailure(ex);
+            return false;
+        }
     }
 
     /// <summary>Converts/caches both Thumb and Full images in a single decode pass if a local source exists
     /// (GetOrCreateBothAsync skips the work if both cached copies are already fresh).</summary>
-    private async Task<bool?> CacheMovieBothAsync(string code, string role, int index, CancellationToken ct, string? knownSourcePath = null)
-    {
-        try
-        {
-            var (thumb, full) = knownSourcePath is null
-                ? await movieImageCacheService.GetOrCreateBothAsync(code, role, index, ct)
-                : await movieImageCacheService.GetOrCreateBothFromSourceAsync(code, role, index, knownSourcePath, ct);
-            return thumb is not null || full is not null ? true : null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Broad by design: a single bad source image (undecodable, wrong format, corrupt
-            // file) can fail at several different points in the decode/convert/write pipeline
-            // with different exception types (InvalidOperationException from ImageConverter,
-            // ArgumentException from ActorImageDataStore, IOException/UnauthorizedAccessException
-            // from disk I/O). Skip this one item and keep the run going rather than enumerating
-            // every failure mode one exception type at a time.
-            logger.LogWarning(ex, "Failed to cache image for movie {Code} ({Role} index {Index}) — skipping", code, role, index);
-            return false;
-        }
-    }
-
-    private async Task<bool?> CacheDeoVrThumbnailAsync(IDeoVrThumbnailService thumbnails, string code, CancellationToken ct)
-    {
-        try
-        {
-            return await thumbnails.PregenerateAsync(code, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to cache the DeoVR thumbnail for movie {Code} — skipping", code);
-            return false;
-        }
-    }
-
-    private async Task<bool?> CacheDeoVrTimelineAsync(IDeoVrTimelineService timelines, string code, CancellationToken ct)
-    {
-        try
-        {
-            return await timelines.PregenerateAsync(code, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to cache the DeoVR timeline preview for movie {Code} — skipping", code);
-            return false;
-        }
-    }
-
-    private async Task<bool?> CacheActorBothAsync(int actorId, CancellationToken ct)
-    {
-        try
-        {
-            var (thumb, full) = await actorImageCacheService.GetOrCreateBothAsync(actorId, ct);
-            return thumb is not null || full is not null ? true : null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to cache image for actor {ActorId} — skipping", actorId);
-            return false;
-        }
-    }
-
-    private async Task<(List<int> PhotoIds, int Processed, int Failed)> CacheActorPhotosAsync(IProgress<TaskProgress> progress, CancellationToken ct)
-    {
-        const string stage = "Caching actor photos";
-        progress.Report(new TaskProgress(0, null, stage));
-
-        List<int> photoIds;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            photoIds = await db.ActorPhotos.Select(p => p.Id).ToListAsync(ct);
-        }
-
-        var scanned = 0;
-        var processed = 0;
-        var failed = 0;
-
-        foreach (var photoId in photoIds)
-        {
-            ct.ThrowIfCancellationRequested();
-            scanned++;
-            progress.Report(new TaskProgress(scanned, photoIds.Count, stage));
-
-            switch (await CacheActorPhotoBothAsync(photoId, ct))
+    private Task<bool?> CacheMovieBothAsync(string code, string role, int index, CancellationToken ct, string? knownSourcePath = null) =>
+        TryCacheAsync(
+            async () =>
             {
-                case true: processed += 2; break;
-                case false: failed += 2; break;
-            }
-        }
+                var (thumb, full) = knownSourcePath is null
+                    ? await movieImageCacheService.GetOrCreateBothAsync(code, role, index, ct)
+                    : await movieImageCacheService.GetOrCreateBothFromSourceAsync(code, role, index, knownSourcePath, ct);
+                return thumb is not null || full is not null ? true : null;
+            },
+            ex => logger.LogWarning(ex, "Failed to cache image for movie {Code} ({Role} index {Index}) — skipping", code, role, index));
 
-        return (photoIds, processed, failed);
-    }
+    private Task<bool?> CacheDeoVrThumbnailAsync(IDeoVrThumbnailService thumbnails, string code, CancellationToken ct) =>
+        TryCacheAsync(
+            () => thumbnails.PregenerateAsync(code, ct),
+            ex => logger.LogWarning(ex, "Failed to cache the DeoVR thumbnail for movie {Code} — skipping", code));
 
-    private async Task<bool?> CacheActorPhotoBothAsync(int photoId, CancellationToken ct)
-    {
-        try
-        {
-            var (thumb, full) = await actorPhotoService.GetOrCreateBothAsync(photoId, ct);
-            return thumb is not null || full is not null ? true : null;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to cache photo {PhotoId} — skipping", photoId);
-            return false;
-        }
-    }
+    private Task<bool?> CacheDeoVrTimelineAsync(IDeoVrTimelineService timelines, string code, CancellationToken ct) =>
+        TryCacheAsync(
+            () => timelines.PregenerateAsync(code, ct),
+            ex => logger.LogWarning(ex, "Failed to cache the DeoVR timeline preview for movie {Code} — skipping", code));
+
+    private Task<bool?> CacheActorBothAsync(int actorId, CancellationToken ct) =>
+        TryCacheAsync(
+            async () =>
+            {
+                var (thumb, full) = await actorImageCacheService.GetOrCreateBothAsync(actorId, ct);
+                return thumb is not null || full is not null ? true : null;
+            },
+            ex => logger.LogWarning(ex, "Failed to cache image for actor {ActorId} — skipping", actorId));
+
+    private Task<(List<int> Ids, int Processed, int Failed)> CacheActorPhotosAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
+        CacheEachAsync("Caching actor photos", db => db.ActorPhotos.Select(p => p.Id), CacheActorPhotoBothAsync, progress, ct);
+
+    private Task<bool?> CacheActorPhotoBothAsync(int photoId, CancellationToken ct) =>
+        TryCacheAsync(
+            async () =>
+            {
+                var (thumb, full) = await actorPhotoService.GetOrCreateBothAsync(photoId, ct);
+                return thumb is not null || full is not null ? true : null;
+            },
+            ex => logger.LogWarning(ex, "Failed to cache photo {PhotoId} — skipping", photoId));
 
     /// <summary>Removes CachedImages rows for movies no longer tracked (or an extrafanart index
     /// beyond a still-live folder's current image count, or a poster/fanart row whose local source
