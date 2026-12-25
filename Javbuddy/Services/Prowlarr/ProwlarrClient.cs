@@ -46,20 +46,11 @@ public static class ProwlarrEnvConfig
 }
 
 public class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-    : ApiClientBase<ProwlarrSettings>(httpClientFactory, dbFactory, configuration), IProwlarrClient
+    : ApiClientBase<ProwlarrSettings>(httpClientFactory, dbFactory, configuration, ProwlarrEnvConfig.Fields, ProwlarrEnvConfig.HasRequiredFields), IProwlarrClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
-    private readonly EffectiveSettingsResolver<ProwlarrSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        ProwlarrEnvConfig.Fields,
-        (db, ct) => db.ProwlarrSettings.ReadSingleRowAsync(ct),
-        ProwlarrEnvConfig.HasRequiredFields);
-
     protected override string ServiceName => "Prowlarr";
-
-    protected override Task<ProwlarrSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<ProwlarrSearchResult> SearchAsync(string query, CancellationToken ct = default)
     {

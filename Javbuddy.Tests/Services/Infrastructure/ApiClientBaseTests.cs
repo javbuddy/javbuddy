@@ -16,7 +16,7 @@ file sealed class TestSettings : IHasConnectionUrls
 
 /// <summary>Minimal concrete client exposing ApiClientBase's protected members for direct testing,
 /// independent of any real integration's DTOs/auth.</summary>
-file sealed class TestApiClient(IHttpClientFactory httpClientFactory, TestSettings? settings) : ApiClientBase<TestSettings>(httpClientFactory, Substitute.For<IDbContextFactory<AppDbContext>>(), Substitute.For<IConfiguration>())
+file sealed class TestApiClient(IHttpClientFactory httpClientFactory, TestSettings? settings) : ApiClientBase<TestSettings>(httpClientFactory, Substitute.For<IDbContextFactory<AppDbContext>>(), Substitute.For<IConfiguration>(), new EnvFieldSet<TestSettings>(), _ => true)
 {
     private readonly TestSettings? settings = settings;
 

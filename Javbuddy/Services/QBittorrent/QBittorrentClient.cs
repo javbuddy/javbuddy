@@ -104,16 +104,9 @@ public static class QBittorrentEnvConfig
 /// scoped to it, so this app's downloads don't mix with unrelated torrents in the same
 /// qBittorrent instance. GetAllTorrentsAsync and GetTorrentsByHashAsync ignore the category,
 /// for Activity &gt; Torrents and for torrents taken over from it.</summary>
-public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration), IQBittorrentClient
+public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration, QBittorrentEnvConfig.Fields, QBittorrentEnvConfig.HasRequiredFields), IQBittorrentClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
-
-    private readonly EffectiveSettingsResolver<QBittorrentSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        QBittorrentEnvConfig.Fields,
-        (db, ct) => db.QBittorrentSettings.ReadSingleRowAsync(ct),
-        QBittorrentEnvConfig.HasRequiredFields);
 
     public const string NotConfiguredMessage = "Set a base URL and API key first.";
     public const string ApiKeyRejectedMessage = "qBittorrent rejected the API key. Check the key; API keys need qBittorrent 5.2.0 or later.";
@@ -379,6 +372,4 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
     /// authenticating it (host header validation); a server older than 5.2.0 doesn't know API keys and answers 403 too.</summary>
     private static bool IsRejected(HttpResponseMessage response) =>
         response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
-
-    protected override Task<QBittorrentSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 }

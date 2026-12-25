@@ -79,26 +79,17 @@ public static class JellyfinEnvConfig
 }
 
 public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-    : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration), IJellyfinClient
+    : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration, JellyfinEnvConfig.Fields, JellyfinEnvConfig.HasRequiredFields), IJellyfinClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>For all requests of <see cref="GetLinkedItemAsync"/> together: a rescan waits for them after its search.</summary>
     private static readonly TimeSpan LinkCheckTimeout = TimeSpan.FromSeconds(15);
 
-    private readonly EffectiveSettingsResolver<JellyfinSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        JellyfinEnvConfig.Fields,
-        (db, ct) => db.JellyfinSettings.ReadSingleRowAsync(ct),
-        JellyfinEnvConfig.HasRequiredFields);
-
     private string? cachedServerId;
     private string? cachedServerIdBaseUrl;
 
     protected override string ServiceName => "Jellyfin";
-
-    protected override Task<JellyfinSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<bool> IsEnabledAsync(CancellationToken ct = default) => await GetLookupSettingsAsync(ct) is not null;
 
@@ -106,7 +97,7 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
     {
         if (JellyfinEnvConfig.GetEnabled(Configuration) == false) return null;
 
-        var settings = await settingsResolver.ResolveMergedAsync(ct);
+        var settings = await GetMergedSettingsAsync(ct);
         return settings.Enabled && JellyfinEnvConfig.HasRequiredFields(settings) ? settings : null;
     }
 

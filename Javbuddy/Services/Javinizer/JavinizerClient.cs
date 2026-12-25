@@ -99,20 +99,11 @@ public interface IJavinizerClient
 }
 
 public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-    : ApiClientBase<JavinizerSettings>(httpClientFactory, dbFactory, configuration), IJavinizerClient
+    : ApiClientBase<JavinizerSettings>(httpClientFactory, dbFactory, configuration, JavinizerEnvConfig.Fields, JavinizerEnvConfig.HasRequiredFields), IJavinizerClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly EffectiveSettingsResolver<JavinizerSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        JavinizerEnvConfig.Fields,
-        (db, ct) => db.JavinizerSettings.ReadSingleRowAsync(ct),
-        JavinizerEnvConfig.HasRequiredFields);
-
     protected override string ServiceName => "javinizer-go";
-
-    protected override Task<JavinizerSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<JavinizerScrapeResult> ScrapeAsync(string code, CancellationToken ct = default)
     {

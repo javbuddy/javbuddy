@@ -60,23 +60,14 @@ public static class ChallengeSolverEnvConfig
 /// <summary>Speaks the FlareSolverr <c>/v1</c> protocol, which Trawl and other compatible services
 /// also implement, so a user picks a solver by pointing the address at it.</summary>
 public class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-    : ApiClientBase<FlareSolverrSettings>(httpClientFactory, dbFactory, configuration), IChallengeSolverClient
+    : ApiClientBase<FlareSolverrSettings>(httpClientFactory, dbFactory, configuration, ChallengeSolverEnvConfig.Fields, ChallengeSolverEnvConfig.HasRequiredFields), IChallengeSolverClient
 {
     private const string SessionPrefix = "javbuddy-";
 
     // The solver may take up to MaxTimeoutMs of its own; this is the margin on top for the HTTP round trip.
     private static readonly TimeSpan TimeoutMargin = TimeSpan.FromSeconds(15);
 
-    private readonly EffectiveSettingsResolver<FlareSolverrSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        ChallengeSolverEnvConfig.Fields,
-        (db, ct) => db.FlareSolverrSettings.ReadSingleRowAsync(ct),
-        ChallengeSolverEnvConfig.HasRequiredFields);
-
     protected override string ServiceName => "the challenge solver";
-
-    protected override Task<FlareSolverrSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<bool> IsConfiguredAsync(CancellationToken ct = default) => await GetSettingsAsync(ct) is not null;
 

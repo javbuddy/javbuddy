@@ -5,14 +5,26 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>Shared plumbing for the external-integration clients (Javinizer, Jellyfin,
-/// Prowlarr, QBittorrent): URL joining, base/external URL resolution, and the
+/// Prowlarr, QBittorrent): the settings in effect, URL joining, base/external URL resolution, and the
 /// CTS-timeout + "timed out"/"could not reach"/"unexpected response" error-mapping wrapper that used to be hand-copied
 /// into every method of every client. Auth and per-endpoint request/response shape stay in the
 /// derived client, since those genuinely differ per integration (Bearer token, API-key header,
 /// API-key query param).</summary>
-public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) where TSettings : class, IHasConnectionUrls
+public abstract class ApiClientBase<TSettings>(
+    IHttpClientFactory httpClientFactory,
+    IDbContextFactory<AppDbContext> dbFactory,
+    IConfiguration configuration,
+    EnvFieldSet<TSettings> envFields,
+    Func<TSettings, bool> hasRequiredFields) where TSettings : class, IHasConnectionUrls, new()
 {
     private static readonly TimeSpan ConnectionTestTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly EffectiveSettingsResolver<TSettings> settingsResolver = new(
+        dbFactory,
+        configuration,
+        envFields,
+        (db, ct) => db.Set<TSettings>().ReadSingleRowAsync(ct),
+        hasRequiredFields);
 
     protected IHttpClientFactory HttpClientFactory { get; } = httpClientFactory;
     protected IDbContextFactory<AppDbContext> DbFactory { get; } = dbFactory;
@@ -25,10 +37,12 @@ public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFact
     /// Defaults to the unnamed client.</summary>
     protected virtual string HttpClientName => "";
 
-    /// <summary>Resolves this integration's settings — env-var override or DB row, per
-    /// <see cref="EffectiveSettingsResolver{TSettings}"/> where that pattern fits, or bespoke logic where
-    /// it doesn't (e.g. QBittorrent's independently-overridable Category field).</summary>
-    protected abstract Task<TSettings?> GetSettingsAsync(CancellationToken ct);
+    /// <summary>This integration's settings in effect (see <see cref="EffectiveSettingsResolver{TSettings}"/>), or
+    /// null when they lack a required field.</summary>
+    protected virtual Task<TSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
+
+    /// <summary>The settings in effect whether or not they are complete.</summary>
+    protected Task<TSettings> GetMergedSettingsAsync(CancellationToken ct) => settingsResolver.ResolveMergedAsync(ct);
 
     public async Task<string?> GetBaseUrlAsync(CancellationToken ct = default)
     {

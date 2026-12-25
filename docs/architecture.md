@@ -23,7 +23,7 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 `Services/` holds concrete app services and pure-function helpers — anything with knowledge of Javbuddy's domain model. For the current, concrete list of what's in `Services/` (and `Components/Pages/`, `Components/Shared/`, and where each area's tests live), see **docs/codebase-map.md** — kept separate from this file specifically so an added/renamed service doesn't require touching the architectural narrative below.
 
 `Services/Infrastructure/` holds generic, reusable infrastructure with **no** app-domain knowledge:
-- `ApiClientBase<TSettings>` — shared HTTP timeout/error handling and connection test (`ConnectionTestResult`) for integration clients.
+- `ApiClientBase<TSettings>` — shared settings lookup (through `EffectiveSettingsResolver<TSettings>`), HTTP timeout/error handling and connection test (`ConnectionTestResult`) for integration clients.
 - `EffectiveSettingsResolver<TSettings>` — an integration's settings in effect: per field, the environment variable (declared in an `EnvFieldSet<TSettings>`) over the saved DB row, with the required-fields check on the merged result. The Settings forms use the same field set (`Components/Shared/EnvFieldForm`) to lock each env-set field and never save env values.
 - `SingleRowSettingsRepository<TSettings>` — persistence for the single-row settings pattern.
 - `IHasConnectionUrls` — a small contract those settings types implement.
