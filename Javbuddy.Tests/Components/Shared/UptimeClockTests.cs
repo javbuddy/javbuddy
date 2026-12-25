@@ -22,7 +22,7 @@ public class UptimeClockTests : BunitContext
     {
         var cut = Render<UptimeClock>(p => p.Add(x => x.Since, DateTime.Now - TimeSpan.FromMinutes(61)));
 
-        Assert.StartsWith("01:01:", cut.Find("[data-testid=uptime-clock]").TextContent);
+        Assert.StartsWith("01:01:", cut.Find(".uptime-clock").TextContent);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class UptimeClockTests : BunitContext
         // keeps a DST change from shifting the clock by an hour.
         var cut = Render<UptimeClock>(p => p.Add(x => x.Since, DateTime.UtcNow - TimeSpan.FromMinutes(61)));
 
-        Assert.StartsWith("01:01:", cut.Find("[data-testid=uptime-clock]").TextContent);
+        Assert.StartsWith("01:01:", cut.Find(".uptime-clock").TextContent);
     }
 
     [Fact]
