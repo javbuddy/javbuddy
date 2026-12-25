@@ -569,26 +569,13 @@
         restoring = true;
         nfoSaveError = null;
 
-        NfoRestoreResult result;
-        try
+        var result = default(NfoRestoreResult);
+        // rawNfoContent is the text the diff shows as the current file.
+        if (!await TryWriteAsync(
+                async () => result = await HistoryService.RestoreAsync(MovieId, generation.Id, rawNfoContent),
+                () => restoring = false))
         {
-            // rawNfoContent is the text the diff shows as the current file.
-            result = await HistoryService.RestoreAsync(MovieId, generation.Id, rawNfoContent);
-        }
-        catch (NfoHistoryNotStoredException ex)
-        {
-            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
-            nfoSaveError = ex.Message;
             return;
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            nfoSaveError = ex.Message;
-            return;
-        }
-        finally
-        {
-            restoring = false;
         }
         if (result is not NfoRestoreResult.Restored)
         {
@@ -633,6 +620,13 @@
         if (string.IsNullOrWhiteSpace(Code) || nfoEditor is null || rawNfoContent is null) return;
 
         var content = await nfoEditor.GetValue();
+        await ValidateThenWriteAsync(content, async () => nfoSaved = await SaveContentAsync(content));
+    }
+
+    /// <summary>Runs <paramref name="write"/> as a save (see <see cref="TryWriteAsync"/>) once <paramref name="content"/>
+    /// is well-formed XML; otherwise shows where it isn't.</summary>
+    private async Task ValidateThenWriteAsync(string content, Func<Task> write)
+    {
         nfoSaveError = null;
         nfoSaved = false;
 
@@ -650,37 +644,63 @@
 
         savingNfo = true;
         StateHasChanged();
+        await TryWriteAsync(write, () => savingNfo = false);
+    }
 
+    /// <summary>Runs <paramref name="write"/>, showing why when the database is under maintenance or the replaced content
+    /// couldn't be kept, and calls <paramref name="clearBusy"/> after it either way. Returns whether it ran to its end.</summary>
+    private async Task<bool> TryWriteAsync(Func<Task> write, Action clearBusy)
+    {
         try
         {
-            var result = await HistoryService.SaveIfUnchangedAsync(MovieId, rawNfoContent, content);
-            if (result is ConditionalNfoSaveResult.Saved)
-            {
-                rawNfoContent = content;
-                diffModifiedSeed = null;
-                nfoDirty = false;
-                nfoSaved = true;
-            }
-            else
-            {
-                nfoSaveError = result is ConditionalNfoSaveResult.FileChanged
-                    ? NfoChangedSinceOpenedError
-                    : "Failed to save — the local .nfo file could not be found or written.";
-            }
+            await write();
+            return true;
         }
         catch (NfoHistoryNotStoredException ex)
         {
             Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
             nfoSaveError = ex.Message;
+            return false;
         }
         catch (DatabaseMaintenanceException ex)
         {
             nfoSaveError = ex.Message;
+            return false;
         }
         finally
         {
-            savingNfo = false;
+            clearBusy();
         }
+    }
+
+    /// <summary>Saves over the file the editor was opened on. Returns false, with the reason shown, when it changed
+    /// since or couldn't be written.</summary>
+    private async Task<bool> SaveContentAsync(string content)
+    {
+        var result = await HistoryService.SaveIfUnchangedAsync(MovieId, rawNfoContent!, content);
+        if (result is ConditionalNfoSaveResult.Saved)
+        {
+            rawNfoContent = content;
+            diffModifiedSeed = null;
+            nfoDirty = false;
+            return true;
+        }
+
+        nfoSaveError = result is ConditionalNfoSaveResult.FileChanged
+            ? NfoChangedSinceOpenedError
+            : "Failed to save — the local .nfo file could not be found or written.";
+        return false;
+    }
+
+    // Closes the editor from inside a write that went through; the caller is no longer busy after it.
+    private async Task CloseAfterWriteAsync()
+    {
+        diffModifiedSeed = null;
+        nfoDirty = false;
+        await ReleaseEditorsAsync();
+        showRawNfo = false;
+        await OnClose.InvokeAsync();
+        savingNfo = false;
     }
 
     private async Task SaveNfoAndClose()
@@ -697,28 +717,7 @@
 
         if (string.IsNullOrWhiteSpace(content)) return;
 
-        nfoSaveError = null;
-        nfoSaved = false;
-
-        try
-        {
-            System.Xml.Linq.XDocument.Parse(content);
-            await ClearNfoMarkers();
-        }
-        catch (System.Xml.XmlException ex)
-        {
-            nfoSaveError = $"Can't save — invalid XML at line {ex.LineNumber}, column {ex.LinePosition}: {ex.Message}";
-            if (nfoEditor is not null)
-            {
-                await SetNfoErrorMarker(ex);
-            }
-            return;
-        }
-
-        savingNfo = true;
-        StateHasChanged();
-
-        try
+        await ValidateThenWriteAsync(content, async () =>
         {
             if (isConflictReview && MovieId > 0)
             {
@@ -726,12 +725,7 @@
                 if (result.Success)
                 {
                     rawNfoContent = content;
-                    diffModifiedSeed = null;
-                    nfoDirty = false;
-                    await ReleaseEditorsAsync();
-                    showRawNfo = false;
-                    await OnClose.InvokeAsync();
-                    savingNfo = false;
+                    await CloseAfterWriteAsync();
                     await OnConflictResolved.InvokeAsync();
                     return;
                 }
@@ -739,38 +733,11 @@
                     ? "The on-disk .nfo changed while you were reviewing it. Reopen the conflict to review the latest version."
                     : "Failed to resolve conflict — the local .nfo file could not be written.";
             }
-            else if (rawNfoContent is not null)
+            else if (rawNfoContent is not null && await SaveContentAsync(content))
             {
-                var result = await HistoryService.SaveIfUnchangedAsync(MovieId, rawNfoContent, content);
-                if (result is ConditionalNfoSaveResult.Saved)
-                {
-                    rawNfoContent = content;
-                    diffModifiedSeed = null;
-                    nfoDirty = false;
-                    await ReleaseEditorsAsync();
-                    showRawNfo = false;
-                    await OnClose.InvokeAsync();
-                    savingNfo = false;
-                    return;
-                }
-                nfoSaveError = result is ConditionalNfoSaveResult.FileChanged
-                    ? NfoChangedSinceOpenedError
-                    : "Failed to save — the local .nfo file could not be found or written.";
+                await CloseAfterWriteAsync();
             }
-        }
-        catch (NfoHistoryNotStoredException ex)
-        {
-            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
-            nfoSaveError = ex.Message;
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            nfoSaveError = ex.Message;
-        }
-        finally
-        {
-            savingNfo = false;
-        }
+        });
     }
 
     private async Task ImportFromNfo()
@@ -785,12 +752,7 @@
             var result = await NfoSyncService.ImportMovieNfoAsync(MovieId, rawNfoContent);
             if (result.Success)
             {
-                diffModifiedSeed = null;
-                nfoDirty = false;
-                await ReleaseEditorsAsync();
-                showRawNfo = false;
-                await OnClose.InvokeAsync();
-                savingNfo = false;
+                await CloseAfterWriteAsync();
                 await OnConflictResolved.InvokeAsync();
                 return;
             }
@@ -799,6 +761,7 @@
                 ? "The on-disk .nfo changed while you were reviewing it. Reopen the conflict to review the latest version."
                 : "Failed to import — the local .nfo file could not be read or isn't valid XML.";
         }
+        // Not TryWriteAsync: an import writes no .nfo, so it has no replaced content to keep.
         catch (DatabaseMaintenanceException ex)
         {
             nfoSaveError = ex.Message;
