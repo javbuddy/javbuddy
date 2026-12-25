@@ -332,7 +332,7 @@ public class ActorEnrichmentServiceTests
             .Returns(Task.FromException<(string?, string?)>(
                 new ArgumentException("Actor image must be JPEG, PNG, or WebP. (Parameter 'bytes')")));
 
-        var logger = Substitute.For<ILogger<ActorEnrichmentService>>();
+        var logger = new ListLogger<ActorEnrichmentService>();
         var service = new ActorEnrichmentService([source], factory, imageCacheService, logger);
 
         var result = await service.EnrichActorAsync(actorId);
@@ -341,12 +341,7 @@ public class ActorEnrichmentServiceTests
         Assert.False(result.ImageRefreshed);
         Assert.True(result.FieldsUpdated > 0);
 
-        logger.Received(1).Log(
-            LogLevel.Warning,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
     }
 
     [Fact]

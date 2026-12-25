@@ -906,7 +906,7 @@ public class ActorPhotoServiceTests : IDisposable
         var dataStore = Substitute.For<IActorImageDataStore>();
         dataStore.StageAsync(Arg.Any<Guid>(), Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<Task>(_ => throw new IOException("disk full"));
-        var logger = new ListLogger();
+        var logger = new ListLogger<ActorPhotoService>();
         var service = CreateService(factory, dataStore, ffmpeg: PosterFfmpeg(), logger: logger);
 
         var clip = AnimatedImageFixtures.Mp4Header;
@@ -981,18 +981,6 @@ public class ActorPhotoServiceTests : IDisposable
         cache.QualityThumb.Returns(ImageConverter.WebPQualityThumb);
         cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => StoragePath(call.Arg<Guid>()));
         return TestServices.ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance, ffmpeg, logger);
-    }
-
-    private sealed class ListLogger : ILogger<ActorPhotoService>
-    {
-        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception), exception));
     }
 
     private string StoragePath(Guid id) => Path.Combine(cacheRoot, id.ToString("N") + ".webp");

@@ -8,7 +8,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
 
@@ -51,7 +50,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly SignalingFakeTimeProvider time = new();
     private readonly ScheduledTaskRunTracker tracker = new();
-    private readonly ILogger<ScheduledTaskHostedService> logger = Substitute.For<ILogger<ScheduledTaskHostedService>>();
+    private readonly ListLogger<ScheduledTaskHostedService> logger = new();
     private ServiceProvider? provider;
     private ScheduledTaskHostedService? service;
 
@@ -356,7 +355,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         await flaky.WaitForRunAsync();
 
         Assert.Equal(1, flaky.Runs);
-        logger.Received().Log(LogLevel.Error, Arg.Any<EventId>(), Arg.Any<object>(), Arg.Is<Exception?>(e => e is InvalidOperationException), Arg.Any<Func<object, Exception?, string>>());
+        Assert.Contains(logger.Entries, e => e is { Level: LogLevel.Error, Exception: InvalidOperationException });
     }
 
     [Fact]

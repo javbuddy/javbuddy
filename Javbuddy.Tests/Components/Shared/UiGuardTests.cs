@@ -1,4 +1,5 @@
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -59,7 +60,7 @@ public class UiGuardTests
     [Fact]
     public async Task DispatchAsync_SwallowsAndLogsAFailure()
     {
-        var logger = new ListLogger();
+        var logger = new ListLogger<UiGuardTests>();
 
         await UiGuard.DispatchAsync(RunInline, () => throw new InvalidOperationException("reload failed"), logger, "Refreshing the queue");
 
@@ -72,7 +73,7 @@ public class UiGuardTests
     public async Task PollAsync_KeepsPollingAfterAFailedTick()
     {
         var clock = new FakeTimeProvider();
-        var logger = new ListLogger();
+        var logger = new ListLogger<UiGuardTests>();
         using var cts = new CancellationTokenSource();
         var ticks = 0;
         var thirdTick = new TaskCompletionSource();
@@ -123,7 +124,7 @@ public class UiGuardTests
     public async Task PollAsync_CancelledWhileWaiting_EndsQuietlyWithoutAnotherTick()
     {
         var clock = new FakeTimeProvider();
-        var logger = new ListLogger();
+        var logger = new ListLogger<UiGuardTests>();
         using var cts = new CancellationTokenSource();
         var ticks = 0;
 
@@ -140,19 +141,5 @@ public class UiGuardTests
 
         Assert.Equal(0, ticks);
         Assert.Empty(logger.Entries);
-    }
-
-    private sealed class ListLogger : ILogger
-    {
-        public List<(LogLevel Level, Exception? Exception)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            lock (Entries) Entries.Add((logLevel, exception));
-        }
     }
 }

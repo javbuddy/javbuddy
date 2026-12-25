@@ -282,19 +282,14 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_TaskWithRecordRunHistoryFalseThrows_WritesNoRowButLogsFailure()
     {
         using var factory = new TestDbContextFactory();
-        var logger = Substitute.For<ILogger<ScheduledTaskRunner>>();
+        var logger = new ListLogger<ScheduledTaskRunner>();
         var task = new FakeTask("frequent-failing-task", (_, _) => throw new InvalidOperationException("boom"), recordRunHistory: false);
 
         await TestServices.ScheduledTaskRunner(factory, TestServices.JavbuddyMetrics(), TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(), logger).RunAsync(task, CancellationToken.None);
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Empty(db.ScheduledTaskRuns);
-        logger.Received(1).Log(
-            LogLevel.Error,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
     }
 
     [Fact]

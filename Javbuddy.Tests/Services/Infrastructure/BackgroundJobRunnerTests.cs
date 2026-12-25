@@ -2,7 +2,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 
@@ -14,12 +13,12 @@ public class BackgroundJobRunnerTests
         public void Dispose() => Disposed = true;
     }
 
-    private static (BackgroundJobRunner Runner, ILogger<BackgroundJobRunner> Logger) CreateRunner()
+    private static (BackgroundJobRunner Runner, ListLogger<BackgroundJobRunner> Logger) CreateRunner()
     {
         var services = new ServiceCollection();
         services.AddScoped<ScopedProbe>();
         var provider = services.BuildServiceProvider();
-        var logger = Substitute.For<ILogger<BackgroundJobRunner>>();
+        var logger = new ListLogger<BackgroundJobRunner>();
         return (TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), logger), logger);
     }
 
@@ -62,12 +61,7 @@ public class BackgroundJobRunnerTests
         await job.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(job.IsCompletedSuccessfully);
-        logger.Received(1).Log(
-            LogLevel.Error,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Is<Exception>(e => e is InvalidOperationException),
-            Arg.Any<Func<object, Exception?, string>>());
+        Assert.Single(logger.Entries, e => e is { Level: LogLevel.Error, Exception: InvalidOperationException });
     }
 
     [Fact]
@@ -96,12 +90,7 @@ public class BackgroundJobRunnerTests
 
         Assert.True(job.IsCompleted);
         Assert.True(cleanedUp);
-        logger.DidNotReceive().Log(
-            LogLevel.Error,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Any<Exception>(),
-            Arg.Any<Func<object, Exception?, string>>());
+        Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Error);
     }
 
     [Fact]

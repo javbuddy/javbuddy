@@ -1,7 +1,6 @@
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 
 namespace Javbuddy.Tests.Startup;
 
@@ -67,11 +66,11 @@ public class ConfigurationDiagnosticsTests
     [Fact]
     public void LogProblems_LogsOneDeprecationWarning_ForEveryOldNameTogether()
     {
-        var logger = new ListLogger();
+        var logger = new ListLogger<ConfigurationDiagnosticsTests>();
 
         ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Javinizer:ApiToken", "jvz_old"), ("FlareSolverr:BaseUrl", "http://flaresolverr:8191")), logger);
 
-        var warning = Assert.Single(logger.Messages);
+        var warning = Assert.Single(logger.Entries).Message;
         Assert.Contains("Javinizer__ApiToken → Javinizer__ApiKey", warning, StringComparison.Ordinal);
         Assert.Contains("FlareSolverr__BaseUrl → ChallengeSolver__BaseUrl", warning, StringComparison.Ordinal);
     }
@@ -79,21 +78,21 @@ public class ConfigurationDiagnosticsTests
     [Fact]
     public void LogProblems_IsSilent_WithTheCurrentNames()
     {
-        var logger = new ListLogger();
+        var logger = new ListLogger<ConfigurationDiagnosticsTests>();
 
         ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Javinizer:ApiKey", "jvz_new"), ("ChallengeSolver:BaseUrl", "http://solver:8191")), logger);
 
-        Assert.Empty(logger.Messages);
+        Assert.Empty(logger.Entries);
     }
 
     [Fact]
     public void LogProblems_WarnsWhenTheMcpKeyIsTheApiKey()
     {
-        var logger = new ListLogger();
+        var logger = new ListLogger<ConfigurationDiagnosticsTests>();
 
         ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "shared-secret"), ("Mcp:Key", "shared-secret")), logger);
 
-        var warning = Assert.Single(logger.Messages);
+        var warning = Assert.Single(logger.Entries).Message;
         Assert.Contains("Mcp__Key is the same as Api__Key", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("shared-secret", warning, StringComparison.Ordinal);
     }
@@ -101,22 +100,10 @@ public class ConfigurationDiagnosticsTests
     [Fact]
     public void LogProblems_IsSilent_WithDifferentApiAndMcpKeys()
     {
-        var logger = new ListLogger();
+        var logger = new ListLogger<ConfigurationDiagnosticsTests>();
 
         ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "api-secret"), ("Mcp:Key", "mcp-secret")), logger);
 
-        Assert.Empty(logger.Messages);
-    }
-
-    private sealed class ListLogger : ILogger
-    {
-        public List<string> Messages { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Messages.Add(formatter(state, exception));
+        Assert.Empty(logger.Entries);
     }
 }

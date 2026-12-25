@@ -389,7 +389,7 @@ public class VideoRepairJobTrackerTests
     [InlineData(VideoFileJobKind.Detection, "scene detection")]
     public async Task GetOrStart_LogsTheJobsOwnKind(VideoFileJobKind kind, string jobName)
     {
-        var logger = Substitute.For<ILogger<VideoRepairJobTracker>>();
+        var logger = new ListLogger<VideoRepairJobTracker>();
         var tracker = TestServices.VideoRepairJobTracker(logger: logger);
 
         var job = tracker.GetOrStart(1, null, "FGAN-188", "FGAN-188.mp4", (_, _) =>
@@ -400,13 +400,8 @@ public class VideoRepairJobTrackerTests
         AssertLogged(logger, $"Completed {jobName} for movie FGAN-188");
     }
 
-    private static void AssertLogged(ILogger logger, string message) =>
-        logger.Received(1).Log(
-            LogLevel.Information,
-            Arg.Any<EventId>(),
-            Arg.Is<object>(state => state.ToString() == message),
-            Arg.Any<Exception?>(),
-            Arg.Any<Func<object, Exception?, string>>());
+    private static void AssertLogged(ListLogger<VideoRepairJobTracker> logger, string message) =>
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Information && e.Message == message);
 
     private static async Task WaitForRetirementAsync(VideoRepairJobTracker tracker, VideoRepairJob job)
     {
