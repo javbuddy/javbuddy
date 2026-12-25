@@ -236,22 +236,23 @@ public sealed class SceneRemovalServiceTests : IDisposable
         // 1000 s without the 385 s between the cut at 205 and the keyframe at 590.
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(10, (await db.Movies.SingleAsync()).MetaRuntimeMinutes);
-        await nfoSync.Received(1).SyncRuntimeToNfoAsync(movieId, Arg.Any<CancellationToken>());
+        await nfoSync.Received(1).SyncRuntimeToNfoAsync(movieId, 10, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Remove_NfoCantBeWritten_StillFinishes()
+    public async Task Remove_NfoCantBeWritten_StillFinishes_AndRecordsTheDifference()
     {
         var movieId = await SeedAsync(m => m.MetaRuntimeMinutes = 17);
-        nfoSync.SyncRuntimeToNfoAsync(movieId, Arg.Any<CancellationToken>()).Returns<bool>(_ => throw new IOException("share is gone"));
+        nfoSync.SyncRuntimeToNfoAsync(movieId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns<bool>(_ => throw new IOException("share is gone"));
 
         Assert.True((await RemoveAsync(movieId, "Three")).Success);
 
         Assert.Equal(0, (await StateAsync(movieId)).Pending);
+        await nfoSync.Received(1).CheckMovieNfoConflictAsync(movieId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Remove_MovieWithoutARuntime_GetsNone()
+    public async Task Remove_MovieWithoutARuntime_GetsNone_ButItsNfoIsUpdated()
     {
         var movieId = await SeedAsync();
 
@@ -259,6 +260,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Null((await db.Movies.SingleAsync()).MetaRuntimeMinutes);
+        await nfoSync.Received(1).SyncRuntimeToNfoAsync(movieId, 10, Arg.Any<CancellationToken>());
     }
 
     [Fact]

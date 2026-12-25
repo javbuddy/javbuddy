@@ -259,27 +259,35 @@ public sealed class SceneRemovalFinisher(
         }
     }
 
-    /// <summary>Gives the movie and its .nfo the runtime of the shortened video. A movie without a runtime keeps none.</summary>
+    /// <summary>Gives the movie and its .nfo the runtime of the shortened video, each only when it had one.</summary>
     private async Task UpdateRuntimeAsync(int movieId, double newDurationSeconds)
     {
-        var hasRuntime = await MovieConcurrency.RetryAsync(async () =>
+        var minutes = LocalLibraryMetadataMapper.RuntimeMinutes(newDurationSeconds);
+        await MovieConcurrency.RetryAsync(async () =>
         {
             await using var db = await dbFactory.CreateDbContextAsync();
-            if (await db.Movies.FindAsync(movieId) is not { MetaRuntimeMinutes: not null } movie) return false;
-            movie.MetaRuntimeMinutes = LocalLibraryMetadataMapper.RuntimeMinutes(newDurationSeconds);
+            if (await db.Movies.FindAsync(movieId) is not { MetaRuntimeMinutes: not null } movie) return;
+            movie.MetaRuntimeMinutes = minutes;
             await db.SaveChangesAsync();
-            return true;
         });
-        if (!hasRuntime) return;
 
         try
         {
-            await nfoSync.SyncRuntimeToNfoAsync(movieId, CancellationToken.None);
+            if (await nfoSync.SyncRuntimeToNfoAsync(movieId, minutes, CancellationToken.None)) return;
         }
         catch (Exception ex)
         {
-            // Left as drift, which the user sees and can write from there.
             logger.LogWarning(ex, "Writing the new runtime of movie #{MovieId} to its .nfo failed", movieId);
+        }
+
+        // Not written, maybe because the file is read-only: record the difference now, so the user sees it.
+        try
+        {
+            await nfoSync.CheckMovieNfoConflictAsync(movieId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Checking the .nfo of movie #{MovieId} after removing scenes failed; the next library rescan checks it again", movieId);
         }
     }
 

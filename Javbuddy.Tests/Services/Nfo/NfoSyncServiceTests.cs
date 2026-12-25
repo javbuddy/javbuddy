@@ -1919,7 +1919,7 @@ public class NfoSyncServiceTests
         db.Movies.Add(movie);
         db.SaveChanges();
 
-        Assert.True(await service.SyncRuntimeToNfoAsync(movie.Id));
+        Assert.True(await service.SyncRuntimeToNfoAsync(movie.Id, 80));
 
         var nfoXml = await File.ReadAllTextAsync(nfoPath);
         Assert.Contains("<runtime>80</runtime>", nfoXml);
@@ -1928,6 +1928,28 @@ public class NfoSyncServiceTests
         var details = verifyDb.Movies.Single().NfoConflictDetails;
         Assert.Contains("Title", details);
         Assert.DoesNotContain("Runtime", details);
+    }
+
+    [Theory]
+    [InlineData("<movie><runtime>120</runtime></movie>", "<runtime>80</runtime>")]
+    [InlineData("<movie><title>T</title></movie>", null)]
+    public async Task SyncRuntimeToNfoAsync_MovieWithoutARuntime_ReplacesOnlyOneTheFileHas(string before, string? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var nfoPath = Path.Combine(root.AddMovieFolder("SYN-010"), "SYN-010.nfo");
+        await File.WriteAllTextAsync(nfoPath, before);
+        using var db = factory.CreateDbContext();
+        var movie = new Movie { Code = "SYN-010", Status = MovieStatus.Got };
+        db.Movies.Add(movie);
+        db.SaveChanges();
+
+        Assert.Equal(expected is not null, await service.SyncRuntimeToNfoAsync(movie.Id, 80));
+
+        var after = await File.ReadAllTextAsync(nfoPath);
+        if (expected is null) Assert.Equal(before, after);
+        else Assert.Contains(expected, after);
     }
 
     [Fact]

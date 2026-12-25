@@ -16,7 +16,7 @@ Conventions:
 - **A preview that finishes generating while you hover its apex, scene or highlight now starts playing (#536).** Only its still picture appeared until you moved the pointer away and back.
 - **The last movies of a filtered list no longer go missing behind an empty placeholder row.** When a list was slightly longer than the first 60 entries, such as 61 movies in seven columns, the rest never loaded and an empty card stood below the last row. The same fix applies to the other card grids.
 - **Removing scenes no longer sits at 100% while it's still cutting.** The percentage was measured against the shortened video, but the whole original has to be read, so it reached 100% too early. It now follows the whole file, then says that the new file is being finished and checked.
-- **Removing scenes updates the movie's runtime, in Javbuddy and in its `.nfo`.** Both kept the runtime from before the cut. For a movie you already cut, correct `<runtime>` with **Tools > Edit .nfo**, run **Library Rescan** under **System > Tasks**, then click the movie's NFO badge and choose **Import from .nfo**.
+- **Removing scenes updates the movie's runtime, in Javbuddy and in its `.nfo`.** Both kept the runtime from before the cut. For a movie you already cut, correct `<runtime>` with **Tools > Edit .nfo**, run **Library Rescan** under **System > Tasks**, then click the movie's NFO badge and choose **Import from .nfo**. That takes over everything in the file, not only the runtime, so write other changes you made in Javbuddy to the `.nfo` first.
 - **The `.nfo` editor says how to take over your edits.** After saving, it pointed to a **Refresh > Local** that no longer exists.
 
 ## [0.19.0] - 2026-12-25

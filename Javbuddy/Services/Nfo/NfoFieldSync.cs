@@ -35,14 +35,14 @@ public static class NfoFieldSync
                 ? null
                 : movie.MetaReleaseDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["releasedate", "premiered"], ["plot", "originaltitle", "title"]);
-        changed |= ApplyRuntime(movie, root);
+        changed |= ApplyRuntime(root, movie.MetaRuntimeMinutes);
         return changed;
     }
 
     /// <summary>The runtime part of <see cref="ApplyFieldUpdates"/> on its own.</summary>
-    public static bool ApplyRuntime(Movie movie, XElement root) =>
+    public static bool ApplyRuntime(XElement root, int? minutes) =>
         UpdateOrCreateElement(root,
-            NfoDriftDetector.ReadNfo(root).RuntimeMinutes == movie.MetaRuntimeMinutes ? null : movie.MetaRuntimeMinutes?.ToString(CultureInfo.InvariantCulture),
+            NfoDriftDetector.ReadNfo(root).RuntimeMinutes == minutes ? null : minutes?.ToString(CultureInfo.InvariantCulture),
             ["runtime"], ["releasedate", "premiered", "plot", "title"]);
 
     /// <summary>Writes a scalar field onto the first of <paramref name="names"/> (the dialects an .nfo may use, e.g.

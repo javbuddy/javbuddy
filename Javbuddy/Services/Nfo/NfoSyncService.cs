@@ -146,9 +146,11 @@ public interface INfoSyncService
     /// actually written.</summary>
     Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary><see cref="SyncMovieMetadataToNfoAsync"/> for the runtime only, after the video itself got shorter: every
-    /// other difference between Javbuddy and the file stays for the user to decide.</summary>
-    Task<bool> SyncRuntimeToNfoAsync(int movieId, CancellationToken ct = default);
+    /// <summary>Writes only the runtime to the movie's .nfo, after the video itself got shorter: every other difference
+    /// between Javbuddy and the file stays for the user to decide. A file with a runtime gets the new one even when Javbuddy
+    /// has none for the movie; when neither has one, nothing is written. Otherwise like
+    /// <see cref="SyncMovieMetadataToNfoAsync"/>.</summary>
+    Task<bool> SyncRuntimeToNfoAsync(int movieId, int minutes, CancellationToken ct = default);
 
     /// <summary>The Movies page's "Write Javbuddy metadata to .nfo" bulk action: for each
     /// movie whose stored drift is JavbuddyChanged — or ExternalEdit/BothChanged too, when
@@ -710,8 +712,12 @@ public class NfoSyncService(
     public Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default) =>
         WriteToNfoAsync(movieId, ApplyFieldUpdates, ct);
 
-    public Task<bool> SyncRuntimeToNfoAsync(int movieId, CancellationToken ct = default) =>
-        WriteToNfoAsync(movieId, NfoFieldSync.ApplyRuntime, ct);
+    public Task<bool> SyncRuntimeToNfoAsync(int movieId, int minutes, CancellationToken ct = default) =>
+        WriteToNfoAsync(
+            movieId,
+            (movie, root) => (movie.MetaRuntimeMinutes ?? NfoDriftDetector.ReadNfo(root).RuntimeMinutes) is not null
+                && NfoFieldSync.ApplyRuntime(root, minutes),
+            ct);
 
     private async Task<bool> WriteToNfoAsync(int movieId, Func<Movie, XElement, bool> apply, CancellationToken ct)
     {
