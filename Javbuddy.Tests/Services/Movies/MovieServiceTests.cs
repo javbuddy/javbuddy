@@ -842,30 +842,19 @@ public class MovieServiceTests
         Assert.Null(reloaded.UnmatchedActorNames);
     }
 
-    [Fact]
-    public async Task RemoveActorFromMovieAsync_ByName_RejectsWhenActorNotOnMovie()
+    [Theory]
+    [InlineData("Nonexistent", "not on this movie")]
+    [InlineData("   ", "required")]
+    public async Task RemoveActorFromMovieAsync_ByName_RejectsAnUnusableName(string name, string expectedError)
     {
         using var factory = new TestDbContextFactory();
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaActresses = "Untracked One" })).Id;
 
         var service = TestServices.MovieService(factory);
-        var result = await service.RemoveActorFromMovieAsync(movieId, "Nonexistent");
+        var result = await service.RemoveActorFromMovieAsync(movieId, name);
 
         Assert.False(result.Success);
-        Assert.Contains("not on this movie", result.ErrorMessage);
-    }
-
-    [Fact]
-    public async Task RemoveActorFromMovieAsync_ByName_RejectsWhenNameNullOrWhitespace()
-    {
-        using var factory = new TestDbContextFactory();
-        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaActresses = "Untracked One" })).Id;
-
-        var service = TestServices.MovieService(factory);
-        var result = await service.RemoveActorFromMovieAsync(movieId, "   ");
-
-        Assert.False(result.Success);
-        Assert.Contains("required", result.ErrorMessage);
+        Assert.Contains(expectedError, result.ErrorMessage);
     }
 
     [Fact]
@@ -1620,36 +1609,22 @@ public class MovieServiceTests
         Assert.Null(reloaded.MediaNfoLastWriteUtc);
     }
 
-    [Fact]
-    public async Task ApplyJavinizerMetadataAsync_PrependsDvdIdToTitle()
+    [Theory]
+    [InlineData("Clean Movie Title", "XYZ-999 Clean Movie Title")]
+    [InlineData("XYZ-999 Already Prefixed Title", "XYZ-999 Already Prefixed Title")]
+    public async Task ApplyJavinizerMetadataAsync_StartsTheTitleWithTheDvdIdExactlyOnce(string scrapedTitle, string expected)
     {
         using var factory = new TestDbContextFactory();
         var movieId = (await factory.AddAsync(new Movie { Code = "XYZ-999" })).Id;
 
-        var scraped = new MovieViewDto { Id = "XYZ-999", Title = "Clean Movie Title" };
+        var scraped = new MovieViewDto { Id = "XYZ-999", Title = scrapedTitle };
         var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, new MovieMetadataImportOptions { ImportTitle = true });
 
         Assert.True(result.Success);
         await using var verifyDb = await factory.CreateDbContextAsync();
         var reloaded = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
-        Assert.Equal("XYZ-999 Clean Movie Title", reloaded.MetaTitle);
-    }
-
-    [Fact]
-    public async Task ApplyJavinizerMetadataAsync_WhenScrapedTitleAlreadyHasDvdId_AvoidsDuplicatePrepending()
-    {
-        using var factory = new TestDbContextFactory();
-        var movieId = (await factory.AddAsync(new Movie { Code = "XYZ-999" })).Id;
-
-        var scraped = new MovieViewDto { Id = "XYZ-999", Title = "XYZ-999 Already Prefixed Title" };
-        var service = TestServices.MovieService(factory);
-        var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, new MovieMetadataImportOptions { ImportTitle = true });
-
-        Assert.True(result.Success);
-        await using var verifyDb = await factory.CreateDbContextAsync();
-        var reloaded = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
-        Assert.Equal("XYZ-999 Already Prefixed Title", reloaded.MetaTitle);
+        Assert.Equal(expected, reloaded.MetaTitle);
     }
 
     private static async Task<(int MovieId, int PrimaryId, int OtherId)> SeedVrMovieAsync(TestDbContextFactory factory)

@@ -1240,30 +1240,19 @@ public class MoviesTests : BunitContext
         Assert.DoesNotContain("Poster Options", cut.Markup);
     }
 
-    [Fact]
-    public void UncheckingShowTitle_AddsHideTitleClassToGrid()
+    [Theory]
+    [InlineData("#show-title-check", "movie-poster-hide-title")]
+    [InlineData("#show-status-check", "movie-poster-hide-status")]
+    public void UncheckingAPosterOption_AddsItsHideClassToGrid(string checkbox, string hideClass)
     {
         using var factory = SetUpServices();
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
-        cut.Find("#show-title-check").Change(false);
+        cut.Find(checkbox).Change(false);
 
         var grid = cut.Find(".movie-poster-grid");
-        Assert.Contains("movie-poster-hide-title", grid.ClassList);
-    }
-
-    [Fact]
-    public void UncheckingShowStatus_AddsHideStatusClassToGrid()
-    {
-        using var factory = SetUpServices();
-
-        var cut = RenderLoaded();
-        cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
-        cut.Find("#show-status-check").Change(false);
-
-        var grid = cut.Find(".movie-poster-grid");
-        Assert.Contains("movie-poster-hide-status", grid.ClassList);
+        Assert.Contains(hideClass, grid.ClassList);
     }
 
     [Fact]

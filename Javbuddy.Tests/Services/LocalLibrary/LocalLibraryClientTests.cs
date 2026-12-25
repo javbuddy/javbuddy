@@ -33,37 +33,22 @@ public class LocalLibraryClientTests
         Assert.True(LocalLibraryEnvConfig.IsSet(config));
     }
 
-    [Fact]
-    public void LocalLibraryEnvConfig_GetRootPaths_ReadsJsonArrayString()
+    [Theory]
+    [InlineData("[\"/media/movies1\", \"/media/movies2\"]", "/media/movies1", "/media/movies2")]
+    [InlineData("D:\\media\\jav, D:\\media\\vr", "D:\\media\\jav", "D:\\media\\vr")]
+    public void LocalLibraryEnvConfig_GetRootPaths_ReadsAJsonArrayOrACommaDelimitedString(string value, string first, string second)
     {
         var inMemory = new Dictionary<string, string?>
         {
-            ["LocalLibrary:RootPaths"] = "[\"/media/movies1\", \"/media/movies2\"]"
+            ["LocalLibrary:RootPaths"] = value
         };
         var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
         Assert.Equal(2, paths.Count);
-        Assert.Equal("/media/movies1", paths[0]);
-        Assert.Equal("/media/movies2", paths[1]);
-        Assert.True(LocalLibraryEnvConfig.IsSet(config));
-    }
-
-    [Fact]
-    public void LocalLibraryEnvConfig_GetRootPaths_ReadsCommaDelimitedString()
-    {
-        var inMemory = new Dictionary<string, string?>
-        {
-            ["LocalLibrary:RootPaths"] = "D:\\media\\jav, D:\\media\\vr"
-        };
-        var config = TestConfig.Of(inMemory);
-
-        var paths = LocalLibraryEnvConfig.GetRootPaths(config);
-
-        Assert.Equal(2, paths.Count);
-        Assert.Equal("D:\\media\\jav", paths[0]);
-        Assert.Equal("D:\\media\\vr", paths[1]);
+        Assert.Equal(first, paths[0]);
+        Assert.Equal(second, paths[1]);
         Assert.True(LocalLibraryEnvConfig.IsSet(config));
     }
 

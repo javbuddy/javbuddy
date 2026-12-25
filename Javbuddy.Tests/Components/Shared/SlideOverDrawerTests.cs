@@ -42,8 +42,10 @@ public class SlideOverDrawerTests : BunitContext
         Assert.NotEmpty(cut.FindAll(".drawer-content-marker"));
     }
 
-    [Fact]
-    public void ClickCloseButton_InvokesOnClose()
+    [Theory]
+    [InlineData(".slide-over-drawer-close-btn")]
+    [InlineData(".slide-over-drawer-overlay")]
+    public void ClickingTheCloseButtonOrOverlay_InvokesOnClose(string selector)
     {
         var closed = false;
 
@@ -54,24 +56,7 @@ public class SlideOverDrawerTests : BunitContext
             p.Add(x => x.OnClose, EventCallback.Factory.Create(this, () => closed = true));
         });
 
-        cut.Find(".slide-over-drawer-close-btn").Click();
-
-        Assert.True(closed);
-    }
-
-    [Fact]
-    public void ClickOverlay_InvokesOnClose()
-    {
-        var closed = false;
-
-        var cut = Render<SlideOverDrawer>(p =>
-        {
-            p.Add(x => x.Show, true);
-            p.Add(x => x.Title, "javinizer-go");
-            p.Add(x => x.OnClose, EventCallback.Factory.Create(this, () => closed = true));
-        });
-
-        cut.Find(".slide-over-drawer-overlay").Click();
+        cut.Find(selector).Click();
 
         Assert.True(closed);
     }

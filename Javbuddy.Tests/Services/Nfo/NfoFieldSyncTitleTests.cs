@@ -47,29 +47,24 @@ public class NfoFieldSyncTitleTests
         Assert.Equal(["New"], root.Elements("title").Select(e => e.Value));
     }
 
-    [Fact]
-    public void MatchingTitle_ReportsNoChange()
+    [Theory]
+    [InlineData("Same")]
+    [InlineData(" Same ")]
+    public void MatchingTitle_ReportsNoChange(string elementText)
     {
-        var root = Load("<movie><title>Same</title></movie>");
+        var root = Load($"<movie><title>{elementText}</title></movie>");
 
         Assert.False(NfoFieldSync.ApplyFieldUpdates(MovieWithTitle("Same"), root));
     }
 
-    [Fact]
-    public void NoCanonicalTitle_DoesNotInventAnElement()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public void NoCanonicalTitle_DoesNotInventAnElement(string? canonicalTitle)
     {
         var root = Load("<movie><plot>P</plot></movie>");
 
-        Assert.False(NfoFieldSync.ApplyFieldUpdates(MovieWithTitle(null), root));
-        Assert.Null(root.Element("title"));
-    }
-
-    [Fact]
-    public void WhitespaceOnlyCanonicalTitle_DoesNotInventAnElement()
-    {
-        var root = Load("<movie><plot>P</plot></movie>");
-
-        Assert.False(NfoFieldSync.ApplyFieldUpdates(MovieWithTitle("   "), root));
+        Assert.False(NfoFieldSync.ApplyFieldUpdates(MovieWithTitle(canonicalTitle), root));
         Assert.Null(root.Element("title"));
     }
 
@@ -89,13 +84,5 @@ public class NfoFieldSyncTitleTests
 
         Assert.True(NfoFieldSync.ApplyFieldUpdates(MovieWithTitle("New"), root));
         Assert.Equal("<movie><title>New</title><plot>P</plot></movie>", root.ToString(SaveOptions.DisableFormatting));
-    }
-
-    [Fact]
-    public void TitleWithSurroundingWhitespace_MatchingTheCanonicalTitle_ReportsNoChange()
-    {
-        var root = Load("<movie><title> Same </title></movie>");
-
-        Assert.False(NfoFieldSync.ApplyFieldUpdates(MovieWithTitle("Same"), root));
     }
 }

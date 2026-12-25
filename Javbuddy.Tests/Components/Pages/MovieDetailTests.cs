@@ -844,15 +844,17 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Contains("movie-detail-cast-item-tracked", cut.Find(".movie-detail-cast-item").ClassName);
     }
 
-    [Fact]
-    public void ExistingMovie_RendersRescanButton()
+    [Theory]
+    [InlineData("Rescan")]
+    [InlineData("Refresh with Javinizer")]
+    public void ExistingMovie_RendersTheRefreshMenuItem(string item)
     {
         using var factory = SetUpServices();
         factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
-        Assert.Contains("Rescan", ToolbarMenuItems(cut, "Refresh"));
+        Assert.Contains(item, ToolbarMenuItems(cut, "Refresh"));
     }
 
     [Fact]
@@ -867,17 +869,6 @@ public class MovieDetailTests : InteractiveBunitContext
         await ClickToolbarMenuItemAsync(cut, "Refresh", "Rescan");
 
         await rescanService.Received(1).RescanAsync(movieId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void ExistingMovie_RendersRefreshWithJavinizerButton()
-    {
-        using var factory = SetUpServices();
-        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-
-        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
-
-        Assert.Contains("Refresh with Javinizer", ToolbarMenuItems(cut, "Refresh"));
     }
 
     [Fact]
@@ -1517,24 +1508,14 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.True(modal.ShowEditor);
     }
 
-    [Fact]
-    public void HighlightDeepLink_UnknownId_DoesNotOpenThePlayer()
+    [Theory]
+    [InlineData("highlight=999999")]
+    [InlineData("scene=999")]
+    public void DeepLink_UnknownClip_DoesNotOpenThePlayer(string query)
     {
         using var factory = SetUpServices();
         factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
-        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/ABC-123?highlight=999999");
-
-        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
-
-        Assert.False(cut.FindComponent<VideoPlayerModal>().Instance.Show);
-    }
-
-    [Fact]
-    public void DeepLink_UnknownScene_DoesNotOpenThePlayer()
-    {
-        using var factory = SetUpServices();
-        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinItemId = "jf-item-42", LocalFileSizeBytes = 1_000_000 });
-        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/ABC-123?scene=999");
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo($"/movies/ABC-123?{query}");
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 

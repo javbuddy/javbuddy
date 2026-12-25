@@ -31,13 +31,15 @@ public class ProwlarrClientTests
         Assert.Equal("1.24.3.4754", result.Version);
     }
 
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionMissingOrWrongShape()
+    [Theory]
+    [InlineData("[1,2]")]
+    [InlineData("{}")]
+    public async Task TestConnectionAsync_ReturnsSuccess_WhenThePayloadHasNoVersion(string body)
     {
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
 
-        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "[1,2]");
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, body);
         var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
@@ -61,21 +63,6 @@ public class ProwlarrClientTests
 
         Assert.False(result.Success);
         Assert.Contains("Unexpected response", result.Message);
-    }
-
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionIsNullInPayload()
-    {
-        using var factory = new TestDbContextFactory();
-        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-
-        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
-        var result = await client.TestConnectionAsync();
-
-        Assert.True(result.Success);
-        Assert.Equal("Connected successfully.", result.Message);
-        Assert.Null(result.Version);
     }
 
     [Fact]

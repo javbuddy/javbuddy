@@ -97,13 +97,15 @@ public class JavinizerClientTests
         Assert.Equal("1.5.0", result.Version);
     }
 
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionMissingOrWrongShape()
+    [Theory]
+    [InlineData("[1,2]")]
+    [InlineData("{}")]
+    public async Task TestConnectionAsync_ReturnsSuccess_WhenThePayloadHasNoVersion(string body)
     {
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
-        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "[1,2]");
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, body);
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
@@ -127,21 +129,6 @@ public class JavinizerClientTests
 
         Assert.False(result.Success);
         Assert.Contains("Unexpected response", result.Message);
-    }
-
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionIsNullInPayload()
-    {
-        using var factory = new TestDbContextFactory();
-        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-
-        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
-        var result = await client.TestConnectionAsync();
-
-        Assert.True(result.Success);
-        Assert.Equal("Connected successfully.", result.Message);
-        Assert.Null(result.Version);
     }
 
     [Fact]

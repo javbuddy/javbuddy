@@ -117,8 +117,10 @@ public class ImageLightboxModalTests : BunitContext
         Assert.Equal("Original photo", cut.Find(".image-lightbox-badge").TextContent);
     }
 
-    [Fact]
-    public void ClickingCloseButton_InvokesOnClose()
+    [Theory]
+    [InlineData(".image-lightbox-close-btn")]
+    [InlineData(".image-lightbox-backdrop")]
+    public void ClickingTheCloseButtonOrBackdrop_InvokesOnClose(string selector)
     {
         var closed = false;
         var cut = Render<ImageLightboxModal>(p => p
@@ -127,21 +129,7 @@ public class ImageLightboxModalTests : BunitContext
             .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
             .Add(x => x.OnClose, () => closed = true));
 
-        cut.Find(".image-lightbox-close-btn").Click();
-        Assert.True(closed);
-    }
-
-    [Fact]
-    public void ClickingBackdrop_InvokesOnClose()
-    {
-        var closed = false;
-        var cut = Render<ImageLightboxModal>(p => p
-            .Add(x => x.Show, true)
-            .Add(x => x.Title, "Yua Mikami")
-            .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
-            .Add(x => x.OnClose, () => closed = true));
-
-        cut.Find(".image-lightbox-backdrop").Click();
+        cut.Find(selector).Click();
         Assert.True(closed);
     }
 
