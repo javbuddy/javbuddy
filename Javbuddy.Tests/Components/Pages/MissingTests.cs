@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -157,6 +158,28 @@ public class MissingTests : BunitContext
             Assert.Equal("MIS-001", codes[0]);
             Assert.Equal("0", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
         });
+    }
+
+    [Fact]
+    public async Task TogglingSort_WhenTheLoadThrows_ShowsTheError_UntilAnotherTryWorks()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieGridQueryService>();
+        var page = new MissingMoviesPage([new Movie { Id = 1, Code = "AAA-001", Status = MovieStatus.Missing }], 1);
+        query.GetMissingPageAsync(true, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(page);
+        query.GetMissingPageAsync(false, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(query);
+        var cut = Render<Missing>();
+
+        await cut.Find(".missing-sortable").ClickAsync();
+
+        Assert.Equal("Could not sort the movies: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal(["AAA-001"], Codes(cut));
+
+        await cut.Find(".missing-sortable").ClickAsync();
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
     }
 
     [Fact]

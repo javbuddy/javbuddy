@@ -14,6 +14,7 @@ Conventions:
 ### Fixed
 
 - **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, and the actor and tag search boxes now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading.
+- **Sorting the Missing page no longer breaks it when the list can't be loaded.** The movies already shown stay, with the reason above them, and you can click Release Date again.
 
 ## [0.19.1] - 2026-12-25
 

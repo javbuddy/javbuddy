@@ -6,12 +6,18 @@
 @inject IMovieGridQueryService MovieQuery
 @inject IJSRuntime JS
 @inject IServiceProvider ServiceProvider
+@inject ILogger<Missing> Logger
 @implements IDisposable
 @rendermode InteractiveServer
 
 <PageTitle>Missing · Javbuddy</PageTitle>
 
 <h1 class="data-page-title missing-title">Missing</h1>
+
+@if (sortError is not null)
+{
+    <div class="alert alert-danger" role="alert">@sortError</div>
+}
 
 @if (loaded && total == 0)
 {
@@ -102,6 +108,7 @@
     private int windowGeneration;
     private VirtualizedGrid? grid;
     private bool sortDescending = true;
+    private string? sortError;
     private Movie? selectedMovie;
     private bool showSearchModal;
 
@@ -188,7 +195,7 @@
         if (state is not null) sortDescending = state.SortDescending;
     }
 
-    private async Task ToggleSort()
+    private Task ToggleSort() => UiGuard.RunAsync(async () =>
     {
         sortDescending = !sortDescending;
         await SaveViewStateAsync();
@@ -196,7 +203,7 @@
         windowGeneration++;
         await LoadWindowAsync(0, InitialWindowSize);
         if (grid is not null) await grid.ScrollToTopAsync();
-    }
+    }, Logger, e => sortError = e, "Could not sort the movies");
 
     private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, new MissingViewState(sortDescending));
 

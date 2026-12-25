@@ -291,12 +291,12 @@
     private void OnTrickplayGenerationChanged(TrickplayTarget target)
     {
         if (target != new TrickplayTarget(Movie.Id)) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed || !Show || !ready || trickplay is not null) return;
             await LoadTrickplayAsync();
             StateHasChanged();
-        });
+        }, Logger, "Refreshing the timeline's trickplay");
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
