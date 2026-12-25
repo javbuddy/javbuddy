@@ -58,6 +58,24 @@ public class ActorServiceMinnanoAvTests
         Assert.Contains(actor.Aliases, a => a.Name == "澤口美帆");
     }
 
+    // Full-width letters have a case too, but SQLite only folds ASCII: lowering one side in C# made even the same name differ.
+    [Theory]
+    [InlineData("ＲＩＯ", "ＲＩＯ")]
+    [InlineData("Rio 柚木", "RIO　柚木")]
+    public async Task FindMatchingActorAsync_FindsAnActorByAJapaneseNameWithLatinLetters(string stored, string searched)
+    {
+        using var dbFactory = new TestDbContextFactory();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Tina", LastName = "Yuzuki", JapaneseNameKanji = stored });
+            await db.SaveChangesAsync();
+        }
+
+        var match = await TestServices.ActorImportService(dbFactory).FindMatchingActorAsync("Another Name", searched);
+
+        Assert.Equal("Tina", match?.FirstName);
+    }
+
     [Fact]
     public async Task ImportOrEnrichFromMinnanoAvAsync_CreatesNewActorWhenNotTracked_UsingFamilyFirstRomajiOrder()
     {

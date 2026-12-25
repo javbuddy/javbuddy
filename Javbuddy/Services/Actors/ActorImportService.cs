@@ -31,7 +31,7 @@ public class ActorImportService(
                 .AsNoTracking()
                 .Include(a => a.Aliases)
                 .AsSingleQuery()
-                .FirstOrDefaultAsync(a => a.PlaceholderMovieId == null && a.JapaneseNameKanji != null && a.JapaneseNameKanji.Replace(" ", "").Replace("　", "").ToLower() == compact.ToLower(), ct);
+                .FirstOrDefaultAsync(a => a.PlaceholderMovieId == null && a.JapaneseNameKanji != null && DbText.NoCase(a.JapaneseNameKanji.Replace(" ", "").Replace("　", "")) == compact, ct);
             if (kanjiMatch is not null) return kanjiMatch;
         }
 

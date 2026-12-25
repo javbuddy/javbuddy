@@ -146,11 +146,13 @@ public class TorrentTakeoverServiceTests
         Assert.Equal(1, f.Notifications);
     }
 
-    [Fact]
-    public async Task TakeOverAsync_CodeWithoutItsHyphen_FindsTheTrackedMovie()
+    [Theory]
+    [InlineData("SIVR-505")]
+    [InlineData("Sivr-505")]
+    public async Task TakeOverAsync_CodeWithoutItsHyphen_FindsTheTrackedMovie(string trackedCode)
     {
         using var f = new Fixture();
-        var movieId = await f.SeedMovieAsync("SIVR-505");
+        var movieId = await f.SeedMovieAsync(trackedCode);
         f.Live(Finished("abc", "SIVR505.mp4"));
 
         var result = await f.Service.TakeOverAsync("abc", "sivr505");
@@ -160,7 +162,7 @@ public class TorrentTakeoverServiceTests
         await using var db = await f.Factory.CreateDbContextAsync();
         var row = await db.TorrentDownloads.SingleAsync();
         Assert.Equal(movieId, row.MovieId);
-        Assert.Equal("SIVR-505", row.MovieCode);
+        Assert.Equal(trackedCode, row.MovieCode);
     }
 
     [Fact]
@@ -211,14 +213,16 @@ public class TorrentTakeoverServiceTests
         Assert.Equal("ABP-123", row.Movie!.Code);
     }
 
-    [Fact]
-    public async Task TakeOverAsync_AlreadyTracked_ReturnsTheExistingDownload()
+    [Theory]
+    [InlineData("ABC", "abc")]
+    [InlineData("abc", "ABC")]
+    public async Task TakeOverAsync_AlreadyTracked_ReturnsTheExistingDownload(string trackedHash, string hash)
     {
         using var f = new Fixture();
-        var existingId = await f.SeedDownloadAsync("ABC");
+        var existingId = await f.SeedDownloadAsync(trackedHash);
         f.Live(Finished("abc", "ABP-123"));
 
-        var result = await f.Service.TakeOverAsync("abc", "ABP-123");
+        var result = await f.Service.TakeOverAsync(hash, "ABP-123");
 
         Assert.True(result.Success);
         Assert.Equal(existingId, result.TorrentDownloadId);
