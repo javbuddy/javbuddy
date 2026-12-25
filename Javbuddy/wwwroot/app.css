@@ -698,3 +698,18 @@ h1:focus {
 .sort-badge-unmatched {
     background-color: var(--jb-danger);
 }
+
+/* The bare × (or ↺) button inside a tag chip: ClipTagChips, InheritedTagChips and MovieTagsEditor. Each keeps its own
+   class name, which tests select, and its own :disabled look in its .razor.css. */
+.clip-tag-chip-remove,
+.inherited-chip-button,
+.movie-tags-chip-remove {
+    appearance: none;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+}
