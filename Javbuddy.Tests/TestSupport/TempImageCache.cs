@@ -51,7 +51,7 @@ public sealed class TempImageCache(string rootPath) : ILocalImageCache, IDisposa
         {
             Directory.Delete(RootPath, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }

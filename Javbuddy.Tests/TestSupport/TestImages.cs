@@ -4,6 +4,7 @@ using SkiaSharp;
 
 namespace Javbuddy.Tests.TestSupport;
 
+/// <summary>Small encoded images for tests that need real image bytes.</summary>
 public static class TestImages
 {
     /// <summary>A real, one-colour PNG of this size, cornflower blue unless <paramref name="color"/> says otherwise.</summary>

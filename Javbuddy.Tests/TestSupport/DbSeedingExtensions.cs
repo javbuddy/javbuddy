@@ -28,6 +28,7 @@ public static class DbSeedingExtensions
         db.AddRange(entities);
         await db.SaveChangesAsync();
     }
+
     /// <summary><see cref="AddAsync{T}"/> for a synchronous test, as many bUnit tests are.</summary>
     public static T Add<T>(this IDbContextFactory<AppDbContext> factory, T entity) where T : class
     {

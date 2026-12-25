@@ -106,9 +106,9 @@ public class MovieMetadataMapperTests
     }
 
     [Theory]
-    [InlineData("Special Training with Beautiful Maid", "IPX-535", "IPX-535 Special Training with Beautiful Maid")]
-    [InlineData("IPX-535 Special Training with Beautiful Maid", "IPX-535", "IPX-535 Special Training with Beautiful Maid")]
-    [InlineData("ipx-535 Special Training with Beautiful Maid", "IPX-535", "ipx-535 Special Training with Beautiful Maid")]
+    [InlineData("Special Training with Beautiful Maid", "IPX-535", "IPX-535 Special Training with Beautiful Maid")] // no code yet: prepended
+    [InlineData("IPX-535 Special Training with Beautiful Maid", "IPX-535", "IPX-535 Special Training with Beautiful Maid")] // already there: not doubled
+    [InlineData("ipx-535 Special Training with Beautiful Maid", "IPX-535", "ipx-535 Special Training with Beautiful Maid")] // in another case: not doubled
     [InlineData("ABC-12345 The Sequel", "ABC-12", "ABC-12 ABC-12345 The Sequel")] // part of a longer code
     public void ResolveTitle_StartsWithTheCodeExactlyOnce(string scrapedTitle, string code, string expected)
     {

@@ -32,8 +32,9 @@ public class SystemTasksTests : InteractiveBunitContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) factory.Dispose();
+        // After the services, so a job that "Run now" started isn't cut off from its database mid-write.
         base.Dispose(disposing);
+        if (disposing) factory.Dispose();
     }
 
     private ScheduledTaskChangeNotifier SetUpServices(params IScheduledTask[] tasks)
