@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **A preview that finishes generating while you hover its apex, scene or highlight now starts playing (#536).** Only its still picture appeared until you moved the pointer away and back.
+
 ## [0.19.0] - 2026-12-25
 
 **Updating from 0.18.0** needs no steps. Coming from 0.17.1 or earlier, read the [0.18.0 list](#0180---2026-12-24) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup.

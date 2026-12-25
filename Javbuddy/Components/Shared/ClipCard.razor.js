@@ -108,7 +108,17 @@ export function bindHoverPreviews(container, cardSelector = '.scene-wall-card') 
         stop();
         schedule();
     };
+    // A preview generated while its card is hovered arrives without a new mouseover: Blazor adds the
+    // slot (or changes its URL) under the still pointer, so the video is started from here.
+    const arrivals = new MutationObserver(() => {
+        if (!card || timer) return;
+        const src = card.querySelector('.scene-preview-live')?.dataset.previewSrc;
+        if (!src || (video?.isConnected && video.getAttribute('src') === src)) return;
+        stop();
+        schedule();
+    });
     const unbind = () => {
+        arrivals.disconnect();
         container.removeEventListener('mouseover', onOver);
         container.removeEventListener('mouseout', onOut);
         window.removeEventListener('scroll', onScroll);
@@ -120,6 +130,7 @@ export function bindHoverPreviews(container, cardSelector = '.scene-wall-card') 
     container.addEventListener('mouseover', onOver);
     container.addEventListener('mouseout', onOut);
     window.addEventListener('scroll', onScroll, { passive: true });
+    arrivals.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-preview-src'] });
     container.dataset.hoverBound = '';
     // Blazor turns what an IJSObjectReference-returning call gets back into the reference itself.
     return { unbind };
