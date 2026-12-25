@@ -43,13 +43,10 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetConfiguredAsync_ReadsEachIntegrationsSavedSettings()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://j", ApiToken = "t" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://q", ApiKey = "qbt_key" });
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://p" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new JavinizerSettings { BaseUrl = "http://j", ApiToken = "t" },
+            new QBittorrentSettings { BaseUrl = "http://q", ApiKey = "qbt_key" },
+            new ProwlarrSettings { BaseUrl = "http://p" });
 
         var configured = await CreateService().GetConfiguredAsync();
 
@@ -101,11 +98,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetHealthReportAsync_ProwlarrWithDisabledIndexers_WarnsPerIndexer()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://p", ApiKey = "k" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://p", ApiKey = "k" });
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([
             new ProwlarrDisabledIndexer(1, "Beta"),
             new ProwlarrDisabledIndexer(2, "Gamma", DateTime.UtcNow.AddHours(1))]);
@@ -176,11 +169,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetConfiguredAsync_ReadsTheSavedChallengeSolverAddress()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.FlareSolverrSettings.Add(new FlareSolverrSettings { BaseUrl = "http://solver:8191" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new FlareSolverrSettings { BaseUrl = "http://solver:8191" });
 
         var configured = await CreateService().GetConfiguredAsync();
 

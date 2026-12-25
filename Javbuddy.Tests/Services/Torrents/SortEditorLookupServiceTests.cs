@@ -16,16 +16,11 @@ public class SortEditorLookupServiceTests
     public async Task ToActressDtoAsync_MapsTrackedActorIncludingPipeSeparatedAliases()
     {
         using var factory = new TestDbContextFactory();
-        int id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Moe", LastName = "Sakakibara", JapaneseNameKanji = "榊原萌" };
-            actor.Aliases.Add(new ActorAlias { Name = "Moe S" });
-            actor.Aliases.Add(new ActorAlias { Name = "M. Sakakibara" });
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            id = actor.Id;
-        }
+        var actor = new Actor { FirstName = "Moe", LastName = "Sakakibara", JapaneseNameKanji = "榊原萌" };
+        actor.Aliases.Add(new ActorAlias { Name = "Moe S" });
+        actor.Aliases.Add(new ActorAlias { Name = "M. Sakakibara" });
+        await factory.AddAsync(actor);
+        var id = actor.Id;
 
         var dto = await Create(factory).ToActressDtoAsync(id);
 
@@ -49,15 +44,11 @@ public class SortEditorLookupServiceTests
     public async Task MatchTrackedActorsAsync_MatchesByKanjiThenName_ParallelToInput()
     {
         using var factory = new TestDbContextFactory();
-        int byKanji, byName;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var b = new Actor { FirstName = "Bbb", JapaneseNameKanji = "新木 希空" };
-            var c = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.AddRange(b, c);
-            await db.SaveChangesAsync();
-            byKanji = b.Id; byName = c.Id;
-        }
+        var b = new Actor { FirstName = "Bbb", JapaneseNameKanji = "新木 希空" };
+        var c = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        await factory.AddRangeAsync(b, c);
+        var byKanji = b.Id;
+        var byName = c.Id;
 
         var matches = await Create(factory).MatchTrackedActorsAsync(
         [
@@ -95,14 +86,7 @@ public class SortEditorLookupServiceTests
     public async Task MatchTrackedActorsAsync_KanjiStoredWithIdeographicSpace_StillMatches()
     {
         using var factory = new TestDbContextFactory();
-        int id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", JapaneseNameKanji = "三上\u3000悠亜" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            id = actor.Id;
-        }
+        var id = (await factory.AddAsync(new Actor { FirstName = "Yua", JapaneseNameKanji = "三上\u3000悠亜" })).Id;
 
         var matches = await Create(factory).MatchTrackedActorsAsync([new ActressViewDto { JapaneseName = "三上悠亜" }]);
 

@@ -94,11 +94,7 @@ public class ActorDiscoveryServiceCastImportTests : IDisposable
     public async Task AnExistingActorMatchingTheName_FailsInsteadOfDoingNothing()
     {
         var movieId = await AddMovieAsync("Araki Noa");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Noa", LastName = "Araki" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" });
 
         var result = await Service().ImportCastMemberAsync(movieId, "Araki Noa");
 

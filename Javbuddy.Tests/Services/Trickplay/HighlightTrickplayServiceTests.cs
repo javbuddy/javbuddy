@@ -115,14 +115,10 @@ public class HighlightTrickplayServiceTests : IDisposable
         var (movieId, stale) = await AddHighlightAsync(100, 130);
         // One for the highlight's range before it was edited.
         await WriteClipSetAsync(90, 130);
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MovieHighlights.AddRange(
-                new MovieHighlight { MovieId = movieId, StartSeconds = 200, EndSeconds = 230 },
-                // Long enough for the movie's own set.
-                new MovieHighlight { MovieId = movieId, StartSeconds = 0, EndSeconds = 1800 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddRangeAsync(
+            new MovieHighlight { MovieId = movieId, StartSeconds = 200, EndSeconds = 230 },
+            // Long enough for the movie's own set.
+            new MovieHighlight { MovieId = movieId, StartSeconds = 0, EndSeconds = 1800 });
         await WriteClipSetAsync(200, 230);
 
         Assert.Equal(1, await Service().EnsureQueuedAsync(movieId));

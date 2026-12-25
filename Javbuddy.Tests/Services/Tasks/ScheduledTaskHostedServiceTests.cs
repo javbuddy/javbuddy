@@ -143,11 +143,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     {
         // #272: measured from this process's start, a task never ran in an app restarted more often than its interval.
         var firstSeen = time.GetUtcNow().UtcDateTime - TimeSpan.FromHours(7);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskBaselines.Add(new ScheduledTaskBaseline { TaskName = "Weekly", FirstSeenAt = firstSeen });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ScheduledTaskBaseline { TaskName = "Weekly", FirstSeenAt = firstSeen });
         var weekly = new CountingTask("Weekly", TimeSpan.FromHours(6), runImmediately: false);
         await StartAsync(weekly);
 
@@ -185,20 +181,16 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     public async Task ATaskWhoseLastRunFoundItsFeatureOff_RunsAgainADayLater_NotAFullIntervalLater()
     {
         var now = time.GetUtcNow().UtcDateTime;
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Weekly",
-                QueuedAt = now.AddDays(-1),
-                StartedAt = now.AddDays(-1),
-                EndedAt = now.AddDays(-1),
-                Success = true,
-                Outcome = ScheduledTaskOutcome.Succeeded,
-                ResultSummary = "it's off",
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Weekly",
+            QueuedAt = now.AddDays(-1),
+            StartedAt = now.AddDays(-1),
+            EndedAt = now.AddDays(-1),
+            Success = true,
+            Outcome = ScheduledTaskOutcome.Succeeded,
+            ResultSummary = "it's off",
+        });
         var weekly = new CountingTask("Weekly", TimeSpan.FromDays(7), runImmediately: false, offSummary: "it's off");
         await StartAsync(weekly);
 
@@ -213,13 +205,9 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     {
         // #272: the orphan's cleanup time used to count as the last run, deferring the task another full interval.
         var now = DateTime.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(
-                new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-26), StartedAt = now.AddHours(-26), EndedAt = now.AddHours(-25), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
-                new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-1), StartedAt = now.AddHours(-1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-26), StartedAt = now.AddHours(-26), EndedAt = now.AddHours(-25), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
+            new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-1), StartedAt = now.AddHours(-1) });
         var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
         Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync([])); // what startup does
 
@@ -240,14 +228,10 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     {
         // The retry of an interrupted run was cut off too (the task takes the app down with it): back off instead.
         var now = DateTime.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(
-                new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddHours(-26), StartedAt = now.AddHours(-26), EndedAt = now.AddHours(-25), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
-                new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-20), StartedAt = now.AddMinutes(-20), EndedAt = now.AddMinutes(-11), Outcome = ScheduledTaskOutcome.Interrupted, ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage },
-                new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddHours(-26), StartedAt = now.AddHours(-26), EndedAt = now.AddHours(-25), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
+            new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-20), StartedAt = now.AddMinutes(-20), EndedAt = now.AddMinutes(-11), Outcome = ScheduledTaskOutcome.Interrupted, ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage },
+            new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10) });
         var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
         Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync([]));
 
@@ -267,11 +251,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     public async Task ARecentlyFailedRun_IsNotRetriedBeforeTheBackoff()
     {
         var now = DateTime.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Failing", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10), EndedAt = now.AddMinutes(-9), Outcome = ScheduledTaskOutcome.Failed, ErrorMessage = "boom" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ScheduledTaskRun { TaskName = "Failing", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10), EndedAt = now.AddMinutes(-9), Outcome = ScheduledTaskOutcome.Failed, ErrorMessage = "boom" });
         var failing = new CountingTask("Failing", TimeSpan.FromDays(1));
         var probe = new CountingTask("Probe", Minute);
         await StartAsync(failing, probe);

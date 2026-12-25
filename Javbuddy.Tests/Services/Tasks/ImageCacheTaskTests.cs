@@ -126,12 +126,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.Actors.Add(new Actor { FirstName = "Someone" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Actor { FirstName = "Someone" });
 
         var movieService = Substitute.For<ILocalImageCacheService>();
         var actorService = Substitute.For<IActorImageCacheService>();
@@ -219,11 +214,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var thumbnails = Substitute.For<IDeoVrThumbnailService>();
         thumbnails.PregenerateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -240,11 +231,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var thumbnails = Substitute.For<IDeoVrThumbnailService>();
         var task = CreateTask(factory, cache, deoVrSettingsService: DeoVrSettings(enabled: false), deoVrThumbnailService: thumbnails);
@@ -259,11 +246,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(new Movie { Code = "ABC-123" }, new Movie { Code = "DEF-456" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Movie { Code = "DEF-456" });
 
         var thumbnails = Substitute.For<IDeoVrThumbnailService>();
         thumbnails.PregenerateAsync("ABC-123", Arg.Any<CancellationToken>()).Returns<bool?>(_ => throw new IOException("disk full"));
@@ -281,11 +264,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(new Movie { Code = "ABC-123" }, new Movie { Code = "DEF-456" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Movie { Code = "DEF-456" });
 
         var timelines = Substitute.For<IDeoVrTimelineService>();
         timelines.PregenerateAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(true);
@@ -305,12 +284,7 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var row = new CachedImage { Code = "ABC-123", Role = DeoVrTimeline.CacheRole, Variant = DeoVrTimeline.CacheVariant, StorageId = Guid.NewGuid() };
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(row);
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, row);
         var path = ((ILocalImageCache)cache).GetStoragePath(row);
         await File.WriteAllTextAsync(path, "mosaic bytes");
 
@@ -338,12 +312,7 @@ public class ImageCacheTaskTests
             StorageId = Guid.NewGuid(),
             UpdatedAt = DateTime.UtcNow.AddMinutes(-5),
         };
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(row);
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, row);
         var path = ((ILocalImageCache)cache).GetStoragePath(row);
         await File.WriteAllTextAsync(path, "stale mosaic bytes");
 
@@ -363,11 +332,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         // The movie pass finds no trickplay set, then a DeoVR request caches a mosaic from one saved just after.
         var timelines = Substitute.For<IDeoVrTimelineService>();
@@ -398,12 +363,9 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Disabled } };
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = DeoVrTimeline.CacheRole, Variant = DeoVrTimeline.CacheVariant, StorageId = Guid.NewGuid() });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123" },
+            new CachedImage { Code = "ABC-123", Role = DeoVrTimeline.CacheRole, Variant = DeoVrTimeline.CacheVariant, StorageId = Guid.NewGuid() });
 
         var timelines = Substitute.For<IDeoVrTimelineService>();
         timelines.PregenerateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((bool?)null);
@@ -477,16 +439,11 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        int badActorId, goodActorId;
-        using (var db = factory.CreateDbContext())
-        {
-            var bad = new Actor { FirstName = "Bad" };
-            var good = new Actor { FirstName = "Good" };
-            db.Actors.AddRange(bad, good);
-            db.SaveChanges();
-            badActorId = bad.Id;
-            goodActorId = good.Id;
-        }
+        var bad = new Actor { FirstName = "Bad" };
+        var good = new Actor { FirstName = "Good" };
+        await factory.AddRangeAsync(bad, good);
+        var badActorId = bad.Id;
+        var goodActorId = good.Id;
 
         var actorService = Substitute.For<IActorImageCacheService>();
         actorService.GetOrCreateBothAsync(badActorId, Arg.Any<CancellationToken>())
@@ -508,11 +465,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var movieService = Substitute.For<ILocalImageCacheService>();
         movieService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())
@@ -534,11 +487,7 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var storageId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = storageId });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = storageId });
 
         var task = CreateTask(factory, cache);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
@@ -553,11 +502,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.ActorImages.Add(new ActorImage { ActorId = 999, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = Guid.NewGuid() });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new ActorImage { ActorId = 999, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = Guid.NewGuid() });
 
         var task = CreateTask(factory, cache);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
@@ -572,12 +517,9 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid() });
-            db.ActorImages.Add(new ActorImage { ActorId = 999, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = Guid.NewGuid() });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid() },
+            new ActorImage { ActorId = 999, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = Guid.NewGuid() });
 
         var task = CreateTask(factory, cache);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
@@ -601,14 +543,11 @@ public class ImageCacheTaskTests
         var liveActorImageId = Guid.NewGuid();
         var strayId = Guid.NewGuid();
 
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.Actors.Add(new Actor { FirstName = "Someone" });
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = liveMovieImageId });
-            db.ActorImages.Add(new ActorImage { ActorId = 1, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = liveActorImageId });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123" },
+            new Actor { FirstName = "Someone" },
+            new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = liveMovieImageId },
+            new ActorImage { ActorId = 1, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = liveActorImageId });
 
         await File.WriteAllTextAsync(cache.GetStoragePath(liveMovieImageId), "movie image bytes");
         await File.WriteAllTextAsync(cache.GetStoragePath(liveActorImageId), "actor image bytes");
@@ -724,12 +663,9 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var storageId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = "thumb", StorageId = storageId });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123" },
+            new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = "thumb", StorageId = storageId });
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "stale poster bytes");
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
@@ -753,12 +689,7 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var row = new CachedImage { Code = "ABC-123", Role = DeoVrThumbnailService.CacheRole, Variant = DeoVrThumbnailService.CacheVariant, StorageId = Guid.NewGuid() };
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(row);
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, row);
         var path = ((ILocalImageCache)cache).GetStoragePath(row);
         await File.WriteAllTextAsync(path, "stale thumbnail bytes");
 
@@ -776,13 +707,10 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleExtraFanart, Index = 0, Variant = "thumb", StorageId = Guid.NewGuid() });
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleExtraFanart, Index = 1, Variant = "thumb", StorageId = Guid.NewGuid() });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123" },
+            new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleExtraFanart, Index = 0, Variant = "thumb", StorageId = Guid.NewGuid() },
+            new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleExtraFanart, Index = 1, Variant = "thumb", StorageId = Guid.NewGuid() });
 
         var localLibraryClient = CreateLocalLibraryClient();
         // Only one extrafanart file exists live now (index 0) — index 1's row is stale.
@@ -836,11 +764,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var localLibraryClient = CreateLocalLibraryClient();
         localLibraryClient.ListExtraFanartFileNamesAsync("ABC-123", Arg.Any<CancellationToken>())
@@ -889,10 +813,9 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var storageId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "MISSING-001", Status = MovieStatus.Missing });
-            db.CachedImages.Add(new CachedImage
+        await factory.AddRangeAsync(
+            new Movie { Code = "MISSING-001", Status = MovieStatus.Missing },
+            new CachedImage
             {
                 Code = "MISSING-001",
                 Role = LocalImageCacheService.RolePoster,
@@ -900,8 +823,6 @@ public class ImageCacheTaskTests
                 StorageId = storageId,
                 SourceUrl = "custom",
             });
-            db.SaveChanges();
-        }
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom cropped poster bytes");
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
@@ -926,18 +847,15 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var storageId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.CachedImages.Add(new CachedImage
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123" },
+            new CachedImage
             {
                 Code = "ABC-123",
                 Role = LocalImageCacheService.RolePoster,
                 Variant = "thumb",
                 StorageId = storageId,
             });
-            db.SaveChanges();
-        }
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "live poster bytes");
 
         var localLibraryClient = CreateLocalLibraryClient();
@@ -1005,11 +923,7 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         ILocalImageCache imageCache = cache;
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.SaveChanges();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
         var converted = cache.GetStoragePath(Guid.NewGuid());
         var encoding = ILocalImageCache.TempPath(imageCache.GetStoragePath(Guid.NewGuid(), "preview"));
         Directory.CreateDirectory(Path.GetDirectoryName(encoding)!);
@@ -1032,12 +946,7 @@ public class ImageCacheTaskTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            db.Actors.Add(new Actor { FirstName = "First" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Actor { FirstName = "First" });
         var actorImages = Substitute.For<IActorImageCacheService>();
         actorImages.GetOrCreateBothAsync(default, default).ReturnsForAnyArgs(_ =>
         {
@@ -1098,12 +1007,7 @@ public class ImageCacheTaskTests
         var target = new Actor { FirstName = "Target" };
         var moved = new ActorImage { ActorId = 9999, SourceMovieCode = "custom", Variant = "thumb", StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" };
         var orphan = new ActorImage { ActorId = 9998, SourceMovieCode = "custom", Variant = "thumb", StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" };
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(target);
-            db.ActorImages.AddRange(moved, orphan);
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(target, moved, orphan);
         foreach (var image in new[] { moved, orphan }) await WriteOldFileAsync(cache.GetStoragePath(image.StorageId), "portrait");
         merge.Action = () =>
         {
@@ -1130,11 +1034,7 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory(reconvert);
         using var cache = new TempCacheRoot();
         var image = new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
-        using (var db = factory.CreateDbContext())
-        {
-            db.CachedImages.Add(image);
-            db.SaveChanges();
-        }
+        await factory.AddAsync(image);
         var path = cache.GetStoragePath(image.StorageId);
         await WriteOldFileAsync(path, "old");
         reconvert.Action = () =>

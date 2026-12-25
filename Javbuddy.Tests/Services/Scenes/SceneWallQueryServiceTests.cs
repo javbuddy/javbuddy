@@ -80,14 +80,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     [Fact]
     public async Task Cards_CarryTheMoviesPlaybackDetails()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "JF-001", JellyfinItemId = "jf-1", JellyfinServerId = "srv", MediaDurationSeconds = 1800 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "JF-001", JellyfinItemId = "jf-1", JellyfinServerId = "srv", MediaDurationSeconds = 1800 })).Id;
         await scenes.AddSceneAsync(movieId, 0, null, "Only");
         await AddHighlightAsync(movieId, 10, 20, "Clip");
 
@@ -154,11 +147,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     public async Task Options_OfferOnlyWhatScenesUse()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Tags.Add(new Tag { Name = "Unused" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Tag { Name = "Unused" });
 
         var options = await wall.GetOptionsAsync();
 
@@ -375,11 +364,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await SeedAsync();
         await SeedActorAttributesAsync();
         // Aika is G from 2018 on, so OLD-001 (2019) shows her as G, not her regular E.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ActorCupSizePeriods.Add(new ActorCupSizePeriod { ActorId = aikaId, EffectiveFrom = new DateTime(2018, 1, 1), CupSize = "G" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ActorCupSizePeriod { ActorId = aikaId, EffectiveFrom = new DateTime(2018, 1, 1), CupSize = "G" });
         var inIntro = await AddHighlightAsync(oldMovieId, 30, 45, actors: [aikaId]);
 
         Assert.Empty(await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"] })));
@@ -395,11 +380,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await SeedAsync();
         await SeedActorAttributesAsync();
         // Intro: Aika (E, 150) + Yua (B, 170) -> "E and 165+" is met only by two different actresses.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActors.Add(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
         await scenes.SetSceneActorsAsync(intro, [aikaId, yuaId]);
 
@@ -490,11 +471,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await SeedAsync();
         await SeedActorAttributesAsync();
         // Intro gets Yua too (bust 92, age 29 on OLD-001's 2019 release); Aika is 20 with bust 85.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActors.Add(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
         await scenes.SetSceneActorsAsync(intro, [aikaId, yuaId]);
 
@@ -557,14 +534,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     [Fact]
     public async Task ApexOnly_AnOpenEndedSceneEndsWhereTheNextStarts()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "GAP-001", MediaDurationSeconds = 3000 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "GAP-001", MediaDurationSeconds = 3000 })).Id;
         await scenes.AddSceneAsync(movieId, 0, null, "First");
         await scenes.AddSceneAsync(movieId, 1000, null, "Second");
         await AddApexAsync(movieId, 1200);

@@ -164,11 +164,7 @@ public class MinnanoAvClientTests
         });
         var clientFactory = new FakeHttpClientFactory(handler);
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { RequestDelayMs = 150 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new MinnanoAvSettings { RequestDelayMs = 150 });
 
         var client = TestServices.MinnanoAvClient(clientFactory, dbFactory);
 

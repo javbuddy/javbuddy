@@ -63,12 +63,7 @@ public class R18DevCatalogPagingTests : IDisposable
         var result = await importer.ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
         Assert.True(result.Success, result.ErrorMessage);
 
-        using (var db = dbFactory.CreateDbContext())
-        {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true });
-            db.Movies.Add(new Movie { Code = "ABC-100", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        await dbFactory.AddRangeAsync(new R18DevSettings { Enabled = true }, new Movie { Code = "ABC-100", Status = MovieStatus.Got });
         return new R18DevReleaseBrowseService(new R18DevSettingsService(dbFactory, new ConfigurationBuilder().Build()), new R18DevDumpStore(configuration), TestServices.R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System), TimeProvider.System);
     }
 

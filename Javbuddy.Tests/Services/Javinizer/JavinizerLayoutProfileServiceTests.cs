@@ -99,11 +99,7 @@ public class JavinizerLayoutProfileServiceTests
     public async Task Client_UsesRealEndpoints_AndSendsUnknownOverridesBack()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
         var requests = new List<string>();
         JsonNode? putBody = null;
         // As javinizer-go 1.8.6 answers.

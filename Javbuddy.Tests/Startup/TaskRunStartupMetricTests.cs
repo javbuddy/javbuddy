@@ -42,11 +42,7 @@ public sealed class TaskRunStartupMetricTests
     public async Task Metrics_AfterAStartWithAnUnfinishedRun_CountsItAsInterrupted()
     {
         using var first = new ApiAppFactory();
-        await using (var db = await first.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
-            await db.SaveChangesAsync();
-        }
+        await first.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().AddAsync(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
 
         // A second start of the app on the same database, as after a crash.
         using var restarted = first.WithWebHostBuilder(_ => { });

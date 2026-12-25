@@ -31,11 +31,7 @@ public class ActorImageCacheServiceTests
     public async Task GetOrCreateBothAsync_NoLinkedMovies_ReturnsNull()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Tsubomi" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Tsubomi" });
 
         var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
@@ -224,14 +220,7 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(400, 400);
@@ -262,14 +251,7 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Karen", LastName = "Kaede" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Karen", LastName = "Kaede" })).Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(600, 400);
@@ -330,14 +312,7 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Rion" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Rion" })).Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(200, 200);
@@ -369,16 +344,11 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int sourceId, targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Source" };
-            var target = new Actor { FirstName = "Target" };
-            db.Actors.AddRange(source, target);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-            targetId = target.Id;
-        }
+        var source = new Actor { FirstName = "Source" };
+        var target = new Actor { FirstName = "Target" };
+        await factory.AddRangeAsync(source, target);
+        var sourceId = source.Id;
+        var targetId = target.Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(200, 200);
@@ -403,18 +373,13 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var actor = new Actor
         {
-            var actor = new Actor
-            {
-                FirstName = "Noa",
-                LastName = "Araki"
-            };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+            FirstName = "Noa",
+            LastName = "Araki"
+        };
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
 
         var sampleBytes = CreateSampleImageBytes(300, 300);
         var requestCount = 0;
@@ -458,14 +423,7 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Noa", LastName = "Araki" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" })).Id;
 
         var httpCalled = false;
         var handler = new FakeHttpMessageHandler((_, _) =>
@@ -496,18 +454,13 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var actor = new Actor
         {
-            var actor = new Actor
-            {
-                FirstName = "Noa",
-                LastName = "Araki"
-            };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+            FirstName = "Noa",
+            LastName = "Araki"
+        };
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
 
         var sampleBytes = CreateSampleImageBytes(300, 300);
         var requestCount = 0;
@@ -701,14 +654,7 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Noa", LastName = "Araki" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" })).Id;
 
         var httpCalled = false;
         var handler = new FakeHttpMessageHandler((_, _) =>
@@ -826,16 +772,11 @@ public class ActorImageCacheServiceTests
         var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        int sourceId, targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Source" };
-            var target = new Actor { FirstName = "Target" };
-            db.Actors.AddRange(source, target);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-            targetId = target.Id;
-        }
+        var source = new Actor { FirstName = "Source" };
+        var target = new Actor { FirstName = "Target" };
+        await factory.AddRangeAsync(source, target);
+        var sourceId = source.Id;
+        var targetId = target.Id;
 
         var sampleBytes = CreateSampleImageBytes(200, 200);
         var handler = new FakeHttpMessageHandler((_, _) =>
@@ -857,14 +798,9 @@ public class ActorImageCacheServiceTests
         File.WriteAllBytes(sourceThumbPath, sampleBytes);
         File.WriteAllBytes(sourceFullPath, sampleBytes);
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ActorImages.AddRange(
-                new ActorImage { ActorId = sourceId, Variant = "thumb", SourceMovieCode = "SRC-001", StorageId = sourceStorageIdThumb },
-                new ActorImage { ActorId = sourceId, Variant = "full", SourceMovieCode = "SRC-001", StorageId = sourceStorageIdFull }
-            );
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new ActorImage { ActorId = sourceId, Variant = "thumb", SourceMovieCode = "SRC-001", StorageId = sourceStorageIdThumb },
+            new ActorImage { ActorId = sourceId, Variant = "full", SourceMovieCode = "SRC-001", StorageId = sourceStorageIdFull });
 
         await service.TransferImagesAsync(sourceId, targetId);
 
@@ -1359,11 +1295,7 @@ public class ActorImageCacheServiceTests
         using var library = new TempCacheRoot();
         var sourcePath = Path.Combine(library.RootPath, "Yui Hatano.jpg");
         await File.WriteAllBytesAsync(sourcePath, JpegBytes(1480, 2200));
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Yui", LastName = "Hatano" }, Movie = new Movie { Code = "FGAN-188" } });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieActor { Actor = new Actor { FirstName = "Yui", LastName = "Hatano" }, Movie = new Movie { Code = "FGAN-188" } });
         var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveActorImagePathAsync("FGAN-188", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(sourcePath);
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -1383,11 +1315,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = new(ImageCacheMode.Thumbnails, null, null) };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Noa", LastName = "Araki" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" });
         var bytes = JpegBytes(1480, 2200);
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(),
             new FakeHttpClientFactory(Responding(() => new ByteArrayContent(bytes))));
@@ -1412,11 +1340,7 @@ public class ActorImageCacheServiceTests
         var sourcePath = Path.Combine(library.RootPath, "Yui Hatano.jpg");
         await File.WriteAllBytesAsync(sourcePath, JpegBytes(1480, 2200));
         var actorId = await SeedActorWithUndeletableFullImageAsync(factory, cache, "FGAN-188");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActors.Add(new MovieActor { ActorId = actorId, Movie = new Movie { Code = "FGAN-188" } });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieActor { ActorId = actorId, Movie = new Movie { Code = "FGAN-188" } });
         var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveActorImagePathAsync("FGAN-188", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(sourcePath);
 
@@ -1630,14 +1554,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Noa", LastName = "Araki" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" })).Id;
         var sampleBytes = CreateSampleImageBytes(300, 300);
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new FakeHttpMessageHandler((_, _) =>

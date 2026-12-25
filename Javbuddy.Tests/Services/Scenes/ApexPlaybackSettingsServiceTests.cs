@@ -41,11 +41,7 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
         var before = new BeforeNextSave();
         using var factory = new TestDbContextFactory(before);
         var movie = new Movie { Code = "APEX-001", MediaDurationSeconds = 900 };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
         var settings = new ApexPlaybackSettingsService(factory, new ConfigurationBuilder().Build());
         var apexes = TestServices.MovieApexService(factory, playbackSettings: settings);
         await apexes.AddApexAsync(movie.Id, 100, []);
@@ -86,11 +82,7 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
     [Fact]
     public async Task SaveAsync_WhenBothStoredSidesAreInvalid_EachCanStillBeCorrected()
     {
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.ApexPlaybackSettings.Add(new ApexPlaybackSettings { LeadInSeconds = -1, TailSeconds = 0 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new ApexPlaybackSettings { LeadInSeconds = -1, TailSeconds = 0 });
         var service = Service();
 
         Assert.Null(await service.SaveAsync(leadInSeconds: 3));

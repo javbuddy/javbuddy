@@ -116,14 +116,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_PreservesSourceAndLazilyGeneratesVariantsOnFirstAccess()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         using var bitmap = new SKBitmap(2, 2);
         bitmap.Erase(SKColors.CornflowerBlue);
@@ -181,14 +174,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_RejectsAnImageWithTooManyPixels_BeforeStoringIt()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         // With a source store nothing is converted at upload, so only an explicit check can refuse it.
         var result = await CreateService(factory, new InMemoryDataStore())
@@ -204,14 +190,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_RejectsImageExceedingConfiguredUploadLimit()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var customSettings = new ImageUploadSettings(1);
         var service = CreateService(factory, uploadSettings: customSettings);
@@ -227,14 +206,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_WithItems_StreamsAndStoresImagesWithProgress()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         using var bitmap = new SKBitmap(2, 2);
         bitmap.Erase(SKColors.CornflowerBlue);
@@ -266,14 +238,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_StoresTheBatchInFileNameOrder_AfterTheAlbumsExistingPhotos()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         // Each image is as wide as its page number, so the stored aspect ratio says which file a row came from.
         static ActorPhotoUploadItem Page(int number)
@@ -299,14 +264,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_RejectsBatchExceedingConfiguredBatchLimit()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var customSettings = new ImageUploadSettings(20, 2);
         var service = CreateService(factory, uploadSettings: customSettings);
@@ -327,14 +285,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_WhenCancelledMidway_CleansUpStagedFilesAndRethrows()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         using var bitmap = new SKBitmap(2, 2);
         bitmap.Erase(SKColors.CornflowerBlue);
@@ -573,14 +524,7 @@ public class ActorPhotoServiceTests : IDisposable
     public async Task UploadAsync_CalculatesAndStoresAspectRatio()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         using var bitmap = new SKBitmap(300, 200);
         bitmap.Erase(SKColors.CornflowerBlue);
@@ -1127,11 +1071,7 @@ public class ActorPhotoServiceTests : IDisposable
     {
         using var factory = new TestDbContextFactory();
         var (mine, other) = (new Actor { FirstName = "Yua", LastName = "Mikami" }, new Actor { FirstName = "Yui", LastName = "Hatano" });
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.AddRange(mine, other);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(mine, other);
         var service = CreateService(factory);
         var (_, album) = await service.CreateAlbumAsync(mine.Id, "Events");
         await service.CreateAlbumAsync(mine.Id, "Another");

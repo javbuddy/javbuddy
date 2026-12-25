@@ -201,11 +201,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }
@@ -1307,11 +1303,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }

@@ -149,16 +149,11 @@ public class MovieActorAssociationTests
     public async Task SynchronizeAllAsync_UpdatesUnmatchedFlagsOnMoviesTheContextDoesNotTrack()
     {
         using var factory = new TestDbContextFactory();
-        int partlyMatchedId, nowMatchedId, unchangedId;
-        await using (var seed = await factory.CreateDbContextAsync())
-        {
-            var partlyMatched = new Movie { Code = "ABC-123", MetaActresses = "Hatano Yui, Untracked Person" };
-            var nowMatched = new Movie { Code = "DEF-456", MetaActresses = "Hatano Yui", HasUnmatchedActors = true, UnmatchedActorNames = "Hatano Yui" };
-            var unchanged = new Movie { Code = "GHI-789", MetaActresses = "Other Person", HasUnmatchedActors = true, UnmatchedActorNames = "Other Person" };
-            seed.AddRange(new Actor { FirstName = "Yui", LastName = "Hatano" }, partlyMatched, nowMatched, unchanged);
-            await seed.SaveChangesAsync();
-            (partlyMatchedId, nowMatchedId, unchangedId) = (partlyMatched.Id, nowMatched.Id, unchanged.Id);
-        }
+        var partlyMatched = new Movie { Code = "ABC-123", MetaActresses = "Hatano Yui, Untracked Person" };
+        var nowMatched = new Movie { Code = "DEF-456", MetaActresses = "Hatano Yui", HasUnmatchedActors = true, UnmatchedActorNames = "Hatano Yui" };
+        var unchanged = new Movie { Code = "GHI-789", MetaActresses = "Other Person", HasUnmatchedActors = true, UnmatchedActorNames = "Other Person" };
+        await factory.AddRangeAsync(new Actor { FirstName = "Yui", LastName = "Hatano" }, partlyMatched, nowMatched, unchanged);
+        var (partlyMatchedId, nowMatchedId, unchangedId) = (partlyMatched.Id, nowMatched.Id, unchanged.Id);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -510,18 +505,13 @@ public class MovieActorAssociationTests
     public async Task SynchronizeAllAsync_NormalizesTheCastOfMoviesTheContextDoesNotTrack()
     {
         using var factory = new TestDbContextFactory();
-        int duplicatedId, cleanId;
-        await using (var seed = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            actor.Aliases.Add(new ActorAlias { Name = "Riona Minami" });
-            var duplicated = new Movie { Code = "ABC-123", MetaActresses = "Mikami Yua, Riona Minami" };
-            var clean = new Movie { Code = "DEF-456", MetaActresses = "Mikami Yua" };
-            clean.MovieActors.Add(new MovieActor { Actor = actor });
-            seed.AddRange(actor, duplicated, clean);
-            await seed.SaveChangesAsync();
-            (duplicatedId, cleanId) = (duplicated.Id, clean.Id);
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        actor.Aliases.Add(new ActorAlias { Name = "Riona Minami" });
+        var duplicated = new Movie { Code = "ABC-123", MetaActresses = "Mikami Yua, Riona Minami" };
+        var clean = new Movie { Code = "DEF-456", MetaActresses = "Mikami Yua" };
+        clean.MovieActors.Add(new MovieActor { Actor = actor });
+        await factory.AddRangeAsync(actor, duplicated, clean);
+        var (duplicatedId, cleanId) = (duplicated.Id, clean.Id);
 
         await using (var db = await factory.CreateDbContextAsync())
         {

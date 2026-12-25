@@ -183,14 +183,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task TagMerge_MovesSceneTagsToTarget_AndDedups()
     {
         var seed = await SeedAsync();
-        int secondSceneId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var second = new Scene { MovieId = seed.MovieId, StartSeconds = 600 };
-            db.Scenes.Add(second);
-            await db.SaveChangesAsync();
-            secondSceneId = second.Id;
-        }
+        var secondSceneId = (await factory.AddAsync(new Scene { MovieId = seed.MovieId, StartSeconds = 600 })).Id;
         var source = await AddTagAsync("Solowork");
         var target = await AddTagAsync("Solo");
         await sceneService.AddSceneTagAsync(seed.SceneId, source);
@@ -380,11 +373,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         var seed = await SeedAsync();
         var cosplay = await AddTagAsync("Cosplay");
         var nurse = await AddTagAsync("Nurse", cosplay);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = seed.MovieId, TagId = cosplay });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = seed.MovieId, TagId = cosplay });
 
         Assert.True((await sceneService.AddSceneTagAsync(seed.SceneId, nurse)).Success);
 
@@ -401,11 +390,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     {
         var seed = await SeedAsync();
         var bath = await AddTagAsync("Bath");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = seed.MovieId, TagId = bath });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = seed.MovieId, TagId = bath });
 
         Assert.True((await sceneService.AddSceneTagAsync(seed.SceneId, bath)).Success);
 

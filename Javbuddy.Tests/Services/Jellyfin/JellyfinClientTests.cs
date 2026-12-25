@@ -29,11 +29,7 @@ public class JellyfinClientTests
     public async Task IsEnabledAsync_ReturnsFalse_WhenDisabledInDb()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
         Assert.False(await client.IsEnabledAsync());
@@ -43,11 +39,7 @@ public class JellyfinClientTests
     public async Task IsEnabledAsync_ReturnsFalse_WhenDisabledViaEnv()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = true });
 
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -61,11 +53,7 @@ public class JellyfinClientTests
     public async Task IsEnabledAsync_ReturnsTrue_WhenConfiguredAndEnabled()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = true });
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
         Assert.True(await client.IsEnabledAsync());
@@ -98,11 +86,7 @@ public class JellyfinClientTests
     public async Task IsEnabledAsync_ALoneEnvApiKey_CompletesTheSavedUrl()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://jellyfin:8096", ApiKey = null, Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://jellyfin:8096", ApiKey = null, Enabled = true });
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Jellyfin:ApiKey"] = "env-key" }).Build();
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
@@ -115,11 +99,7 @@ public class JellyfinClientTests
     public async Task Disabled_ReturnsEarlyWithoutHttpCalls()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
 
@@ -135,11 +115,7 @@ public class JellyfinClientTests
     public async Task GetServerIdAsync_ReturnsServerIdFromSystemInfo_AndCachesResult()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var calls = 0;
         var handler = new FakeHttpMessageHandler((req, _) =>
@@ -167,11 +143,7 @@ public class JellyfinClientTests
     public async Task GetServerIdAsync_ReturnsNull_WhenSystemInfoFails()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.InternalServerError);
         var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -185,11 +157,7 @@ public class JellyfinClientTests
     public async Task GetWebUrlAsync_ReturnsNull_WithoutContactingJellyfin_WhenServerIdOmitted()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var calls = 0;
         var handler = new FakeHttpMessageHandler((_, _) =>
@@ -208,16 +176,12 @@ public class JellyfinClientTests
     public async Task GetWebUrlAsync_UsesExplicitServerId_WithoutResolvingDynamicServerId()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new JellyfinSettings
         {
-            db.JellyfinSettings.Add(new JellyfinSettings
-            {
-                BaseUrl = "http://localhost:8096",
-                ApiKey = "testkey",
-                Enabled = true
-            });
-            await db.SaveChangesAsync();
-        }
+            BaseUrl = "http://localhost:8096",
+            ApiKey = "testkey",
+            Enabled = true
+        });
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
 
@@ -230,11 +194,7 @@ public class JellyfinClientTests
     public async Task GetWebUrlAsync_ReturnsNull_WhenDisabled()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
         var webUrl = await client.GetWebUrlAsync("item-1");
@@ -245,11 +205,7 @@ public class JellyfinClientTests
     public async Task LookupPersonAsync_ReturnsPerson_WhenDirectLookupSucceeds()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var handler = new FakeHttpMessageHandler((req, _) =>
         {
@@ -273,11 +229,7 @@ public class JellyfinClientTests
     public async Task LookupPersonAsync_FallsBackToSearchTerm_WhenDirectLookupNotFound()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var handler = new FakeHttpMessageHandler((req, _) =>
         {
@@ -305,11 +257,7 @@ public class JellyfinClientTests
     public async Task TestConnectionAsync_ReturnsSuccess_WithVersionAndServerId()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var calls = 0;
         var handler = new FakeHttpMessageHandler((req, _) =>
@@ -343,11 +291,7 @@ public class JellyfinClientTests
     public async Task TestConnectionAsync_NonJsonFails_WrongShapeIsLenient(string contentType, string body, bool expectSuccess)
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
         {
@@ -364,11 +308,7 @@ public class JellyfinClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenUnauthorized()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "badkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "badkey", Enabled = true });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.Unauthorized);
         var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -396,11 +336,7 @@ public class JellyfinClientTests
     private static async Task<JellyfinClient> CreateLookupClientAsync(FakeHttpMessageHandler handler)
     {
         var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
         return new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
     }
 

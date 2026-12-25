@@ -11,14 +11,7 @@ public class TagRuleServiceTests
     public async Task AddReplacementRuleAsync_RejectsCaseInsensitiveDuplicate()
     {
         using var factory = new TestDbContextFactory();
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var target = new Tag { Name = "Solo" };
-            db.Tags.Add(target);
-            await db.SaveChangesAsync();
-            targetId = target.Id;
-        }
+        var targetId = (await factory.AddAsync(new Tag { Name = "Solo" })).Id;
 
         var service = TestServices.TagRuleService(factory);
         var first = await service.AddReplacementRuleAsync("Solowork", TagMatchMode.CaseInsensitive, targetId);
@@ -113,14 +106,7 @@ public class TagRuleServiceTests
     public async Task GetReplacementRulesAsync_ReturnsRulesWithTargetNamesOrderedBySource()
     {
         using var factory = new TestDbContextFactory();
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var target = new Tag { Name = "Solo" };
-            db.Tags.Add(target);
-            await db.SaveChangesAsync();
-            targetId = target.Id;
-        }
+        var targetId = (await factory.AddAsync(new Tag { Name = "Solo" })).Id;
         var service = TestServices.TagRuleService(factory);
         await service.AddReplacementRuleAsync("Zeta", TagMatchMode.CaseInsensitive, targetId);
         await service.AddReplacementRuleAsync("Alpha", TagMatchMode.CaseInsensitive, targetId);

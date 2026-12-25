@@ -69,12 +69,8 @@ public class LibraryMaintenanceTaskTests
         await covers.SaveCacheCopyAsync("GONE-2", [1]);
         foreach (var key in objects.Keys.ToList()) objects.SetLastModified(key, DateTimeOffset.UtcNow.AddDays(-2));
         await covers.SaveAsync("JUST-GONE", [1]);
-        using (var db = factory.CreateDbContext())
-        {
-            // Codes ignore case, and so must their crops.
-            db.Movies.AddRange(new Movie { Code = "abc-123" }, new Movie { Code = "ABC-124" });
-            db.SaveChanges();
-        }
+        // Codes ignore case, and so must their crops.
+        await factory.AddRangeAsync(new Movie { Code = "abc-123" }, new Movie { Code = "ABC-124" });
 
         var summary = await CreateTask(factory, stores, TestServices.ActorImageDataStore(stores), Path.Combine(Path.GetTempPath(), $"javbuddy-test-none-{Guid.NewGuid():N}")).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 

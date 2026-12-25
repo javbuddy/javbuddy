@@ -138,13 +138,9 @@ public sealed class ClipAssignmentsTests : IDisposable
     public async Task LoadClipMediaVersionsAsync_ReturnsTheRowsTicksOnlyWhenTheWindowMatches()
     {
         var updated = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.AddRange(
-                new CachedImage { Code = "AAA-001", Role = "scene", Index = 4, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 1000, SceneEndMs = 2000, UpdatedAt = updated },
-                new CachedImage { Code = "AAA-001", Role = "highlight", Index = 4, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 1000, SceneEndMs = 2000, UpdatedAt = updated.AddDays(1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new CachedImage { Code = "AAA-001", Role = "scene", Index = 4, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 1000, SceneEndMs = 2000, UpdatedAt = updated },
+            new CachedImage { Code = "AAA-001", Role = "highlight", Index = 4, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 1000, SceneEndMs = 2000, UpdatedAt = updated.AddDays(1) });
         await using var query = await factory.CreateDbContextAsync();
 
         var versions = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], _ => true, StandIns.MatchesWindow, CancellationToken.None);
@@ -159,11 +155,7 @@ public sealed class ClipAssignmentsTests : IDisposable
     public async Task LoadClipMediaVersionsAsync_HonoursTheServesAndCurrentCallbacks()
     {
         var updated = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "AAA-001", Role = "scene", Index = 4, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 1, SceneEndMs = 2, UpdatedAt = updated });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new CachedImage { Code = "AAA-001", Role = "scene", Index = 4, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 1, SceneEndMs = 2, UpdatedAt = updated });
         await using var query = await factory.CreateDbContextAsync();
         var window = new SceneMediaWindow(1, 2);
 
@@ -179,11 +171,7 @@ public sealed class ClipAssignmentsTests : IDisposable
     [Fact]
     public async Task LoadClipMediaVersionsAsync_NoClipIds_LoadsNothing_EvenWhenRowsExist()
     {
-        await using (var seed = await factory.CreateDbContextAsync())
-        {
-            seed.CachedImages.Add(new CachedImage { Code = "AAA-001", Role = "scene", Index = 1, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 0, SceneEndMs = 1, UpdatedAt = DateTime.UtcNow });
-            await seed.SaveChangesAsync();
-        }
+        await factory.AddAsync(new CachedImage { Code = "AAA-001", Role = "scene", Index = 1, Variant = SceneMediaService.VariantThumb, StorageId = Guid.NewGuid(), SceneStartMs = 0, SceneEndMs = 1, UpdatedAt = DateTime.UtcNow });
         await using var db = await factory.CreateDbContextAsync();
 
         var versions = await ClipAssignments.LoadClipMediaVersionsAsync(db, "scene", [], _ => true, StandIns.MatchesWindow, CancellationToken.None);

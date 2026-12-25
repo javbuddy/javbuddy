@@ -81,11 +81,7 @@ public class MovieStreamServiceTests : IDisposable
     public async Task GetMainFilePathAsync_IsNull_ForAnUnknownMovieOrAMissingFolder()
     {
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([Root]);
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Id = 5, Code = "GONE-1", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new Movie { Id = 5, Code = "GONE-1", Status = MovieStatus.Got });
         var service = new MovieStreamService(dbFactory, localLibraryClient);
 
         Assert.Null(await service.GetMainFilePathAsync(404));

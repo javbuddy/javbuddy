@@ -132,11 +132,7 @@ public class LibraryRescanTaskTests
             var selects = new SelectCommandCounter();
             using var factory = TestDbContextFactory.WithConnectionPerContext(selects);
             var codes = Enumerable.Range(1, movies).Select(i => $"ABC-{i:000}").ToList();
-            await using (var db = await factory.CreateDbContextAsync())
-            {
-                db.Movies.AddRange(codes.Select(c => new Movie { Code = c, Status = MovieStatus.Missing, MediaDurationSeconds = 5400 }));
-                await db.SaveChangesAsync();
-            }
+            await factory.AddRangeAsync(codes.Select(c => new Movie { Code = c, Status = MovieStatus.Missing, MediaDurationSeconds = 5400 }));
             var client = CreateLocalLibraryClient(folderCodes: codes, metadataLookup: code => new LocalLookupResult(true, null,
                 new LocalMovieMetadata { Title = code, VideoFiles = [new LocalVideoFileMetadata { FileName = code + ".mp4" }] }, null));
             var count = 0;
@@ -235,11 +231,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_NewFolder_MarksOnlyTheImportedMovieForArtwork_AndWakesTheWorker()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "OLD-001", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "OLD-001", Status = MovieStatus.Got });
         var client = CreateLocalLibraryClient(
             folderCodes: ["OLD-001", "ABC-123"],
             metadataLookup: code => new LocalLookupResult(true, "/media/" + code, new LocalMovieMetadata { Title = "T" }, null));
@@ -259,11 +251,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_WakesTheArtworkWorker_OnlyAfterMediaInfoWasProbed()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
         var signal = new NewMovieArtworkSignal();
         var client = CreateLocalLibraryClient(folderCodes: ["ABC-123"]);
         var signalledBeforeProbe = false;
@@ -539,11 +527,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_FolderAlreadyTracked_IsNotReimported()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         var client = CreateLocalLibraryClient(folderCodes: ["ABC-123"]);
         var task = TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
@@ -559,21 +543,17 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_GotMovieFolderNoLongerFound_RevertsToMissingAndClearsLocalFields()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                MetaTitle = "Still here, descriptively",
-                LocalFileSizeBytes = 5_000_000_000,
-                MediaWidth = 1920,
-                MediaHeight = 1080,
-                MediaHasSubtitleFile = true,
-                MediaScannedAt = DateTime.UtcNow,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            MetaTitle = "Still here, descriptively",
+            LocalFileSizeBytes = 5_000_000_000,
+            MediaWidth = 1920,
+            MediaHeight = 1080,
+            MediaHasSubtitleFile = true,
+            MediaScannedAt = DateTime.UtcNow,
+        });
 
         // The movie's folder no longer shows up in the current listing.
         var client = CreateLocalLibraryClient(folderCodes: []);
@@ -597,11 +577,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_GotMovieFolderStillPresent_IsNotReverted()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
 
         var client = CreateLocalLibraryClient(folderCodes: ["ABC-123"]);
         var task = TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
@@ -615,13 +591,9 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_GotMovieOrganizedAfterTheFolderListingWasTaken_IsNotReverted()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "NEW-001", Status = MovieStatus.Got, MetaTitle = "Organized mid-run", LocalFileSizeBytes = 1_000 },
-                new Movie { Code = "GONE-001", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "NEW-001", Status = MovieStatus.Got, MetaTitle = "Organized mid-run", LocalFileSizeBytes = 1_000 },
+            new Movie { Code = "GONE-001", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000 });
 
         // The listing is taken first and lacks NEW-001, whose folder the torrent sorter creates while the
         // run is still importing; the lookup at revert time does find it. GONE-001's folder is gone for real.
@@ -644,15 +616,11 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_RevertOnlyTouchesTheMoviesItReverts_AndRemovesTheirVersionRows()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var gone = new Movie { Code = "GONE-002", Status = MovieStatus.Got };
-            gone.MovieFiles.Add(new MovieFile { FileName = "a.mp4" });
-            var kept = new Movie { Code = "KEEP-002", Status = MovieStatus.Got };
-            kept.MovieFiles.Add(new MovieFile { FileName = "b.mp4" });
-            db.Movies.AddRange(gone, kept);
-            await db.SaveChangesAsync();
-        }
+        var gone = new Movie { Code = "GONE-002", Status = MovieStatus.Got };
+        gone.MovieFiles.Add(new MovieFile { FileName = "a.mp4" });
+        var kept = new Movie { Code = "KEEP-002", Status = MovieStatus.Got };
+        kept.MovieFiles.Add(new MovieFile { FileName = "b.mp4" });
+        await factory.AddRangeAsync(gone, kept);
 
         var client = CreateLocalLibraryClient(folderCodes: ["KEEP-002"]);
         await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
@@ -686,11 +654,7 @@ public class LibraryRescanTaskTests
             File.WriteAllText(Path.Combine(folder, code + ".nfo"),
                 $"<?xml version=\"1.0\" encoding=\"utf-8\"?><movie><title>{code}</title><genre>Known</genre><genre>Fresh</genre><genre>Junk</genre>{cast}</movie>");
         }
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.IgnoredTags.Add(new IgnoredTag { Value = "Junk", MatchMode = TagMatchMode.CaseInsensitive });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new IgnoredTag { Value = "Junk", MatchMode = TagMatchMode.CaseInsensitive });
 
         var client = CreateRealClient(factory, library);
         var summary = await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance)
@@ -733,11 +697,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_OneRootOffline_OnlyRevertsMoviesItCouldHaveSeen(string? localRootPath, MovieStatus expected)
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = localRootPath });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = localRootPath });
 
         var client = CreateLocalLibraryClient(folderCodes: []);
         client.SetUnreachableFolders("/offline");
@@ -898,13 +858,9 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_GotMovieWhoseFolderIsGone_RemovesItsVersionRowsOnlyWhenJudgeable(bool anyRootOffline, int expectedRows)
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv" });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv" });
+        await factory.AddAsync(movie);
 
         var client = CreateLocalLibraryClient(folderCodes: []);
         client.SetUnreachableFolders(anyRootOffline ? ["/offline"] : []);
@@ -918,13 +874,9 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_MissingMovieWithNoRootButStaleVersionRows_RemovesThem()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv" });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv" });
+        await factory.AddAsync(movie);
 
         var client = CreateLocalLibraryClient(folderCodes: []);
         await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
@@ -967,11 +919,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_NoRootReachable_SkipsImportRevertAndEveryPerMoviePass()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
 
         // If this were treated as "an empty library", the Got movie above would be wrongly reverted.
         var client = CreateLocalLibraryClient(anyRootReachable: false, folderCodes: []);
@@ -995,16 +943,11 @@ public class LibraryRescanTaskTests
         // movie, regardless of prior scan state, and never for a Missing movie (no local file to
         // check at all).
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        int gotId, missingId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var got = new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaScannedAt = DateTime.UtcNow };
-            var missing = new Movie { Code = "AAA-002", Status = MovieStatus.Missing };
-            db.Movies.AddRange(got, missing);
-            await db.SaveChangesAsync();
-            gotId = got.Id;
-            missingId = missing.Id;
-        }
+        var got = new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaScannedAt = DateTime.UtcNow };
+        var missing = new Movie { Code = "AAA-002", Status = MovieStatus.Missing };
+        await factory.AddRangeAsync(got, missing);
+        var gotId = got.Id;
+        var missingId = missing.Id;
 
         var client = CreateLocalLibraryClient(folderCodes: ["AAA-001", "AAA-002"]);
         var task = TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
@@ -1024,16 +967,11 @@ public class LibraryRescanTaskTests
         // flag rechecked, because that only ran inside RefreshMediaInfoOnlyAsync — which is gated to
         // movies still eligible for a MediaInfo retry. Subtitle syncing must not share that gate.
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        int alreadyScannedId, missingId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var alreadyScanned = new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaScannedAt = DateTime.UtcNow };
-            var missing = new Movie { Code = "AAA-002", Status = MovieStatus.Missing };
-            db.Movies.AddRange(alreadyScanned, missing);
-            await db.SaveChangesAsync();
-            alreadyScannedId = alreadyScanned.Id;
-            missingId = missing.Id;
-        }
+        var alreadyScanned = new Movie { Code = "AAA-001", Status = MovieStatus.Got, MediaScannedAt = DateTime.UtcNow };
+        var missing = new Movie { Code = "AAA-002", Status = MovieStatus.Missing };
+        await factory.AddRangeAsync(alreadyScanned, missing);
+        var alreadyScannedId = alreadyScanned.Id;
+        var missingId = missing.Id;
 
         var client = CreateLocalLibraryClient(folderCodes: ["AAA-001", "AAA-002"]);
         var task = TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
@@ -1051,16 +989,11 @@ public class LibraryRescanTaskTests
         // permission-denied entry) throws UnauthorizedAccessException
         // out of RefreshMediaInfoOnlyAsync. That must not abort probing for the rest of the batch.
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        int brokenId, healthyId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var broken = new Movie { Code = "AAA-001", Status = MovieStatus.Got };
-            var healthy = new Movie { Code = "AAA-002", Status = MovieStatus.Got };
-            db.Movies.AddRange(broken, healthy);
-            await db.SaveChangesAsync();
-            brokenId = broken.Id;
-            healthyId = healthy.Id;
-        }
+        var broken = new Movie { Code = "AAA-001", Status = MovieStatus.Got };
+        var healthy = new Movie { Code = "AAA-002", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(broken, healthy);
+        var brokenId = broken.Id;
+        var healthyId = healthy.Id;
 
         var client = CreateLocalLibraryClient(folderCodes: ["AAA-001", "AAA-002"]);
         client.RefreshMediaInfoOnlyAsync(brokenId, Arg.Any<CancellationToken>())
@@ -1112,11 +1045,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_WhenMoviesReverted_NotifiesMovieChangeNotifier()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "GONE-001", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "GONE-001", Status = MovieStatus.Got });
 
         var client = CreateLocalLibraryClient(folderCodes: []);
         var notifier = TestServices.MovieChangeNotifier();

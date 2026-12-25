@@ -25,11 +25,7 @@ public class MinnanoAvActorMetadataSourceTests
     public async Task IsAvailableAsync_ReturnsTrueWhenEnabled()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new MinnanoAvSettings { Enabled = true });
 
         var client = Substitute.For<IMinnanoAvClient>();
         var source = new MinnanoAvActorMetadataSource(client, dbFactory);
@@ -43,11 +39,7 @@ public class MinnanoAvActorMetadataSourceTests
     public async Task LookupAsync_ReturnsEnrichedMetadataWhenMatched()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new MinnanoAvSettings { Enabled = true });
 
         var client = Substitute.For<IMinnanoAvClient>();
         client.SearchPerformersAsync("通野未帆", Arg.Any<CancellationToken>())
@@ -123,11 +115,7 @@ public class MinnanoAvActorMetadataSourceTests
     public async Task LookupAsync_ReturnsNullWhenMatchedPerformerHasNoKnownAttributes()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new MinnanoAvSettings { Enabled = true });
 
         var client = Substitute.For<IMinnanoAvClient>();
         client.SearchPerformersAsync("伊藤はる", Arg.Any<CancellationToken>())

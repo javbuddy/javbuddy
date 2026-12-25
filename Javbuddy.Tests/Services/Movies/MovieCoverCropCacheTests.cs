@@ -128,11 +128,7 @@ public sealed class MovieCoverCropCacheTests : IDisposable
     public async Task DeletingTheMovie_DeletesItsCrop_SoAddingItAgainDoesNotShowIt()
     {
         await Crops.SaveAsync("ABC-123", Jpeg(SKColors.Red));
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleFanart, Variant = "thumb", StorageId = Guid.NewGuid() });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleFanart, Variant = "thumb", StorageId = Guid.NewGuid() });
 
         Assert.True((await TestServices.MovieService(factory, coverCrops: Crops).DeleteAsync(1)).Success);
 

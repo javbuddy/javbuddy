@@ -121,12 +121,8 @@ public sealed class HighlightMediaServiceTests : IDisposable
     {
         var (movieId, highlightId) = await SeedAsync(600, 640);
         await CreateService().GenerateAsync(highlightId);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            // A scene around it doesn't matter.
-            db.Scenes.Add(new Scene { MovieId = movieId, StartSeconds = 500, EndSeconds = 700 });
-            await db.SaveChangesAsync();
-        }
+        // A scene around it doesn't matter.
+        await factory.AddAsync(new Scene { MovieId = movieId, StartSeconds = 500, EndSeconds = 700 });
         Assert.NotNull(await CreateService().GetFilePathAsync(highlightId, "thumb"));
 
         await using (var db = await factory.CreateDbContextAsync())

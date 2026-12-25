@@ -215,11 +215,7 @@ public sealed class PostgresBackupTests : IDisposable
         await AddTagsAsync(factory, "Current", 2);
         // A backup that can't go into Postgres: tags SQLite tells apart (its NOCASE only folds A to Z) but citext doesn't.
         using var sqlite = new BackupTestEnvironment();
-        await using (var db = sqlite.Factory.CreateDbContext())
-        {
-            db.Tags.AddRange(new Tag { Name = "Écolière" }, new Tag { Name = "écolière" });
-            await db.SaveChangesAsync();
-        }
+        await sqlite.Factory.AddRangeAsync(new Tag { Name = "Écolière" }, new Tag { Name = "écolière" });
         var bad = await sqlite.Service.CreateAsync(BackupKind.Manual);
         await using (var archive = File.OpenRead(Path.Combine(sqlite.Location.Folder, bad.FileName)))
         {

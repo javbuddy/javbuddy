@@ -44,11 +44,7 @@ public class ActorBatchEnrichmentLauncherTests
     {
         var h = CreateHarness();
         using var factory = h.Factory;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, BaseUrl = "https://old.test", RequestDelayMs = 750 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MinnanoAvSettings { Enabled = true, BaseUrl = "https://old.test", RequestDelayMs = 750 });
 
         var batch = new TaskCompletionSource<ActorBatchEnrichmentResult>();
         h.Enrichment.EnrichAllAsync(Arg.Any<ActorEnrichmentOptions>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
@@ -89,11 +85,7 @@ public class ActorBatchEnrichmentLauncherTests
     {
         var h = CreateHarness();
         using var factory = h.Factory;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, LastEnrichSummary = "previous run" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MinnanoAvSettings { Enabled = true, LastEnrichSummary = "previous run" });
 
         h.Enrichment.EnrichAllAsync(Arg.Any<ActorEnrichmentOptions>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<ActorBatchEnrichmentResult>(new HttpRequestException("site down")));

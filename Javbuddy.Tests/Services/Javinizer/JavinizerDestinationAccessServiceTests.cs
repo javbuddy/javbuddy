@@ -180,11 +180,7 @@ public class JavinizerDestinationAccessServiceTests
     public async Task Client_GetAndUpdateSecurityConfig_UseRealEndpointsAndFieldNames()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
 
         string? putBody = null;
         var handler = new FakeHttpMessageHandler(async (req, ct) =>

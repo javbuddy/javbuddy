@@ -129,14 +129,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
     [Fact]
     public async Task GetLibraryOptions_FollowsABulkUpdate_AndAMovieEditThroughTheService()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "AAA-001", Status = MovieStatus.Got, MetaStudio = "Studio One" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "AAA-001", Status = MovieStatus.Got, MetaStudio = "Studio One" })).Id;
         var movies = TestServices.MovieService(factory, notifier);
 
         var first = await Grid.GetLibraryOptionsAsync();
@@ -197,11 +190,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
         }
 
         var before = await Grid.GetLibraryOptionsAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Set<ActorCupSizePeriod>().Add(new ActorCupSizePeriod { ActorId = actorId, EffectiveFrom = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), CupSize = "F" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ActorCupSizePeriod { ActorId = actorId, EffectiveFrom = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), CupSize = "F" });
         var after = await Grid.GetLibraryOptionsAsync();
 
         Assert.Equal(["C"], before.ActorAttributes.CupSizes);
@@ -294,18 +283,10 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
     [Fact]
     public async Task TheSingleListReaders_ReadTheSameCachedOptions()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio One" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "AAA-001", MetaStudio = "Studio One" });
 
         Assert.Equal(["Studio One"], await Grid.GetStudioOptionsAsync());
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-002", MetaStudio = "Studio Two" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "AAA-002", MetaStudio = "Studio Two" });
 
         // The save went through the interceptor, so the next read already has it.
         Assert.Equal(["Studio One", "Studio Two"], await Grid.GetStudioOptionsAsync());
@@ -318,11 +299,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
         Task<MovieLibraryOptions> Load() => Task.FromResult(Options($"S{++calls}"));
         var first = await cache.GetAsync(Load);
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.DeletedMovies.Add(new DeletedMovie { Code = "ZZZ-001", NormalizedCode = "ZZZ001", CanonicalKey = "ZZZ001" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new DeletedMovie { Code = "ZZZ-001", NormalizedCode = "ZZZ001", CanonicalKey = "ZZZ001" });
 
         Assert.Same(first, await cache.GetAsync(Load));
     }

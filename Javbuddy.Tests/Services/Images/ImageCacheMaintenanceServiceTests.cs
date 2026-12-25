@@ -65,12 +65,9 @@ public class ImageCacheMaintenanceServiceTests
 
         var movieImageId = Guid.NewGuid();
         var actorImageId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = movieImageId });
-            db.ActorImages.Add(new ActorImage { ActorId = 1, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = actorImageId });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = movieImageId },
+            new ActorImage { ActorId = 1, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = actorImageId });
         await File.WriteAllTextAsync(cache.GetStoragePath(movieImageId), "abcdefghij"); // 10 bytes
         await File.WriteAllTextAsync(cache.GetStoragePath(actorImageId), "abcde"); // 5 bytes
 
@@ -178,14 +175,11 @@ public class ImageCacheMaintenanceServiceTests
         var actorImageId = Guid.NewGuid();
         var actorPhotoThumbId = Guid.NewGuid();
         var actorPhotoFullId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = movieImageId });
-            db.ActorImages.Add(new ActorImage { ActorId = 1, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = actorImageId });
-            db.ActorPhotos.Add(new ActorPhoto { ActorId = 1, ThumbStorageId = actorPhotoThumbId, FullStorageId = actorPhotoFullId });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" },
+            new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = movieImageId },
+            new ActorImage { ActorId = 1, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = actorImageId },
+            new ActorPhoto { ActorId = 1, ThumbStorageId = actorPhotoThumbId, FullStorageId = actorPhotoFullId });
         await File.WriteAllTextAsync(cache.GetStoragePath(movieImageId), "movie bytes");
         await File.WriteAllTextAsync(cache.GetStoragePath(actorImageId), "actor bytes");
         await File.WriteAllTextAsync(cache.GetStoragePath(actorPhotoThumbId), "photo thumb");
@@ -215,12 +209,9 @@ public class ImageCacheMaintenanceServiceTests
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
         var oldStorageId = Guid.NewGuid();
         var newStorageId = Guid.NewGuid();
-        using (var db = factory.CreateDbContext())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "OLD-001", Role = "poster", Variant = "thumb", StorageId = oldStorageId });
-            db.CachedImages.Add(new CachedImage { Code = "NEW-001", Role = "poster", Variant = "thumb", StorageId = newStorageId });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new CachedImage { Code = "OLD-001", Role = "poster", Variant = "thumb", StorageId = oldStorageId },
+            new CachedImage { Code = "NEW-001", Role = "poster", Variant = "thumb", StorageId = newStorageId });
         await File.WriteAllTextAsync(cache.GetStoragePath(oldStorageId), "12345678");
         await File.WriteAllTextAsync(cache.GetStoragePath(newStorageId), "abcdefgh");
         SetLastUsed(cache.GetStoragePath(oldStorageId), DateTime.UtcNow.AddMinutes(-1));
@@ -400,11 +391,7 @@ public class ImageCacheMaintenanceServiceTests
         using var factory = new TestDbContextFactory(rewrite);
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
         var image = new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
-        using (var db = factory.CreateDbContext())
-        {
-            db.CachedImages.Add(image);
-            db.SaveChanges();
-        }
+        await factory.AddAsync(image);
         var path = cache.GetStoragePath(image.StorageId);
         await File.WriteAllTextAsync(path, new string('x', 20));
         SetLastUsed(path, DateTime.UtcNow.AddDays(-1));

@@ -621,11 +621,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "A");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = tagIds[0] });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = movieId, TagId = tagIds[0] });
         var service = ServiceWithClipTags(factory);
         var apexId = (await service.AddApexAsync(movieId, 100, tagIds)).ApexId!.Value;
         Assert.Equal([(tagIds[0], true, true)], await MovieTagsAsync(factory, movieId));

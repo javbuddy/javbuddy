@@ -306,15 +306,10 @@ public class ScheduledTaskRunnerTests
         notifier.Changed += () => notifications++;
 
         var now = DateTime.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(
-                new ScheduledTaskRun { TaskName = "Stuck Task 1", QueuedAt = now.AddHours(-2), StartedAt = now.AddHours(-2), EndedAt = null },
-                new ScheduledTaskRun { TaskName = "Stuck Task 2", QueuedAt = now.AddHours(-1), StartedAt = null, EndedAt = null },
-                new ScheduledTaskRun { TaskName = "Completed Task", QueuedAt = now.AddHours(-3), StartedAt = now.AddHours(-3), EndedAt = now.AddHours(-2), Success = true, ResultSummary = "ok" }
-            );
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new ScheduledTaskRun { TaskName = "Stuck Task 1", QueuedAt = now.AddHours(-2), StartedAt = now.AddHours(-2), EndedAt = null },
+            new ScheduledTaskRun { TaskName = "Stuck Task 2", QueuedAt = now.AddHours(-1), StartedAt = null, EndedAt = null },
+            new ScheduledTaskRun { TaskName = "Completed Task", QueuedAt = now.AddHours(-3), StartedAt = now.AddHours(-3), EndedAt = now.AddHours(-2), Success = true, ResultSummary = "ok" });
 
         var cleanedCount = await CreateRunner(factory, notifier: notifier).CleanUpOrphanedRunsAsync([]);
 
@@ -349,11 +344,7 @@ public class ScheduledTaskRunnerTests
         var olderSuccess = Run(now.AddDays(-350), true);
         var failure = Run(now.AddDays(-200), false);
         var newestFailure = Run(now.AddDays(-150), false);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(olderSuccess, oldSuccess, failure, newestFailure);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(olderSuccess, oldSuccess, failure, newestFailure);
 
         var deleted = await CreateRunner(factory).PruneOldRunsAsync(TimeSpan.FromDays(90));
 
@@ -389,11 +380,7 @@ public class ScheduledTaskRunnerTests
             Run("Late", now.AddDays(-200), endedAt: now.AddDays(-10)),
             Run("Late", now.AddDays(-150), finished: true),
         ];
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(runs);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(runs);
 
         var deleted = await CreateRunner(factory).PruneOldRunsAsync(TimeSpan.FromDays(90));
 
@@ -418,16 +405,12 @@ public class ScheduledTaskRunnerTests
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var now = DateTime.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(
-                new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-2), StartedAt = now.AddHours(-2) },
-                new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-1) },
-                new ScheduledTaskRun { TaskName = "orphan-once", QueuedAt = now.AddHours(-1) },
-                new ScheduledTaskRun { TaskName = "retired", QueuedAt = now.AddHours(-1) }, // no longer registered: no slug to count it under
-                new ScheduledTaskRun { TaskName = "already-ended", QueuedAt = now.AddHours(-3), EndedAt = now.AddHours(-2), Outcome = ScheduledTaskOutcome.Interrupted });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-2), StartedAt = now.AddHours(-2) },
+            new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-1) },
+            new ScheduledTaskRun { TaskName = "orphan-once", QueuedAt = now.AddHours(-1) },
+            new ScheduledTaskRun { TaskName = "retired", QueuedAt = now.AddHours(-1) }, // no longer registered: no slug to count it under
+            new ScheduledTaskRun { TaskName = "already-ended", QueuedAt = now.AddHours(-3), EndedAt = now.AddHours(-2), Outcome = ScheduledTaskOutcome.Interrupted });
         var runner = CreateRunner(factory, metrics);
 
         IScheduledTask[] registered = [.. new[] { "orphan-twice", "orphan-once", "already-ended" }.Select(n => new FakeTask(n, (_, _) => Task.FromResult<string?>(null)))];
@@ -452,18 +435,14 @@ public class ScheduledTaskRunnerTests
         notifier.Changed += () => notifications++;
 
         var now = DateTime.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Completed Task",
-                QueuedAt = now.AddHours(-1),
-                StartedAt = now.AddHours(-1),
-                EndedAt = now,
-                Success = true
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Completed Task",
+            QueuedAt = now.AddHours(-1),
+            StartedAt = now.AddHours(-1),
+            EndedAt = now,
+            Success = true
+        });
 
         var cleanedCount = await CreateRunner(factory, notifier: notifier).CleanUpOrphanedRunsAsync([]);
 
@@ -479,14 +458,7 @@ public class ScheduledTaskRunnerTests
         var notifications = 0;
         notifier.Changed += () => notifications++;
 
-        int runId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var run = new ScheduledTaskRun { TaskName = "Stuck Task", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            runId = run.Id;
-        }
+        var runId = (await factory.AddAsync(new ScheduledTaskRun { TaskName = "Stuck Task", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow })).Id;
 
         var result = await CreateRunner(factory, notifier: notifier).MarkRunAsFailedAsync(runId, "Manually dismissed");
 
@@ -510,21 +482,16 @@ public class ScheduledTaskRunnerTests
         var notifications = 0;
         notifier.Changed += () => notifications++;
 
-        int completedRunId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var run = new ScheduledTaskRun
         {
-            var run = new ScheduledTaskRun
-            {
-                TaskName = "Completed Task",
-                QueuedAt = DateTime.UtcNow,
-                StartedAt = DateTime.UtcNow,
-                EndedAt = DateTime.UtcNow,
-                Success = true
-            };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            completedRunId = run.Id;
-        }
+            TaskName = "Completed Task",
+            QueuedAt = DateTime.UtcNow,
+            StartedAt = DateTime.UtcNow,
+            EndedAt = DateTime.UtcNow,
+            Success = true
+        };
+        await factory.AddAsync(run);
+        var completedRunId = run.Id;
 
         var runner = CreateRunner(factory, notifier: notifier);
         var nonexistentResult = await runner.MarkRunAsFailedAsync(999);
@@ -578,14 +545,7 @@ public class ScheduledTaskRunnerTests
     public async Task CancelRunAsync_OrphanedRun_FallsBackToMarkingFailed()
     {
         using var factory = new TestDbContextFactory();
-        int runId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var run = new ScheduledTaskRun { TaskName = "Orphaned Task", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            runId = run.Id;
-        }
+        var runId = (await factory.AddAsync(new ScheduledTaskRun { TaskName = "Orphaned Task", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow })).Id;
 
         var result = await CreateRunner(factory).CancelRunAsync(runId);
 

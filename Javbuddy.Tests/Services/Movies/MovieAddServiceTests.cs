@@ -252,14 +252,7 @@ public class MovieAddServiceTests
     public async Task AddIfNotTrackedAsync_CodeMatchingATrackedMovie_AddsNothingAndReturnsIt(string code)
     {
         using var factory = new TestDbContextFactory();
-        int existingId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            existingId = movie.Id;
-        }
+        var existingId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got })).Id;
 
         var outcome = await CreateService(factory).AddIfNotTrackedAsync(code);
 
@@ -299,14 +292,7 @@ public class MovieAddServiceTests
         var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
         Assert.Null((await matcher.MatchAsync("ABC-123")).Tracked);
-        int existingId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            existingId = movie.Id;
-        }
+        var existingId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var outcome = await CreateService(factory, notifier: notifier, matcher: matcher).AddIfNotTrackedAsync("abc-123");
 

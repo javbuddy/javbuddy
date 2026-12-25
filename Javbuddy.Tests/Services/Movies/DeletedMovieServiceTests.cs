@@ -11,17 +11,13 @@ public class DeletedMovieServiceTests
     public async Task GetPageAsync_ReturnsNewestFirstWithBoundedPages()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddRangeAsync(Enumerable.Range(1, 51).Select(i => new DeletedMovie
         {
-            db.DeletedMovies.AddRange(Enumerable.Range(1, 51).Select(i => new DeletedMovie
-            {
-                Code = $"ABC-{i}",
-                NormalizedCode = $"ABC-{i}",
-                CanonicalKey = $"ABC{i}",
-                DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i),
-            }));
-            await db.SaveChangesAsync();
-        }
+            Code = $"ABC-{i}",
+            NormalizedCode = $"ABC-{i}",
+            CanonicalKey = $"ABC{i}",
+            DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i),
+        }));
         var service = new DeletedMovieService(factory, TestServices.MovieChangeNotifier());
         var first = await service.GetPageAsync(0);
         var second = await service.GetPageAsync(1);
@@ -35,17 +31,13 @@ public class DeletedMovieServiceTests
     public async Task GetRangeAsync_ReturnsTakeRowsFromAnyOffset_NewestFirst()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddRangeAsync(Enumerable.Range(1, 7).Select(i => new DeletedMovie
         {
-            db.DeletedMovies.AddRange(Enumerable.Range(1, 7).Select(i => new DeletedMovie
-            {
-                Code = $"ABC-{i}",
-                NormalizedCode = $"ABC-{i}",
-                CanonicalKey = $"ABC{i}",
-                DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i),
-            }));
-            await db.SaveChangesAsync();
-        }
+            Code = $"ABC-{i}",
+            NormalizedCode = $"ABC-{i}",
+            CanonicalKey = $"ABC{i}",
+            DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i),
+        }));
         var service = new DeletedMovieService(factory, TestServices.MovieChangeNotifier());
 
         var range = await service.GetRangeAsync(skip: 3, take: 2);
@@ -61,15 +53,12 @@ public class DeletedMovieServiceTests
     public async Task PurgeAsync_RemovesSelectedHistoryThenAllHistory_WithoutChangingActiveMovies()
     {
         using var factory = new TestDbContextFactory();
-        int id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new DeletedMovie { Code = "ABC-1", NormalizedCode = "ABC-1", CanonicalKey = "ABC1" };
-            db.DeletedMovies.AddRange(movie, new DeletedMovie { Code = "ABC-2", NormalizedCode = "ABC-2", CanonicalKey = "ABC2" });
-            db.Movies.Add(new Movie { Code = "ABC-3" });
-            await db.SaveChangesAsync();
-            id = movie.Id;
-        }
+        var movie = new DeletedMovie { Code = "ABC-1", NormalizedCode = "ABC-1", CanonicalKey = "ABC1" };
+        await factory.AddRangeAsync(
+            movie,
+            new DeletedMovie { Code = "ABC-2", NormalizedCode = "ABC-2", CanonicalKey = "ABC2" },
+            new Movie { Code = "ABC-3" });
+        var id = movie.Id;
         var notifier = TestServices.MovieChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;

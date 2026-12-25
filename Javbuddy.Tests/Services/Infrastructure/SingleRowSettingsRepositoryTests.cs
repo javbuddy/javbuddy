@@ -73,14 +73,7 @@ public class SettingsRepositoryTests
     public async Task SaveAsync_ExistingRow_CopiesFieldsOntoIt_PreservingId()
     {
         using var factory = new TestDbContextFactory();
-        int existingId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var row = new JavinizerSettings { BaseUrl = "http://old.test", ApiToken = "old-tok" };
-            db.JavinizerSettings.Add(row);
-            await db.SaveChangesAsync();
-            existingId = row.Id;
-        }
+        var existingId = (await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://old.test", ApiToken = "old-tok" })).Id;
 
         var repository = CreateRepository(factory);
         await repository.SaveAsync(new JavinizerSettings { BaseUrl = "http://new.test", ExternalUrl = "http://ext.test", ApiToken = "new-tok" });

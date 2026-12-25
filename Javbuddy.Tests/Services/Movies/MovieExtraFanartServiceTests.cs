@@ -195,11 +195,7 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         // Each service gets its own database (the shared in-memory SQLite connection isn't
         // thread-safe); both resolve the same movie folder, which is what the race is about.
         using var otherFactory = new TestDbContextFactory();
-        using (var db = otherFactory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Id = movieId, Code = "IPX-535", Title = "T", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        await otherFactory.AddAsync(new Movie { Id = movieId, Code = "IPX-535", Title = "T", Status = MovieStatus.Got });
         var first = CreateService();
         var second = TestServices.MovieExtraFanartService(otherFactory, client, client, client, cache, Substitute.For<IHttpClientFactory>());
 

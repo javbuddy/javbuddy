@@ -80,11 +80,7 @@ public class ActorPlaceholderTests
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory, cast: "Hatano Yui");
         int placeholderId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Yui", LastName = "Hatano" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" });
         placeholderId = (await TestServices.ActorService(factory).CreatePlaceholderAsync(movieId)).Actor!.Id;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -208,14 +204,7 @@ public class ActorPlaceholderTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var target = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.Add(target);
-            await db.SaveChangesAsync();
-            targetId = target.Id;
-        }
+        var targetId = (await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" })).Id;
         var service = TestServices.ActorService(factory);
         var merges = TestServices.ActorMergeService(factory);
         var placeholderId = (await service.CreatePlaceholderAsync(movieId)).Actor!.Id;
@@ -281,14 +270,7 @@ public class ActorPlaceholderTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
-        int realId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var real = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.Add(real);
-            await db.SaveChangesAsync();
-            realId = real.Id;
-        }
+        var realId = (await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" })).Id;
         var service = TestServices.ActorService(factory);
         var merges = TestServices.ActorMergeService(factory);
         var placeholderId = (await service.CreatePlaceholderAsync(movieId)).Actor!.Id;
@@ -303,14 +285,7 @@ public class ActorPlaceholderTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
-        int realId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var real = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.Add(real);
-            await db.SaveChangesAsync();
-            realId = real.Id;
-        }
+        var realId = (await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" })).Id;
         var service = TestServices.ActorService(factory);
         var merges = TestServices.ActorMergeService(factory);
         await service.CreatePlaceholderAsync(movieId);
@@ -326,11 +301,7 @@ public class ActorPlaceholderTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Yui", LastName = "Hatano" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" });
         var service = TestServices.ActorService(factory);
         await service.CreatePlaceholderAsync(movieId);
 
@@ -452,14 +423,7 @@ public class ActorPlaceholderTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var target = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.Add(target);
-            await db.SaveChangesAsync();
-            targetId = target.Id;
-        }
+        var targetId = (await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" })).Id;
         var nfo = Substitute.For<INfoSyncService>();
         var service = TestServices.ActorService(factory);
         var merges = TestServices.ActorMergeService(factory, nfoSyncService: nfo);
@@ -509,11 +473,7 @@ public class ActorPlaceholderTests
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
         var placeholderId = (await TestServices.ActorService(factory).CreatePlaceholderAsync(movieId, "Redhead")).Actor!.Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ActorPhotos.Add(new ActorPhoto { ActorId = placeholderId, ThumbStorageId = Guid.NewGuid(), FullStorageId = Guid.NewGuid() });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ActorPhoto { ActorId = placeholderId, ThumbStorageId = Guid.NewGuid(), FullStorageId = Guid.NewGuid() });
 
         var summary = await TestServices.ActorPhotoService(factory, Substitute.For<Javbuddy.Services.Images.ILocalImageCache>()).GetActorsWithPhotosAsync();
 

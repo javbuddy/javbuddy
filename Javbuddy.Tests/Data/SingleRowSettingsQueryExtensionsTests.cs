@@ -19,11 +19,7 @@ public class SingleRowSettingsQueryExtensionsTests
     public async Task ReadSingleRowAsync_ReturnsTheLowestIdRow_Untracked()
     {
         using var factory = new TestDbContextFactory();
-        await using (var seed = await factory.CreateDbContextAsync())
-        {
-            seed.JellyfinSettings.AddRange(new JellyfinSettings { BaseUrl = "first" }, new JellyfinSettings { BaseUrl = "second" });
-            await seed.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(new JellyfinSettings { BaseUrl = "first" }, new JellyfinSettings { BaseUrl = "second" });
 
         await using var db = await factory.CreateDbContextAsync();
         var row = await db.JellyfinSettings.ReadSingleRowAsync();

@@ -47,14 +47,11 @@ public sealed class LibraryCodeStatusServiceTests : IDisposable
         var got = await AddMovieAsync("ABP-1", MovieStatus.Got);
         var wanted = await AddMovieAsync("SSIS-100", MovieStatus.Missing, m => m.MetaTitle = "Wanted Title");
         var downloading = await AddMovieAsync("MIDE-500", MovieStatus.Missing);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.TorrentDownloads.Add(new TorrentDownload { MovieId = downloading.Id, MovieCode = "MIDE-500", Status = TorrentDownloadStatus.Downloading });
+        await factory.AddRangeAsync(
+            new TorrentDownload { MovieId = downloading.Id, MovieCode = "MIDE-500", Status = TorrentDownloadStatus.Downloading },
             // A finished torrent no longer counts.
-            db.TorrentDownloads.Add(new TorrentDownload { MovieId = wanted.Id, MovieCode = "SSIS-100", Status = TorrentDownloadStatus.Downloading, SortedAt = DateTime.UtcNow });
-            db.DeletedMovies.Add(new DeletedMovie { Code = "IPX-001", NormalizedCode = "IPX001", CanonicalKey = CodeNormalization.GetCanonicalKey("IPX-001") });
-            await db.SaveChangesAsync();
-        }
+            new TorrentDownload { MovieId = wanted.Id, MovieCode = "SSIS-100", Status = TorrentDownloadStatus.Downloading, SortedAt = DateTime.UtcNow },
+            new DeletedMovie { Code = "IPX-001", NormalizedCode = "IPX001", CanonicalKey = CodeNormalization.GetCanonicalKey("IPX-001") });
 
         var statuses = await Service().GetStatusesAsync(["118ABP-001", "ssis100", "MIDE-500", "IPX-1", "FC2-PPV-1234567"]);
 
@@ -77,11 +74,7 @@ public sealed class LibraryCodeStatusServiceTests : IDisposable
     public async Task GetStatusesAsync_GotBeatsAnActiveTorrent()
     {
         var movie = await AddMovieAsync("ABP-123", MovieStatus.Got);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.TorrentDownloads.Add(new TorrentDownload { MovieId = movie.Id, MovieCode = "ABP-123", Status = TorrentDownloadStatus.Seeding });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "ABP-123", Status = TorrentDownloadStatus.Seeding });
 
         var status = Assert.Single(await Service().GetStatusesAsync(["ABP-123"]));
 

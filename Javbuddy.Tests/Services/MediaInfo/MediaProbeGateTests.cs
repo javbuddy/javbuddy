@@ -173,11 +173,7 @@ public class MediaProbeGateTests
     public async Task Prober_WhenMediaInfoIsDisabled_SkipsWithoutTouchingTheNativeLibrary()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MediaInfoSettings.Add(new MediaInfoSettings { Enabled = false });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MediaInfoSettings { Enabled = false });
         var called = false;
         var prober = new MediaInfoProber(factory, TestServices.MediaProbeGate(2), _ => { called = true; return Ok(); });
 

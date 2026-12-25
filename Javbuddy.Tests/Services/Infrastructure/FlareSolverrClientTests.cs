@@ -187,11 +187,7 @@ public class FlareSolverrClientTests
     {
         HttpClient? seen = null;
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.FlareSolverrSettings.Add(new FlareSolverrSettings { BaseUrl = "http://solver:8191", MaxTimeoutMs = 200000 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new FlareSolverrSettings { BaseUrl = "http://solver:8191", MaxTimeoutMs = 200000 });
         var factory = new CapturingClientFactory(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OkBody) })), c => seen = c);
         var client = new FlareSolverrClient(factory, dbFactory, Config());

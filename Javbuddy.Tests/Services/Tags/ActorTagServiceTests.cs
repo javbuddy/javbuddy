@@ -201,11 +201,7 @@ public sealed class ActorTagServiceTests : IDisposable
     public async Task APlainTagOnAScene_CantBecomeAnActorTag()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.SceneTags.Add(new SceneTag { SceneId = sceneId, TagId = plainId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new SceneTag { SceneId = sceneId, TagId = plainId });
 
         Assert.False((await service.SetIsActorTagAsync(plainId, true)).Success);
     }

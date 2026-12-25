@@ -456,15 +456,10 @@ public sealed class TorrentSortServiceTests : IDisposable
     {
         using var factory = new TestDbContextFactory();
         await SetUpOrganizedTorrentAsync(factory, "job-gone");
-        int torrentId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "XYZ-9", Status = MovieStatus.Missing };
-            var row = new TorrentDownload { Movie = movie, MovieCode = "XYZ-9", JavinizerBatchJobId = "job-1" };
-            db.TorrentDownloads.Add(row);
-            await db.SaveChangesAsync();
-            (torrentId, movieId) = (row.Id, movie.Id);
-        }
+        var movie = new Movie { Code = "XYZ-9", Status = MovieStatus.Missing };
+        var row = new TorrentDownload { Movie = movie, MovieCode = "XYZ-9", JavinizerBatchJobId = "job-1" };
+        await factory.AddAsync(row);
+        var (torrentId, movieId) = (row.Id, movie.Id);
         var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
         javinizerClient.GetBatchJobAsync("job-gone", false, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(false, null, "nope", deleted));
 
@@ -1718,14 +1713,9 @@ public sealed class TorrentSortServiceTests : IDisposable
     public async Task ScanAsync_FolderNotAllowed_ChecksTheTranslatedSavePath_AndReportsTheIssue()
     {
         using var factory = new TestDbContextFactory();
-        int id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var torrent = new TorrentDownload { Movie = new Movie { Code = "ABC-123" }, MovieCode = "ABC-123", SavePath = "/qb/jav", ContentPath = "/qb/jav/ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            id = torrent.Id;
-        }
+        var torrent = new TorrentDownload { Movie = new Movie { Code = "ABC-123" }, MovieCode = "ABC-123", SavePath = "/qb/jav", ContentPath = "/qb/jav/ABC-123" };
+        await factory.AddAsync(torrent);
+        var id = torrent.Id;
         var client = Substitute.For<IJavinizerClient>();
         client.ScanAsync("/downloads/jav/ABC-123", true, Arg.Any<CancellationToken>()).Returns(new JavinizerScanResult(false, null, "403"));
         var issue = new DestinationAccessIssue(new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, "", "/downloads/jav"), DestinationAccessProblem.NotAllowed);

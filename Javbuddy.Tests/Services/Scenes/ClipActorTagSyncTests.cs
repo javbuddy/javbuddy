@@ -59,12 +59,9 @@ public sealed class ClipActorTagSyncTests : IDisposable
     public async Task Refresh_StoresEffectiveAndRolledUpActorTags_AndLeavesTheMoviesPlainTagsAlone()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActorTags.Add(new MovieActorTag { MovieId = movieId, ActorId = meiId, TagId = blondeId });
-            db.HighlightActorTags.Add(new HighlightActorTag { HighlightId = highlightId, MovieId = movieId, ActorId = meiId, TagId = brunetteId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new MovieActorTag { MovieId = movieId, ActorId = meiId, TagId = blondeId },
+            new HighlightActorTag { HighlightId = highlightId, MovieId = movieId, ActorId = meiId, TagId = brunetteId });
 
         await RefreshAsync();
 
@@ -98,11 +95,7 @@ public sealed class ClipActorTagSyncTests : IDisposable
     public async Task Refresh_DropsAPlainTagLinkAnEarlierVersionGaveAnActorTag()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = blondeId, IsExplicit = false, FromClips = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = movieId, TagId = blondeId, IsExplicit = false, FromClips = true });
 
         await using (var db = await factory.CreateDbContextAsync())
         {

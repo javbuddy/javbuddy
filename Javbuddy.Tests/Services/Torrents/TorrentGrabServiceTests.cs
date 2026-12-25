@@ -52,11 +52,7 @@ public class TorrentGrabServiceTests
             .Returns(new QBittorrentAddResult(true, null));
 
         var movie = new Movie { Code = "ABC-123" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
 
         var release = new ReleaseResourceDto { MagnetUrl = "magnet:?xt=urn:btih:abc", Title = "Some Release", Indexer = "TestIndexer", Size = 1234 };
 
@@ -81,11 +77,7 @@ public class TorrentGrabServiceTests
                 return new QBittorrentAddResult(true, null);
             });
         var movie = new Movie { Code = "ABC-124" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
         var release = new ReleaseResourceDto { MagnetUrl = "magnet:?xt=urn:btih:def", Title = "Release", Indexer = "Idx", Size = 1 };
 
         var result = await CreateService(factory, metrics, qBittorrentClient).GrabAsync(movie, release, cts.Token);

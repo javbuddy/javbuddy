@@ -17,16 +17,12 @@ public class MetricsGaugeRefreshServiceTests
     public async Task FirstPass_SeedsTaskLastSuccessFromHistory_AndPublishesTheNewestBackup()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(
-                Run("sync", success: true, ended: new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc)),
-                Run("sync", success: true, ended: new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Utc)),
-                Run("sync", success: false, ended: new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)),
-                Run("never-ok", success: false, ended: new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)),
-                Run("retired", success: true, ended: new DateTime(2026, 11, 15, 0, 0, 0, DateTimeKind.Utc)));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            Run("sync", success: true, ended: new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc)),
+            Run("sync", success: true, ended: new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Utc)),
+            Run("sync", success: false, ended: new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)),
+            Run("never-ok", success: false, ended: new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)),
+            Run("retired", success: true, ended: new DateTime(2026, 11, 15, 0, 0, 0, DateTimeKind.Utc)));
 
         var backups = Substitute.For<IBackupService>();
         var newest = new DateTime(2026, 11, 19, 4, 0, 0, DateTimeKind.Utc);
@@ -133,16 +129,12 @@ public class MetricsGaugeRefreshServiceTests
         File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Got };
-            movie.MovieFiles.Add(new MovieFile { FileName = "a.mp4", VideoCodec = "AVC", ContainerFormat = "MPEG-4", Width = 1920 });
-            movie.MovieFiles.Add(new MovieFile { FileName = "b.mp4", VideoCodec = "AVC", ContainerFormat = "MPEG-4", Width = 1916 });
-            movie.MovieFiles.Add(new MovieFile { FileName = "c.mkv", VideoCodec = "HEVC", ContainerFormat = "Matroska", Width = 3840 });
-            movie.MovieFiles.Add(new MovieFile { FileName = "d.mkv" });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "a.mp4", VideoCodec = "AVC", ContainerFormat = "MPEG-4", Width = 1920 });
+        movie.MovieFiles.Add(new MovieFile { FileName = "b.mp4", VideoCodec = "AVC", ContainerFormat = "MPEG-4", Width = 1916 });
+        movie.MovieFiles.Add(new MovieFile { FileName = "c.mkv", VideoCodec = "HEVC", ContainerFormat = "Matroska", Width = 3840 });
+        movie.MovieFiles.Add(new MovieFile { FileName = "d.mkv" });
+        await factory.AddAsync(movie);
 
         var resolver = Substitute.For<IFfmpegBinaryResolver>();
         resolver.FfmpegPath.Returns(ffmpeg);
@@ -361,14 +353,9 @@ public class MetricsGaugeRefreshServiceTests
     public async Task ImageCacheStatsFailure_DoesNotStopTheBackupCompositionAndTaskSeedGauges()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Got };
-            movie.MovieFiles.Add(new MovieFile { FileName = "a.mp4", VideoCodec = "HEVC", ContainerFormat = "Matroska", Width = 3840 });
-            db.Movies.Add(movie);
-            db.ScheduledTaskRuns.Add(Run("sync", success: true, ended: new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Utc)));
-            await db.SaveChangesAsync();
-        }
+        var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "a.mp4", VideoCodec = "HEVC", ContainerFormat = "Matroska", Width = 3840 });
+        await factory.AddRangeAsync(movie, Run("sync", success: true, ended: new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Utc)));
 
         var newest = new DateTime(2026, 11, 19, 4, 0, 0, DateTimeKind.Utc);
         var backups = Substitute.For<IBackupService>();
@@ -428,11 +415,7 @@ public class MetricsGaugeRefreshServiceTests
         using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance, time);
 
         await service.RefreshAsync(CancellationToken.None);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-001", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-001", Status = MovieStatus.Got });
         time.Advance(TimeSpan.FromMinutes(59));
         await service.RefreshAsync(CancellationToken.None);
 

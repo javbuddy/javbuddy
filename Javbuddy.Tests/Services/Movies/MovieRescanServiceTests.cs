@@ -99,14 +99,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_LocalFound_ProbesMediaInfoAndUpdatesStatusGot()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
@@ -145,14 +138,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_LocalFound_QueuesMissingTrickplay()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1000 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1000 })).Id;
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
@@ -176,14 +162,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_NoLocalFile_DoesNotQueueTrickplay()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
         var trickplayTrigger = Substitute.For<ITrickplayTrigger>();
 
         var result = await CreateService(factory, trickplayTrigger: trickplayTrigger).RescanAsync(movieId);
@@ -197,14 +176,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_UnpopulatedMovie_AppliesDescriptiveMetadataFromLocalNfo()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
 
         var localMetadata = new LocalMovieMetadata
         {
@@ -241,15 +213,8 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_MissingMovieTransitionsToGot_NfoWithoutRuntime_FillsRuntimeFromVideoDuration()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            // The mocked MediaInfo refresh stores nothing, so the duration it would have probed is preset.
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MediaDurationSeconds = 5400 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        // The mocked MediaInfo refresh stores nothing, so the duration it would have probed is preset.
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MediaDurationSeconds = 5400 })).Id;
 
         var localMetadata = new LocalMovieMetadata { Title = "Local Title", VideoFileName = "ABC-123.mp4", VideoFileSizeBytes = 5000 };
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
@@ -270,21 +235,16 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_MissingMovieTransitionsToGot_OverwritesExistingMetadataFromNfo()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Missing,
-                MetaTitle = "ABC-123 Old Javinizer Title",
-                MetaSourceName = "javinizer-go",
-                MetaActresses = "Old Actress"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            MetaTitle = "ABC-123 Old Javinizer Title",
+            MetaSourceName = "javinizer-go",
+            MetaActresses = "Old Actress"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var localMetadata = new LocalMovieMetadata
         {
@@ -333,21 +293,16 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_AuthoritativeJavbuddyMetadata_PreservesExistingMetadataWhenNfoExists()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                MetaTitle = "Authoritative In Javbuddy",
-                MetaSourceName = "javinizer-go",
-                MetaActresses = "Original Actress"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            MetaTitle = "Authoritative In Javbuddy",
+            MetaSourceName = "javinizer-go",
+            MetaActresses = "Original Actress"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var localMetadata = new LocalMovieMetadata
         {
@@ -382,20 +337,15 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_MissingLocalFolder_WhenRootReachable_RevertsGotMovieToMissingAndClearsFileData()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                LocalFileSizeBytes = 9999,
-                MediaVideoFileName = "old.mp4"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            LocalFileSizeBytes = 9999,
+            MediaVideoFileName = "old.mp4"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
@@ -421,21 +371,16 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_MissingLocalFolder_WhenRootReachable_RevertsALinkedGotMovieToMissingAndKeepsTheLink()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                LocalFileSizeBytes = 9999,
-                MediaVideoFileName = "old.mp4",
-                JellyfinItemId = "jf-1"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            LocalFileSizeBytes = 9999,
+            MediaVideoFileName = "old.mp4",
+            JellyfinItemId = "jf-1"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
@@ -468,14 +413,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_MissingLocalFolder_WithOneRootOffline_OnlyRevertsAMovieItCouldHaveSeen(string? localRootPath, MovieStatus expected)
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = localRootPath };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = localRootPath })).Id;
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
@@ -497,14 +435,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_DriveMountedBetweenTheLookupAndTheCheck_LeavesTheMovieAlone()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = "/media" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = "/media" })).Id;
         var library = Substitute.For<ITestLocalLibrary>();
         library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
@@ -524,14 +455,7 @@ public class MovieRescanServiceTests
     {
         using var factory = new TestDbContextFactory();
         var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root })).Id;
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
         var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
 
@@ -557,14 +481,9 @@ public class MovieRescanServiceTests
         var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
         Directory.CreateDirectory(Path.Combine(root, "flat", "ABC-999"));
         Directory.CreateDirectory(Path.Combine(root, onDisk));
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = recorded };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = recorded };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
         var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
 
@@ -583,14 +502,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_WantedMovieWithoutFiles_DoesNotLookThroughTheLibraryAgain()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
         var library = Substitute.For<ITestLocalLibrary>();
         library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
@@ -610,14 +522,9 @@ public class MovieRescanServiceTests
         var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
         Directory.CreateDirectory(Path.Combine(root, "flat", "ABC-999"));
         Directory.CreateDirectory(Path.Combine(root, "vr"));
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = "vr" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = "vr" };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
         var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         Assert.Null(await library.ResolveMovieFolderPathAsync("ABC-123"));
@@ -639,15 +546,10 @@ public class MovieRescanServiceTests
         var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
         var folder = Directory.CreateDirectory(Path.Combine(root, "ABC-123 [Studio]")).FullName;
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mkv"), "video");
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
         var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         Assert.Equal(folder, await library.ResolveMovieFolderPathAsync("ABC-123"));
@@ -667,20 +569,15 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_LocalMetadataPresent_DoesNotQueryJavinizerGo()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                MetaTitle = "Local Title",
-                MetaSourceName = "Local"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            MetaTitle = "Local Title",
+            MetaSourceName = "Local"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
@@ -698,19 +595,14 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_NonLocalMetadata_JavinizerConfigured_QueriesAndAppliesJavinizerMetadata()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Missing,
-                MetaSourceName = "javinizer-go"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            MetaSourceName = "javinizer-go"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
@@ -743,19 +635,14 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_JavinizerGenreNameContainsAComma_ResolvesToOneTag()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Missing,
-                MetaSourceName = "javinizer-go"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            MetaSourceName = "javinizer-go"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
@@ -783,25 +670,18 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_SynchronizesActorRelationships()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
 
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Missing,
-                MetaActresses = "Yua Mikami",
-                MetaSourceName = "Local"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-            actorId = actor.Id;
-        }
+        var movie = new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            MetaActresses = "Yua Mikami",
+            MetaSourceName = "Local"
+        };
+        await factory.AddRangeAsync(actor, movie);
+        var movieId = movie.Id;
+        var actorId = actor.Id;
 
         var service = CreateService(factory);
         var result = await service.RescanAsync(movieId);
@@ -818,18 +698,13 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_JellyfinEnabledAndMatched_LinksMovieWithoutMarkingItGot()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Missing
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Missing
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         jellyfinClient.IsEnabledAsync(Arg.Any<CancellationToken>())
@@ -862,14 +737,9 @@ public class MovieRescanServiceTests
     {
         using var factory = new TestDbContextFactory();
         var checkedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinCheckedAt = checkedAt, JellyfinRetryAt = checkedAt.AddDays(7) };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinCheckedAt = checkedAt, JellyfinRetryAt = checkedAt.AddDays(7) };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         jellyfinClient.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
         jellyfinClient.LookupMovieAsync("ABC-123", Arg.Any<CancellationToken>())
@@ -891,14 +761,7 @@ public class MovieRescanServiceTests
     public async Task RescanAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notified = false;

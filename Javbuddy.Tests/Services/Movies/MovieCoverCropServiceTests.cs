@@ -28,17 +28,13 @@ public class MovieCoverCropServiceTests
     public async Task GetCropSourcesAsync_WithLocalAndRemoteSources_ReturnsExpectedList()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "IPX-535",
-                Title = "Test Movie",
-                MetaBackdropUrl = "https://example.com/backdrop.jpg",
-                MetaCoverUrl = "https://example.com/cover.jpg"
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "IPX-535",
+            Title = "Test Movie",
+            MetaBackdropUrl = "https://example.com/backdrop.jpg",
+            MetaCoverUrl = "https://example.com/cover.jpg"
+        });
 
         var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
@@ -104,16 +100,12 @@ public class MovieCoverCropServiceTests
             await File.WriteAllBytesAsync(fanartFile, originalFanartBytes);
 
             using var factory = new TestDbContextFactory();
-            await using (var db = await factory.CreateDbContextAsync())
+            await factory.AddAsync(new Movie
             {
-                db.Movies.Add(new Movie
-                {
-                    Code = "IPX-535",
-                    Title = "Test Movie",
-                    Status = MovieStatus.Got
-                });
-                await db.SaveChangesAsync();
-            }
+                Code = "IPX-535",
+                Title = "Test Movie",
+                Status = MovieStatus.Got
+            });
 
             var client = Substitute.For<ITestLocalLibrary>();
             client.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
@@ -360,16 +352,12 @@ public class MovieCoverCropServiceTests
     public async Task SaveCroppedCoverAsync_MissingMovie_SavesToCacheWithCustomSourceUrl()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "IPX-999",
-                Title = "Missing Movie",
-                Status = MovieStatus.Missing
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "IPX-999",
+            Title = "Missing Movie",
+            Status = MovieStatus.Missing
+        });
 
         var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveMovieFolderPathAsync("IPX-999", Arg.Any<CancellationToken>())
@@ -544,11 +532,7 @@ public class MovieCoverCropServiceTests
     public async Task GetSourceBytesAsync_RemoteSource_UsesTheGuardedImportClient(string sourceKey)
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "IPX-535", Title = "T", MetaBackdropUrl = "https://example.com/backdrop.jpg", MetaCoverUrl = "https://example.com/cover.jpg" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "IPX-535", Title = "T", MetaBackdropUrl = "https://example.com/backdrop.jpg", MetaCoverUrl = "https://example.com/cover.jpg" });
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Responding(() => new ByteArrayContent([1, 2, 3]))));
         var service = TestServices.MovieCoverCropService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),

@@ -61,11 +61,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsSuccess_WithCurrentVersion()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = new FakeHttpMessageHandler((req, _) =>
         {
@@ -90,11 +86,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsSuccess_WithFallbackVersionField()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{\"version\":\"1.5.0\"}");
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -109,11 +101,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionMissingOrWrongShape()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "[1,2]");
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -128,11 +116,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenBodyIsNotJson()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -149,11 +133,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionIsNullInPayload()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -168,11 +148,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenUnauthorized()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "badtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "badtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.Unauthorized);
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -199,11 +175,7 @@ public class JavinizerClientTests
     public async Task ScanAsync_ErrorBody_IncludesErrorsDetail()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.BadRequest,
             """{"error":"Invalid request","code":"INVALID_REQUEST","errors":["path is required","bad flag"]}""");
@@ -230,11 +202,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenServerReturns500()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.InternalServerError, "{\"error\":\"Internal error\"}");
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
@@ -249,11 +217,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_FallsBackToConfig_WhenVersionEndpointNotFound()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var requestCount = 0;
         var handler = new FakeHttpMessageHandler((req, _) =>
@@ -515,11 +479,7 @@ public class JavinizerClientTests
     public async Task GetJobOperationsAsync_ReadsTheJobStatusAndEachRevertStatus()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
         string? path = null;
         var handler = new FakeHttpMessageHandler((req, _) =>
         {
@@ -546,11 +506,7 @@ public class JavinizerClientTests
     public async Task GetBatchJobAsync_TellsADeletedJobFromOtherErrors(HttpStatusCode status, bool notFound)
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
         var handler = FakeHttpMessageHandler.ReturningStatus(status, """{"error":"Job not found","code":"JOB_NOT_FOUND"}""");
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
 

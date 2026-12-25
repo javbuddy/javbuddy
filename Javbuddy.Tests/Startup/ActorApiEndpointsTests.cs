@@ -102,18 +102,14 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     public async Task List_PagesInSql_EveryActorOnceInNameOrder_WithTheSameTotalOnEveryPage()
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            // Two actors with the same display name ("Paged Bravo", one stored as a last and a first name, one as a single name): the id breaks the tie.
-            db.Actors.AddRange(
-                new Actor { FirstName = "Echo", LastName = "Paged" },
-                new Actor { FirstName = "Alpha", LastName = "Paged", IsFavorite = true },
-                new Actor { FirstName = "Delta", LastName = "Paged" },
-                new Actor { FirstName = "Bravo", LastName = "Paged" },
-                new Actor { FirstName = "Paged Bravo" },
-                new Actor { FirstName = "Charlie", LastName = "Paged" });
-            await db.SaveChangesAsync();
-        }
+        // Two actors with the same display name ("Paged Bravo", one stored as a last and a first name, one as a single name): the id breaks the tie.
+        await dbFactory.AddRangeAsync(
+            new Actor { FirstName = "Echo", LastName = "Paged" },
+            new Actor { FirstName = "Alpha", LastName = "Paged", IsFavorite = true },
+            new Actor { FirstName = "Delta", LastName = "Paged" },
+            new Actor { FirstName = "Bravo", LastName = "Paged" },
+            new Actor { FirstName = "Paged Bravo" },
+            new Actor { FirstName = "Charlie", LastName = "Paged" });
         var client = Client();
 
         var names = new List<string>();

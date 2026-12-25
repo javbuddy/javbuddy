@@ -138,11 +138,7 @@ public class RemotePosterCropServiceTests : IDisposable
         var storageId = Guid.NewGuid();
         Directory.CreateDirectory(cache.RootPath);
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = LocalImageCacheService.VariantFull, StorageId = storageId, SourceUrl = "custom" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = LocalImageCacheService.VariantFull, StorageId = storageId, SourceUrl = "custom" });
 
         var thumb = await Create(Serving(LandscapeCover())).GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantThumb);
 
@@ -156,20 +152,16 @@ public class RemotePosterCropServiceTests : IDisposable
         var storageId = Guid.NewGuid();
         Directory.CreateDirectory(cache.RootPath);
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom");
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new CachedImage
         {
-            db.CachedImages.Add(new CachedImage
-            {
-                Code = "ABC-123",
-                Role = LocalImageCacheService.RolePoster,
-                Index = 0,
-                Variant = LocalImageCacheService.VariantThumb,
-                StorageId = storageId,
-                SourceUrl = "custom",
-                UpdatedAt = DateTime.UtcNow,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "ABC-123",
+            Role = LocalImageCacheService.RolePoster,
+            Index = 0,
+            Variant = LocalImageCacheService.VariantThumb,
+            StorageId = storageId,
+            SourceUrl = "custom",
+            UpdatedAt = DateTime.UtcNow,
+        });
         var hits = new int[1];
         var service = Create(Serving(LandscapeCover(), hits));
 

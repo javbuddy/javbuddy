@@ -156,11 +156,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     {
         var timeouts = new VacuumTimeouts();
         using var factory = new Javbuddy.Tests.TestSupport.TestDbContextFactory(timeouts);
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Tags.AddRange(Enumerable.Range(0, 50).Select(i => new Tag { Name = $"Tag {i}" }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(Enumerable.Range(0, 50).Select(i => new Tag { Name = $"Tag {i}" }));
 
         var gate = new DatabaseMaintenanceGate();
         var notices = 0;
@@ -282,11 +278,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         await using var reader = factory.CreateDbContext();
         await reader.Database.EnsureCreatedAsync();
         SqlitePragmaInterceptor.EnableWal(reader.Database, NullLogger.Instance);
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Tags.AddRange(Enumerable.Range(0, 200).Select(i => new Tag { Name = $"Tag {i}" }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(Enumerable.Range(0, 200).Select(i => new Tag { Name = $"Tag {i}" }));
         await reader.Database.OpenConnectionAsync();
         await using var command = reader.Database.GetDbConnection().CreateCommand();
         command.CommandText = "SELECT * FROM \"Tags\"";
