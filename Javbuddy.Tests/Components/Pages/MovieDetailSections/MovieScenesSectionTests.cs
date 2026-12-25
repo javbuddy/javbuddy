@@ -67,7 +67,7 @@ public class MovieScenesSectionTests : BunitContext
         Services.AddSingleton(apexService);
         Services.AddSingleton(clipService);
         Services.AddSingleton(apexMedia);
-        apexMedia.ServesPreview.Returns(true);
+        apexMedia.ServesVariant(SceneMediaService.VariantPreview).Returns(true);
         Services.AddSingleton(sceneMedia);
         Services.AddSingleton(highlightMedia);
         sceneMedia.ServesVariant(SceneMediaService.VariantThumb).Returns(true);
@@ -790,7 +790,7 @@ public class MovieScenesSectionTests : BunitContext
     [InlineData(false, false)]
     public void AnApexWithoutAPreviewYet_ShimmersWhileOneCanBeMade(bool servesPreview, bool shimmer)
     {
-        apexMedia.ServesPreview.Returns(servesPreview);
+        apexMedia.ServesVariant(SceneMediaService.VariantPreview).Returns(servesPreview);
         var cut = RenderWithApexes(LocalMovie);
 
         var popover = cut.FindAll(".movie-scenes-timeline-apex-host")[1];

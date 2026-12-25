@@ -170,7 +170,7 @@ public sealed class ApexMediaServiceTests : IDisposable
 
         await CreateService().GenerateAsync(apexId);
 
-        Assert.Equal(preview, CreateService().ServesPreview);
+        Assert.Equal(preview, CreateService().ServesVariant("preview"));
         Assert.True(CreateService().ServesVariant("thumb"));
         Assert.Equal(rows, (await RowsAsync()).Count);
     }

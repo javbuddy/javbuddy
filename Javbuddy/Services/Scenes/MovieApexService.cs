@@ -155,10 +155,9 @@ public class MovieApexService(
             .ToLookup(e => e.ApexId, e => e.TagId);
         // Only media /apex-image would serve counts (as for highlights): a variant the current cache mode
         // keeps, sampled for the apex's current time. Nothing is loaded when nothing is served.
-        var anyServed = apexMedia.ServesPreview || apexMedia.ServesVariant(SceneMediaService.VariantThumb);
+        var anyServed = apexMedia.ServesVariant(SceneMediaService.VariantPreview) || apexMedia.ServesVariant(SceneMediaService.VariantThumb);
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, ApexMediaService.Role, anyServed ? ids : [],
-            variant => variant == SceneMediaService.VariantPreview ? apexMedia.ServesPreview : apexMedia.ServesVariant(variant),
-            apexMedia.IsCurrent, ct);
+            apexMedia.ServesVariant, apexMedia.IsCurrent, ct);
         var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movies, ct);
         long? MediaVersion(MovieApex apex, string variant) => media.Of(apex.Id, variant, ApexMediaService.Window(apex.Seconds, sources.GetValueOrDefault(apex.MovieId)));
 

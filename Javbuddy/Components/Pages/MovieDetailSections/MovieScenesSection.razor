@@ -66,7 +66,7 @@
                             <div class="movie-scenes-timeline-apex-popover" aria-hidden="true"
                                  style="@FormattableString.Invariant($"--x:{Percent(apex.Seconds, duration) / 100:0.#####}")">
                                 <div class="movie-scenes-timeline-apex-popover-at">
-                                    <ApexPreviewPopover ThumbUrl="@thumb" HoverPreviewUrl="@preview" Generating="Movie.HasLocalVideo && ApexMedia.ServesPreview"
+                                    <ApexPreviewPopover ThumbUrl="@thumb" HoverPreviewUrl="@preview" Generating="Movie.HasLocalVideo && ApexMedia.ServesVariant(SceneMediaService.VariantPreview)"
                                                         Actors="apex.Actors" Tags="apex.Tags" Seconds="apex.Seconds" GroupCount="groupSizes.GetValueOrDefault(apex.Id, 1)" />
                                 </div>
                             </div>

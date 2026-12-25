@@ -29,7 +29,6 @@ public sealed class MovieClipMediaQueueServiceTests : IAsyncLifetime
         sceneMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         highlightMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
-        apexMedia.ServesPreview.Returns(true);
         sceneMedia.GenerateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c => Record(MediaKind.Scene, c.Arg<int>()));
         highlightMedia.GenerateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c => Record(MediaKind.Highlight, c.Arg<int>()));
         apexMedia.GenerateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c => Record(MediaKind.Apex, c.Arg<int>()));
@@ -131,7 +130,7 @@ public sealed class MovieClipMediaQueueServiceTests : IAsyncLifetime
     {
         sceneMedia.ServesVariant("preview").Returns(false);
         highlightMedia.ServesVariant("preview").Returns(false);
-        apexMedia.ServesPreview.Returns(false);
+        apexMedia.ServesVariant("preview").Returns(false);
 
         Assert.Empty(await EnsureAsync([Scene(1, null)], [Highlight(1, null)], [Apex(1, null)]));
     }

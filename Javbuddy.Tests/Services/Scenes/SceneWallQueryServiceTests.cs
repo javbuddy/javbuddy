@@ -652,7 +652,6 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         var withMedia = await AddApexAsync(oldMovieId, 100);
         var without = await AddApexAsync(oldMovieId, 900);
         var media = Substitute.For<IApexMediaService>();
-        media.ServesPreview.Returns(true);
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>()).Returns(true);
         var stamped = new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);

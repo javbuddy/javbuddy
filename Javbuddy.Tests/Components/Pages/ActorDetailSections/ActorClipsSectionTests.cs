@@ -212,7 +212,6 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     public void ApexWithAPreviewButNoScreenshot_IsQueuedForItsScreenshot()
     {
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
-        apexMedia.ServesPreview.Returns(true);
         var apex = new ApexWallCard(3, 30, "ABC-003", "Title", "Yua — Squirt", 300, ["Yua"], [], false, 5) { HasLocalVideo = true, DurationSeconds = 3600 };
         wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([apex], 1));
 
@@ -226,7 +225,6 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     {
         Interactive = false;
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
-        apexMedia.ServesPreview.Returns(true);
         var apex = new ApexWallCard(3, 30, "ABC-003", "Title", "Yua — Squirt", 300, ["Yua"], [], false, 5) { HasLocalVideo = true, DurationSeconds = 3600 };
         wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([apex], 1));
 
@@ -240,7 +238,6 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     public void ApexWithBothImages_IsNotQueued()
     {
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
-        apexMedia.ServesPreview.Returns(true);
         var apex = new ApexWallCard(3, 30, "ABC-003", "Title", "Yua — Squirt", 300, ["Yua"], [], false, 5) { HasLocalVideo = true, DurationSeconds = 3600, ThumbVersion = 4 };
         wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([apex], 1));
 

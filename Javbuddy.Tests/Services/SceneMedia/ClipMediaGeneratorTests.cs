@@ -224,11 +224,12 @@ public sealed class ClipMediaGeneratorTests : IDisposable
     }
 
     [Fact]
-    public async Task GenerateAsync_VariantsFilter_OnlyMakesTheRequestedOnes()
+    public async Task GenerateAsync_InThumbnailsMode_MakesNoPreview()
     {
         await SeedMovieAsync();
+        imageCache.Settings = new ImageCacheSettings(ImageCacheMode.Thumbnails, null, null);
 
-        await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None, [SceneMediaService.VariantThumb]);
+        await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
 
         Assert.Equal(["thumb"], (await RowsAsync()).Select(r => r.Variant));
         Assert.DoesNotContain(calls, c => c.Kind == "preview");
@@ -291,6 +292,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
     public async Task GenerateAsync_EmptyOutputFile_CountsAsFailedAndLeavesNoTempFile()
     {
         await SeedMovieAsync();
+        imageCache.Settings = new ImageCacheSettings(ImageCacheMode.Thumbnails, null, null);
         string? tempPath = null;
         ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -300,7 +302,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
                 return FfmpegRunResult.Ok();
             });
 
-        var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None, [SceneMediaService.VariantThumb]);
+        var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
 
         Assert.Equal(ClipGenerateOutcome.Failed, outcome);
         Assert.NotNull(tempPath); // ffmpeg was asked to write somewhere
@@ -381,8 +383,11 @@ public sealed class ClipMediaGeneratorTests : IDisposable
             });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            Create().GenerateAsync("scene", 5, movieId, 10, 20, Window, [], CancellationToken.None, [SceneMediaService.VariantPreview]));
+            Create().GenerateAsync("scene", 5, movieId, 10, 20, Window, [], CancellationToken.None));
 
-        Assert.Empty(Directory.EnumerateFiles(imageCache.RootPath, "*", SearchOption.AllDirectories));
+        // Only the still, finished before the preview was cancelled.
+        var still = Assert.Single(await RowsAsync());
+        Assert.Equal(SceneMediaService.VariantThumb, still.Variant);
+        Assert.Equal([((ILocalImageCache)imageCache).GetStoragePath(still)], Directory.EnumerateFiles(imageCache.RootPath, "*", SearchOption.AllDirectories));
     }
 }
