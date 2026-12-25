@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-25
+
+**Updating from 0.19.0** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. If you removed scenes from a movie on 0.19.0, its runtime is still the old one; see below for how to correct it.
+
 ### Fixed
 
 - **A preview that finishes generating while you hover its apex, scene or highlight now starts playing (#536).** Only its still picture appeared until you moved the pointer away and back.
@@ -1241,7 +1245,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/javbuddy/javbuddy/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/javbuddy/javbuddy/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/javbuddy/javbuddy/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/javbuddy/javbuddy/compare/v0.17.0...v0.17.1
