@@ -79,10 +79,6 @@ public interface IMovieSceneService
     /// <summary>The movie's cast — the only actors a scene can be given.</summary>
     Task<IReadOnlyList<SceneActorItem>> GetCastOptionsAsync(int movieId, CancellationToken ct = default);
 
-    Task<SceneOperationResult> AddSceneActorAsync(int sceneId, int actorId, CancellationToken ct = default);
-
-    Task<SceneOperationResult> RemoveSceneActorAsync(int sceneId, int actorId, CancellationToken ct = default);
-
     /// <summary>Replaces the scene's own actors; none makes it inherit the cast again.</summary>
     Task<SceneOperationResult> SetSceneActorsAsync(int sceneId, IReadOnlyCollection<int> actorIds, CancellationToken ct = default);
 
@@ -263,41 +259,6 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
             .Select(a => new SceneActorItem(a.Id, a.DisplayName))
             .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
-
-    public async Task<SceneOperationResult> AddSceneActorAsync(int sceneId, int actorId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movieId = await db.Scenes.Where(s => s.Id == sceneId).Select(s => (int?)s.MovieId).FirstOrDefaultAsync(ct);
-        if (movieId is null)
-        {
-            return SceneOperationResult.Fail("Scene not found.");
-        }
-        if (!await db.MovieActors.AnyAsync(ma => ma.MovieId == movieId && ma.ActorId == actorId, ct))
-        {
-            return SceneOperationResult.Fail("Only actors in the movie's cast can be added to a scene.");
-        }
-        if (!await db.SceneActors.AnyAsync(sa => sa.SceneId == sceneId && sa.ActorId == actorId, ct))
-        {
-            db.SceneActors.Add(new SceneActor { SceneId = sceneId, MovieId = movieId.Value, ActorId = actorId });
-            await db.SaveChangesAsync(ct);
-        }
-        return SceneOperationResult.Ok(sceneId);
-    }
-
-    public async Task<SceneOperationResult> RemoveSceneActorAsync(int sceneId, int actorId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var link = await db.SceneActors.FindAsync([sceneId, actorId], ct);
-        if (link is not null)
-        {
-            // A tracked delete, so ClipActorStaleInterceptor marks the movie and wakes the refresh.
-            db.SceneActors.Remove(link);
-            db.SceneActorTags.RemoveRange(await db.SceneActorTags.Where(t => t.SceneId == sceneId && t.ActorId == actorId).ToListAsync(ct));
-            await db.SaveChangesAsync(ct);
-            await clipTags.RefreshAsync(link.MovieId, ct);
-        }
-        return SceneOperationResult.Ok(sceneId);
     }
 
     public async Task<SceneOperationResult> SetSceneActorsAsync(int sceneId, IReadOnlyCollection<int> actorIds, CancellationToken ct = default)

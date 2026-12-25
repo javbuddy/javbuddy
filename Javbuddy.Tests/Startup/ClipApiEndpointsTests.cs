@@ -65,7 +65,7 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
             var scenes = scope.ServiceProvider.GetRequiredService<IMovieSceneService>();
             sceneId = (await scenes.AddSceneAsync(movieId, 0, 100, "Intro")).SceneId!.Value;
             await scenes.AddSceneTagAsync(sceneId, sceneTagId);
-            await scenes.AddSceneActorAsync(sceneId, actorId);
+            await scenes.SetSceneActorsAsync(sceneId, [actorId]);
             await scenes.ToggleFavoriteAsync(sceneId);
             highlightId = (await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movieId, 10, 20, "Kiss")).HighlightId!.Value;
             apexId = (await scope.ServiceProvider.GetRequiredService<IMovieApexService>().AddApexAsync(movieId, 15, [apexTagId])).ApexId!.Value;

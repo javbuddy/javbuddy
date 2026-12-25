@@ -48,11 +48,11 @@ public sealed class SceneWallQueryServiceTests : IDisposable
 
         var intro = (await scenes.AddSceneAsync(oldMovieId, 0, 600, "Intro")).SceneId!.Value;
         await scenes.AddSceneTagAsync(intro, bathId);
-        await scenes.AddSceneActorAsync(intro, aikaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId]);
         await scenes.ToggleFavoriteAsync(intro);
         var second = (await scenes.AddSceneAsync(oldMovieId, 600, null, null)).SceneId!.Value;
         await scenes.AddSceneTagAsync(second, roughId);
-        await scenes.AddSceneActorAsync(second, rinId);
+        await scenes.SetSceneActorsAsync(second, [rinId]);
         await scenes.AddSceneAsync(newMovieId, 0, null, null);
     }
 
@@ -365,7 +365,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
 
         // Tagging Bea (E, 170) on Intro gives it one actress who meets both criteria.
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
-        await scenes.AddSceneActorAsync(intro, beaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId, beaId]);
         Assert.Equal(["OLD-001/Intro"], await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(165, null) })));
     }
 
@@ -401,7 +401,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
-        await scenes.AddSceneActorAsync(intro, yuaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId, yuaId]);
 
         Assert.Empty(await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(165, null) })));
         Assert.Equal(["OLD-001/Intro"], await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"] })));
@@ -496,7 +496,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
-        await scenes.AddSceneActorAsync(intro, yuaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId, yuaId]);
 
         var split = new ActorAttributeSelection { Bust = new IntRange(90, null), Age = new IntRange(20, 20) }; // bust 92 is Yua (29), age 20 is Aika
         var same = new ActorAttributeSelection { Bust = new IntRange(90, null), Age = new IntRange(29, 29) };
