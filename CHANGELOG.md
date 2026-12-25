@@ -15,6 +15,7 @@ Conventions:
 
 - **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, and the actor and tag search boxes now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading.
 - **Sorting the Missing page no longer breaks it when the list can't be loaded.** The movies already shown stay, with the reason above them, and you can click Release Date again.
+- **With `ImageCache:Mode` set to `Thumbnails`, an old full-size file that can't be deleted no longer breaks images.** The new thumbnail was already saved, but the image still failed to load the first time, and the Image Cache task counted it as failed. The leftover file is now skipped, and the Image Cache task removes it once it can be deleted.
 
 ## [0.19.1] - 2026-12-25
 

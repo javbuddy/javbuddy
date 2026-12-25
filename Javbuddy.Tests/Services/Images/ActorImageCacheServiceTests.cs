@@ -1403,6 +1403,61 @@ public class ActorImageCacheServiceTests
         await AssertOnlyTheThumbnailIsStoredAsync(factory, cache, thumbPath);
     }
 
+    [Fact]
+    public async Task GetOrCreateBothAsync_ThumbnailsMode_SucceedsWhenTheOldFullSizeFileCannotBeDeleted()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot { Settings = new(ImageCacheMode.Thumbnails, null, null) };
+        using var library = new TempCacheRoot();
+        var sourcePath = Path.Combine(library.RootPath, "Yui Hatano.jpg");
+        await File.WriteAllBytesAsync(sourcePath, JpegBytes(1480, 2200));
+        var actorId = await SeedActorWithUndeletableFullImageAsync(factory, cache, "FGAN-188");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.MovieActors.Add(new MovieActor { ActorId = actorId, Movie = new Movie { Code = "FGAN-188" } });
+            await db.SaveChangesAsync();
+        }
+        var client = Substitute.For<ITestLocalLibrary>();
+        client.ResolveActorImagePathAsync("FGAN-188", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(sourcePath);
+
+        var (thumbPath, fullPath) = await TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>())
+            .GetOrCreateBothAsync(actorId);
+
+        Assert.Equal(sourcePath, fullPath);
+        await AssertOnlyTheThumbnailIsStoredAsync(factory, cache, thumbPath);
+    }
+
+    [Fact]
+    public async Task DownloadAndCacheRemoteImageAsync_ThumbnailsMode_SucceedsWhenTheOldFullSizeFileCannotBeDeleted()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot { Settings = new(ImageCacheMode.Thumbnails, null, null) };
+        var actorId = await SeedActorWithUndeletableFullImageAsync(factory, cache, ActorImageCacheService.SourceMovieCodeRemote);
+        var bytes = JpegBytes(1480, 2200);
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(),
+            new FakeHttpClientFactory(Responding(() => new ByteArrayContent(bytes))));
+
+        var (thumbPath, fullPath) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/hatano_yui.jpg");
+
+        Assert.Equal(thumbPath, fullPath);
+        await AssertOnlyTheThumbnailIsStoredAsync(factory, cache, thumbPath);
+    }
+
+    /// <summary>An actor whose stored full variant can't be deleted: its path is a directory, which File.Delete refuses on
+    /// every platform, also for root.</summary>
+    private static async Task<int> SeedActorWithUndeletableFullImageAsync(TestDbContextFactory factory, TempCacheRoot cache, string sourceMovieCode)
+    {
+        var storageId = Guid.NewGuid();
+        await using var db = await factory.CreateDbContextAsync();
+        var actor = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        db.Actors.Add(actor);
+        await db.SaveChangesAsync();
+        db.ActorImages.Add(new ActorImage { ActorId = actor.Id, Variant = ActorImageCacheService.VariantFull, StorageId = storageId, SourceMovieCode = sourceMovieCode });
+        await db.SaveChangesAsync();
+        Directory.CreateDirectory(cache.GetStoragePath(storageId));
+        return actor.Id;
+    }
+
     private static async Task AssertOnlyTheThumbnailIsStoredAsync(TestDbContextFactory factory, TempCacheRoot cache, string? thumbPath)
     {
         Assert.Equal([thumbPath!], Directory.GetFiles(cache.RootPath, "*.webp"));
