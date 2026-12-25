@@ -21,8 +21,6 @@ public record SolverResult(SolvedResponse? Response, string? Error)
     public static SolverResult Fail(string error) => new(null, error);
 }
 
-public record SolverTestResult(bool Success, string Message, string? Version = null);
-
 public interface IChallengeSolverClient
 {
     /// <summary>Whether a solver address is set (env var or Settings), i.e. whether sources can use one.</summary>
@@ -35,7 +33,7 @@ public interface IChallengeSolverClient
     /// <summary>POSTs <paramref name="form"/> (form-urlencoded) to <paramref name="url"/> through the solver.</summary>
     Task<SolverResult> PostFormAsync(Uri url, IReadOnlyList<KeyValuePair<string, string>> form, string? sessionKey, CancellationToken ct = default);
 
-    Task<SolverTestResult> TestConnectionAsync(CancellationToken ct = default);
+    Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>The solver's address, for linking to it from System &gt; Status.</summary>
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
@@ -139,30 +137,23 @@ public class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDbContext
         return SessionPrefix + new string(sessionKey.Select(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c : '-').ToArray());
     }
 
-    public async Task<SolverTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new SolverTestResult(false, "The challenge solver is not configured. Set its address in Settings.");
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync("The challenge solver is not configured. Set its address in Settings.",
+            async (settings, client, token) =>
             {
                 using var response = await client.PostAsJsonAsync(CombineUrl(settings.BaseUrl!, "/v1"), new SolverRequest { Cmd = "sessions.list" }, token);
                 if (!response.IsSuccessStatusCode)
                 {
-                    return new SolverTestResult(false, $"The challenge solver returned {(int)response.StatusCode} {response.ReasonPhrase}.");
+                    return new ConnectionTestResult(false, $"The challenge solver returned {(int)response.StatusCode} {response.ReasonPhrase}.");
                 }
 
                 var body = await ReadBodyAsync(response, token);
                 return string.Equals(body?.Status, "ok", StringComparison.OrdinalIgnoreCase)
-                    ? new SolverTestResult(true, "Connected to the challenge solver.", body!.Version)
-                    : new SolverTestResult(false, "The address answered, but not like a FlareSolverr-compatible /v1 API.");
+                    ? new ConnectionTestResult(true, "Connected to the challenge solver.", body!.Version)
+                    : new ConnectionTestResult(false, "The address answered, but not like a FlareSolverr-compatible /v1 API.");
             },
-            message => new SolverTestResult(false, message));
-    }
+            message => new ConnectionTestResult(false, message),
+            ct);
 
     /// <summary>Maps a <c>solution</c> object onto <see cref="SolvedResponse"/>; the solver's
     /// <c>url</c> is the post-redirect address.</summary>

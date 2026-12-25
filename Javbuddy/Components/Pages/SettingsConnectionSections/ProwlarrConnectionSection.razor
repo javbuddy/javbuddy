@@ -1,4 +1,5 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.Prowlarr
 @inject IProwlarrClient ProwlarrClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
@@ -46,7 +47,7 @@
 
 @code {
     private EnvFieldForm<ProwlarrSettings> form = null!;
-    private ProwlarrTestResult? testResult;
+    private ConnectionTestResult? testResult;
     private bool testing;
     private bool saved;
 

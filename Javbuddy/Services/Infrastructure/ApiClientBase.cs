@@ -12,6 +12,8 @@ namespace Javbuddy.Services.Infrastructure;
 /// API-key query param).</summary>
 public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) where TSettings : class, IHasConnectionUrls
 {
+    private static readonly TimeSpan ConnectionTestTimeout = TimeSpan.FromSeconds(15);
+
     protected IHttpClientFactory HttpClientFactory { get; } = httpClientFactory;
     protected IDbContextFactory<AppDbContext> DbFactory { get; } = dbFactory;
     protected IConfiguration Configuration { get; } = configuration;
@@ -88,6 +90,24 @@ public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFact
             // A 2xx with a non-JSON body (an HTML proxy/login page) or an unsupported content type.
             return onFailure($"Unexpected response from {ServiceName}.");
         }
+    }
+
+    /// <summary>A client's connection test: <paramref name="onFailure"/> with <paramref name="notConfiguredMessage"/>
+    /// when the settings lack a required field, else <paramref name="test"/> through
+    /// <see cref="ExecuteAsync{T}"/>.</summary>
+    protected async Task<TResult> RunConnectionTestAsync<TResult>(
+        string notConfiguredMessage,
+        Func<TSettings, HttpClient, CancellationToken, Task<TResult>> test,
+        Func<string, TResult> onFailure,
+        CancellationToken ct) where TResult : ConnectionTestResult
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null)
+        {
+            return onFailure(notConfiguredMessage);
+        }
+
+        return await ExecuteAsync(ConnectionTestTimeout, ct, (client, token) => test(settings, client, token), onFailure);
     }
 
     /// <summary>Best-effort read of a success body whose content is optional (a version string on a

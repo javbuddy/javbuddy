@@ -188,7 +188,7 @@ public class SystemStatusTests : InteractiveBunitContext
         var (javinizer, _, _, _) = SetUpServices();
         factory.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully."));
+            .Returns(new ConnectionTestResult(true, "Connected successfully."));
         javinizer.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("https://javinizer.example.test");
 
         var cut = Render<SystemStatus>();
@@ -212,11 +212,11 @@ public class SystemStatusTests : InteractiveBunitContext
             new JellyfinSettings { BaseUrl = "http://127.0.0.1:8096", ApiKey = "jf_key", Enabled = true });
 
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully.", "v0.5.2"));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", "v0.5.2"));
         prowlarr.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new ProwlarrTestResult(true, "Connected successfully.", "1.31.2.4975"));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", "1.31.2.4975"));
         qbittorrent.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new QBittorrentTestResult(true, "Connected successfully.", "v4.6.0"));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", "v4.6.0"));
         jellyfin.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new MediaServerTestResult(true, "Connected successfully.", "10.10.6", "jf_srv_id"));
 
@@ -244,9 +244,9 @@ public class SystemStatusTests : InteractiveBunitContext
             new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" },
             new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully.", null));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", null));
         qbittorrent.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new QBittorrentTestResult(true, "Connected successfully.", null));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", null));
 
         var cut = Render<SystemStatus>();
 
@@ -262,7 +262,7 @@ public class SystemStatusTests : InteractiveBunitContext
         var (javinizer, _, _, _) = SetUpServices();
         factory.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully."));
+            .Returns(new ConnectionTestResult(true, "Connected successfully."));
 
         var cut = Render<SystemStatus>();
 
@@ -317,7 +317,7 @@ public class SystemStatusTests : InteractiveBunitContext
         var (javinizer, _, _, _) = SetUpServices();
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully."));
+            .Returns(new ConnectionTestResult(true, "Connected successfully."));
 
         var cut = Render<SystemStatus>();
         await javinizer.Received(1).TestConnectionAsync(Arg.Any<CancellationToken>());

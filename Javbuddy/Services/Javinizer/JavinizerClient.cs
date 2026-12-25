@@ -10,7 +10,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Javinizer;
 
 public record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage);
-public record JavinizerTestResult(bool Success, string Message, string? Version = null);
 
 public record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
 public record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
@@ -62,7 +61,7 @@ public interface IJavinizerClient
     Task<string?> GetBaseUrlAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
     Task<JavinizerScrapeResult> ScrapeAsync(string code, CancellationToken ct = default);
-    Task<JavinizerTestResult> TestConnectionAsync(CancellationToken ct = default);
+    Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     Task<JavinizerScanResult> ScanAsync(string path, bool recursive, CancellationToken ct = default);
     Task<JavinizerBatchScrapeResult> BatchScrapeAsync(BatchScrapeRequestDto request, CancellationToken ct = default);
@@ -151,16 +150,9 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
             message => new JavinizerScrapeResult(false, null, message));
     }
 
-    public async Task<JavinizerTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new JavinizerTestResult(false, "Set a base URL and API token first.");
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync("Set a base URL and API token first.",
+            async (settings, client, token) =>
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/version"));
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiToken);
@@ -172,7 +164,7 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
                     var status = await ReadJsonLenientAsync<JavinizerVersionResponseDto>(response, token);
                     version = status?.EffectiveVersion;
 
-                    return new JavinizerTestResult(true, "Connected successfully.", version);
+                    return new ConnectionTestResult(true, "Connected successfully.", version);
                 }
 
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -184,20 +176,20 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
                     using var fallbackResponse = await client.SendAsync(fallbackRequest, token);
                     if (fallbackResponse.IsSuccessStatusCode)
                     {
-                        return new JavinizerTestResult(true, "Connected successfully.");
+                        return new ConnectionTestResult(true, "Connected successfully.");
                     }
                 }
 
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
                 {
-                    return new JavinizerTestResult(false, "Reached the server, but the API token was rejected.");
+                    return new ConnectionTestResult(false, "Reached the server, but the API token was rejected.");
                 }
 
                 var errorMessage = await ReadErrorAsync(response, token);
-                return new JavinizerTestResult(false, $"Server returned {(int)response.StatusCode}: {errorMessage}");
+                return new ConnectionTestResult(false, $"Server returned {(int)response.StatusCode}: {errorMessage}");
             },
-            message => new JavinizerTestResult(false, message));
-    }
+            message => new ConnectionTestResult(false, message),
+            ct);
 
     public async Task<JavinizerScanResult> ScanAsync(string path, bool recursive, CancellationToken ct = default)
     {

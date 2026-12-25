@@ -284,16 +284,9 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
             _ => new JellyfinPersonLookupResult(false, null));
     }
 
-    public async Task<MediaServerTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new MediaServerTestResult(false, "Set a base URL and API key first.");
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<MediaServerTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync("Set a base URL and API key first.",
+            async (settings, client, token) =>
             {
                 var url = CombineUrl(settings.BaseUrl!, "/System/Info");
                 using var response = await GetAsync(client, url, settings.ApiKey!, token);
@@ -324,6 +317,6 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
 
                 return new MediaServerTestResult(false, $"Server returned {(int)response.StatusCode}: {response.ReasonPhrase}");
             },
-            message => new MediaServerTestResult(false, message));
-    }
+            message => new MediaServerTestResult(false, message),
+            ct);
 }

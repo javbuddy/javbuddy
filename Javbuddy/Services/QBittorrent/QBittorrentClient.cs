@@ -8,8 +8,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.QBittorrent;
 
-public record QBittorrentTestResult(bool Success, string Message, string? Version = null);
-
 /// <summary>Outcome of deleting a torrent; <see cref="ErrorMessage"/> says why it wasn't, without qBittorrent's address
 /// (the API passes it on). <see cref="Unreachable"/>: qBittorrent gave no answer at all, so asking for another torrent
 /// would most likely fail the same way.</summary>
@@ -44,7 +42,7 @@ public interface IQBittorrentClient
 
     /// <summary>The category Javbuddy files its grabs under (env or Settings), or null when none is configured.</summary>
     Task<string?> GetCategoryAsync(CancellationToken ct = default);
-    Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default);
+    Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>For magnet links only — qBittorrent resolves these itself via DHT/trackers, so
     /// handing it the URL is safe regardless of qBittorrent's network position.</summary>
@@ -131,22 +129,15 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
         return string.IsNullOrWhiteSpace(category) ? null : category.Trim();
     }
 
-    public async Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new QBittorrentTestResult(false, NotConfiguredMessage);
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync(NotConfiguredMessage,
+            async (settings, client, token) =>
             {
                 using var request = BuildRequest(HttpMethod.Get, settings, "/api/v2/app/version");
                 using var response = await client.SendAsync(request, token);
                 if (IsRejected(response))
                 {
-                    return new QBittorrentTestResult(false, ApiKeyRejectedMessage);
+                    return new ConnectionTestResult(false, ApiKeyRejectedMessage);
                 }
 
                 if (response.IsSuccessStatusCode)
@@ -165,13 +156,13 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                         // Best-effort extraction; connection itself succeeded.
                     }
 
-                    return new QBittorrentTestResult(true, "Connected successfully.", version);
+                    return new ConnectionTestResult(true, "Connected successfully.", version);
                 }
 
-                return new QBittorrentTestResult(false, $"Server returned {(int)response.StatusCode}.");
+                return new ConnectionTestResult(false, $"Server returned {(int)response.StatusCode}.");
             },
-            message => new QBittorrentTestResult(false, message));
-    }
+            message => new ConnectionTestResult(false, message),
+            ct);
 
     public Task<OperationResult> AddMagnetAsync(string movieCode, string magnetUrl, CancellationToken ct = default) =>
         AddAsync(movieCode, settings =>

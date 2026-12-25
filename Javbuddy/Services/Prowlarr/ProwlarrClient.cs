@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Prowlarr;
 
 public record ProwlarrSearchResult(bool Success, List<ReleaseResourceDto>? Releases, string? ErrorMessage);
-public record ProwlarrTestResult(bool Success, string Message, string? Version = null);
 
 /// <summary>An indexer Prowlarr skips when searching. <see cref="DisabledTill"/> is null for one switched off
 /// in Prowlarr (<c>enable: false</c>); otherwise Prowlarr blocked it temporarily after repeated failures.</summary>
@@ -22,7 +21,7 @@ public interface IProwlarrClient
     Task<string?> GetBaseUrlAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
     Task<ProwlarrSearchResult> SearchAsync(string query, CancellationToken ct = default);
-    Task<ProwlarrTestResult> TestConnectionAsync(CancellationToken ct = default);
+    Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>The indexers Prowlarr would skip in a search. Empty when Prowlarr is not configured or can't be
     /// reached — those cases have their own connection handling.</summary>
@@ -153,16 +152,9 @@ public class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFact
         }
     }
 
-    public async Task<ProwlarrTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new ProwlarrTestResult(false, "Set a base URL and API key first.");
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync("Set a base URL and API key first.",
+            async (settings, client, token) =>
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/system/status"));
                 request.Headers.Add("X-Api-Key", settings.ApiKey);
@@ -174,19 +166,19 @@ public class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFact
                     var status = await ReadJsonLenientAsync<ProwlarrSystemStatusDto>(response, token);
                     version = status?.Version;
 
-                    return new ProwlarrTestResult(true, "Connected successfully.", version);
+                    return new ConnectionTestResult(true, "Connected successfully.", version);
                 }
 
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
                 {
-                    return new ProwlarrTestResult(false, "Reached the server, but the API key was rejected.");
+                    return new ConnectionTestResult(false, "Reached the server, but the API key was rejected.");
                 }
 
                 var errorMessage = await ReadErrorAsync(response, token);
-                return new ProwlarrTestResult(false, $"Server returned {(int)response.StatusCode}: {errorMessage}");
+                return new ConnectionTestResult(false, $"Server returned {(int)response.StatusCode}: {errorMessage}");
             },
-            message => new ProwlarrTestResult(false, message));
-    }
+            message => new ConnectionTestResult(false, message),
+            ct);
 
     private static Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct) =>
         ReadJsonErrorAsync<ProwlarrErrorDto>(response, e => e.Message, ct);

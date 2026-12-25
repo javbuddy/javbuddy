@@ -1,4 +1,5 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.Javinizer
 @inject IJavinizerClient JavinizerClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
@@ -52,7 +53,7 @@
 
 @code {
     private EnvFieldForm<JavinizerSettings> form = null!;
-    private JavinizerTestResult? testResult;
+    private ConnectionTestResult? testResult;
     private bool testing;
     private bool saved;
 

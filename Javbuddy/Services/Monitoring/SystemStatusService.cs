@@ -102,23 +102,22 @@ public class SystemStatusService(
     public async Task<List<SubServiceHealth>> GetSubServiceHealthAsync(ConfiguredIntegrations configured, CancellationToken ct = default)
     {
         var results = await Task.WhenAll(
-            CheckClientAsync("javinizer-go", configured.Javinizer, () => javinizerClient.TestConnectionAsync(ct), () => javinizerClient.GetExternalUrlAsync(ct), r => (r.Success, r.Message, r.Version)),
-            CheckClientAsync("Prowlarr", configured.Prowlarr, () => prowlarrClient.TestConnectionAsync(ct), () => prowlarrClient.GetExternalUrlAsync(ct), r => (r.Success, r.Message, r.Version)),
-            CheckClientAsync("qBittorrent", configured.QBittorrent, () => qBittorrentClient.TestConnectionAsync(ct), () => qBittorrentClient.GetExternalUrlAsync(ct), r => (r.Success, r.Message, r.Version)),
-            CheckClientAsync("Jellyfin", configured.Jellyfin, () => jellyfinClient.TestConnectionAsync(ct), () => jellyfinClient.GetExternalUrlAsync(ct), r => (r.Success, r.Message, r.Version)),
-            CheckClientAsync("Challenge solver", configured.ChallengeSolver, () => challengeSolverClient.TestConnectionAsync(ct), () => challengeSolverClient.GetExternalUrlAsync(ct), r => (r.Success, r.Message, r.Version)));
+            CheckClientAsync("javinizer-go", configured.Javinizer, () => javinizerClient.TestConnectionAsync(ct), () => javinizerClient.GetExternalUrlAsync(ct)),
+            CheckClientAsync("Prowlarr", configured.Prowlarr, () => prowlarrClient.TestConnectionAsync(ct), () => prowlarrClient.GetExternalUrlAsync(ct)),
+            CheckClientAsync("qBittorrent", configured.QBittorrent, () => qBittorrentClient.TestConnectionAsync(ct), () => qBittorrentClient.GetExternalUrlAsync(ct)),
+            CheckClientAsync("Jellyfin", configured.Jellyfin, () => jellyfinClient.TestConnectionAsync(ct), () => jellyfinClient.GetExternalUrlAsync(ct)),
+            CheckClientAsync("Challenge solver", configured.ChallengeSolver, () => challengeSolverClient.TestConnectionAsync(ct), () => challengeSolverClient.GetExternalUrlAsync(ct)));
 
         return [.. results];
     }
 
     /// <summary>Tests one integration (and fetches its external URL) in parallel, or reports it as
-    /// not configured without calling it. <paramref name="unpack"/> adapts each client's own result record.</summary>
+    /// not configured without calling it.</summary>
     private static async Task<SubServiceHealth> CheckClientAsync<TResult>(
         string name,
         bool configured,
         Func<Task<TResult>> test,
-        Func<Task<string?>> externalUrl,
-        Func<TResult, (bool Success, string Message, string? Version)> unpack)
+        Func<Task<string?>> externalUrl) where TResult : ConnectionTestResult
     {
         if (!configured)
         {
@@ -128,7 +127,6 @@ public class SystemStatusService(
         var result = test();
         var url = externalUrl();
         await Task.WhenAll(result, url);
-        var (success, message, version) = unpack(result.Result);
-        return new SubServiceHealth(name, true, success, message, url.Result, version);
+        return new SubServiceHealth(name, true, result.Result.Success, result.Result.Message, url.Result, result.Result.Version);
     }
 }

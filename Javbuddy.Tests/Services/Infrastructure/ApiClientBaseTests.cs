@@ -33,6 +33,9 @@ file sealed class TestApiClient(IHttpClientFactory httpClientFactory, TestSettin
         CancellationToken ct = default) =>
         ExecuteAsync(timeout, ct, action, onFailure);
 
+    public Task<ConnectionTestResult> TestConnectionAsync(Func<TestSettings, HttpClient, CancellationToken, Task<ConnectionTestResult>> test) =>
+        RunConnectionTestAsync("Not configured.", test, message => new ConnectionTestResult(false, message), CancellationToken.None);
+
     public static Task<string> ReadJsonErrorPublic(HttpResponseMessage response, CancellationToken ct) =>
         ReadJsonErrorAsync<TestError>(response, e => e.Message, ct);
 }
@@ -257,5 +260,35 @@ public class ApiClientBaseTests
             },
             failure => failure,
             callerCts.Token));
+    }
+
+    [Fact]
+    public async Task RunConnectionTestAsync_WithoutSettings_ReportsNotConfigured_WithoutRunningTheTest()
+    {
+        var client = new TestApiClient(Substitute.For<IHttpClientFactory>(), settings: null);
+
+        var result = await client.TestConnectionAsync((_, _, _) => throw new InvalidOperationException("ran"));
+
+        Assert.Equal(new ConnectionTestResult(false, "Not configured."), result);
+    }
+
+    [Fact]
+    public async Task RunConnectionTestAsync_PassesTheSettingsToTheTest_AndReturnsItsResult()
+    {
+        var client = new TestApiClient(Substitute.For<IHttpClientFactory>(), new TestSettings { BaseUrl = "http://example.test" });
+
+        var result = await client.TestConnectionAsync((settings, _, _) => Task.FromResult(new ConnectionTestResult(true, settings.BaseUrl!, "1.0")));
+
+        Assert.Equal(new ConnectionTestResult(true, "http://example.test", "1.0"), result);
+    }
+
+    [Fact]
+    public async Task RunConnectionTestAsync_WhenTheServerIsUnreachable_ReportsItAsAFailure()
+    {
+        var client = new TestApiClient(Substitute.For<IHttpClientFactory>(), new TestSettings());
+
+        var result = await client.TestConnectionAsync((_, _, _) => throw new HttpRequestException("refused"));
+
+        Assert.Equal(new ConnectionTestResult(false, "Could not reach TestService: refused"), result);
     }
 }

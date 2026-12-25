@@ -55,7 +55,7 @@ public class FlareSolverrConnectionSectionTests : BunitContext
     [Fact]
     public void TestConnection_ShowsTheSolverVersion()
     {
-        solver.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new SolverTestResult(true, "Connected to the challenge solver.", "2.0.0"));
+        solver.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionTestResult(true, "Connected to the challenge solver.", "2.0.0"));
         var cut = Render<FlareSolverrConnectionSection>();
         cut.FindAll("input")[0].Change("http://trawl:8191");
 
