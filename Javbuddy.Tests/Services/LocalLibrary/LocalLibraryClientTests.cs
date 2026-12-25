@@ -240,8 +240,7 @@ public class LocalLibraryClientTests
         using var root = new TempRoot();
         await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder(folder), "ABC-123.mp4"), "x");
         var id = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = "before" })).Id;
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true });
+        var prober = ProberReturning(new MediaProbeResult { Success = true });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(id);
@@ -561,9 +560,7 @@ public class LocalLibraryClientTests
         // A runtime filled earlier is blanked by re-reading the .nfo, then filled again from the probe.
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaRuntimeMinutes = withNfo ? 50 : null })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
         var client = CreateClientFor(factory, root, prober);
 
         var result = await client.RefreshLocalMetadataAsync(movieId);
@@ -585,8 +582,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -599,29 +595,7 @@ public class LocalLibraryClientTests
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
-        var folder = root.AddMovieFolder("ABC-123");
-        var moviePath = Path.Combine(folder, "ABC-123.mkv");
-        await File.WriteAllTextAsync(moviePath, "x");
-        var info = new FileInfo(moviePath);
-
-        var movie = new Movie
-        {
-            Code = "ABC-123",
-            Status = MovieStatus.Got,
-            FileAddedAt = info.CreationTimeUtc,
-            MediaScannedAt = DateTime.UtcNow,
-        };
-        movie.MovieFiles.Add(new MovieFile
-        {
-            FileName = "ABC-123.mkv",
-            FileSizeBytes = info.Length,
-            LastWriteUtc = info.LastWriteTimeUtc,
-            IsPrimary = true,
-            MediaScannedAt = DateTime.UtcNow,
-            MediaProbeRevision = MediaInfoProber.ProbeRevision,
-        });
-        await factory.AddAsync(movie);
-        var movieId = movie.Id;
+        var (movieId, _) = await SeedScannedMovieAsync(factory, root, "ABC-123.mkv");
 
         var prober = Substitute.For<IMediaInfoProber>();
         var client = CreateClientFor(factory, root, prober);
@@ -672,8 +646,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -694,8 +667,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-159" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -714,8 +686,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -889,27 +860,9 @@ public class LocalLibraryClientTests
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
-        var folder = root.AddMovieFolder("ABC-123");
-        var moviePath = Path.Combine(folder, "ABC-123.mp4");
-        await File.WriteAllTextAsync(moviePath, "x");
-        var info = new FileInfo(moviePath);
+        var (movieId, moviePath) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4", (_, file) => file.MediaProbeRevision = 0);
 
-        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, FileAddedAt = info.CreationTimeUtc, MediaScannedAt = DateTime.UtcNow };
-        movie.MovieFiles.Add(new MovieFile
-        {
-            FileName = "ABC-123.mp4",
-            FileSizeBytes = info.Length,
-            LastWriteUtc = info.LastWriteTimeUtc,
-            IsPrimary = true,
-            MediaScannedAt = DateTime.UtcNow,
-            MediaProbeRevision = 0,
-        });
-        await factory.AddAsync(movie);
-        var movieId = movie.Id;
-
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1189,9 +1142,7 @@ public class LocalLibraryClientTests
         await factory.AddAsync(movie);
         var movieId = movie.Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1213,9 +1164,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
         var client = CreateClientFor(factory, root, prober);
         await client.RefreshMediaInfoOnlyAsync(movieId);
 
@@ -1249,9 +1198,7 @@ public class LocalLibraryClientTests
         await factory.AddAsync(movie);
         var movieId = movie.Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1322,9 +1269,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
         var client = CreateClientFor(factory, root, prober);
 
         var result = await client.RefreshLocalMetadataAsync(movieId);
@@ -1391,9 +1336,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
 
         var client = CreateClientFor(factory, root, prober);
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1459,8 +1402,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1479,8 +1421,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -2076,9 +2017,7 @@ public class LocalLibraryClientTests
 
         var movieId = (await factory.AddAsync(new Movie { Code = "SIVR-059" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 3840, Height = 1920 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 3840, Height = 1920 });
         await CreateClientFor(factory, root, prober).RefreshMediaInfoOnlyAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();

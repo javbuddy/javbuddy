@@ -25,11 +25,7 @@ public class ActorEnrichmentServiceTests
         await factory.AddAsync(actor);
         var actorId = actor.Id;
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult
             {
@@ -93,11 +89,7 @@ public class ActorEnrichmentServiceTests
         await factory.AddRangeAsync(actor, movie);
         var (actorId, movieId) = (actor.Id, movie.Id);
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "三上悠亜", Aliases = ["Yuachan"] });
 
@@ -119,11 +111,7 @@ public class ActorEnrichmentServiceTests
         await factory.AddRangeAsync(new Actor { FirstName = "Yua", LastName = "Mikami" }, movie);
         var movieId = movie.Id;
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "三上悠亜", Aliases = ["Yuachan"] });
 
@@ -181,11 +169,7 @@ public class ActorEnrichmentServiceTests
 
     private static IActorMetadataSource AliasSource(params string[] aliases)
     {
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", Aliases = [.. aliases] });
         return source;
@@ -201,11 +185,7 @@ public class ActorEnrichmentServiceTests
         await factory.AddRangeAsync(actor, movie);
         var (actorId, movieId) = (actor.Id, movie.Id);
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", HeightCm = 160 });
 
@@ -230,11 +210,7 @@ public class ActorEnrichmentServiceTests
         await factory.AddAsync(actor);
         var actorId = actor.Id;
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult
             {
@@ -273,19 +249,11 @@ public class ActorEnrichmentServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Remu", LastName = null })).Id;
 
-        var sourcePriority20 = Substitute.For<IActorMetadataSource>();
-        sourcePriority20.SourceName.Returns("Secondary");
-        sourcePriority20.Priority.Returns(20);
-        sourcePriority20.CanAutoEnrich.Returns(true);
-        sourcePriority20.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var sourcePriority20 = Source("Secondary", 20);
         sourcePriority20.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Secondary", JapaneseNameKanji = "Secondary Kanji" });
 
-        var sourcePriority10 = Substitute.For<IActorMetadataSource>();
-        sourcePriority10.SourceName.Returns("Primary");
-        sourcePriority10.Priority.Returns(10);
-        sourcePriority10.CanAutoEnrich.Returns(true);
-        sourcePriority10.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var sourcePriority10 = Source("Primary", 10);
         sourcePriority10.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Primary", JapaneseNameKanji = "Primary Kanji" });
 
@@ -319,11 +287,7 @@ public class ActorEnrichmentServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Remu", LastName = null })).Id;
 
-        var onDemandSource = Substitute.For<IActorMetadataSource>();
-        onDemandSource.SourceName.Returns("OnDemandOnly");
-        onDemandSource.Priority.Returns(10);
-        onDemandSource.CanAutoEnrich.Returns(false);
-        onDemandSource.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var onDemandSource = Source("OnDemandOnly", 10, canAutoEnrich: false);
 
         var service = TestServices.ActorEnrichmentService([onDemandSource], factory);
 
@@ -340,11 +304,7 @@ public class ActorEnrichmentServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Remu", LastName = null })).Id;
 
-        var onDemandSource = Substitute.For<IActorMetadataSource>();
-        onDemandSource.SourceName.Returns("OnDemandOnly");
-        onDemandSource.Priority.Returns(10);
-        onDemandSource.CanAutoEnrich.Returns(false);
-        onDemandSource.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var onDemandSource = Source("OnDemandOnly", 10, canAutoEnrich: false);
         onDemandSource.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "OnDemandOnly", JapaneseNameKanji = "OnDemand Kanji" });
 
@@ -363,11 +323,7 @@ public class ActorEnrichmentServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "三上悠亜" });
 
@@ -430,11 +386,7 @@ public class ActorEnrichmentServiceTests
         var actorId = actor.Id;
 
         var contexts = new List<ActorEnrichmentContext>();
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Do<ActorEnrichmentContext>(contexts.Add), Arg.Any<CancellationToken>())
             .Returns((ActorMetadataResult?)null);
 
@@ -460,11 +412,7 @@ public class ActorEnrichmentServiceTests
             new Actor { FirstName = "Yua", LastName = "Mikami" },
             new Actor { FirstName = "Remu", LastName = "Suzumori" });
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "Kanji" });
 
@@ -489,12 +437,13 @@ public class ActorEnrichmentServiceTests
         return actor.Id;
     }
 
-    private static IActorMetadataSource Source(string name, int priority)
+    /// <summary>An available source; the test stubs what its lookup finds.</summary>
+    private static IActorMetadataSource Source(string name, int priority, bool canAutoEnrich = true)
     {
         var source = Substitute.For<IActorMetadataSource>();
         source.SourceName.Returns(name);
         source.Priority.Returns(priority);
-        source.CanAutoEnrich.Returns(true);
+        source.CanAutoEnrich.Returns(canAutoEnrich);
         source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
         return source;
     }
@@ -567,11 +516,7 @@ public class ActorEnrichmentServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", HeightCm = 159, CupSize = "L" });
 
@@ -592,11 +537,7 @@ public class ActorEnrichmentServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", BirthDate = new DateTime(1993, 8, 16) })).Id;
 
-        var source = Substitute.For<IActorMetadataSource>();
-        source.SourceName.Returns("Local");
-        source.Priority.Returns(10);
-        source.CanAutoEnrich.Returns(true);
-        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        var source = Source("Local", 10);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult
             {

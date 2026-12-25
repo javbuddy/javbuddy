@@ -109,20 +109,8 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_ClickingUploadWithAnImageLoaded_ShowsTheUploadOptionsAgain()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
-        var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
-        Services.AddSingleton(cropService);
-
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        var module = SetUpCropperModule();
+        var cut = RenderWithLoadedImage(module);
         Assert.Empty(cut.FindAll(".upload-dropzone"));
 
         // Upload is the active source after the first click; a second click must still bring the options back.
@@ -137,8 +125,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_InfoHint_SitsInTheHeaderBesideTheCloseButton_OnceAnImageIsLoaded()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cropService = Substitute.For<IMovieCoverCropService>();
         cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
             "IPX-535", null, new List<MovieCropSource>()));
@@ -182,8 +169,7 @@ public class MovieCoverCropModalTests : BunitContext
     [InlineData(false, "kept in Javbuddy's own storage")]
     public void MovieCoverCropModal_ExplainsWhereTheCropIsSaved(bool hasLocalFolder, string expectedHint)
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cropService = Substitute.For<IMovieCoverCropService>();
         cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
             "IPX-535",
@@ -203,21 +189,8 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_DefaultSource_StreamsImageInsteadOfDataUrl()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
-        var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
-        Services.AddSingleton(cropService);
-
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        var module = SetUpCropperModule();
+        var cut = RenderWithLoadedImage(module);
         Assert.Null(cut.Find(".cropper-viewport img").GetAttribute("src"));
         Assert.DoesNotContain("data:", cut.Markup);
         var invocation = module.VerifyInvoke("setImageSource");
@@ -229,22 +202,12 @@ public class MovieCoverCropModalTests : BunitContext
     [InlineData(".rotate-left-btn", false)]
     public void MovieCoverCropModal_Rotate_ReloadsTheCropperWithTheRotatedImage(string button, bool clockwise)
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var rotated = new byte[] { 9, 9, 9 };
         var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
         cropService.RotateImageAsync(Arg.Any<byte[]>(), clockwise, Arg.Any<CancellationToken>()).Returns(rotated);
-        Services.AddSingleton(cropService);
 
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        var cut = RenderWithLoadedImage(module, cropService);
 
         cut.Find(button).Click();
 
@@ -258,21 +221,11 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Rotate_Failure_ShowsErrorAndKeepsTheImage()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
         cropService.RotateImageAsync(Arg.Any<byte[]>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns((byte[]?)null);
-        Services.AddSingleton(cropService);
 
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        var cut = RenderWithLoadedImage(module, cropService);
 
         cut.Find(".rotate-right-btn").Click();
 
@@ -283,24 +236,14 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Rotate_KeepsTheChosenAspectRatio_AndChainsRotations()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var firstRotation = new byte[] { 7, 7 };
         var secondRotation = new byte[] { 8, 8 };
         var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
         cropService.RotateImageAsync(Arg.Is<byte[]>(b => b.SequenceEqual(new byte[] { 1, 2, 3, 4 })), true, Arg.Any<CancellationToken>()).Returns(firstRotation);
         cropService.RotateImageAsync(Arg.Is<byte[]>(b => b.SequenceEqual(firstRotation)), false, Arg.Any<CancellationToken>()).Returns(secondRotation);
-        Services.AddSingleton(cropService);
 
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        var cut = RenderWithLoadedImage(module, cropService);
 
         // Free-form (no ratio) must survive a rotation instead of snapping back to the DVD ratio.
         cut.FindAll(".ratio-group .btn-tool").Last().Click();
@@ -319,22 +262,12 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Rotate_KeepsTheAngleReadFromTheBrowser_AndResetClearsIt()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         module.Setup<double>("getRotation").SetResult(-3.5);
         var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
         cropService.RotateImageAsync(Arg.Any<byte[]>(), true, Arg.Any<CancellationToken>()).Returns(new byte[] { 9, 9 });
-        Services.AddSingleton(cropService);
 
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        var cut = RenderWithLoadedImage(module, cropService);
 
         // The straighten slider is driven in the browser; the angle set there is read back when the image turns.
         // A 90° turn reloads the cropper but keeps that angle, applied again after init.
@@ -354,8 +287,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_BindsTheSlidersAndReadoutsToTheCropperInTheBrowser()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cut = RenderWithLoadedImage(module);
 
         // The sliders have no server-side input handler (a drag never reaches .NET): the script gets the
@@ -368,8 +300,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Toolbar_ShowsStraightenBeforeZoom_WithShortRatioLabelsAndIconRotateButtons()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cut = RenderWithLoadedImage(module);
 
         var toolbar = cut.Find(".cropper-toolbar");
@@ -383,20 +314,11 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Reset_UndoesNinetyDegreeTurns_AndKeepsTheRatio()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
         cropService.RotateImageAsync(Arg.Any<byte[]>(), true, Arg.Any<CancellationToken>()).Returns(new byte[] { 9, 9 });
-        Services.AddSingleton(cropService);
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+
+        var cut = RenderWithLoadedImage(module, cropService);
         cut.FindAll(".ratio-group .btn-tool").Last().Click();
         cut.Find(".rotate-right-btn").Click();
         cut.WaitForAssertion(() => module.VerifyInvoke("initCropper", 2));
@@ -412,8 +334,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Reset_WithoutTurns_ResetsZoomStraightenAndCropBoxOnly()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cut = RenderWithLoadedImage(module);
 
         cut.FindAll(".cropper-toolbar > .btn-tool").Single(b => b.TextContent == "Reset").Click();
@@ -428,21 +349,12 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Rotate_ShowsASpinnerOnlyOverlayWhileRotating()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var gate = new TaskCompletionSource<byte[]?>();
         var cropService = Substitute.For<IMovieCoverCropService>();
-        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
-            "IPX-535",
-            "backdrop",
-            new List<MovieCropSource> { new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full") }));
-        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
         cropService.RotateImageAsync(Arg.Any<byte[]>(), true, Arg.Any<CancellationToken>()).Returns(_ => gate.Task);
-        Services.AddSingleton(cropService);
-        var cut = Render<MovieCoverCropModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.Code, "IPX-535"));
-        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+
+        var cut = RenderWithLoadedImage(module, cropService);
         Assert.Empty(cut.FindAll(".cropper-busy"));
 
         cut.Find(".rotate-right-btn").Click();
@@ -463,8 +375,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_ActiveSourceIsExposedWithAriaPressed_AndClickingUploadDestroysTheCropper()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cut = RenderWithLoadedImage(module);
         Assert.Equal("true", cut.Find(".source-thumb").GetAttribute("aria-pressed"));
         Assert.Equal("false", cut.Find("button[aria-label='Upload']").GetAttribute("aria-pressed"));
@@ -479,8 +390,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public async Task MovieCoverCropModal_ImageDecodeFailure_ShowsAnErrorInsteadOfABlankCropper()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cut = RenderWithLoadedImage(module);
 
         await cut.InvokeAsync(() => cut.Instance.OnImageError());
@@ -492,8 +402,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_WhileAnImageIsPreparing_SaveRotateResetAndSourcesAreLocked()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         var cropService = Substitute.For<IMovieCoverCropService>();
         cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
             "IPX-535",
@@ -528,9 +437,19 @@ public class MovieCoverCropModalTests : BunitContext
         Assert.False(cut.Find(".crop-save-btn").HasAttribute("disabled"));
     }
 
-    private IRenderedComponent<MovieCoverCropModal> RenderWithLoadedImage(BunitJSModuleInterop module)
+    /// <summary>The modal's script, answering every call with a default unless the test sets one up.</summary>
+    private BunitJSModuleInterop SetUpCropperModule()
     {
-        var cropService = Substitute.For<IMovieCoverCropService>();
+        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
+        module.Mode = JSRuntimeMode.Loose;
+        return module;
+    }
+
+    /// <summary>The modal with its one source, the backdrop, loaded into the cropper. A test that needs more of the crop
+    /// service stubs it before passing it in.</summary>
+    private IRenderedComponent<MovieCoverCropModal> RenderWithLoadedImage(BunitJSModuleInterop module, IMovieCoverCropService? cropService = null)
+    {
+        cropService ??= Substitute.For<IMovieCoverCropService>();
         cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
             "IPX-535",
             "backdrop",
@@ -547,8 +466,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Save_PassesTheStraightenAngle_AndANewSourceResetsIt()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         module.Setup<MovieCoverCropModal.CropRectDto>("getCropRect").SetResult(new MovieCoverCropModal.CropRectDto(0.1, 0.2, 0.3, 0.4));
         // The angle the user set on the slider, which lives in the browser.
         module.Setup<double>("getRotation").SetResult(-12.3);
@@ -604,8 +522,7 @@ public class MovieCoverCropModalTests : BunitContext
     [Fact]
     public void MovieCoverCropModal_Save_BeforeTheImageIsLaidOut_SavesNothing()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
+        var module = SetUpCropperModule();
         // The cropper session returns null until the image has loaded and has a crop box.
         module.Setup<MovieCoverCropModal.CropRectDto>("getCropRect").SetResult(null!);
         var cut = RenderWithLoadedImage(module);

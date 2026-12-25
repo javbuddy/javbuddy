@@ -31,19 +31,11 @@ public class MetricsGaugeRefreshServiceTests
             new BackupEntry("a.zip", BackupKind.Auto, 1, new BackupManifest("1", newest.AddDays(-3), "m", 0, 0, 0, 0)),
             new BackupEntry("b.zip", BackupKind.Manual, 1, new BackupManifest("1", newest, "m", 0, 0, 0, 0)),
         ]);
-        var cache = Substitute.For<IImageCacheMaintenanceService>();
-        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
-        var services = new ServiceCollection()
-            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
-            .AddSingleton(backups)
-            .AddSingleton(cache)
-            .AddSingleton(RegisteredTask("sync")) // "never-ok" is registered too, but has no success; "retired" is not registered
-            .AddSingleton(RegisteredTask("never-ok"))
-            .BuildServiceProvider();
 
         using var metrics = new JavbuddyMetrics(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(newest.AddHours(5))));
         using var recorder = new MetricsRecorder(metrics);
-        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        // "never-ok" is registered too, but has no success; "retired" is not registered
+        using var service = ServiceWith(metrics, factory, backups, register: services => services.AddSingleton(RegisteredTask("sync")).AddSingleton(RegisteredTask("never-ok")));
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -87,17 +79,10 @@ public class MetricsGaugeRefreshServiceTests
         using var factory = new TestDbContextFactory();
         var backups = Substitute.For<IBackupService>();
         backups.TryList().Returns<IReadOnlyList<BackupEntry>?>(_ => throw new IOException("disk gone"));
-        var cache = Substitute.For<IImageCacheMaintenanceService>();
-        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 3, 1000, 0, 0));
-        var services = new ServiceCollection()
-            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
-            .AddSingleton(backups)
-            .AddSingleton(cache)
-            .BuildServiceProvider();
 
         using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = ServiceWith(metrics, factory, backups, new ImageCacheStats(0, 0, 3, 1000, 0, 0));
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -142,18 +127,10 @@ public class MetricsGaugeRefreshServiceTests
         resolver.IsAvailable.Returns(true);
         var backups = Substitute.For<IBackupService>();
         backups.TryList().Returns([]);
-        var cache = Substitute.For<IImageCacheMaintenanceService>();
-        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
-        var services = new ServiceCollection()
-            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
-            .AddSingleton(backups)
-            .AddSingleton(cache)
-            .AddSingleton(resolver)
-            .BuildServiceProvider();
 
         using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = ServiceWith(metrics, factory, backups, register: services => services.AddSingleton(resolver));
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -194,18 +171,10 @@ public class MetricsGaugeRefreshServiceTests
         resolver.IsAvailable.Returns(false);
         var backups = Substitute.For<IBackupService>();
         backups.TryList().Returns([]);
-        var cache = Substitute.For<IImageCacheMaintenanceService>();
-        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
-        var services = new ServiceCollection()
-            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
-            .AddSingleton(backups)
-            .AddSingleton(cache)
-            .AddSingleton(resolver)
-            .BuildServiceProvider();
 
         using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = ServiceWith(metrics, factory, backups, register: services => services.AddSingleton(resolver));
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -224,6 +193,21 @@ public class MetricsGaugeRefreshServiceTests
 
         Assert.Equal(0, (int)recorder.Measurements.Last(m => m.InstrumentName == "javbuddy_ffmpeg_binary_available").Value!);
         Assert.DoesNotContain(recorder.Measurements, m => m.InstrumentName == "javbuddy_ffmpeg_binary_info");
+    }
+
+    /// <summary>The service over a database, a backup list and an image cache, plus whatever else a test registers.</summary>
+    private static MetricsGaugeRefreshService ServiceWith(
+        JavbuddyMetrics metrics, TestDbContextFactory factory, IBackupService backups, ImageCacheStats? cacheStats = null,
+        Action<IServiceCollection>? register = null)
+    {
+        var cache = Substitute.For<IImageCacheMaintenanceService>();
+        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(cacheStats ?? new ImageCacheStats(0, 0, 0, 0, 0, 0));
+        var services = new ServiceCollection()
+            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
+            .AddSingleton(backups)
+            .AddSingleton(cache);
+        register?.Invoke(services);
+        return TestServices.MetricsGaugeRefreshService(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
     }
 
     private static MetricsGaugeRefreshService ServiceWith(IFfmpegBinaryResolver resolver, JavbuddyMetrics metrics)
