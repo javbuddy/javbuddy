@@ -46,11 +46,20 @@
         preview = null;
         await CheckedChanged.InvokeAsync(isChecked);
         // Re-listed on every check rather than cached, so the list reflects the folder as it is now.
-        if (!isChecked) return;
+        if (isChecked) await ListFilesAsync();
+    }
+
+    /// <summary>Lists the folder as it is now: when the option is checked, and by the dialog after a failed delete. Never
+    /// throws; a folder that can't be listed shows why in place of the files.</summary>
+    public async Task ListFilesAsync()
+    {
+        preview = null;
+        StateHasChanged();
         await UiGuard.RunAsync(
             async () => preview = await MovieService.GetFolderDeletePreviewAsync(MovieId),
             Logger,
             error => preview = error is null ? null : new MovieFolderDeletePreview(null, [], 0, error),
             "Could not list the movie's files");
+        StateHasChanged();
     }
 }

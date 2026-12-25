@@ -7,7 +7,7 @@
 
 @* Movie Detail's Delete confirmation: removes the movie from Javbuddy, optionally with its folder on disk (the
    MovieDeleteFilesOption toggle), and goes back to the Movies page. A failed delete keeps the dialog open
-   with the reason. *@
+   with the reason, and lists the files again, since some or all of them may be gone by then. *@
 @if (Show)
 {
     <DeleteConfirmDialog ItemName="@MovieDetailText.DeleteLabel(Movie)" Busy="deleting"
@@ -15,7 +15,7 @@
                              ? "Its metadata, cast and tag links, images, scenes, highlights and apexes are removed from Javbuddy, and its folder is deleted from disk."
                              : "Its metadata, cast and tag links, images, scenes, highlights and apexes are removed from Javbuddy. Video files on disk are left alone.")"
                          OnConfirm="DeleteMovie" OnCancel="OnClose">
-        <MovieDeleteFilesOption MovieId="@Movie.Id" @bind-Checked="deleteFiles" Disabled="deleting" />
+        <MovieDeleteFilesOption @ref="filesOption" MovieId="@Movie.Id" @bind-Checked="deleteFiles" Disabled="deleting" />
         @if (deleteError is not null)
         {
             <div class="alert alert-danger py-2 mt-3 mb-0">@deleteError</div>
@@ -34,6 +34,7 @@
     private bool wasShown;
     private bool deleting;
     private bool deleteFiles;
+    private MovieDeleteFilesOption? filesOption;
     private string? deleteError;
 
     // Each time the dialog opens it starts unchecked and without the last failure.
@@ -52,15 +53,16 @@
         deleting = true;
         OperationResult? result = null;
         var completed = await UiGuard.RunAsync(async () => result = await MovieService.DeleteAsync(Movie.Id, deleteFiles),
-            Logger, e => deleteError = e, "Could not delete the movie");
-        deleting = false;
-        if (!completed) return;
-
-        if (!result!.Success)
+            // The folder goes before the record, so when saving fails its files are gone already.
+            Logger, e => deleteError = e, deleteFiles ? "The movie is still listed, but its files may already have been deleted" : "Could not delete the movie");
+        if (completed && !result!.Success) deleteError = result.ErrorMessage;
+        if (!completed || !result!.Success)
         {
-            deleteError = result.ErrorMessage;
+            if (deleteFiles && filesOption is not null) await filesOption.ListFilesAsync();
+            deleting = false;
             return;
         }
+        deleting = false;
         await OnClose.InvokeAsync();
         Nav.NavigateTo("/");
     }
