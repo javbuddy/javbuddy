@@ -193,7 +193,7 @@
     private string? errorMessage;
     private int loadedActorId;
     private ElementReference galleryGridRef;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ActorPhotoGallery.razor.js");
     // Keys this gallery's state in the shared JS module, so another instance's late dispose can't tear it down.
     private readonly string jsInstanceId = Guid.NewGuid().ToString("N");
 
@@ -519,14 +519,14 @@
 
         if (filteredPhotos.Count > 0)
         {
-            if (jsModule is null)
+            if (!jsModule.IsLoaded)
             {
                 try
                 {
-                    jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ActorPhotoGallery.razor.js");
+                    var module = await jsModule.ImportAsync(JS);
                     dotNetRef ??= DotNetObjectReference.Create(this);
                     // init reports a browser that cannot watch the sentinel, which then needs the button.
-                    needsLoadMoreButton = await jsModule.InvokeAsync<bool>("init", jsInstanceId, galleryGridRef, dotNetRef);
+                    needsLoadMoreButton = await module.InvokeAsync<bool>("init", jsInstanceId, galleryGridRef, dotNetRef);
                     if (needsLoadMoreButton) StateHasChanged();
                 }
                 catch (JSDisconnectedException)
@@ -550,10 +550,7 @@
             {
                 try
                 {
-                    await jsModule.InvokeVoidAsync("observe", jsInstanceId, galleryGridRef, dotNetRef);
-                }
-                catch (JSDisconnectedException)
-                {
+                    await jsModule.InvokeVoidIfLoadedAsync("observe", jsInstanceId, galleryGridRef, dotNetRef);
                 }
                 catch (JSException ex)
                 {
@@ -567,16 +564,6 @@
     {
         disposed = true;
         dotNetRef?.Dispose();
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("dispose", jsInstanceId);
-                await jsModule.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
+        await jsModule.DisposeAsync("dispose", jsInstanceId);
     }
 }

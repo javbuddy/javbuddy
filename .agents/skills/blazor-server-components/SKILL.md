@@ -70,6 +70,25 @@ Don't call `InvokeAsync` bare here: nothing awaits its task, so a failed reload 
 
 The publishing side just calls `ChangeNotifier.NotifyChanged()` after the mutation (see `TorrentGrabService` calling it after a grab; `ActivityQueue.razor` subscribes). Register the notifier as a singleton in `Startup/ServiceRegistration.cs`, not scoped — a scoped instance would be per-circuit and defeat the point.
 
+## Calling a Component's JS Module
+
+A component's own `.razor.js` goes through `JsModule` (`Components/Shared/JsModule.cs`), which imports it on first use, ignores a circuit that is already gone and releases it:
+
+```csharp
+private readonly JsModule jsModule = new("./Components/Shared/PlayerIdleChrome.razor.js");
+
+protected override async Task OnAfterRenderAsync(bool firstRender)
+{
+    if (!firstRender) return;
+
+    await jsModule.InvokeVoidAsync(JS, "init", () => [key, Root, VideoSelector]);
+}
+
+public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
+```
+
+Only `JSDisconnectedException` is ignored; anything else reaches the caller. For several calls in a row, a return value or other exceptions to handle, use `await jsModule.ImportAsync(JS)` inside a `try` block of your own.
+
 ## Enhanced Navigation Drops Runtime-Injected DOM
 
 Blazor's enhanced navigation replaces `<head>` (and body content outside the interactive root) with the *server-rendered* markup of the page being navigated to. Anything a script injected into the DOM at runtime — a `<style>` or `<link>` added by JS after page load, not present in the server-rendered markup — is silently dropped on the next in-app navigation, even though nothing "removed" it explicitly.

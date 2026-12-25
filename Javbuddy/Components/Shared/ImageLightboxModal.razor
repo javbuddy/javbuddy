@@ -72,7 +72,7 @@
     private ElementReference backdropRef;
     private readonly string key = Guid.NewGuid().ToString("N");
     private DotNetObjectReference<ImageLightboxModal>? selfRef;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ImageLightboxModal.razor.js");
     private bool disposed;
 
     private string CurrentImageUrl => (AlternateImageUrl is not null && showAlternate) ? AlternateImageUrl : ImageUrl;
@@ -102,17 +102,17 @@
         {
             try
             {
-                jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ImageLightboxModal.razor.js");
+                var module = await jsModule.ImportAsync(JS);
                 if (disposed)
                 {
                     // Disposed while the import was pending: DisposeAsync had no module to release
                     // yet, and an init call would hand JS a DotNetObjectReference it already
                     // disposed, an ObjectDisposedException that ends the circuit.
-                    await jsModule.DisposeAsync();
+                    await module.DisposeAsync();
                     return;
                 }
                 selfRef = DotNetObjectReference.Create(this);
-                await jsModule.InvokeVoidAsync("init", key, selfRef);
+                await module.InvokeVoidAsync("init", key, selfRef);
             }
             catch (JSDisconnectedException)
             {
@@ -146,16 +146,7 @@
     {
         disposed = true;
         selfRef?.Dispose();
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.DisposeAsync("dispose", key);
     }
 
     private async Task CloseAsync()

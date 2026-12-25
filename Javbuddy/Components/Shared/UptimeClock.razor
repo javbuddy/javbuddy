@@ -11,39 +11,17 @@
 
     private readonly string key = Guid.NewGuid().ToString("N");
     private ElementReference element;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/UptimeClock.razor.js");
 
     private TimeSpan Elapsed => DateTime.UtcNow - Since.ToUniversalTime();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        try
-        {
-            if (firstRender)
-            {
-                jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/UptimeClock.razor.js");
-            }
-            if (jsModule is null) return;
+        if (!firstRender && !jsModule.IsLoaded) return;
 
-            // Sent on every render, so a new Since (or a re-render that rewrote the text) re-syncs the clock.
-            await jsModule.InvokeVoidAsync("start", key, element, Elapsed.TotalMilliseconds);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        // Sent on every render, so a new Since (or a re-render that rewrote the text) re-syncs the clock.
+        await jsModule.InvokeVoidAsync(JS, "start", () => [key, element, Elapsed.TotalMilliseconds]);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
 }

@@ -90,7 +90,7 @@
     // Play all / Shuffle's clips, fixed when started; null for a single card.
     private Playlist<PlayerClip>? playlist;
     private ElementReference hostRef;
-    private IJSObjectReference? clipCardModule;
+    private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
     private IJSObjectReference? hoverPreviews;
 
     private string Title => Kind switch
@@ -139,10 +139,10 @@
         if (!firstRender) return;
         try
         {
-            clipCardModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipCard.razor.js");
-            await clipCardModule.InvokeVoidAsync("preventPlainCardClicks", hostRef);
-            await clipCardModule.InvokeVoidAsync("measureTagOverflow", hostRef);
-            hoverPreviews = await clipCardModule.InvokeAsync<IJSObjectReference>("bindHoverPreviews", hostRef);
+            var clipCard = await clipCardModule.ImportAsync(JS);
+            await clipCard.InvokeVoidAsync("preventPlainCardClicks", hostRef);
+            await clipCard.InvokeVoidAsync("measureTagOverflow", hostRef);
+            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", hostRef);
         }
         catch (JSDisconnectedException)
         {
@@ -293,7 +293,6 @@
     {
         disposed = true;
         SceneMediaQueue.Generated -= OnMediaGenerated;
-        if (clipCardModule is null) return;
         try
         {
             if (hoverPreviews is not null)

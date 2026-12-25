@@ -36,6 +36,7 @@ One row per product area.
 | `ActorImportFieldPicker.razor` | The "Select fields to import" rows of the MinnanoAv actor search modal | `ActorImportFieldPickerTests.cs` |
 | `ConnectionSettingsCard.razor` | Card UI for one integration's connection status/test/save form | `ConnectionSettingsCardTests.cs` |
 | `UiGuard.cs` | Keeps one failure from ending the circuit: `RunAsync` (an event handler's body: busy-flag-safe, logs, puts the message in the page's error slot), `Dispatch` (a change notifier's `InvokeAsync` callback, logged instead of lost) and `PollAsync` (a page's poll loop that logs a failed tick and keeps going) | `UiGuardTests.cs` |
+| `JsModule.cs` | A component's own JS module: imports it on first use, calls it ignoring a circuit already gone, runs its teardown and releases it | `JsModuleTests.cs` |
 | `IslandErrorBoundary.razor` | An `ErrorBoundary` for one failure-prone part of an interactive page (the video player and its side panel, the Review card's clip editor, `VirtualizedGrid`'s cards): a small notice with **Try again** in its place instead of a dead circuit | `IslandErrorBoundaryTests.cs` |
 | `DropdownMenuButton.razor` | Button that opens a dropdown menu of actions | `DropdownMenuButtonTests.cs` |
 | `CastSearchAdd.razor` | Actor search box + results list for adding a tracked actor to a movie's cast; restylable via `--search-add-*` CSS custom properties | `CastSearchAddTests.cs` |

@@ -32,7 +32,7 @@
     private readonly string key = Guid.NewGuid().ToString("N");
     private ElementReference anchorRef;
     private DotNetObjectReference<ImageZoomControls>? selfRef;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ImageZoomControls.razor.js");
     private bool zoomed;
     private bool hasResetKey;
     private object? previousResetKey;
@@ -56,7 +56,7 @@
         {
             if (firstRender)
             {
-                var module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ImageZoomControls.razor.js");
+                var module = await jsModule.ImportAsync(JS);
                 // The viewer can close (disposing this) while the import is still in flight, e.g. an
                 // Esc pressed right as it opens.
                 if (disposed)
@@ -65,14 +65,13 @@
                     return;
                 }
 
-                jsModule = module;
                 selfRef = DotNetObjectReference.Create(this);
-                await jsModule.InvokeVoidAsync("init", key, anchorRef, selfRef);
+                await module.InvokeVoidAsync("init", key, anchorRef, selfRef);
             }
-            else if (resetPending && jsModule is not null)
+            else if (resetPending && jsModule.IsLoaded)
             {
                 resetPending = false;
-                await jsModule.InvokeVoidAsync("reset", key);
+                await ResetAsync();
             }
         }
         catch (JSDisconnectedException)
@@ -91,41 +90,18 @@
 
     private async Task ZoomByAsync(double factor)
     {
-        if (jsModule is null) return;
-        try
-        {
-            await jsModule.InvokeVoidAsync("zoomBy", key, factor);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidIfLoadedAsync("zoomBy", key, factor);
     }
 
     private async Task ResetAsync()
     {
-        if (jsModule is null) return;
-        try
-        {
-            await jsModule.InvokeVoidAsync("reset", key);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidIfLoadedAsync("reset", key);
     }
 
     public async ValueTask DisposeAsync()
     {
         disposed = true;
         selfRef?.Dispose();
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.DisposeAsync("dispose", key);
     }
 }

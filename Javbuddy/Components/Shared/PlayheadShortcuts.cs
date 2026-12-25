@@ -43,19 +43,10 @@ internal sealed class PlayheadShortcuts<T>(T owner, IReadOnlyDictionary<string, 
     /// <summary>Removes the listener (call before disposing the module) and releases the .NET reference.
     /// Also when a registration may still be in flight: interop calls run in order, so this removal
     /// lands after it instead of leaving a stale listener that would claim the keys.</summary>
-    public async Task DisposeAsync(IJSObjectReference? module)
+    public async Task DisposeAsync(JsModule module)
     {
         disposed = true;
-        try
-        {
-            if (selfRef is not null && module is not null)
-            {
-                await module.InvokeVoidAsync("disposeShortcuts", key);
-            }
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        if (selfRef is not null) await module.InvokeVoidIfLoadedAsync("disposeShortcuts", key);
         Active = false;
         selfRef?.Dispose();
     }

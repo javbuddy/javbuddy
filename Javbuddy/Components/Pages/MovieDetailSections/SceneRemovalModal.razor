@@ -223,7 +223,7 @@
     private ElementReference timeline;
     private readonly string timelineKey = Guid.NewGuid().ToString("N");
     private (string Id, TrickplayLayout? Trickplay)? timelineInitialisedWith;
-    private IJSObjectReference? module;
+    private readonly JsModule module = new(ModulePath);
 
     private IEnumerable<SceneRemovalPart> Selected => overview.Parts.Where(selected.Contains);
 
@@ -309,14 +309,7 @@
         }
         if (timelineInitialisedWith is { } current && current.Id == timeline.Id && Equals(current.Trickplay, trickplay)) return;
         timelineInitialisedWith = (timeline.Id, trickplay);
-        try
-        {
-            module ??= await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
-            await module.InvokeVoidAsync("init", timeline, trickplay, overview.DurationSeconds, timelineKey);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await module.InvokeVoidAsync(JS, "init", () => [timeline, trickplay, overview.DurationSeconds, timelineKey]);
     }
 
     private void Toggle(SceneRemovalPart part)
@@ -474,14 +467,6 @@
         disposed = true;
         TrickplayGeneration.Changed -= OnTrickplayGenerationChanged;
         follower.Dispose();
-        if (module is null) return;
-        try
-        {
-            await module.InvokeVoidAsync("dispose", timelineKey);
-            await module.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await module.DisposeAsync("dispose", timelineKey);
     }
 }

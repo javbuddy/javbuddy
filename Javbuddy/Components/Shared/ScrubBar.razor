@@ -120,7 +120,7 @@
 
     private ElementReference root;
     private readonly string key = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ScrubBar.razor.js");
     private bool initialised;
     private TrickplayLayout? initialisedWith;
     private Task initialising = Task.CompletedTask;
@@ -139,29 +139,14 @@
     private async Task InitAsync(Task previous, TrickplayLayout? trickplay)
     {
         await previous;
-        try
-        {
-            jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ScrubBar.razor.js");
-            await jsModule.InvokeVoidAsync("init", root, (object?)trickplay ?? new { durationSeconds = DurationSeconds }, VideoSelector, key);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidAsync(JS, "init",
+            () => [root, (object?)trickplay ?? new { durationSeconds = DurationSeconds }, VideoSelector, key]);
     }
 
     public async ValueTask DisposeAsync()
     {
         // An init still in flight would otherwise bind its listeners after this dispose.
         await initialising;
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.DisposeAsync("dispose", key);
     }
 }

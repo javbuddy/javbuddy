@@ -122,7 +122,7 @@
 
     private ElementReference root;
     private readonly string key = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ClipControls.razor.js");
     private DotNetObjectReference<ClipControls>? selfRef;
     private TrickplayLayout? sentTrickplay;
     private ClipRange? sentRange;
@@ -151,20 +151,20 @@
         {
             if (firstRender)
             {
-                jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipControls.razor.js");
+                await jsModule.ImportAsync(JS);
                 selfRef = DotNetObjectReference.Create(this);
                 await InitAsync(newClip: true);
                 StateHasChanged();
             }
-            else if (jsModule is not null && StreamReady && (ClipKey != sentKey || Range with { Trickplay = sentTrickplay } != sentRange))
+            else if (jsModule.IsLoaded && StreamReady && (ClipKey != sentKey || Range with { Trickplay = sentTrickplay } != sentRange))
             {
                 // Another clip in the same player (a playlist's next one): start over on its range.
                 await InitAsync(newClip: ClipKey != sentKey);
             }
-            else if (jsModule is not null && Trickplay != sentTrickplay)
+            else if (jsModule.IsLoaded && Trickplay != sentTrickplay)
             {
                 sentTrickplay = Trickplay;
-                await jsModule.InvokeVoidAsync("setTrickplay", key, Trickplay);
+                await jsModule.InvokeVoidIfLoadedAsync("setTrickplay", key, Trickplay);
             }
         }
         catch (JSDisconnectedException)
@@ -181,7 +181,8 @@
         sentKey = ClipKey;
         try
         {
-            loop = await jsModule!.InvokeAsync<bool>("init", root, selfRef, sentRange, newClip, key);
+            var module = await jsModule.ImportAsync(JS);
+            loop = await module.InvokeAsync<bool>("init", root, selfRef, sentRange, newClip, key);
         }
         catch (JSDisconnectedException)
         {
@@ -191,15 +192,7 @@
     private async Task ToggleLoopAsync()
     {
         loop = !loop;
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("setLoop", key, loop);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidIfLoadedAsync("setLoop", key, loop);
     }
 
     [JSInvokable]
@@ -213,17 +206,7 @@
 
     public async ValueTask DisposeAsync()
     {
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("dispose", key);
-                await jsModule.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
+        await jsModule.DisposeAsync("dispose", key);
         selfRef?.Dispose();
     }
 }

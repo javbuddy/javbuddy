@@ -188,7 +188,7 @@
     private int nfoDiffEditorInstance;
     private string? diffModifiedSeed;
     private bool monacoReady;
-    private IJSObjectReference? monacoModule;
+    private readonly JsModule monacoModule = new("./Components/Pages/MovieDetailSections/NfoEditor.razor.js");
     private bool showHistory;
     private IReadOnlyList<NfoGenerationItem>? generations;
     private int selectedGenerationId;
@@ -350,8 +350,8 @@
     {
         try
         {
-            monacoModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/MovieDetailSections/NfoEditor.razor.js");
-            await monacoModule.InvokeVoidAsync("ensureMonaco");
+            var monaco = await monacoModule.ImportAsync(JS);
+            await monaco.InvokeVoidAsync("ensureMonaco");
 
             var theme = await JS.InvokeAsync<string?>("document.documentElement.getAttribute", "data-theme");
             if (theme == "dark")
@@ -385,32 +385,17 @@
     private async Task ReleaseEditorsAsync()
     {
         nfoEditor = null;
-        if (monacoModule is null) return;
-
-        try
-        {
-            await monacoModule.InvokeVoidAsync("disposeEditor", CodeEditorId);
-            await monacoModule.InvokeVoidAsync("disposeEditor", DiffEditorId);
-            await monacoModule.InvokeVoidAsync("disposeEditor", HistoryDiffEditorId);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await monacoModule.InvokeVoidIfLoadedAsync("disposeEditor", CodeEditorId);
+        await monacoModule.InvokeVoidIfLoadedAsync("disposeEditor", DiffEditorId);
+        await monacoModule.InvokeVoidIfLoadedAsync("disposeEditor", HistoryDiffEditorId);
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (monacoModule is null) return;
+        if (!monacoModule.IsLoaded) return;
 
         await ReleaseEditorsAsync();
-
-        try
-        {
-            await monacoModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await monacoModule.DisposeAsync();
     }
 
     private async Task SetLoadingAsync(bool value)
@@ -506,15 +491,10 @@
     // never ends up with models nothing owns.
     private async Task OnNfoDiffEditorInit(string editorId)
     {
-        if (monacoModule is null || rawNfoContent is null || diffModifiedSeed is null) return;
+        if (rawNfoContent is null || diffModifiedSeed is null) return;
 
-        try
-        {
-            await monacoModule.InvokeVoidAsync("setDiffModels", editorId, rawNfoContent, diffModifiedSeed, "xml", Guid.NewGuid().ToString("N"));
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await monacoModule.InvokeVoidIfLoadedAsync(
+            "setDiffModels", editorId, rawNfoContent, diffModifiedSeed, "xml", Guid.NewGuid().ToString("N"));
     }
 
     private async Task OpenHistory()
@@ -551,15 +531,10 @@
 
     private async Task OnHistoryDiffEditorInit(string editorId)
     {
-        if (monacoModule is null || rawNfoContent is null || SelectedGeneration is not { } generation) return;
+        if (rawNfoContent is null || SelectedGeneration is not { } generation) return;
 
-        try
-        {
-            await monacoModule.InvokeVoidAsync("setDiffModels", editorId, generation.Content, rawNfoContent, "xml", Guid.NewGuid().ToString("N"));
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await monacoModule.InvokeVoidIfLoadedAsync(
+            "setDiffModels", editorId, generation.Content, rawNfoContent, "xml", Guid.NewGuid().ToString("N"));
     }
 
     private async Task RestoreSelectedGeneration()
