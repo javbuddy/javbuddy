@@ -51,7 +51,9 @@ public readonly record struct VideoPacket(double PtsSeconds, bool IsKeyframe);
 /// ChapterMetadata is FFMETADATA1 text with the new file's chapters; null leaves it without any.</summary>
 public sealed record FfmpegCutRequest(string InputPath, FfprobeMediaInfo InputInfo, IReadOnlyList<(double Start, double End)> Keep, string? ChapterMetadata, string OutputPath);
 
-public record FfmpegProgress(double PercentComplete, TimeSpan Elapsed);
+/// <param name="Finishing">Everything is copied, but the new file still has to be completed and checked. That can take minutes
+/// on a large file, without a percentage to show for it.</param>
+public record FfmpegProgress(double PercentComplete, TimeSpan Elapsed, bool Finishing = false);
 
 public record FfmpegRunResult
 {

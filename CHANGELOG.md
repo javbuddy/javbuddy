@@ -13,11 +13,12 @@ Conventions:
 
 ### Added
 
-- **Remove whole scenes from a movie's video to save disk space.** Movie Detail > **Tools > Remove scenes…** shows the movie on a timeline with trickplay previews. Pick the scenes to drop, or the footage outside them, see roughly how much space that frees, and confirm. The video isn't re-encoded, so nothing loses quality and a few seconds can remain at each cut. Scenes, highlights, apexes, the file's chapters and text subtitles next to it move along. **This can't be undone:** the original file is deleted once the shortened one has been checked. Movies with several versions aren't supported yet.
+- **Remove whole scenes from a movie's video to save disk space.** Movie Detail > **Tools > Remove scenes…** shows the movie on a timeline with trickplay previews. Pick the scenes to drop, or the footage outside them, or let **Keep only** select every scene without a certain actor, tag, favorite or highlight for you; then see roughly how much space that frees, and confirm. The video isn't re-encoded, so nothing loses quality and a few seconds can remain at each cut. Scenes, highlights, apexes, the file's chapters and text subtitles next to it move along. **This can't be undone:** the original file is deleted once the shortened one has been checked. Movies with several versions aren't supported yet.
 
 ### Fixed
 
 - **The VR 2D button only appears for VR videos (#530).** The players offered it for every video, including flat and 3D ones. It follows the format of the version you're playing, so if it's missing on a VR video, set the format on Movie Detail.
+- **Repairing a video no longer looks stuck near 100%.** Once everything is copied, the dialog says that it is finishing and checking the new file, which can take minutes on a large one.
 
 ## [0.18.0] - 2026-12-24
 

@@ -487,7 +487,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         }
 
         // Ungated, like writing chapters: the user is waiting for it, and a stream copy needs almost no CPU.
-        var total = TimeSpan.FromSeconds(request.Keep.Sum(k => k.End - k.Start));
+        var total = KeptDuration(request);
         return await RunInstrumentedAsync("cut", null, total, new RunIo([request.InputPath], request.OutputPath), ct, async scope =>
         {
             var metadataPath = request.ChapterMetadata is null ? null : Path.Combine(Path.GetTempPath(), $"javbuddy-chapters-{Guid.NewGuid():N}.metadata.txt");
@@ -507,7 +507,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
                 using var process = new Process { StartInfo = startInfo };
                 scope.StartAtLowPriority(process);
-                var stderrTask = ReadStderrForProgressAsync(scope, process, total, progress, ct);
+                var stderrTask = ReadStderrForProgressAsync(scope, process, total, progress, ct, CopyProgressParser());
                 try
                 {
                     await process.WaitForExitAsync(ct);
@@ -519,6 +519,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
                 }
 
                 await stderrTask;
+                if (process.ExitCode == 0) progress?.Report(Copied(total));
                 return process.ExitCode == 0
                     ? FfmpegRunResult.Ok()
                     : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode} while cutting the file.");
@@ -529,6 +530,30 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             }
         }, r => r.Success);
     }
+
+    /// <summary>Like <see cref="ParseProgressLine"/>, and <see cref="FfmpegProgress.Finishing"/> from the moment ffmpeg has copied
+    /// everything and starts moving an MP4's index to the front. That takes a while on a large file, and ffmpeg says nothing
+    /// more until it is done.</summary>
+    public static Func<string, TimeSpan, FfmpegProgress?> CopyProgressParser()
+    {
+        var copied = false;
+        return (line, total) =>
+        {
+            if (!copied && line.Contains("Starting second pass", StringComparison.Ordinal))
+            {
+                copied = true;
+                return Copied(total);
+            }
+            return copied ? null : ParseProgressLine(line, total);
+        };
+    }
+
+    private static FfmpegProgress Copied(TimeSpan total) => new(100, total, Finishing: true);
+
+    /// <summary>How long the cut file gets, which its progress is measured against. The last stretch may be given an end far
+    /// past the file's, so ends count only up to where the file does.</summary>
+    public static TimeSpan KeptDuration(FfmpegCutRequest request) =>
+        TimeSpan.FromSeconds(request.Keep.Sum(k => Math.Max(0, Math.Min(k.End, request.InputInfo.DurationSeconds) - k.Start)));
 
     // mkvmerge's per-track statistics describe the uncut track, and MediaInfo reports them as the file's bit rate and size.
     private static readonly string[] TrackStatisticsTags =
@@ -1189,7 +1214,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         using var process = new Process { StartInfo = startInfo };
         scope.StartAtLowPriority(process);
 
-        var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct);
+        var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct, CopyProgressParser());
 
         try
         {
@@ -1202,6 +1227,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         }
 
         await stderrTask;
+        if (process.ExitCode == 0) progress?.Report(Copied(totalDuration));
 
         return process.ExitCode == 0
             ? FfmpegRunResult.Ok()

@@ -24,6 +24,9 @@ public sealed record SceneRemovalOverview
     public IReadOnlyList<RemovalRange> Highlights { get; init; } = [];
     public IReadOnlyList<double> Apexes { get; init; } = [];
 
+    /// <summary>The choices that preselect scenes, by what the ones that stay have.</summary>
+    public SceneKeepChoices Keep { get; init; } = SceneKeepChoices.None;
+
     /// <summary>Subtitle files whose times can't be edited, so they no longer fit after a cut.</summary>
     public IReadOnlyList<string> FixedSubtitles { get; init; } = [];
 
@@ -76,7 +79,7 @@ public sealed class SceneRemovalService(
         jobTracker.Get(movieId) is { Kind: VideoFileJobKind.SceneRemoval, Task.IsCompleted: false } job ? job : null;
 
     public async Task<SceneRemovalOverview> GetOverviewAsync(int movieId, CancellationToken ct = default) =>
-        (await LoadAsync(movieId, ct)).Overview;
+        (await LoadAsync(movieId, ct, withKeepChoices: true)).Overview;
 
     public async Task<VideoRepairJob> StartAsync(int movieId, IReadOnlyList<SceneRemovalPart> parts, CancellationToken ct = default)
     {
@@ -323,7 +326,7 @@ public sealed class SceneRemovalService(
         await SqlitePragmaInterceptor.SaveDurablyAsync(db, ct);
     }
 
-    private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info)> LoadAsync(int movieId, CancellationToken ct)
+    private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info)> LoadAsync(int movieId, CancellationToken ct, bool withKeepChoices = false)
     {
         static (SceneRemovalOverview, MovieVideoFile?, FfprobeMediaInfo?) No(string reason) => (SceneRemovalOverview.Unavailable(reason), null, null);
 
@@ -369,6 +372,7 @@ public sealed class SceneRemovalService(
             Parts = SceneRemovalPlan.Parts(scenes, duration),
             Highlights = await db.MovieHighlights.Where(h => h.MovieId == movieId).OrderBy(h => h.StartSeconds).Select(h => new RemovalRange(h.StartSeconds, h.EndSeconds)).ToListAsync(ct),
             Apexes = await db.MovieApexes.Where(a => a.MovieId == movieId).OrderBy(a => a.Seconds).Select(a => a.Seconds).ToListAsync(ct),
+            Keep = withKeepChoices ? await SceneKeepChoices.LoadAsync(db, movieId, scenes, duration, ct) : SceneKeepChoices.None,
             FixedSubtitles = [.. SubtitleRetimer.FindBeside(file.Path).Other.Select(p => Path.GetFileName(p)!)],
         }, file, info);
     }

@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
+using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.SceneRemoval;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Services.VideoRepair;
@@ -20,6 +21,8 @@ public class SceneRemovalModalTests : BunitContext
     private readonly SceneRemovalPart intro = new(null, "No scene", 0, 100);
     private readonly SceneRemovalPart first = new(1, "First", 100, 600);
     private readonly SceneRemovalPart second = new(2, "Second", 600, 1000);
+
+    private SceneKeepChoices keep = SceneKeepChoices.None;
 
     public SceneRemovalModalTests()
     {
@@ -44,6 +47,7 @@ public class SceneRemovalModalTests : BunitContext
         Highlights = [new RemovalRange(200, 210), new RemovalRange(590, 610), new RemovalRange(700, 710)],
         Apexes = [300, 400, 800],
         FixedSubtitles = ["ABC-123.sup"],
+        Keep = keep,
     };
 
     private IRenderedComponent<SceneRemovalModal> Open(Action? onRemoved = null) => Render<SceneRemovalModal>(p => p
@@ -67,7 +71,7 @@ public class SceneRemovalModalTests : BunitContext
 
         Assert.Equal(["No scene", "First", "Second"], cut.FindAll(".scene-removal-name").Select(n => n.TextContent));
         Assert.Equal(3, cut.FindAll(".scene-removal-segment").Count);
-        Assert.Contains("can't be undone", cut.Find(".scene-removal-warning").TextContent);
+        Assert.Contains("can't be undone", cut.Find(".scene-removal-irreversible").TextContent, StringComparison.OrdinalIgnoreCase);
         Assert.True(cut.Find(".btn-danger").HasAttribute("disabled"));
     }
 
@@ -85,6 +89,123 @@ public class SceneRemovalModalTests : BunitContext
         cut.FindAll(".scene-removal-row input")[1].Change(false);
 
         Assert.Equal("false", cut.FindAll(".scene-removal-segment")[1].GetAttribute("aria-pressed"));
+    }
+
+    private static readonly SceneKeepChoice Hana = new(SceneKeepKind.Actor, 7, "Hana", new HashSet<int> { 1 });
+
+    private void OfferToKeep(SceneKeepInfo secondScene, params SceneKeepChoice[] choices)
+    {
+        keep = new SceneKeepChoices(choices, new Dictionary<int, SceneKeepInfo> { [1] = new(["Hana"], false), [2] = secondScene });
+        sceneRemoval.GetOverviewAsync(1).Returns(Overview());
+    }
+
+    private static string[] SelectedNames(IRenderedComponent<SceneRemovalModal> cut) =>
+        [.. cut.FindAll(".scene-removal-row-removed .scene-removal-name").Select(n => n.TextContent)];
+
+    private static void OpenKeepMenu(IRenderedComponent<SceneRemovalModal> cut) => cut.Find(".scene-removal-keep-menu > button").Click();
+
+    private static void PickInMenu(IRenderedComponent<SceneRemovalModal> cut)
+    {
+        OpenKeepMenu(cut);
+        cut.Find(".scene-removal-keep-choice").Click();
+    }
+
+    [Fact]
+    public void KeepOnly_SelectsTheOtherScenes_WithoutStartingAnything()
+    {
+        OfferToKeep(new(["Sora"], false), Hana);
+        var cut = Open();
+        cut.FindAll(".scene-removal-segment")[0].Click();
+
+        PickInMenu(cut);
+
+        Assert.Equal(["Second"], SelectedNames(cut));
+        Assert.Equal("true", cut.Find(".scene-removal-keep-choice").GetAttribute("aria-pressed"));
+        sceneRemoval.DidNotReceiveWithAnyArgs().StartAsync(default, default!);
+
+        cut.Find(".scene-removal-keep-choice").Click();
+
+        Assert.Empty(SelectedNames(cut));
+    }
+
+    [Fact]
+    public void KeepOnly_PickedChoiceShowsBesideTheMenu_AndCanBeTakenBackThere()
+    {
+        OfferToKeep(new(["Sora"], false), Hana);
+        var cut = Open();
+        Assert.Empty(cut.FindAll(".scene-removal-chip"));
+        PickInMenu(cut);
+
+        cut.Find(".scene-removal-chip").Click();
+
+        Assert.Empty(cut.FindAll(".scene-removal-chip"));
+        Assert.Empty(SelectedNames(cut));
+    }
+
+    [Fact]
+    public void KeepOnly_LeavesScenesWithoutActorsAlone_AndSaysSo()
+    {
+        OfferToKeep(new([], false), Hana);
+        var cut = Open();
+
+        PickInMenu(cut);
+
+        Assert.Empty(SelectedNames(cut));
+        Assert.Equal("1 scene without an actor set stays. Check it yourself.", cut.Find(".scene-removal-keep-note").TextContent);
+        Assert.Contains("actor not set", cut.FindAll(".scene-removal-row")[2].TextContent);
+    }
+
+    [Fact]
+    public void KeepOnly_ChangedByHand_IsNoLongerShownAsPicked()
+    {
+        OfferToKeep(new(["Sora"], false), Hana);
+        var cut = Open();
+        PickInMenu(cut);
+
+        cut.FindAll(".scene-removal-segment")[2].Click();
+
+        Assert.Empty(cut.FindAll(".scene-removal-chip"));
+    }
+
+    [Fact]
+    public void KeepOnly_GroupsTheChoices()
+    {
+        OfferToKeep(new(["Sora"], false), Hana, new(SceneKeepKind.Favorites, 0, "Favorites", new HashSet<int> { 1 }), new(SceneKeepKind.Marked, 0, "With highlights", new HashSet<int> { 1 }), new(SceneKeepKind.Tag, 3, "Beach", new HashSet<int> { 1 }));
+        var cut = Open();
+
+        OpenKeepMenu(cut);
+
+        Assert.Equal(["Actors", "Marked", "Tags"], cut.FindAll(".scene-removal-keep-heading").Select(h => h.TextContent));
+        Assert.Equal(4, cut.FindAll(".scene-removal-keep-choice").Count);
+    }
+
+    [Fact]
+    public async Task ClosingWithTheMenuOpen_ClosesOnlyTheMenu()
+    {
+        OfferToKeep(new(["Sora"], false), Hana);
+        var closed = 0;
+        var cut = Render<SceneRemovalModal>(p => p.Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123" }).Add(x => x.Show, true).Add(x => x.OnClose, () => closed++));
+        OpenKeepMenu(cut);
+
+        await cut.PressEscapeInModalAsync();
+        Assert.Empty(cut.FindAll(".scene-removal-keep-choice"));
+        Assert.Equal(0, closed);
+
+        await cut.PressEscapeInModalAsync();
+        Assert.Equal(1, closed);
+    }
+
+    [Fact]
+    public void FootageOutsideScenes_IsAddedToTheSelection_AndClearEmptiesIt()
+    {
+        var cut = Open();
+        cut.FindAll(".scene-removal-segment")[1].Click();
+
+        cut.FindAll(".scene-removal-keep-actions button")[0].Click();
+        Assert.Equal(["No scene", "First"], SelectedNames(cut));
+
+        cut.FindAll(".scene-removal-keep-actions button")[1].Click();
+        Assert.Empty(SelectedNames(cut));
     }
 
     [Fact]
@@ -134,6 +255,18 @@ public class SceneRemovalModalTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("freed 5 GB", cut.Find(".alert-success").TextContent), TimeSpan.FromSeconds(5));
         Assert.Equal(1, removed);
+    }
+
+    [Fact]
+    public void EverythingCopied_SaysTheFileIsBeingFinishedInsteadOfAPercentage()
+    {
+        var job = Job(new TaskCompletionSource<VideoRepairResult>().Task);
+        job.LatestProgress = new FfmpegProgress(100, TimeSpan.FromSeconds(1000), Finishing: true);
+        sceneRemoval.GetRunningJob(1).Returns(job);
+
+        var label = Open().Find(".scene-removal-progress-label").TextContent;
+
+        Assert.Equal("Finishing and checking the new file…", label);
     }
 
     [Fact]

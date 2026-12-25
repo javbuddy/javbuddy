@@ -64,7 +64,10 @@ else
     private bool menuBound;
     private DotNetObjectReference<DropdownMenuButton>? selfRef;
 
-    // The menu element is rendered fresh each time it opens, so it's bound each time.
+    /// <summary>Puts the focus on the toggle, for a caller that removes the element that had it.</summary>
+    public ValueTask FocusToggleAsync() => toggleButton.FocusAsync();
+
+    // The menu element is rendered fresh each time it opens, so it's bound each time. In a dialog, its Escape closes only the menu.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!ShowMenu)
@@ -78,7 +81,7 @@ else
         try
         {
             selfRef ??= DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", menuRef, selfRef, null);
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", menuRef, selfRef, new { stopPropagation = true });
         }
         catch (JSDisconnectedException)
         {

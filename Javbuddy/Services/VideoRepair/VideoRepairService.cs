@@ -188,6 +188,8 @@ public class VideoRepairService(
                 var fileProgress = progress is not null && targets.Count > 1
                     ? new SegmentProgress(progress, i, targets.Count)
                     : progress;
+                // The file before this one ended as "finishing", which would stay until ffmpeg reports the first progress.
+                if (i > 0) fileProgress?.Report(new FfmpegProgress(0, TimeSpan.Zero));
                 var result = await RepairFileAsync(folder, fileName, target.DurationSeconds, fileProgress, ct);
                 if (!result.Success)
                 {

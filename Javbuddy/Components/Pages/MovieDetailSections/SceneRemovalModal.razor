@@ -17,15 +17,16 @@
    browser (SceneRemovalModal.razor.js), with the thumbnail code of the player's scrub bar. *@
 @if (Show && ready)
 {
-    <ModalShell Themed="true" MaxWidth="680px" Title="@($"Remove scenes from {Movie.Code}")" OnClose="Close">
+    <ModalShell Themed="true" MaxWidth="680px" Title="@($"Remove scenes from {Movie.Code}")" OnClose="CloseFromShell">
         <ChildContent>
             @if (runningJob is not null)
             {
                 var percent = runningJob.LatestProgress?.PercentComplete ?? 0;
+                var finishing = runningJob.LatestProgress?.Finishing == true;
                 <div class="scene-removal-progress" role="status">
-                    <div class="scene-removal-progress-label"><span>Cutting @runningJob.FileName…</span><span>@percent.ToString("F0")%</span></div>
+                    <div class="scene-removal-progress-label"><span>@(finishing ? "Finishing and checking the new file…" : $"Cutting {runningJob.FileName}…")</span><span>@(finishing ? null : $"{percent:F0}%")</span></div>
                     <div class="progress mb-2" style="height: 10px;">
-                        <div class="progress-bar" role="progressbar" style="width: @(FormattableString.Invariant($"{percent:0.#}"))%;" aria-valuenow="@((int)percent)" aria-valuemin="0" aria-valuemax="100"></div>
+                        <div class="progress-bar @(finishing ? "progress-bar-striped progress-bar-animated" : null)" role="progressbar" style="width: @(FormattableString.Invariant($"{percent:0.#}"))%;" aria-valuenow="@((int)percent)" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
                     <p class="scene-removal-note">You can close this dialog; the cut goes on in the background. The original stays until the new file has been checked.</p>
                 </div>
@@ -40,7 +41,7 @@
             }
             else
             {
-                <div class="scene-removal-timeline @(trickplay is not null || generating is not null ? "scene-removal-timeline-with-frames" : null)" @ref="timeline">
+                <div class="scene-removal-timeline" @ref="timeline">
                     <div class="scene-removal-preview" aria-hidden="true">
                         @if (trickplay is not null)
                         {
@@ -70,30 +71,69 @@
                     <div class="scene-removal-axis" aria-hidden="true"><span>@SceneTimeFormat.Format(0)</span><span>@SceneTimeFormat.Format(overview.DurationSeconds)</span></div>
                 </div>
 
+                <div class="scene-removal-keep">
+                    @if (overview.Keep.Choices.Count > 0)
+                    {
+                        @if (keepMenuOpen)
+                        {
+                            <div class="dropdown-backdrop" @onclick="CloseKeepMenu"></div>
+                        }
+                        <div class="sort-dropdown-wrapper scene-removal-keep-menu">
+                            <DropdownMenuButton @ref="keepMenu" Label="Keep only" Active="picked.Count > 0" ShowMenu="keepMenuOpen" MenuMinWidth="260px" OnToggle="() => keepMenuOpen = !keepMenuOpen" OnClose="CloseKeepMenu">
+                                @foreach (var group in overview.Keep.Choices.GroupBy(c => Heading(c.Kind)))
+                                {
+                                    <div class="scene-removal-keep-heading" @key="group.Key">@group.Key</div>
+                                    @foreach (var choice in group)
+                                    {
+                                        <DropdownToggleItem @key="(choice.Kind, choice.Id)" Label="@($"{choice.Label} ({choice.SceneIds.Count})")" Active="picked.Contains(choice)" Pressed="picked.Contains(choice)"
+                                                            Title="@ChoiceTitle(choice)" Class="scene-removal-keep-choice" OnClick="() => Pick(choice)" />
+                                    }
+                                }
+                            </DropdownMenuButton>
+                        </div>
+                        @foreach (var choice in overview.Keep.Choices.Where(picked.Contains))
+                        {
+                            <button type="button" class="scene-removal-chip" @key="(choice.Kind, choice.Id)" aria-label="@($"Stop keeping by {choice.Label}")" title="@choice.Label" @onclick="() => UnpickAsync(choice)">
+                                <span class="scene-removal-chip-name">@choice.Label</span> <span aria-hidden="true">×</span>
+                            </button>
+                        }
+                    }
+                    <span class="scene-removal-keep-actions">
+                        @if (overview.Parts.Any(p => p.IsGap))
+                        {
+                            <button type="button" class="scene-removal-link" @onclick="SelectGaps">Select footage outside scenes</button>
+                        }
+                        <button type="button" class="scene-removal-link" @onclick="ClearSelection">Clear</button>
+                    </span>
+                </div>
+                <p class="scene-removal-keep-note" role="status">@keepNote</p>
+
                 <ul class="scene-removal-list">
                     @foreach (var part in overview.Parts)
                     {
+                        var scene = part.SceneId is { } sceneId ? overview.Keep.Scenes.GetValueOrDefault(sceneId) : null;
                         <li @key="part">
                             <label class="scene-removal-row @(selected.Contains(part) ? "scene-removal-row-removed" : null)">
                                 <input type="checkbox" checked="@selected.Contains(part)" @onchange="() => Toggle(part)" />
-                                <span class="scene-removal-name @(part.IsGap ? "scene-removal-name-gap" : null)">@part.Title</span>
+                                <span class="scene-removal-what">
+                                    <span class="scene-removal-title">
+                                        <span class="scene-removal-name @(part.IsGap ? "scene-removal-name-gap" : null)">@part.Title</span>
+                                        @if (scene?.IsFavorite == true)
+                                        {
+                                            <span class="scene-removal-favorite" role="img" aria-label="Favorite" title="Favorite">★</span>
+                                        }
+                                    </span>
+                                    @if (scene is not null && overview.Keep.ByActor)
+                                    {
+                                        <span class="scene-removal-actors @(scene.Actors.Count == 0 ? "scene-removal-actors-unset" : null)" title="@string.Join(", ", scene.Actors)">@(scene.Actors.Count == 0 ? "actor not set" : string.Join(", ", scene.Actors))</span>
+                                    }
+                                </span>
                                 <span class="scene-removal-range">@Range(part)</span>
                                 <span class="scene-removal-size">@ByteSizeFormatter.Format(Bytes(part.LengthSeconds))</span>
                             </label>
                         </li>
                     }
                 </ul>
-
-                <p class="scene-removal-summary" role="status">
-                    <span>Frees about <strong>@ByteSizeFormatter.Format(Bytes(RemovedSeconds))</strong></span>
-                    <span class="scene-removal-range">Size @ByteSizeFormatter.Format(overview.FileSizeBytes) → @ByteSizeFormatter.Format(overview.FileSizeBytes - Bytes(RemovedSeconds))</span>
-                    <span class="scene-removal-range">Runtime @SceneTimeFormat.Format(overview.DurationSeconds) → @SceneTimeFormat.Format(overview.DurationSeconds - RemovedSeconds)</span>
-                </p>
-                <div class="scene-removal-warning">This rewrites the video file and can't be undone. The original is deleted.</div>
-            }
-            @if (errorMessage is not null)
-            {
-                <div class="alert alert-danger mt-3 mb-0" role="alert">@errorMessage</div>
             }
         </ChildContent>
         <FooterContent>
@@ -102,17 +142,34 @@
                 <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => JobTracker.Cancel(Movie.Id)">Cancel removal</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
             }
-            else if (successMessage is not null || overview.ErrorMessage is not null)
+            else if (successMessage is not null)
             {
                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
             }
             else
             {
-                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Cancel</button>
-                <button type="button" class="btn btn-sm btn-danger" @onclick="() => confirming = true" disabled="@(selected.Count == 0 || selected.Count == overview.Parts.Count)"
-                        title="@(selected.Count == overview.Parts.Count ? "At least one part has to stay" : null)">
-                    @(selected.Count == 0 ? "Remove…" : $"Remove {Parts(selected.Count)}…")
-                </button>
+                <div class="scene-removal-footer">
+                    @if (errorMessage is not null)
+                    {
+                        <div class="alert alert-danger scene-removal-error" role="alert">@errorMessage</div>
+                    }
+                    @if (overview.ErrorMessage is not null)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
+                    }
+                    else
+                    {
+                        <div class="scene-removal-outcome">
+                            <div class="scene-removal-summary" role="status">Frees about <strong>@ByteSizeFormatter.Format(Bytes(RemovedSeconds))</strong> <span class="scene-removal-sizes">· @ByteSizeFormatter.Format(overview.FileSizeBytes) → @ByteSizeFormatter.Format(overview.FileSizeBytes - Bytes(RemovedSeconds))</span></div>
+                            <div class="scene-removal-irreversible">Can't be undone. The original file is deleted.</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Cancel</button>
+                        <button type="button" class="btn btn-sm btn-danger" @onclick="() => confirming = true" disabled="@(selected.Count == 0 || selected.Count == overview.Parts.Count)"
+                                title="@(selected.Count == overview.Parts.Count ? "At least one part has to stay" : null)">
+                            @(selected.Count == 0 ? "Remove…" : $"Remove {Parts(selected.Count)}…")
+                        </button>
+                    }
+                </div>
             }
         </FooterContent>
     </ModalShell>
@@ -152,6 +209,10 @@
     private bool disposed;
     private SceneRemovalOverview overview = new();
     private readonly HashSet<SceneRemovalPart> selected = [];
+    private readonly HashSet<SceneKeepChoice> picked = [];
+    private DropdownMenuButton? keepMenu;
+    private bool keepMenuOpen;
+    private string? keepNote;
     private VideoRepairJob? runningJob;
     private VideoJobFollower follower = null!;
     private string? errorMessage;
@@ -193,7 +254,8 @@
     {
         errorMessage = null;
         successMessage = null;
-        selected.Clear();
+        keepMenuOpen = false;
+        ClearSelection();
         // Started earlier, or in another tab: follow it instead of offering a second one.
         if (SceneRemoval.GetRunningJob(Movie.Id) is { } job)
         {
@@ -259,9 +321,67 @@
 
     private void Toggle(SceneRemovalPart part)
     {
-        errorMessage = null;
         if (!selected.Remove(part)) selected.Add(part);
+        SelectedByHand();
     }
+
+    /// <summary>Selects every scene that has none of the picked choices, instead of what was selected before. Only a
+    /// preselection: each part can still be changed, and nothing is removed without the confirmation.</summary>
+    private void Pick(SceneKeepChoice choice)
+    {
+        errorMessage = null;
+        if (!picked.Remove(choice)) picked.Add(choice);
+        var (remove, withoutActors) = overview.Keep.Preselect(overview.Parts, picked);
+        selected.Clear();
+        selected.UnionWith(remove);
+        keepNote = withoutActors > 0
+            ? $"{Count(withoutActors, "scene")} without an actor set {(withoutActors == 1 ? "stays" : "stay")}. Check {(withoutActors == 1 ? "it" : "them")} yourself."
+            : picked.Count > 0 && remove.Count == 0 ? "Every scene matches, so none is selected." : null;
+    }
+
+    private async Task UnpickAsync(SceneKeepChoice choice)
+    {
+        Pick(choice);
+        // The clicked chip goes away with the focus, and with it the dialog's Escape.
+        if (keepMenu is not null) await keepMenu.FocusToggleAsync();
+    }
+
+    private void CloseKeepMenu() => keepMenuOpen = false;
+
+    private static string Heading(SceneKeepKind kind) => kind switch
+    {
+        SceneKeepKind.Actor => "Actors",
+        SceneKeepKind.Tag => "Tags",
+        _ => "Marked",
+    };
+
+    private void SelectGaps()
+    {
+        errorMessage = null;
+        selected.UnionWith(overview.Parts.Where(p => p.IsGap));
+    }
+
+    private void ClearSelection()
+    {
+        selected.Clear();
+        SelectedByHand();
+    }
+
+    // The choices no longer say what is selected.
+    private void SelectedByHand()
+    {
+        errorMessage = null;
+        picked.Clear();
+        keepNote = null;
+    }
+
+    private static string ChoiceTitle(SceneKeepChoice choice) => choice.Kind switch
+    {
+        SceneKeepKind.Actor => $"Keep the scenes with {choice.Label} and select the others for removal",
+        SceneKeepKind.Favorites => "Keep favorite scenes and those with a favorite highlight or apex, and select the others for removal",
+        SceneKeepKind.Marked => "Keep the scenes with a highlight or apex and select the others for removal",
+        _ => $"Keep the scenes tagged {choice.Label}, also by a highlight or apex, and select the others for removal",
+    };
 
     private IEnumerable<string> Consequences()
     {
@@ -314,6 +434,10 @@
                 // Also after a failure: the file or the scenes may be other ones than when the dialog opened.
                 overview = await SceneRemoval.GetOverviewAsync(Movie.Id);
                 selected.IntersectWith(overview.Parts);
+                // From the overview before; the selection itself stays.
+                picked.Clear();
+                keepNote = null;
+                keepMenuOpen = false;
                 if (error is null)
                 {
                     successMessage = before > overview.FileSizeBytes && overview.FileSizeBytes > 0
@@ -336,6 +460,14 @@
     private static string Invariant(double value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private Task Close() => OnClose.InvokeAsync();
+
+    // Escape on the menu's button reaches the dialog too, and closes only the menu then.
+    private Task CloseFromShell()
+    {
+        if (!keepMenuOpen) return Close();
+        CloseKeepMenu();
+        return Task.CompletedTask;
+    }
 
     public async ValueTask DisposeAsync()
     {
