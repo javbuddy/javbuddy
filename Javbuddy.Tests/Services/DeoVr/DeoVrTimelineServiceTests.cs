@@ -112,6 +112,22 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenAsync_WritesThroughATempFileTheCacheSweepLists()
+    {
+        var movieId = await SeedAsync();
+        await (await Service().OpenAsync(movieId, Identity))!.DisposeAsync();
+        var path = ((ILocalImageCache)imageCache).GetStoragePath(await SingleRowAsync());
+        File.Delete(path);
+
+        var temp = await CacheWriteTempFile.CaptureAsync(path, async () => await (await Service().OpenAsync(movieId, Identity))!.DisposeAsync());
+
+        Assert.False(File.Exists(temp));
+        // As a process killed mid-write leaves it.
+        await File.WriteAllBytesAsync(temp, [1]);
+        Assert.Equal(new[] { path, temp }.Order(), ILocalImageCache.EnumerateFiles(imageCache.RootPath).Order());
+    }
+
+    [Fact]
     public async Task OpenAsync_RebuildsInPlace_ForAnotherSet()
     {
         var movieId = await SeedAsync();

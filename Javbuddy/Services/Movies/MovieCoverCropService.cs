@@ -333,21 +333,14 @@ public class MovieCoverCropService(
         // The library file is written before the cache: if the disk write fails, the cache must
         // keep showing what's actually on disk rather than a crop that never landed there.
         var targetPath = Path.Combine(folder!, PosterFileName);
-        var tmpPath = targetPath + ".tmp";
         try
         {
-            await File.WriteAllBytesAsync(tmpPath, jpegBytes, ct);
-            File.Move(tmpPath, targetPath, overwrite: true);
+            await Task.Run(() => ImageConverter.ReplaceThroughTempFile(targetPath, jpegBytes), ct);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Failed to write cropped poster for {Code} to {Path}", code, targetPath);
             return MovieCoverCropSaveResult.Fail($"Could not write {PosterFileName} to the movie folder: {ex.Message}");
-        }
-        finally
-        {
-            // Also when the save was cancelled mid-write; after the move there is nothing left to delete.
-            BestEffortFile.TryDeleteFile(tmpPath);
         }
 
         var posterInfo = new FileInfo(targetPath);

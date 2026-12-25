@@ -139,17 +139,12 @@ public sealed class DeoVrTimelineService(
     /// returns the file's write time, or null when it couldn't be cached (it's still served).</summary>
     private async Task<DateTimeOffset?> TryCacheAsync(string code, string identity, byte[] bytes, CancellationToken ct)
     {
-        string? temp = null;
         try
         {
             var storageId = (await FindRowAsync(code, ct))?.StorageId ?? Guid.NewGuid();
             var destination = imageCache.GetStoragePath(storageId, DeoVrTimeline.CacheVariant);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            // Not a *.jpg, so the cache's walks never see a half-written file.
-            temp = $"{destination}.{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(temp, bytes, ct);
-            File.Move(temp, destination, overwrite: true);
-            temp = null;
+            await ILocalImageCache.WriteFileAtomicallyAsync(destination, bytes, ct);
 
             await UpsertRowAsync(code, identity, storageId, ct);
             cacheMaintenance.ReportWritten(bytes.Length);
@@ -159,10 +154,6 @@ public sealed class DeoVrTimelineService(
         {
             logger.LogWarning(ex, "Couldn't cache the DeoVR timeline for {Code}", code);
             return null;
-        }
-        finally
-        {
-            if (temp is not null) File.Delete(temp);
         }
     }
 

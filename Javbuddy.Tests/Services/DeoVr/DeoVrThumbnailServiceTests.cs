@@ -173,6 +173,23 @@ public sealed class DeoVrThumbnailServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PregenerateAsync_WritesThroughATempFileTheCacheSweepLists()
+    {
+        await SeedAsync();
+        WriteFanart();
+        Assert.True(await Service().PregenerateAsync("ABC-123"));
+        var path = StoragePath(await SingleRowAsync());
+        File.Delete(path);
+
+        var temp = await CacheWriteTempFile.CaptureAsync(path, async () => Assert.True(await Service().PregenerateAsync("ABC-123")));
+
+        Assert.False(File.Exists(temp));
+        // As a process killed mid-write leaves it.
+        await File.WriteAllBytesAsync(temp, [1]);
+        Assert.Equal(new[] { path, temp }.Order(), ILocalImageCache.EnumerateFiles(imageCache.RootPath).Order());
+    }
+
+    [Fact]
     public async Task PregenerateAsync_IsNullWithoutLocalFanart_OrWithTheCacheDisabled()
     {
         await SeedAsync();

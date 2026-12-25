@@ -176,10 +176,11 @@ public class MoviePosterGenerationService(
 
     /// <summary>Creates <paramref name="target"/> through a sibling temp file, so a media server never reads it half
     /// written and a failure leaves neither a truncated image (which would count as "already has one") nor a stray
-    /// temp file. Never overwrites.</summary>
+    /// temp file. The temp name is new every time, so two runs for one movie don't share it. Never overwrites, which is
+    /// why this isn't <see cref="ImageConverter.ReplaceThroughTempFile"/>.</summary>
     private static void WriteFile(string target, byte[] content)
     {
-        var temp = target + ".tmp";
+        var temp = $"{target}.{Guid.NewGuid():N}.tmp";
         try
         {
             File.WriteAllBytes(temp, content);
