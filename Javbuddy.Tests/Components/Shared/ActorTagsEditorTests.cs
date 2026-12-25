@@ -139,4 +139,38 @@ public class ActorTagsEditorTests : BunitContext
 
         Assert.Contains("The editor hit an unexpected error.", cut.Find(".island-error").TextContent);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TagsThatFailToReload_ShowThatError_NotThatTheChangeFailed(bool hostFails)
+    {
+        var cut = Render<ActorTagsEditor>(p => p
+            .Add(x => x.Level, ActorTagLevel.Scene).Add(x => x.OwnerId, 7)
+            .Add(x => x.Actors, [new SceneActorItem(Mei, "Mei")])
+            .Add(x => x.Tags, [new EffectiveActorTag(Mei, Blonde, false, null)])
+            .Add(x => x.OnChanged, (ActorTagResult _) => { if (hostFails) throw new InvalidOperationException("database is locked"); }));
+        if (!hostFails) service.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
+
+        Assert.Equal("The actor's tags were changed, but they could not be reloaded: database is locked", cut.Find(".actor-tags-error").TextContent);
+        Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task ARefusedSave_KeepsItsReason_WhenTheHostFailsToReloadToo()
+    {
+        service.SetAsync(Arg.Any<ActorTagLevel>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(ActorTagResult.Fail("Actor is not in the movie's cast."));
+        var cut = Render<ActorTagsEditor>(p => p
+            .Add(x => x.Level, ActorTagLevel.Scene).Add(x => x.OwnerId, 7)
+            .Add(x => x.Actors, [new SceneActorItem(Mei, "Mei")])
+            .Add(x => x.Tags, [new EffectiveActorTag(Mei, Blonde, false, null)])
+            .Add(x => x.OnChanged, (ActorTagResult _) => throw new InvalidOperationException("database is locked")));
+
+        await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
+
+        Assert.Equal("Actor is not in the movie's cast.", cut.Find(".actor-tags-error").TextContent);
+    }
 }

@@ -113,4 +113,18 @@ public class JavinizerDestinationAccessWarningTests : BunitContext
         Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
         Assert.Contains("The check failed: database is locked", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
     }
+
+    [Fact]
+    public async Task CheckThatFailsAfterAllowing_ShowsThatError_NotThatTheUpdateFailed()
+    {
+        var service = Register(new DestinationAccessReport([new DestinationAccessIssue(Vr, DestinationAccessProblem.NotAllowed)], null));
+        service.AllowDirectoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var cut = Render<JavinizerDestinationAccessWarning>();
+        service.CheckAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("connection reset"));
+
+        await cut.Find(".alert-warning button").ClickAsync();
+
+        Assert.Equal("The folder was added, but javinizer-go's allowed directories could not be checked again: connection reset", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".alert-warning button").HasAttribute("disabled"));
+    }
 }

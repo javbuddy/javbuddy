@@ -66,16 +66,18 @@
     private async Task AllowAsync(string path)
     {
         allowing = path;
-        await UiGuard.RunAsync(async () =>
+        OperationResult? result = null;
+        await UiGuard.RunAsync(async () => result = await DestinationAccessService.AllowDirectoryAsync(path), Logger, e => allowError = e, AllowFailure);
+        if (result is { Success: true })
         {
-            var result = await DestinationAccessService.AllowDirectoryAsync(path);
-            if (!result.Success)
-            {
-                allowError = $"{AllowFailure}: {result.ErrorMessage}";
-                return;
-            }
-            report = await DestinationAccessService.CheckAsync();
-        }, Logger, e => allowError = e, AllowFailure);
+            // The folder is added by now, so a failed check gets a message of its own.
+            await UiGuard.RunAsync(async () => report = await DestinationAccessService.CheckAsync(),
+                Logger, e => allowError = e, "The folder was added, but javinizer-go's allowed directories could not be checked again");
+        }
+        else if (result is not null)
+        {
+            allowError = $"{AllowFailure}: {result.ErrorMessage}";
+        }
         allowing = null;
     }
 }

@@ -255,6 +255,7 @@
         if (preview is null || Busy) return;
 
         saving = true;
+        ExtraFanartResult? result = null;
         await UiGuard.RunAsync(async () =>
         {
             // The service re-encodes every frame before its first await; run on the thread pool, that CPU work can't hold
@@ -265,20 +266,30 @@
             var save = Task.Run(() => StillsService.SaveAsync(movieId, currentPreview, chosen, currentQuality, currentMode, token), token);
             // Disposed during this wait (the host going away), the save's result is dropped with the component.
             await Task.WhenAll(save, Task.Delay(Math.Max(0, MinSavingMilliseconds), token));
-            var result = await save;
-            if (!result.Success)
-            {
-                errorMessage = result.ErrorMessage;
-                // Replace all may already have removed images; refresh the gallery either way.
-                if (mode == ExtraFanartStillsMode.ReplaceAll) await OnSaved.InvokeAsync();
-                return;
-            }
-            // Saved: the new images show in the gallery, so the dialog closes itself.
-            DiscardPreview();
-            await OnSaved.InvokeAsync();
-            await OnClose.InvokeAsync();
+            result = await save;
         }, Logger, e => errorMessage = e, "Could not save the stills");
+        if (result is not null) await HandleSaveResultAsync(result);
         saving = false;
+    }
+
+    private async Task HandleSaveResultAsync(ExtraFanartResult result)
+    {
+        if (!result.Success)
+        {
+            errorMessage = result.ErrorMessage;
+            // Replace all may already have removed images; refresh the gallery either way. Why the save failed matters more
+            // than a reload that fails too, which is only logged.
+            if (mode == ExtraFanartStillsMode.ReplaceAll) await UiGuard.RunAsync(() => OnSaved.InvokeAsync(), Logger, _ => { }, "Could not reload the gallery");
+            return;
+        }
+
+        // Saved: the new images show in the gallery, so the dialog closes itself. When the gallery fails to reload it stays
+        // open to say so, with nothing left in it to save again.
+        DiscardPreview();
+        if (await UiGuard.RunAsync(() => OnSaved.InvokeAsync(), Logger, e => errorMessage = e, "The stills were saved, but the gallery could not be reloaded"))
+        {
+            await OnClose.InvokeAsync();
+        }
     }
 
     private async Task CloseAsync()

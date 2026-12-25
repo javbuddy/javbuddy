@@ -98,18 +98,17 @@
     private async Task<IReadOnlyList<TagListItem>> SearchAsync(string query) =>
         [.. (await ActorTagService.GetActorTagsAsync(query)).Select(t => t.ToTagListItem())];
 
-    private Task SetAsync(IEnumerable<int> tagIds) => UiGuard.RunAsync(async () =>
+    private async Task SetAsync(IEnumerable<int> tagIds)
     {
         busy = true;
-        try
+        ActorTagResult? result = null;
+        if (await UiGuard.RunAsync(async () => result = await ActorTagService.SetAsync(ActorTagLevel.Movie, MovieId, ActorId, [.. tagIds.Distinct()]),
+            Logger, e => error = e, "Could not change the actor's tags"))
         {
-            var result = await ActorTagService.SetAsync(ActorTagLevel.Movie, MovieId, ActorId, [.. tagIds.Distinct()]);
-            if (!result.Success) error = result.ErrorMessage;
-            await OnChanged.InvokeAsync(result);
+            if (!result!.Success) error = result.ErrorMessage;
+            // The change is saved by now, so a failed reload gets a message of its own; the reason of a refused one stays.
+            await UiGuard.RunAsync(() => OnChanged.InvokeAsync(result), Logger, e => { if (result.Success) error = e; }, "The actor's tags were changed, but they could not be reloaded");
         }
-        finally
-        {
-            busy = false;
-        }
-    }, Logger, e => error = e, "Could not change the actor's tags");
+        busy = false;
+    }
 }

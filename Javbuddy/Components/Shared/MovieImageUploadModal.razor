@@ -103,6 +103,7 @@
     {
         uploading = true;
         uploadIndex = 0;
+        ExtraFanartResult? result = null;
         await UiGuard.RunAsync(async () =>
         {
             var items = files.Select(file => new ExtraFanartUploadItem(() => file.OpenReadStream(UploadSettings.MaxSizeBytes), file.Size)).ToList();
@@ -111,9 +112,9 @@
                 uploadIndex = count;
                 _ = InvokeAsync(StateHasChanged);
             });
-            var result = await ExtraFanartService.AddAsync(MovieId, items, progress);
-            if (await HandleResultAsync(result)) files.Clear();
+            result = await ExtraFanartService.AddAsync(MovieId, items, progress);
         }, Logger, e => errorMessage = e, "Could not add the images");
+        if (result is not null && await HandleResultAsync(result)) files.Clear();
         uploading = false;
     }
 
@@ -122,11 +123,10 @@
         if (Busy || string.IsNullOrWhiteSpace(imageUrl)) return;
 
         fetchingUrl = true;
-        await UiGuard.RunAsync(async () =>
-        {
-            var result = await ExtraFanartService.AddFromUrlAsync(MovieId, imageUrl);
-            if (await HandleResultAsync(result)) imageUrl = string.Empty;
-        }, Logger, e => errorMessage = e, "Could not add the image");
+        ExtraFanartResult? result = null;
+        await UiGuard.RunAsync(async () => result = await ExtraFanartService.AddFromUrlAsync(MovieId, imageUrl),
+            Logger, e => errorMessage = e, "Could not add the image");
+        if (result is not null && await HandleResultAsync(result)) imageUrl = string.Empty;
         fetchingUrl = false;
     }
 
@@ -139,7 +139,9 @@
         }
 
         addedCount += result.AddedCount;
-        await OnUploaded.InvokeAsync();
+        // The images are saved by now, so a host that fails to reload gets a message of its own.
+        await UiGuard.RunAsync(() => OnUploaded.InvokeAsync(), Logger, e => errorMessage = e,
+            $"{(result.AddedCount == 1 ? "The image was" : "The images were")} saved, but the gallery could not be reloaded");
         return true;
     }
 

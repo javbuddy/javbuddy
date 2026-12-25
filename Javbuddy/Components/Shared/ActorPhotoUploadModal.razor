@@ -40,6 +40,10 @@
                 {
                     <option value="@album.Id">@album.Name</option>
                 }
+                @if (createdAlbum is { } created && Albums.All(a => a.Id != created.Id))
+                {
+                    <option value="@created.Id">@created.Name</option>
+                }
             </select>
             <div class="actor-photo-upload-divider"><span>or create an album</span></div>
             <input class="form-control" @bind="newAlbumName" placeholder="Album name" maxlength="100" />
@@ -64,6 +68,8 @@
     private readonly List<IBrowserFile> files = [];
     private int? selectedAlbumId;
     private string newAlbumName = string.Empty;
+    // The album this dialog created, which Albums lacks until the host has reloaded.
+    private ActorPhotoAlbumSummary? createdAlbum;
     private string? errorMessage;
     private bool uploading;
     private int uploadIndex;
@@ -86,6 +92,12 @@
         uploadIndex = 0;
         uploadedCount = 0;
         await UiGuard.RunAsync(UploadFilesAsync, Logger, e => errorMessage = e, "Could not upload the photos");
+        if (uploadedCount > 0)
+        {
+            // The photos are saved by now, so a host that fails to reload gets a message of its own.
+            await UiGuard.RunAsync(() => OnUploaded.InvokeAsync(), Logger, e => errorMessage = e, "The photos were saved, but the gallery could not be reloaded");
+            files.Clear();
+        }
         uploading = false;
     }
 
@@ -102,7 +114,10 @@
                     errorMessage = created.Result.ErrorMessage;
                     return;
                 }
-                albumId = created.Album!.Id;
+                // Selected from here on, so another try after a failed upload goes into it instead of creating it again.
+                createdAlbum = created.Album!;
+                selectedAlbumId = albumId = createdAlbum.Id;
+                newAlbumName = string.Empty;
             }
 
             var items = files.Select(file => new ActorPhotoUploadItem(
@@ -124,8 +139,6 @@
                 return;
             }
             uploadedCount = files.Count;
-            await OnUploaded.InvokeAsync();
-            files.Clear();
         }
         catch (IOException)
         {
@@ -141,6 +154,7 @@
         uploadedCount = 0;
         selectedAlbumId = null;
         newAlbumName = string.Empty;
+        createdAlbum = null;
         errorMessage = null;
         await OnClose.InvokeAsync();
     }

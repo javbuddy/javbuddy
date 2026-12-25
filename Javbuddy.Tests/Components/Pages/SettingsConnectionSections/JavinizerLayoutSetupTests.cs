@@ -52,4 +52,18 @@ public class JavinizerLayoutSetupTests : BunitContext
         Assert.Equal("Couldn't set it up: connection reset", cut.Find("[role=alert]").TextContent);
         Assert.False(cut.Find("button").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public async Task StatusThatFailsToReloadAfterSetUp_ShowsThatError_NotThatTheSetUpFailed()
+    {
+        service.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(false));
+        service.SetUpAsync(Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var cut = Render<JavinizerLayoutSetup>();
+        service.GetStatusAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("connection reset"));
+
+        await cut.Find("button").ClickAsync();
+
+        Assert.Equal("Couldn't check javinizer-go's sorting layout: it was set up, but reading it back failed: connection reset", cut.Find(".javinizer-layout").TextContent);
+        Assert.Empty(cut.FindAll("button"));
+    }
 }

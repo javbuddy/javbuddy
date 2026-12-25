@@ -305,4 +305,24 @@ public class VideoRepairModalTests : BunitContext
         Assert.False(cut.Find("button.btn-outline-warning").HasAttribute("disabled"));
         Assert.True(movie.HasBrokenBFrames);
     }
+
+    [Fact]
+    public async Task PageThatFailsToReloadAfterUnmarking_ShowsThatError_NotThatUnmarkingFailed()
+    {
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true };
+        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
+            .Returns([new VideoRepairCandidate { MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
+        cleanupService.UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var closeRequests = 0;
+        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true)
+            .Add(x => x.OnRepaired, () => throw new InvalidOperationException("database is locked"))
+            .Add(x => x.OnClose, () => closeRequests++));
+
+        await cut.Find("button.btn-outline-warning").ClickAsync();
+
+        Assert.Contains("The movie was unmarked, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(movie.HasBrokenBFrames);
+        Assert.Empty(cut.FindAll("button.btn-outline-warning"));
+        Assert.Equal(0, closeRequests);
+    }
 }

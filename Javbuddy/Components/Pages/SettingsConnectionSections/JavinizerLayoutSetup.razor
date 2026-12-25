@@ -37,16 +37,18 @@ else if (status is not null)
     private async Task SetUpAsync()
     {
         settingUp = true;
-        await UiGuard.RunAsync(async () =>
+        OperationResult? result = null;
+        await UiGuard.RunAsync(async () => result = await LayoutProfileService.SetUpAsync(), Logger, e => setUpError = e, SetUpFailure);
+        if (result is { Success: true })
         {
-            var result = await LayoutProfileService.SetUpAsync();
-            if (!result.Success)
-            {
-                setUpError = $"{SetUpFailure}: {result.ErrorMessage}";
-                return;
-            }
-            status = await LayoutProfileService.GetStatusAsync();
-        }, Logger, e => setUpError = e, SetUpFailure);
+            // It is set up by now, so a failed check is shown as one, in place of the offer to set it up.
+            await UiGuard.RunAsync(async () => status = await LayoutProfileService.GetStatusAsync(),
+                Logger, e => { if (e is not null) status = new LayoutProfileStatus(false, e); }, "it was set up, but reading it back failed");
+        }
+        else if (result is not null)
+        {
+            setUpError = $"{SetUpFailure}: {result.ErrorMessage}";
+        }
         settingUp = false;
     }
 }

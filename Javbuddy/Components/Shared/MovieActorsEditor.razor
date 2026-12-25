@@ -140,11 +140,24 @@
         if (result.Success) await OnChanged.InvokeAsync();
     }
 
-    private Task ApplyAsync(Func<Task<OperationResult>> edit, string failureMessage) => UiGuard.RunAsync(async () =>
+    private async Task ApplyAsync(Func<Task<OperationResult>> edit, string failureMessage)
     {
-        var result = await edit();
-        error = result.Success ? null : result.ErrorMessage;
-        await LoadAsync();
-        if (result.Success) await OnChanged.InvokeAsync();
-    }, Logger, e => error = e, failureMessage);
+        OperationResult? result = null;
+        if (!await UiGuard.RunAsync(async () => result = await edit(), Logger, e => error = e, failureMessage)) return;
+
+        if (!result!.Success)
+        {
+            error = result.ErrorMessage;
+            // Refused, mostly because the cast shown is out of date. The reason stays, whether or not this works.
+            await UiGuard.RunAsync(LoadAsync, Logger, _ => { }, "Could not reload the cast");
+            return;
+        }
+
+        // The change is saved by now, so a failed reload gets a message of its own.
+        await UiGuard.RunAsync(async () =>
+        {
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }, Logger, e => error = e, "The cast was changed, but it could not be reloaded");
+    }
 }

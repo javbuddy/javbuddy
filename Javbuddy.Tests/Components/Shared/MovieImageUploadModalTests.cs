@@ -144,4 +144,29 @@ public class MovieImageUploadModalTests : BunitContext
         Assert.False(cut.Find(".fetch-btn").HasAttribute("disabled"));
         Assert.Equal(0, uploadedCount);
     }
+
+    [Fact]
+    public async Task HostThatFailsToReload_ShowsThatError_NotThatAddingFailed_AndClearsTheFilesAndTheUrl()
+    {
+        service.AddAsync(7, Arg.Any<IReadOnlyList<ExtraFanartUploadItem>>(), Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>()).Returns(ExtraFanartResult.Ok(2));
+        service.AddFromUrlAsync(7, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ExtraFanartResult.Ok(1));
+        var cut = Render<MovieImageUploadModal>(p => p.Add(m => m.Show, true).Add(m => m.MovieId, 7)
+            .Add(m => m.OnUploaded, () => throw new InvalidOperationException("database is locked")));
+        cut.FindComponent<InputFile>().UploadFiles(
+            InputFileContent.CreateFromBinary([1, 2, 3], "a.jpg", contentType: "image/jpeg"),
+            InputFileContent.CreateFromBinary([4, 5], "b.png", contentType: "image/png"));
+
+        await cut.Find(".upload-btn").ClickAsync();
+
+        Assert.Equal("The images were saved, but the gallery could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.DoesNotContain("selected.", cut.Markup);
+        Assert.True(cut.Find(".upload-btn").HasAttribute("disabled"));
+
+        cut.Find("#movie-image-url-input").Input("https://example.com/a.jpg");
+        await cut.Find(".fetch-btn").ClickAsync();
+
+        Assert.Equal("The image was saved, but the gallery could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("", cut.Find("#movie-image-url-input").GetAttribute("value"));
+        Assert.True(cut.Find(".fetch-btn").HasAttribute("disabled"));
+    }
 }

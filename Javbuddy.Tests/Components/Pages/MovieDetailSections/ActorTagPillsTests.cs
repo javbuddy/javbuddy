@@ -118,4 +118,16 @@ public class ActorTagPillsTests : BunitContext
         Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
         Assert.Empty(changes);
     }
+
+    [Fact]
+    public async Task PageThatFailsToReload_ShowsThatError_NotThatTheChangeFailed()
+    {
+        var cut = RenderPills(true, Own(Blonde), Own(Tattoo));
+        cut.Render(p => p.Add(x => x.OnChanged, (ActorTagResult _) => throw new InvalidOperationException("database is locked")));
+
+        await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
+
+        Assert.Equal("The actor's tags were changed, but they could not be reloaded: database is locked", cut.Find(".actor-pills-error").TextContent);
+        Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
+    }
 }
