@@ -280,6 +280,7 @@
             candidates = [];
             candidatesLoaded = false;
 
+            var version = loadVersion;
             await UiGuard.RunAsync(async () =>
             {
                 if (SourceHasImage is true)
@@ -292,14 +293,17 @@
                     sourceHasImage = await ActorService.HasImageAsync(actorId);
                 }
 
+                version = loadVersion + 1;
                 await LoadCandidatesAsync();
             }, Logger, e =>
             {
                 // Not when the dialog has moved on to another actor meanwhile.
                 if (e is null || loadedForActorId != actorId) return;
-                errorMessage = e;
                 // No slots that never fill: the initials, and an empty list. Searching loads the list again.
                 sourceHasImage ??= false;
+                // A search started meanwhile owns the list and the error.
+                if (version != loadVersion) return;
+                errorMessage = e;
                 candidatesLoaded = true;
             }, "Could not load the actors");
         }

@@ -384,4 +384,43 @@ public class ActorMergeModalTests : BunitContext
         Assert.Empty(cut.FindAll(".alert-danger"));
         Assert.Contains("Yui Hatano", cut.Find(".candidate-list").TextContent);
     }
+
+    [Fact]
+    public async Task OpeningLoadThatFailsAfterASearchAnswered_LeavesItsResultsWithoutAnError()
+    {
+        var opening = new TaskCompletionSource<IReadOnlyList<ActorMergeCandidate>>();
+        var mergeService = Substitute.For<IActorMergeService>();
+        mergeService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).Returns(opening.Task);
+        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false)]);
+        Services.AddSingleton(Substitute.For<IActorService>());
+        Services.AddSingleton(mergeService);
+        var cut = Render<ActorMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
+        await cut.Find("input[type=text]").InputAsync("yui");
+        Assert.Contains("Yui Hatano", cut.Find(".candidate-list").TextContent);
+
+        await cut.InvokeAsync(() => opening.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Yui Hatano", cut.Find(".candidate-list").TextContent);
+    }
+
+    [Fact]
+    public async Task ImageLookupThatFailsAfterASearchAnswered_ShowsTheInitials_AndNoError()
+    {
+        var image = new TaskCompletionSource<bool>();
+        var actorService = Substitute.For<IActorService>();
+        actorService.HasImageAsync(1, Arg.Any<CancellationToken>()).Returns(image.Task);
+        var mergeService = Substitute.For<IActorMergeService>();
+        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false)]);
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(mergeService);
+        var cut = Render<ActorMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
+        await cut.Find("input[type=text]").InputAsync("yui");
+
+        await cut.InvokeAsync(() => image.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.Contains("Yui Hatano", cut.Find(".candidate-list").TextContent);
+    }
 }

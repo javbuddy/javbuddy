@@ -24,6 +24,10 @@
                 <div class="col-md-10">
                     <InputText class="form-control" @bind-Value="newMovie.Code" @oninput="OnCodeInput" placeholder="Code, e.g. VLVO-135" disabled="@adding" autocomplete="off" />
                     <ValidationMessage For="() => newMovie.Code" />
+                    @if (suggestError is not null)
+                    {
+                        <div class="alert alert-warning mt-2 mb-0 add-suggestions-error">@suggestError</div>
+                    }
                     @if (suggestions.Count > 0)
                     {
                         @* Codes the r18.dev dump knows starting with what's typed; picking one fills the box. *@
@@ -75,6 +79,8 @@
     private const int SuggestionCount = 8;
     private bool adding;
     private string? addError;
+    // Apart from addError, so that typing the next code doesn't take away what became of the last one.
+    private string? suggestError;
 
     protected override void OnInitialized()
     {
@@ -89,8 +95,7 @@
         var term = e.Value?.ToString() ?? "";
         if (string.IsNullOrWhiteSpace(term))
         {
-            suggestDebouncer.Cancel();
-            suggestions = new();
+            ClearSuggestions();
             return;
         }
 
@@ -103,7 +108,7 @@
         }, Logger, e =>
         {
             if (ct.IsCancellationRequested) return;
-            addError = e;
+            suggestError = e;
             // Those still listed match an earlier text.
             if (e is not null) suggestions = new();
         }, "Could not look up suggestions"));
@@ -111,17 +116,22 @@
 
     private void PickSuggestion(R18DevReleaseRow release)
     {
-        suggestDebouncer.Cancel();
+        ClearSuggestions();
         newMovie.Code = release.Movie.DvdId;
+    }
+
+    private void ClearSuggestions()
+    {
+        suggestDebouncer.Cancel();
         suggestions = new();
+        suggestError = null;
     }
 
     public void Dispose() => suggestDebouncer.Dispose();
 
     private async Task AddMovie()
     {
-        suggestDebouncer.Cancel();
-        suggestions = new();
+        ClearSuggestions();
         adding = true;
 
         MovieAddResult? result = null;

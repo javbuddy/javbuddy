@@ -303,4 +303,21 @@ public class TagCreateModalTests : BunitContext
         await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
         Assert.Equal(3, created?.Id);
     }
+
+    [Fact]
+    public void ReopeningThatThrows_DoesNotOfferTheParentsOfTheLastOpening()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync().Returns([new TagListItem(1, "Costume", 0, false, DateTime.UtcNow)]);
+        Services.AddSingleton(tagService);
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true).Add(x => x.DefaultParentTagId, 1));
+        Assert.Contains("Costume", cut.Markup);
+        cut.Render(p => p.Add(x => x.Show, false));
+        tagService.GetTagsAsync().ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.DoesNotContain("Costume", cut.Markup);
+    }
 }

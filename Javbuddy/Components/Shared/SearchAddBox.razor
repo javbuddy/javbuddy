@@ -71,7 +71,13 @@
             var matches = await Search(term, ct);
             if (ct.IsCancellationRequested) return;
             results = matches;
-        }, Logger, e => { if (!ct.IsCancellationRequested) error = e; }, "Could not search"));
+        }, Logger, e =>
+        {
+            if (ct.IsCancellationRequested) return;
+            error = e;
+            // Those still listed match an earlier text.
+            if (e is not null) results = [];
+        }, "Could not search"));
     }
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)

@@ -133,7 +133,7 @@
             isCreating = false;
 
             // Without the list, a tag can still be created without a parent.
-            await UiGuard.RunAsync(async () =>
+            var loaded = await UiGuard.RunAsync(async () =>
             {
                 var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
                 rootTags = all
@@ -141,6 +141,8 @@
                     .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList();
             }, Logger, e => errorMessage = e, "Could not load the tags");
+            // The list of the last opening may be out of date.
+            if (!loaded) rootTags = [];
 
             selectedParent = DefaultParentTagId.HasValue
                 ? rootTags.FirstOrDefault(t => t.Id == DefaultParentTagId.Value)

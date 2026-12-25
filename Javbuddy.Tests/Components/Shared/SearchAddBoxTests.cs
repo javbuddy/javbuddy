@@ -125,7 +125,9 @@ public class SearchAddBoxTests : BunitContext
         Assert.Empty(cut.FindAll(".search-add-error"));
         Assert.Single(cut.FindAll(".thing-search-candidate"));
 
+        // The results of the earlier text can't be added under the error.
         await cut.Find("input").InputAsync("bad");
+        Assert.Empty(cut.FindAll(".thing-search-candidate"));
         await cut.Find("input").InputAsync("");
         Assert.Empty(cut.FindAll(".search-add-error"));
     }

@@ -87,7 +87,7 @@ public class JavinizerDestinationAccessWarningTests : BunitContext
         Register(new DestinationAccessReport([], "boom"), new DestinationAccessReport([], "boom"));
 
         Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
-        Assert.Contains("boom", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+        Assert.Equal("Couldn't check javinizer-go's allowed directories: boom", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class JavinizerDestinationAccessWarningTests : BunitContext
         Services.AddSingleton(service);
 
         Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
-        Assert.Contains("The check failed: database is locked", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+        Assert.Equal("Couldn't check javinizer-go's allowed directories: database is locked", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
     }
 
     [Fact]

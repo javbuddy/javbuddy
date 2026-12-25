@@ -162,9 +162,10 @@
             createReplacementRule = false;
             candidates = [];
             candidatesLoaded = false;
-            // A failure is dropped when the dialog has moved on to other tags meanwhile.
+            // A failure is dropped when the dialog has moved on to other tags, or a search has started, meanwhile.
+            var version = loadVersion + 1;
             await UiGuard.RunAsync(() => LoadCandidatesAsync(), Logger,
-                e => { if (ReferenceEquals(loadedForIds, sourceIds)) errorMessage = e; }, "Could not load the tags");
+                e => { if (ReferenceEquals(loadedForIds, sourceIds) && version == loadVersion) errorMessage = e; }, "Could not load the tags");
         }
         else if (!Show)
         {

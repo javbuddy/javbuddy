@@ -331,4 +331,22 @@ public class TagMergeModalTests : BunitContext
         Assert.Empty(cut.FindAll(".alert-danger"));
         Assert.Contains("Solo", cut.Find(".tag-candidate-list").TextContent);
     }
+
+    [Fact]
+    public async Task OpeningLoadThatFailsAfterASearchAnswered_LeavesItsResultsWithoutAnError()
+    {
+        var opening = new TaskCompletionSource<IReadOnlyList<TagMergeCandidate>>();
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).Returns(opening.Task);
+        tagService.GetMergeCandidatesAsync(1, "vr", Arg.Any<CancellationToken>()).Returns([new TagMergeCandidate(2, "Virtual Reality", 5, false)]);
+        Services.AddSingleton(tagService);
+        var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
+        await cut.Find("input[type=text]").InputAsync("vr");
+        Assert.Contains("Virtual Reality", cut.Find(".tag-candidate-list").TextContent);
+
+        await cut.InvokeAsync(() => opening.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Virtual Reality", cut.Find(".tag-candidate-list").TextContent);
+    }
 }
