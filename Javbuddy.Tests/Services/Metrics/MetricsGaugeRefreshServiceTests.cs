@@ -39,14 +39,8 @@ public class MetricsGaugeRefreshServiceTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline)
-            {
-                recorder.SampleGauges();
-                if (recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_last_backup_age_seconds")
-                    && recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds")) break;
-                await Task.Delay(50);
-            }
+            await SampleUntilAsync(recorder, () => recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_last_backup_age_seconds")
+                && recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds"));
         }
         finally
         {
@@ -86,13 +80,7 @@ public class MetricsGaugeRefreshServiceTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline)
-            {
-                recorder.SampleGauges();
-                if (recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_image_cache_files" && (int)m.Value! == 3)) break;
-                await Task.Delay(50);
-            }
+            await SampleUntilAsync(recorder, () => recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_image_cache_files" && (int)m.Value! == 3));
         }
         finally
         {
@@ -134,14 +122,8 @@ public class MetricsGaugeRefreshServiceTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline)
-            {
-                recorder.SampleGauges();
-                if (recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_info")
-                    && recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_library_video_files_by_container")) break;
-                await Task.Delay(50);
-            }
+            await SampleUntilAsync(recorder, () => recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_info")
+                && recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_library_video_files_by_container"));
         }
         finally
         {
@@ -178,13 +160,7 @@ public class MetricsGaugeRefreshServiceTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline)
-            {
-                recorder.SampleGauges();
-                if (recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_available")) break;
-                await Task.Delay(50);
-            }
+            await SampleUntilAsync(recorder, () => recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_available"));
         }
         finally
         {
@@ -194,6 +170,14 @@ public class MetricsGaugeRefreshServiceTests
         Assert.Equal(0, (int)recorder.Measurements.Last(m => m.InstrumentName == "javbuddy_ffmpeg_binary_available").Value!);
         Assert.DoesNotContain(recorder.Measurements, m => m.InstrumentName == "javbuddy_ffmpeg_binary_info");
     }
+
+    /// <summary>Samples the gauges until the background refresh has published what the test looks for.</summary>
+    private static Task SampleUntilAsync(MetricsRecorder recorder, Func<bool> condition) =>
+        Poll.UntilAsync(() =>
+        {
+            recorder.SampleGauges();
+            return condition();
+        }, intervalMs: 50, description: "the refresh to publish the gauges");
 
     /// <summary>The service over a database, a backup list and an image cache, plus whatever else a test registers.</summary>
     private static MetricsGaugeRefreshService ServiceWith(
@@ -313,12 +297,7 @@ public class MetricsGaugeRefreshServiceTests
             await service.StartAsync(CancellationToken.None);
             try
             {
-                var deadline = DateTime.UtcNow.AddSeconds(10);
-                while (DateTime.UtcNow < deadline && !recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_info"))
-                {
-                    recorder.SampleGauges();
-                    await Task.Delay(50);
-                }
+                await SampleUntilAsync(recorder, () => recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_info"));
             }
             finally
             {
@@ -359,14 +338,8 @@ public class MetricsGaugeRefreshServiceTests
         await service.StartAsync(CancellationToken.None);
         try
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (DateTime.UtcNow < deadline)
-            {
-                recorder.SampleGauges();
-                if (new[] { "javbuddy_last_backup_age_seconds", "javbuddy_library_video_files_by_codec", "javbuddy_scheduled_task_last_success_timestamp_seconds", "javbuddy_movies" }
-                    .All(n => recorder.Measurements.Any(m => m.InstrumentName == n && (n != "javbuddy_movies" || (int)m.Value! > 0)))) break;
-                await Task.Delay(50);
-            }
+            await SampleUntilAsync(recorder, () => new[] { "javbuddy_last_backup_age_seconds", "javbuddy_library_video_files_by_codec", "javbuddy_scheduled_task_last_success_timestamp_seconds", "javbuddy_movies" }
+                .All(n => recorder.Measurements.Any(m => m.InstrumentName == n && (n != "javbuddy_movies" || (int)m.Value! > 0))));
         }
         finally
         {

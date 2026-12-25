@@ -96,8 +96,7 @@ public class ActorImageCacheServiceTests
         var service = TestServices.ActorImageCacheService(client, Substitute.For<ILocalImageCache>(), factory, Substitute.For<IImageCacheMaintenanceService>());
         var first = service.GetOrCreateBothAsync(1);
         var second = service.GetOrCreateBothAsync(1);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (Volatile.Read(ref resolveCalls) == 0 && DateTime.UtcNow < deadline) await Task.Delay(10);
+        await Poll.UntilAsync(() => Volatile.Read(ref resolveCalls) > 0);
         await Task.Delay(100);
         release.SetResult(null);
         await Task.WhenAll(first, second);

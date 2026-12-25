@@ -41,17 +41,12 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     }
 
     /// <summary>Samples the gauges until <paramref name="condition"/> holds (or fails after a timeout), instead of a fixed sleep.</summary>
-    private async Task SampleUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (true)
+    private Task SampleUntilAsync(Func<bool> condition) =>
+        Poll.UntilAsync(() =>
         {
             recorder.SampleGauges();
-            if (condition()) return;
-            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the gauge to reach the expected value.");
-            await Task.Delay(20);
-        }
-    }
+            return condition();
+        }, intervalMs: 20, description: "the gauge to reach the expected value");
 
     private IEnumerable<MetricsRecorder.Measurement> Of(string instrument) => recorder.Measurements.Where(m => m.InstrumentName == instrument);
 

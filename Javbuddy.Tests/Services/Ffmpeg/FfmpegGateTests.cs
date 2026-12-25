@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Tests.TestSupport;
 using NSubstitute;
@@ -200,12 +199,12 @@ public class FfmpegGateTests
             using var cts = new CancellationTokenSource();
 
             var probe = TestServices.FfmpegClient(resolver).ProbeAsync("in.mp4", cts.Token);
-            await WaitForAsync(() => File.Exists(pidFile) && new FileInfo(pidFile).Length > 0, "ffprobe to write its pid");
+            await Poll.UntilAsync(() => File.Exists(pidFile) && new FileInfo(pidFile).Length > 0, intervalMs: 50, description: "ffprobe to write its pid");
             var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
             await cts.CancelAsync();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
-            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), $"ffprobe (pid {pid}) to exit");
+            await Poll.UntilAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), intervalMs: 50, description: $"ffprobe (pid {pid}) to exit");
         }
         finally
         {
@@ -232,7 +231,7 @@ public class FfmpegGateTests
 
             Assert.Null(result);
             var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
-            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), $"ffprobe (pid {pid}) to exit");
+            await Poll.UntilAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), intervalMs: 50, description: $"ffprobe (pid {pid}) to exit");
         }
         finally
         {
@@ -265,7 +264,7 @@ public class FfmpegGateTests
             Assert.Contains("timed out", first.ErrorMessage);
             Assert.True(second.Success);
             var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
-            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), $"ffmpeg (pid {pid}) to exit");
+            await Poll.UntilAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), intervalMs: 50, description: $"ffmpeg (pid {pid}) to exit");
         }
         finally
         {
@@ -318,18 +317,6 @@ public class FfmpegGateTests
         catch (IOException)
         {
             return true;
-        }
-    }
-
-    /// <summary>Returns on the first true result: the condition is not evaluated again.</summary>
-    private static async Task WaitForAsync(Func<bool> condition, string description)
-    {
-        var timeout = TimeSpan.FromSeconds(10);
-        var elapsed = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (elapsed.Elapsed >= timeout) Assert.Fail($"Timed out after {timeout.TotalSeconds} s waiting for {description}.");
-            await Task.Delay(50);
         }
     }
 }

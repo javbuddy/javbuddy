@@ -22,15 +22,8 @@ public sealed class ClipActorRefreshWorkerTests : IDisposable
         return await db.Movies.Where(m => m.Id == movieId).Select(m => m.ClipActorsStale).SingleAsync();
     }
 
-    private async Task WaitUntilFreshAsync(int movieId)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (await IsStaleAsync(movieId))
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"movie {movieId} still stale");
-            await Task.Delay(20);
-        }
-    }
+    private Task WaitUntilFreshAsync(int movieId) =>
+        Poll.UntilAsync(async () => !await IsStaleAsync(movieId), intervalMs: 20, description: $"movie {movieId} to be fresh");
 
     private async Task<int> AddMovieAsync(string code)
     {

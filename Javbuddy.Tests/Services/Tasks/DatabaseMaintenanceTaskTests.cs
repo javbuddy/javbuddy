@@ -85,12 +85,9 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         var run = runner.RunAsync(new DatabaseMaintenanceTask(factory, gate), CancellationToken.None);
         await using (var db = factory.CreateDbContext())
         {
-            var deadline = DateTime.UtcNow.AddSeconds(30);
-            while (!await db.ScheduledTaskRuns.AnyAsync(r => r.ProgressStage == "Waiting for other background work to finish"))
-            {
-                Assert.True(DateTime.UtcNow < deadline, "the run never reported that it's waiting");
-                await Task.Delay(100);
-            }
+            await Poll.UntilAsync(
+                () => db.ScheduledTaskRuns.AnyAsync(r => r.ProgressStage == "Waiting for other background work to finish"),
+                TimeSpan.FromSeconds(30), intervalMs: 100, "the run to report that it's waiting");
             Assert.True(await SqliteMaintenance.GetFreeBytesAsync(db.Database, CancellationToken.None) > 0, "it must not vacuum while other work runs");
         }
         Assert.False(run.IsCompleted);

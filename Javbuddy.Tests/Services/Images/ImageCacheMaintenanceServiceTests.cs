@@ -345,7 +345,7 @@ public class ImageCacheMaintenanceServiceTests
             Assert.True(File.Exists(path), "eviction writes the database, so it waits for the vacuum");
         }
 
-        for (var i = 0; i < 200 && File.Exists(path); i++) await Task.Delay(25);
+        await Poll.UntilAsync(() => !File.Exists(path), TimeSpan.FromSeconds(5), intervalMs: 25);
         Assert.False(File.Exists(path));
         await worker.StopAsync(CancellationToken.None);
     }

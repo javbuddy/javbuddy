@@ -410,24 +410,19 @@ public class VideoRepairJobTrackerTests
     }
 
     // Retirement runs as a continuation after the job's Task completes, so it can trail the await.
-    private static async Task WaitForCtsDisposedAsync(VideoRepairJob job)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (true)
+    private static Task WaitForCtsDisposedAsync(VideoRepairJob job) =>
+        Poll.UntilAsync(() =>
         {
             try
             {
                 _ = job.Cts.Token;
+                return false;
             }
             catch (ObjectDisposedException)
             {
-                return;
+                return true;
             }
-
-            Assert.True(DateTime.UtcNow < deadline, $"Job for movie #{job.MovieId} was never retired.");
-            await Task.Delay(10);
-        }
-    }
+        }, description: $"job for movie #{job.MovieId} to be retired");
 
     private sealed class ScopedThing;
 

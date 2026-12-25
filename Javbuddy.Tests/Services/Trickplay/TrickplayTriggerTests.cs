@@ -110,8 +110,7 @@ public class TrickplayTriggerTests : IDisposable
         new DatabaseMaintenanceGate());
         await failing.StartAsync(CancellationToken.None);
         await Trigger(queue: failing).OnVideoFilesChangedAsync(movieId);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!(failing.HasFailed(movieId, identity) && failing.Count == 0) && DateTime.UtcNow < deadline) await Task.Delay(10);
+        await Poll.UntilAsync(() => failing.HasFailed(movieId, identity) && failing.Count == 0);
         await failing.StopAsync(CancellationToken.None);
         Assert.True(failing.HasFailed(movieId, identity));
 
