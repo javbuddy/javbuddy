@@ -1,8 +1,8 @@
 namespace Javbuddy.Models;
 
 /// <summary>Single-row settings for tag ignore behavior. Not a Connections-page integration
-/// setting, so this deliberately doesn't go through SingleRowSettingsRepository/
-/// ConnectionSettingsSaveService — TagService owns it directly.</summary>
+/// setting, so this deliberately doesn't go through ConnectionSettingsSaveService — TagRuleService
+/// saves it.</summary>
 public class TagSettings
 {
     public int Id { get; set; }
