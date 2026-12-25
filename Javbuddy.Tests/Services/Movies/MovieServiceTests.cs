@@ -78,14 +78,7 @@ public class MovieServiceTests
     public async Task ToggleStatusAsync_FlipsStatus(MovieStatus initial, MovieStatus expected)
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = initial };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = initial })).Id;
 
         var service = TestServices.MovieService(factory);
         await service.ToggleStatusAsync(movieId);
@@ -99,18 +92,13 @@ public class MovieServiceTests
     public async Task SetPrimaryFileAsync_PinsTheVersion_AndSyncsItOntoTheMovie()
     {
         using var factory = new TestDbContextFactory();
-        int movieId, originalId, rifeId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, MediaVideoFileName = "ABC-123.mp4", MediaFrameRate = 30 };
-            var original = new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true, FrameRate = 30, FileSizeBytes = 100 };
-            var rife = new MovieFile { FileName = "ABC-123-RIFE.mkv", VersionTag = "RIFE", FrameRate = 60, FileSizeBytes = 300 };
-            movie.MovieFiles.Add(original);
-            movie.MovieFiles.Add(rife);
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            (movieId, originalId, rifeId) = (movie.Id, original.Id, rife.Id);
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, MediaVideoFileName = "ABC-123.mp4", MediaFrameRate = 30 };
+        var original = new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true, FrameRate = 30, FileSizeBytes = 100 };
+        var rife = new MovieFile { FileName = "ABC-123-RIFE.mkv", VersionTag = "RIFE", FrameRate = 60, FileSizeBytes = 300 };
+        movie.MovieFiles.Add(original);
+        movie.MovieFiles.Add(rife);
+        await factory.AddAsync(movie);
+        var (movieId, originalId, rifeId) = (movie.Id, original.Id, rife.Id);
 
         var mainVideoChanged = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
         // The old file's rows are recorded while the switch is still unsaved.
@@ -144,18 +132,13 @@ public class MovieServiceTests
     public async Task SetPrimaryFileAsync_Fails_ForAnotherMoviesFile()
     {
         using var factory = new TestDbContextFactory();
-        int movieId, otherFileId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
-            var other = new Movie { Code = "XYZ-999", Status = MovieStatus.Got };
-            var otherFile = new MovieFile { FileName = "XYZ-999.mp4", IsPrimary = true };
-            other.MovieFiles.Add(otherFile);
-            db.Movies.AddRange(movie, other);
-            await db.SaveChangesAsync();
-            (movieId, otherFileId) = (movie.Id, otherFile.Id);
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
+        var other = new Movie { Code = "XYZ-999", Status = MovieStatus.Got };
+        var otherFile = new MovieFile { FileName = "XYZ-999.mp4", IsPrimary = true };
+        other.MovieFiles.Add(otherFile);
+        await factory.AddRangeAsync(movie, other);
+        var (movieId, otherFileId) = (movie.Id, otherFile.Id);
 
         var result = await TestServices.MovieService(factory).SetPrimaryFileAsync(movieId, otherFileId);
 
@@ -179,14 +162,7 @@ public class MovieServiceTests
     public async Task ToggleFavoriteAsync_FavoritesThenUnfavorites()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notifications = 0;
@@ -353,14 +329,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_RemovesTheMovie()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var service = TestServices.MovieService(factory);
         await service.DeleteAsync(movieId);
@@ -378,11 +347,7 @@ public class MovieServiceTests
         for (var i = 0; i < 2; i++)
         {
             var movie = new Movie { Code = "abc-123", Title = $"Title {i}", MetaTitle = $"Metadata {i}", Status = MovieStatus.Got };
-            await using (var db = await factory.CreateDbContextAsync())
-            {
-                db.Movies.Add(movie);
-                await db.SaveChangesAsync();
-            }
+            await factory.AddAsync(movie);
             await service.DeleteAsync(movie.Id);
             await service.DeleteAsync(movie.Id);
         }
@@ -729,14 +694,7 @@ public class MovieServiceTests
     public async Task ToggleStatusAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing })).Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
@@ -752,14 +710,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
@@ -775,16 +726,11 @@ public class MovieServiceTests
     public async Task AddActorToMovieAsync_LinksActorAndUpdatesMetaActresses()
     {
         using var factory = new TestDbContextFactory();
-        int actorId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(actor, movie);
+        var actorId = actor.Id;
+        var movieId = movie.Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.AddActorToMovieAsync(movieId, actorId);
@@ -825,16 +771,11 @@ public class MovieServiceTests
     public async Task AddActorToMovieAsync_CorrectsAnUnmatchedNameAlreadyInMetaActresses()
     {
         using var factory = new TestDbContextFactory();
-        int actorId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ABC-100", MetaActresses = "Mikami Yua", HasUnmatchedActors = true, UnmatchedActorNames = "Mikami Yua" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ABC-100", MetaActresses = "Mikami Yua", HasUnmatchedActors = true, UnmatchedActorNames = "Mikami Yua" };
+        await factory.AddRangeAsync(actor, movie);
+        var actorId = actor.Id;
+        var movieId = movie.Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.AddActorToMovieAsync(movieId, actorId);
@@ -879,16 +820,11 @@ public class MovieServiceTests
     public async Task RemoveActorFromMovieAsync_RejectsWhenNotLinked()
     {
         using var factory = new TestDbContextFactory();
-        int actorId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(actor, movie);
+        var actorId = actor.Id;
+        var movieId = movie.Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, actorId);
@@ -901,20 +837,15 @@ public class MovieServiceTests
     public async Task RemoveActorFromMovieAsync_ByName_RemovesUnmatchedActorAndUpdatesMetaActresses()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-100",
-                MetaActresses = "Untracked One, Untracked Two",
-                HasUnmatchedActors = true,
-                UnmatchedActorNames = "Untracked One, Untracked Two"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-100",
+            MetaActresses = "Untracked One, Untracked Two",
+            HasUnmatchedActors = true,
+            UnmatchedActorNames = "Untracked One, Untracked Two"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Untracked One");
@@ -931,20 +862,15 @@ public class MovieServiceTests
     public async Task RemoveActorFromMovieAsync_ByName_RemovesLastActorAndClearsMetaActressesAndUnmatched()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-100",
-                MetaActresses = "Untracked One",
-                HasUnmatchedActors = true,
-                UnmatchedActorNames = "Untracked One"
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "ABC-100",
+            MetaActresses = "Untracked One",
+            HasUnmatchedActors = true,
+            UnmatchedActorNames = "Untracked One"
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Untracked One");
@@ -961,14 +887,7 @@ public class MovieServiceTests
     public async Task RemoveActorFromMovieAsync_ByName_RejectsWhenActorNotOnMovie()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", MetaActresses = "Untracked One" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaActresses = "Untracked One" })).Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Nonexistent");
@@ -981,14 +900,7 @@ public class MovieServiceTests
     public async Task RemoveActorFromMovieAsync_ByName_RejectsWhenNameNullOrWhitespace()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", MetaActresses = "Untracked One" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaActresses = "Untracked One" })).Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "   ");
@@ -1006,14 +918,7 @@ public class MovieServiceTests
         bool notified = false;
         notifier.Changed += () => notified = true;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", MetaActresses = "Untracked One" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaActresses = "Untracked One" })).Id;
 
         var service = TestServices.MovieService(factory, movieChangeNotifier: notifier, nfoSyncService: nfoSync);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Untracked One");
@@ -1032,16 +937,11 @@ public class MovieServiceTests
         var folder = root.AddMovieFolder("ACT-001");
         await File.WriteAllTextAsync(Path.Combine(folder, "ACT-001.nfo"), "<movie><actor><name>Hashimoto Arina</name></actor></movie>");
 
-        int actorId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ACT-001", Status = MovieStatus.Got };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ACT-001", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(actor, movie);
+        var actorId = actor.Id;
+        var movieId = movie.Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var result = await service.AddActorToMovieAsync(movieId, actorId);
@@ -1060,16 +960,11 @@ public class MovieServiceTests
     public async Task AddActorToMovieAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();
-        int actorId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(actor, movie);
+        var actorId = actor.Id;
+        var movieId = movie.Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
@@ -1085,14 +980,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_UpdatesAllFields()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", MetaRuntimeMinutes = 120 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaRuntimeMinutes = 120 })).Id;
 
         var releaseDate = new DateTime(2024, 3, 15, 0, 0, 0, DateTimeKind.Utc);
         var update = new MovieMetadataUpdate(
@@ -1220,14 +1108,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_BlankStringsAreStoredAsNull()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", MetaStudio = "Old Studio", Notes = "Old notes" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaStudio = "Old Studio", Notes = "Old notes" })).Id;
 
         var update = new MovieMetadataUpdate(null, null, null, null, "   ", null, null, null, null);
 
@@ -1258,14 +1139,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
@@ -1298,14 +1172,7 @@ public class MovieServiceTests
             """);
         var originalXml = await File.ReadAllTextAsync(nfoPath);
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "MET-001", Status = MovieStatus.Got, MetaRuntimeMinutes = 105 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "MET-001", Status = MovieStatus.Got, MetaRuntimeMinutes = 105 })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var update = new MovieMetadataUpdate(
@@ -1341,14 +1208,7 @@ public class MovieServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "MET-002", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "MET-002", Status = MovieStatus.Missing })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var update = new MovieMetadataUpdate(null, "New Title", null, null, null, null, null, null, null);
@@ -1372,14 +1232,7 @@ public class MovieServiceTests
         var folder = root.AddMovieFolder("MET-003");
         await File.WriteAllTextAsync(Path.Combine(folder, "MET-003.nfo"), "<movie><director></director></movie>");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "MET-003", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "MET-003", Status = MovieStatus.Got })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var update = new MovieMetadataUpdate(null, null, null, null, null, null, null, "New Director", null);
@@ -1407,14 +1260,7 @@ public class MovieServiceTests
         var folder = root.AddMovieFolder("MET-004");
         await File.WriteAllTextAsync(Path.Combine(folder, "MET-004.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "MET-004", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "MET-004", Status = MovieStatus.Got })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var update = new MovieMetadataUpdate(null, null, null, null, null, "New Label", null, null, null);
@@ -1437,21 +1283,16 @@ public class MovieServiceTests
         var folder = root.AddMovieFolder("MET-005");
         await File.WriteAllTextAsync(Path.Combine(folder, "MET-005.nfo"), "<movie><label>Matching</label></movie>");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "MET-005",
-                Status = MovieStatus.Got,
-                MetaLabel = "Stale",
-                NfoDriftKind = NfoDriftKind.ExternalEdit,
-                NfoConflictDetails = "Label: .nfo has 'Matching', canonical is 'Stale'",
-            };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+            Code = "MET-005",
+            Status = MovieStatus.Got,
+            MetaLabel = "Stale",
+            NfoDriftKind = NfoDriftKind.ExternalEdit,
+            NfoConflictDetails = "Label: .nfo has 'Matching', canonical is 'Stale'",
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var update = new MovieMetadataUpdate(null, null, null, null, null, "Matching", null, null, null);
@@ -1512,14 +1353,7 @@ public class MovieServiceTests
     public async Task FetchJavinizerMetadataAsync_NotConfigured_Fails()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
 
         var service = TestServices.MovieService(factory);
         var result = await service.FetchJavinizerMetadataAsync(movieId);
@@ -1561,14 +1395,7 @@ public class MovieServiceTests
     public async Task FetchJavinizerMetadataAsync_ScrapeSucceeds_ReturnsScrapedMetadataWithoutTouchingTheDb()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
 
         var scraped = CreateScrapedMovie();
         var javinizerClient = Substitute.For<IJavinizerClient>();
@@ -1590,16 +1417,11 @@ public class MovieServiceTests
     public async Task FetchJavinizerMetadataAsync_ReturnsTheScrapedCastAsApplyingItWouldStoreIt()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            actor.Aliases.Add(new ActorAlias { Name = "Minami Riona" });
-            var movie = new Movie { Code = "ABC-100", MetaActresses = "Mikami Yua" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        actor.Aliases.Add(new ActorAlias { Name = "Minami Riona" });
+        var movie = new Movie { Code = "ABC-100", MetaActresses = "Mikami Yua" };
+        await factory.AddRangeAsync(actor, movie);
+        var movieId = movie.Id;
 
         var scraped = CreateScrapedMovie();
         scraped.Actresses = [new ActressViewDto { FirstName = "Yua", LastName = "Mikami" }, new ActressViewDto { FirstName = "Riona", LastName = "Minami" }];
@@ -1616,14 +1438,7 @@ public class MovieServiceTests
     public async Task FetchJavinizerMetadataAsync_ScrapeFails_ReturnsError()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>())
@@ -1640,14 +1455,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_AppliesOnlySelectedFields()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", MetaStudio = "Old Studio", MetaDirector = "Old Director" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", MetaStudio = "Old Studio", MetaDirector = "Old Director" })).Id;
 
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportTitle = true, ImportStudio = true };
@@ -1670,15 +1478,10 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_ImportActresses_SynchronizesMovieActorAssociation()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(actor, movie);
+        var movieId = movie.Id;
 
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportActresses = true };
@@ -1697,15 +1500,10 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_ActressesNotSelected_DoesNotSynchronize()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(actor, movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(actor, movie);
+        var movieId = movie.Id;
 
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportTitle = true };
@@ -1724,14 +1522,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_ImportCover_SetsCoverAndBackdrop()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
 
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportCover = true };
@@ -1761,14 +1552,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100" })).Id;
 
         var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
@@ -1790,14 +1574,7 @@ public class MovieServiceTests
         var nfoPath = Path.Combine(folder, "ABC-100.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Old Title</title></movie>");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", Status = MovieStatus.Got })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var options = new MovieMetadataImportOptions { ImportTitle = true };
@@ -1828,14 +1605,7 @@ public class MovieServiceTests
         // NFO only has title matching the canonical title; director element is absent entirely.
         await File.WriteAllTextAsync(nfoPath, "<movie><title>ABC-100 New Title</title></movie>");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", Status = MovieStatus.Got })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var options = new MovieMetadataImportOptions { ImportTitle = true, ImportDirector = true };
@@ -1859,14 +1629,7 @@ public class MovieServiceTests
         var nfoPath = Path.Combine(folder, "ABC-100.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>ABC-100 New Title</title></movie>");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", Status = MovieStatus.Got })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var options = new MovieMetadataImportOptions { ImportTitle = true };
@@ -1886,14 +1649,7 @@ public class MovieServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-100", Status = MovieStatus.Missing };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-100", Status = MovieStatus.Missing })).Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, CreateScrapedMovie(), new MovieMetadataImportOptions { ImportTitle = true });
@@ -1909,14 +1665,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_PrependsDvdIdToTitle()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "XYZ-999" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "XYZ-999" })).Id;
 
         var scraped = new MovieViewDto { Id = "XYZ-999", Title = "Clean Movie Title" };
         var service = TestServices.MovieService(factory);
@@ -1932,14 +1681,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_WhenScrapedTitleAlreadyHasDvdId_AvoidsDuplicatePrepending()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "XYZ-999" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "XYZ-999" })).Id;
 
         var scraped = new MovieViewDto { Id = "XYZ-999", Title = "XYZ-999 Already Prefixed Title" };
         var service = TestServices.MovieService(factory);

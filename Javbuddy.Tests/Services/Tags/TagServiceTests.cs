@@ -19,11 +19,7 @@ public class TagServiceTests
         using var factory = new TestDbContextFactory();
         var actorTag = new Tag { Name = "Tattoo", IsActorTag = true };
         var plain = new Tag { Name = "Beach" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.AddRange(actorTag, plain);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(actorTag, plain);
         var missing = Math.Max(actorTag.Id, plain.Id) + 1;
 
         var unknown = await CreateService(factory).GetUnknownActorTagIdsAsync([missing, actorTag.Id, plain.Id, missing]);
@@ -106,11 +102,7 @@ public class TagServiceTests
     public async Task CreateTagAsync_RejectsDuplicateName_CaseInsensitively()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Tags.Add(new Tag { Name = "Cosplay" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Tag { Name = "Cosplay" });
 
         var service = CreateService(factory);
         var result = await service.CreateTagAsync("  cosplay  ");
@@ -169,15 +161,9 @@ public class TagServiceTests
     public async Task RenameAsync_RejectsDuplicateName_CaseInsensitively()
     {
         using var factory = new TestDbContextFactory();
-        int tagId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Tags.Add(new Tag { Name = "VR" });
-            var solo = new Tag { Name = "Solo" };
-            db.Tags.Add(solo);
-            await db.SaveChangesAsync();
-            tagId = solo.Id;
-        }
+        var solo = new Tag { Name = "Solo" };
+        await factory.AddRangeAsync(new Tag { Name = "VR" }, solo);
+        var tagId = solo.Id;
 
         var service = CreateService(factory);
         var result = await service.RenameAsync(tagId, "vr");
@@ -678,16 +664,11 @@ public class TagServiceTests
     public async Task ApproveManyAsync_ClearsNeedsReviewForAllSelectedTags()
     {
         using var factory = new TestDbContextFactory();
-        int firstId, secondId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var first = new Tag { Name = "First", NeedsReview = true };
-            var second = new Tag { Name = "Second", NeedsReview = true };
-            db.Tags.AddRange(first, second);
-            await db.SaveChangesAsync();
-            firstId = first.Id;
-            secondId = second.Id;
-        }
+        var first = new Tag { Name = "First", NeedsReview = true };
+        var second = new Tag { Name = "Second", NeedsReview = true };
+        await factory.AddRangeAsync(first, second);
+        var firstId = first.Id;
+        var secondId = second.Id;
 
         var service = CreateService(factory);
         var count = await service.ApproveManyAsync([firstId, secondId]);
@@ -701,18 +682,13 @@ public class TagServiceTests
     public async Task ApproveManyAsync_CountsOnlyTagsItApproved_NotApprovedDuplicateOrMissingOnes()
     {
         using var factory = new TestDbContextFactory();
-        int pendingId, approvedId, untouchedId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var pending = new Tag { Name = "Pending", NeedsReview = true };
-            var approved = new Tag { Name = "Approved", NeedsReview = false };
-            var untouched = new Tag { Name = "Untouched", NeedsReview = true };
-            db.Tags.AddRange(pending, approved, untouched);
-            await db.SaveChangesAsync();
-            pendingId = pending.Id;
-            approvedId = approved.Id;
-            untouchedId = untouched.Id;
-        }
+        var pending = new Tag { Name = "Pending", NeedsReview = true };
+        var approved = new Tag { Name = "Approved", NeedsReview = false };
+        var untouched = new Tag { Name = "Untouched", NeedsReview = true };
+        await factory.AddRangeAsync(pending, approved, untouched);
+        var pendingId = pending.Id;
+        var approvedId = approved.Id;
+        var untouchedId = untouched.Id;
 
         var service = CreateService(factory);
         Assert.Equal(0, await service.ApproveManyAsync([]));
@@ -790,14 +766,7 @@ public class TagServiceTests
     public async Task DeleteAsync_UnlinksWithoutAddingToIgnoreList()
     {
         using var factory = new TestDbContextFactory();
-        int tagId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var tag = new Tag { Name = "OneOff" };
-            db.Tags.Add(tag);
-            await db.SaveChangesAsync();
-            tagId = tag.Id;
-        }
+        var tagId = (await factory.AddAsync(new Tag { Name = "OneOff" })).Id;
 
         var service = CreateService(factory);
         await service.DeleteAsync(tagId);
@@ -868,16 +837,11 @@ public class TagServiceTests
     public async Task AddTagToMovieAsync_LinksTagAndSyncsMetaGenres()
     {
         using var factory = new TestDbContextFactory();
-        int tagId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var tag = new Tag { Name = "Solo" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(tag, movie);
-            await db.SaveChangesAsync();
-            tagId = tag.Id;
-            movieId = movie.Id;
-        }
+        var tag = new Tag { Name = "Solo" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(tag, movie);
+        var tagId = tag.Id;
+        var movieId = movie.Id;
 
         var service = CreateService(factory);
         var result = await service.AddTagToMovieAsync(movieId, tagId);
@@ -951,16 +915,11 @@ public class TagServiceTests
 
         // Movie starts with no linked tags at all — .nfo already has <genre>Drama</genre>, but
         // Javbuddy doesn't know about it yet, so there's nothing to compare and no conflict.
-        int tagId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var tag = new Tag { Name = "Comedy" };
-            var movie = new Movie { Code = "TAG-001", Status = MovieStatus.Got };
-            db.AddRange(tag, movie);
-            await db.SaveChangesAsync();
-            tagId = tag.Id;
-            movieId = movie.Id;
-        }
+        var tag = new Tag { Name = "Comedy" };
+        var movie = new Movie { Code = "TAG-001", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(tag, movie);
+        var tagId = tag.Id;
+        var movieId = movie.Id;
 
         var (service, _) = CreateServiceWithRealNfoSync(factory, root);
         var result = await service.AddTagToMovieAsync(movieId, tagId);
@@ -1015,16 +974,11 @@ public class TagServiceTests
     public async Task RemoveTagFromMovieAsync_RejectsWhenNotLinked()
     {
         using var factory = new TestDbContextFactory();
-        int tagId, movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var tag = new Tag { Name = "Solo" };
-            var movie = new Movie { Code = "ABC-100" };
-            db.AddRange(tag, movie);
-            await db.SaveChangesAsync();
-            tagId = tag.Id;
-            movieId = movie.Id;
-        }
+        var tag = new Tag { Name = "Solo" };
+        var movie = new Movie { Code = "ABC-100" };
+        await factory.AddRangeAsync(tag, movie);
+        var tagId = tag.Id;
+        var movieId = movie.Id;
 
         var service = CreateService(factory);
         var result = await service.RemoveTagFromMovieAsync(movieId, tagId);
@@ -1037,14 +991,9 @@ public class TagServiceTests
     public async Task GetMergeCandidatesAsync_ExcludesSelf_AndFlagsSubstringMatchAsSuggested()
     {
         using var factory = new TestDbContextFactory();
-        int soloworkId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var solowork = new Tag { Name = "Solowork" };
-            db.Tags.AddRange(solowork, new Tag { Name = "Solo" }, new Tag { Name = "VR" });
-            await db.SaveChangesAsync();
-            soloworkId = solowork.Id;
-        }
+        var solowork = new Tag { Name = "Solowork" };
+        await factory.AddRangeAsync(solowork, new Tag { Name = "Solo" }, new Tag { Name = "VR" });
+        var soloworkId = solowork.Id;
 
         var service = CreateService(factory);
         var candidates = await service.GetMergeCandidatesAsync(soloworkId);
@@ -1086,14 +1035,7 @@ public class TagServiceTests
     public async Task CreateTagAsync_WithUnapprovedParent_Fails()
     {
         using var factory = new TestDbContextFactory();
-        int unapprovedParentId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var unapproved = new Tag { Name = "DiscoveredCategory", NeedsReview = true };
-            db.Tags.Add(unapproved);
-            await db.SaveChangesAsync();
-            unapprovedParentId = unapproved.Id;
-        }
+        var unapprovedParentId = (await factory.AddAsync(new Tag { Name = "DiscoveredCategory", NeedsReview = true })).Id;
 
         var service = CreateService(factory);
         var result = await service.CreateTagAsync("ram", unapprovedParentId);
@@ -1106,14 +1048,7 @@ public class TagServiceTests
     public async Task SetParentAsync_WithUnapprovedParent_Fails()
     {
         using var factory = new TestDbContextFactory();
-        int unapprovedParentId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var unapproved = new Tag { Name = "DiscoveredCategory", NeedsReview = true };
-            db.Tags.Add(unapproved);
-            await db.SaveChangesAsync();
-            unapprovedParentId = unapproved.Id;
-        }
+        var unapprovedParentId = (await factory.AddAsync(new Tag { Name = "DiscoveredCategory", NeedsReview = true })).Id;
 
         var service = CreateService(factory);
         var child = await service.CreateTagAsync("ram");
@@ -1328,23 +1263,19 @@ public class TagServiceTests
     public async Task GetTagTreeAsync_CountsRootMoviesDistinctAcrossSubtags_AndFiltersBySearch()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var cosplay = new Tag { Name = "Cosplay" };
-            var ram = new Tag { Name = "ram", ParentTag = cosplay };
-            var rem = new Tag { Name = "Rem", ParentTag = cosplay };
-            var drama = new Tag { Name = "drama" };
-            var shared = new Movie { Code = "AAA-1", Status = MovieStatus.Got };
-            var ramOnly = new Movie { Code = "BBB-2", Status = MovieStatus.Got };
-            var other = new Movie { Code = "CCC-3", Status = MovieStatus.Got };
-            db.MovieTags.AddRange(
-                new MovieTag { Movie = shared, Tag = cosplay },
-                new MovieTag { Movie = shared, Tag = ram },
-                new MovieTag { Movie = shared, Tag = rem },
-                new MovieTag { Movie = ramOnly, Tag = ram },
-                new MovieTag { Movie = other, Tag = drama });
-            await db.SaveChangesAsync();
-        }
+        var cosplay = new Tag { Name = "Cosplay" };
+        var ram = new Tag { Name = "ram", ParentTag = cosplay };
+        var rem = new Tag { Name = "Rem", ParentTag = cosplay };
+        var drama = new Tag { Name = "drama" };
+        var shared = new Movie { Code = "AAA-1", Status = MovieStatus.Got };
+        var ramOnly = new Movie { Code = "BBB-2", Status = MovieStatus.Got };
+        var other = new Movie { Code = "CCC-3", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(
+            new MovieTag { Movie = shared, Tag = cosplay },
+            new MovieTag { Movie = shared, Tag = ram },
+            new MovieTag { Movie = shared, Tag = rem },
+            new MovieTag { Movie = ramOnly, Tag = ram },
+            new MovieTag { Movie = other, Tag = drama });
 
         var service = CreateService(factory);
 
@@ -1400,15 +1331,10 @@ public class TagServiceTests
     public async Task CreateTagAsync_AndRenameAsync_NameTheTagThatAlreadyHasTheName()
     {
         using var factory = new TestDbContextFactory();
-        int existingId, otherId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var existing = new Tag { Name = "Taken" };
-            var other = new Tag { Name = "Other" };
-            db.Tags.AddRange(existing, other);
-            await db.SaveChangesAsync();
-            (existingId, otherId) = (existing.Id, other.Id);
-        }
+        var existing = new Tag { Name = "Taken" };
+        var other = new Tag { Name = "Other" };
+        await factory.AddRangeAsync(existing, other);
+        var (existingId, otherId) = (existing.Id, other.Id);
         var service = CreateService(factory);
 
         var created = await service.CreateTagAsync(" Taken ", null);

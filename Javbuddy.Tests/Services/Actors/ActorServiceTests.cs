@@ -16,11 +16,7 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(actor);
         var service = TestServices.ActorService(factory);
 
         Assert.True(await service.ExistsAsync(actor.Id));
@@ -32,11 +28,7 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(actor);
         var service = TestServices.ActorService(factory);
 
         Assert.Equal([actor.Id + 2, actor.Id + 1], await service.GetUnknownIdsAsync([actor.Id + 2, actor.Id, actor.Id + 1, actor.Id + 2]));
@@ -49,11 +41,7 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(actor);
 
         var unknown = await TestServices.ActorService(factory).GetUnknownIdsAsync([.. Enumerable.Range(actor.Id, 70_000)]);
 
@@ -75,14 +63,9 @@ public class ActorServiceTests
     public async Task GetByRouteNameAsync_FindsSingleAndTwoWordActors_CaseInsensitively()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.AddRange(
-                new Actor { FirstName = "Yua", LastName = "Mikami" },
-                new Actor { FirstName = "Remu", LastName = null }
-            );
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { FirstName = "Yua", LastName = "Mikami" },
+            new Actor { FirstName = "Remu", LastName = null });
 
         var service = TestServices.ActorService(factory);
 
@@ -104,15 +87,10 @@ public class ActorServiceTests
     public async Task GetByRouteNameAsync_FindsActorsWithNonAsciiNames()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.AddRange(
-                new Actor { FirstName = "Ichiiyūka", LastName = null },
-                new Actor { FirstName = "Yūka", LastName = "Kōno" },
-                new Actor { FirstName = "Mei", LastName = "Satō", Aliases = { new ActorAlias { Name = "Satō Meī" } } }
-            );
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { FirstName = "Ichiiyūka", LastName = null },
+            new Actor { FirstName = "Yūka", LastName = "Kōno" },
+            new Actor { FirstName = "Mei", LastName = "Satō", Aliases = { new ActorAlias { Name = "Satō Meī" } } });
 
         var service = TestServices.ActorService(factory);
 
@@ -126,14 +104,7 @@ public class ActorServiceTests
     public async Task GetByIdAsync_ReturnsActor_WhenExists()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Ichika", LastName = "Matsumoto" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Ichika", LastName = "Matsumoto" })).Id;
 
         var service = TestServices.ActorService(factory);
 
@@ -165,15 +136,10 @@ public class ActorServiceTests
     public async Task UpdateAsync_RejectsDuplicateActorName()
     {
         using var factory = new TestDbContextFactory();
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var existing = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var target = new Actor { FirstName = "Ai", LastName = "Uehara" };
-            db.Actors.AddRange(existing, target);
-            await db.SaveChangesAsync();
-            targetId = target.Id;
-        }
+        var existing = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var target = new Actor { FirstName = "Ai", LastName = "Uehara" };
+        await factory.AddRangeAsync(existing, target);
+        var targetId = target.Id;
 
         var service = TestServices.ActorService(factory);
 
@@ -192,14 +158,7 @@ public class ActorServiceTests
     public async Task UpdateAsync_AllowsSavingUnchangedName_OnSameActor()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var service = TestServices.ActorService(factory);
 
@@ -220,16 +179,11 @@ public class ActorServiceTests
     public async Task UpdateAsync_AddsUpdatesAndRemovesCupSizePeriods_ByDate()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Cup" };
-            actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2020, 1, 1), CupSize = "C" });
-            actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2022, 1, 1), CupSize = "E" });
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actor = new Actor { FirstName = "Cup" };
+        actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2020, 1, 1), CupSize = "C" });
+        actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2022, 1, 1), CupSize = "E" });
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
         var service = TestServices.ActorService(factory);
 
         // 2020 kept with a new cup, 2022 dropped, 2024 added.
@@ -287,11 +241,7 @@ public class ActorServiceTests
     public async Task UpdateAsync_RejectsInvalidCupSizePeriods_WithoutSaving()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Cup" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Cup" });
         var service = TestServices.ActorService(factory);
         var id = (await service.GetByRouteNameAsync("Cup"))!.Id;
 
@@ -305,16 +255,10 @@ public class ActorServiceTests
     public async Task UpdateAsync_UpdatesAllSettledFields_AndSynchronizesMovieAssociations()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "TEST-001", MetaActresses = "Mikami Yua, 新木希空" };
-            var actor = new Actor { FirstName = "Old", LastName = "Name", JellyfinRetryAt = DateTime.UtcNow.AddDays(7) };
-            db.Movies.Add(movie);
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var movie = new Movie { Code = "TEST-001", MetaActresses = "Mikami Yua, 新木希空" };
+        var actor = new Actor { FirstName = "Old", LastName = "Name", JellyfinRetryAt = DateTime.UtcNow.AddDays(7) };
+        await factory.AddRangeAsync(movie, actor);
+        var actorId = actor.Id;
 
         var service = TestServices.ActorService(factory);
 
@@ -408,14 +352,7 @@ public class ActorServiceTests
     public async Task DeleteAsync_RemovesActorFromDatabase()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Delete", LastName = "Me" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Delete", LastName = "Me" })).Id;
 
         var service = TestServices.ActorService(factory);
         await service.DeleteAsync(actorId);
@@ -462,13 +399,9 @@ public class ActorServiceTests
     public async Task GetByRouteNameAsync_MatchesActorByAlias()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            actor.Aliases.Add(new ActorAlias { Name = "Alternate Stage Name" });
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        actor.Aliases.Add(new ActorAlias { Name = "Alternate Stage Name" });
+        await factory.AddAsync(actor);
 
         var service = TestServices.ActorService(factory);
         var found = await service.GetByRouteNameAsync("alternate stage name");
@@ -482,16 +415,11 @@ public class ActorServiceTests
     public async Task GetMergeCandidatesAsync_ExcludesSource_AndRanksSuggestedFirst()
     {
         using var factory = new TestDbContextFactory();
-        int sourceId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Yua", LastName = "Mikami", JapaneseNameKanji = "三上悠亜" };
-            var candidate1 = new Actor { FirstName = "Mikami", LastName = "Yua" };
-            var candidate2 = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.AddRange(source, candidate1, candidate2);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-        }
+        var source = new Actor { FirstName = "Yua", LastName = "Mikami", JapaneseNameKanji = "三上悠亜" };
+        var candidate1 = new Actor { FirstName = "Mikami", LastName = "Yua" };
+        var candidate2 = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        await factory.AddRangeAsync(source, candidate1, candidate2);
+        var sourceId = source.Id;
 
         var service = TestServices.ActorMergeService(factory);
         var candidates = await service.GetMergeCandidatesAsync(sourceId);
@@ -517,15 +445,11 @@ public class ActorServiceTests
     public async Task SearchActorsAsync_MatchesNameOrAlias_CaseInsensitively()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var mikami = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var withAlias = new Actor { FirstName = "Someone", LastName = "Else" };
-            withAlias.Aliases.Add(new ActorAlias { Name = "Yua Alt Name" });
-            var unrelated = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            db.Actors.AddRange(mikami, withAlias, unrelated);
-            await db.SaveChangesAsync();
-        }
+        var mikami = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var withAlias = new Actor { FirstName = "Someone", LastName = "Else" };
+        withAlias.Aliases.Add(new ActorAlias { Name = "Yua Alt Name" });
+        var unrelated = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        await factory.AddRangeAsync(mikami, withAlias, unrelated);
 
         var service = TestServices.ActorService(factory);
         var results = await service.SearchActorsAsync("yua");
@@ -615,15 +539,10 @@ public class ActorServiceTests
     public async Task MergeAsync_CopiesTheJellyfinServerId_WithThePersonId()
     {
         using var factory = new TestDbContextFactory();
-        int sourceId, targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Source", JellyfinPersonId = "person-1", JellyfinServerId = "server-1" };
-            var target = new Actor { FirstName = "Target" };
-            db.Actors.AddRange(source, target);
-            await db.SaveChangesAsync();
-            (sourceId, targetId) = (source.Id, target.Id);
-        }
+        var source = new Actor { FirstName = "Source", JellyfinPersonId = "person-1", JellyfinServerId = "server-1" };
+        var target = new Actor { FirstName = "Target" };
+        await factory.AddRangeAsync(source, target);
+        var (sourceId, targetId) = (source.Id, target.Id);
 
         Assert.True((await TestServices.ActorMergeService(factory).MergeAsync(sourceId, targetId)).Success);
 
@@ -846,14 +765,7 @@ public class ActorServiceTests
     public async Task ToggleFavoriteAsync_TogglesIsFavorite_AndSetsFavoritedAt()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = false };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = false })).Id;
 
         var service = TestServices.ActorService(factory);
 
@@ -896,16 +808,11 @@ public class ActorServiceTests
     public async Task GetActorCardsAsync_ProjectsIsFavorite()
     {
         using var factory = new TestDbContextFactory();
-        int a1Id, a2Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var a1 = new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = true };
-            var a2 = new Actor { FirstName = "Remu", LastName = null, IsFavorite = false };
-            db.Actors.AddRange(a1, a2);
-            await db.SaveChangesAsync();
-            a1Id = a1.Id;
-            a2Id = a2.Id;
-        }
+        var a1 = new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = true };
+        var a2 = new Actor { FirstName = "Remu", LastName = null, IsFavorite = false };
+        await factory.AddRangeAsync(a1, a2);
+        var a1Id = a1.Id;
+        var a2Id = a2.Id;
 
         var service = TestServices.ActorService(factory);
         var cards = await service.GetActorCardsAsync();
@@ -1072,16 +979,11 @@ public class ActorServiceTests
     public async Task MergeAsync_PreservesFavorite_WhenSourceOrTargetIsFavorite()
     {
         using var factory = new TestDbContextFactory();
-        int sourceId, targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = true, FavoritedAt = DateTime.UtcNow };
-            var target = new Actor { FirstName = "Yuua", LastName = "Mikami", IsFavorite = false };
-            db.Actors.AddRange(source, target);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-            targetId = target.Id;
-        }
+        var source = new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = true, FavoritedAt = DateTime.UtcNow };
+        var target = new Actor { FirstName = "Yuua", LastName = "Mikami", IsFavorite = false };
+        await factory.AddRangeAsync(source, target);
+        var sourceId = source.Id;
+        var targetId = target.Id;
 
         var service = TestServices.ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
@@ -1102,22 +1004,17 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         var created = new DateTime(2025, 5, 10, 12, 0, 0, DateTimeKind.Utc);
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var actor = new Actor
         {
-            var actor = new Actor
-            {
-                FirstName = "Yua",
-                LastName = "Mikami",
-                CreatedAt = created,
-                JapaneseNameKanji = "三上悠亜",
-                JapaneseNameKana = "みかみゆあ"
-            };
-            actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+            FirstName = "Yua",
+            LastName = "Mikami",
+            CreatedAt = created,
+            JapaneseNameKanji = "三上悠亜",
+            JapaneseNameKana = "みかみゆあ"
+        };
+        actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
 
         var service = TestServices.ActorService(factory);
         var cards = await service.GetActorCardsAsync();
@@ -1254,15 +1151,10 @@ public class ActorServiceTests
     public async Task AddAliasAsync_ReturnsFail_WhenActorAlreadyHasAlias()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
 
         var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(actorId, "momona kito");
@@ -1275,21 +1167,16 @@ public class ActorServiceTests
     public async Task AddAliasAsync_ReturnsFail_WhenAliasMatchesActorsOwnNameOrVariations()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var actor = new Actor
         {
-            var actor = new Actor
-            {
-                FirstName = "Yua",
-                LastName = "Mikami",
-                JapaneseNameKanji = "三上悠亜",
-                JapaneseNameKana = "みかみ ゆあ",
-                R18DevName = "Yua Mikami"
-            };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+            FirstName = "Yua",
+            LastName = "Mikami",
+            JapaneseNameKanji = "三上悠亜",
+            JapaneseNameKana = "みかみ ゆあ",
+            R18DevName = "Yua Mikami"
+        };
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
 
         var service = TestServices.ActorService(factory);
 
@@ -1313,19 +1200,12 @@ public class ActorServiceTests
     public async Task AddAliasAsync_ReturnsFail_WhenAliasCollidesWithAnotherActorsPrimaryName()
     {
         using var factory = new TestDbContextFactory();
-        int a1Id;
-        int a2Id;
-        string expectedName;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var a1 = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var a2 = new Actor { FirstName = "Eimi", LastName = "Fukada" };
-            db.Actors.AddRange(a1, a2);
-            await db.SaveChangesAsync();
-            a1Id = a1.Id;
-            a2Id = a2.Id;
-            expectedName = a2.DisplayName;
-        }
+        var a1 = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var a2 = new Actor { FirstName = "Eimi", LastName = "Fukada" };
+        await factory.AddRangeAsync(a1, a2);
+        var a1Id = a1.Id;
+        var a2Id = a2.Id;
+        var expectedName = a2.DisplayName;
 
         var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(a1Id, "Eimi Fukada");
@@ -1340,20 +1220,13 @@ public class ActorServiceTests
     public async Task AddAliasAsync_ReturnsFail_WhenAliasCollidesWithAnotherActorsAlias()
     {
         using var factory = new TestDbContextFactory();
-        int a1Id;
-        int a2Id;
-        string expectedName;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var a1 = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var a2 = new Actor { FirstName = "Eimi", LastName = "Fukada" };
-            a2.Aliases.Add(new ActorAlias { Name = "Alternate Name" });
-            db.Actors.AddRange(a1, a2);
-            await db.SaveChangesAsync();
-            a1Id = a1.Id;
-            a2Id = a2.Id;
-            expectedName = a2.DisplayName;
-        }
+        var a1 = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var a2 = new Actor { FirstName = "Eimi", LastName = "Fukada" };
+        a2.Aliases.Add(new ActorAlias { Name = "Alternate Name" });
+        await factory.AddRangeAsync(a1, a2);
+        var a1Id = a1.Id;
+        var a2Id = a2.Id;
+        var expectedName = a2.DisplayName;
 
         var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(a1Id, "Alternate Name");
@@ -1368,18 +1241,11 @@ public class ActorServiceTests
     public async Task AddAliasAsync_Succeeds_AndSynchronizesMovieAssociations()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "SSNI-001", MetaActresses = "Momona Kito" };
-            db.Actors.Add(actor);
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "SSNI-001", MetaActresses = "Momona Kito" };
+        await factory.AddRangeAsync(actor, movie);
+        var actorId = actor.Id;
+        var movieId = movie.Id;
 
         var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(actorId, "Momona Kito");
@@ -1403,14 +1269,7 @@ public class ActorServiceTests
     public async Task RemoveAliasAsync_ReturnsFail_WhenAliasNotFound()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var service = TestServices.ActorService(factory);
         var result = await service.RemoveAliasAsync(actorId, 999);
@@ -1632,14 +1491,7 @@ public class ActorServiceTests
         string? stored, string? submitted, bool success, string? expected)
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami", CupSize = stored };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", CupSize = stored })).Id;
 
         var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel { Id = actorId, FirstName = "Yua", LastName = "Mikami", CupSize = submitted });
@@ -1661,14 +1513,7 @@ public class ActorServiceTests
     public async Task UpdateAsync_PersistsPhysicalAttributes_NormalizedCupSize()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var service = TestServices.ActorService(factory);
         var model = new ActorUpdateModel
@@ -1718,17 +1563,11 @@ public class ActorServiceTests
     public async Task MergeAsync_DoesNotCopyNonStandardCupSize()
     {
         using var factory = new TestDbContextFactory();
-        int sourceId;
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Source", LastName = "Actor", HeightCm = 160, CupSize = "L" };
-            var target = new Actor { FirstName = "Target", LastName = "Actor" };
-            db.Actors.AddRange(source, target);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-            targetId = target.Id;
-        }
+        var source = new Actor { FirstName = "Source", LastName = "Actor", HeightCm = 160, CupSize = "L" };
+        var seededTarget = new Actor { FirstName = "Target", LastName = "Actor" };
+        await factory.AddRangeAsync(source, seededTarget);
+        var sourceId = source.Id;
+        var targetId = seededTarget.Id;
 
         var service = TestServices.ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
@@ -1747,39 +1586,33 @@ public class ActorServiceTests
     public async Task MergeAsync_ConsolidatesPhysicalAttributes_WhenTargetMissing()
     {
         using var factory = new TestDbContextFactory();
-        int sourceId;
-        int targetId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var source = new Actor
         {
-            var source = new Actor
-            {
-                FirstName = "Source",
-                LastName = "Actor",
-                HeightCm = 160,
-                CupSize = "d",
-                Bust = 90,
-                Waist = 60,
-                Hips = 88,
-                BirthDate = new DateTime(1995, 5, 20),
-                IsRetired = true
-            };
-            var target = new Actor
-            {
-                FirstName = "Target",
-                LastName = "Actor",
-                HeightCm = null,
-                CupSize = null,
-                Bust = null,
-                Waist = null,
-                Hips = null,
-                BirthDate = null,
-                IsRetired = false
-            };
-            db.Actors.AddRange(source, target);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-            targetId = target.Id;
-        }
+            FirstName = "Source",
+            LastName = "Actor",
+            HeightCm = 160,
+            CupSize = "d",
+            Bust = 90,
+            Waist = 60,
+            Hips = 88,
+            BirthDate = new DateTime(1995, 5, 20),
+            IsRetired = true
+        };
+        var seededTarget = new Actor
+        {
+            FirstName = "Target",
+            LastName = "Actor",
+            HeightCm = null,
+            CupSize = null,
+            Bust = null,
+            Waist = null,
+            Hips = null,
+            BirthDate = null,
+            IsRetired = false
+        };
+        await factory.AddRangeAsync(source, seededTarget);
+        var sourceId = source.Id;
+        var targetId = seededTarget.Id;
 
         var service = TestServices.ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
@@ -1803,14 +1636,9 @@ public class ActorServiceTests
     public async Task GetActorCardsAsync_IncludesCupSize()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.AddRange(
-                new Actor { FirstName = "Yua", LastName = "Mikami", CupSize = "F", BirthDate = new DateTime(1993, 8, 16), IsRetired = true, HeightCm = 158 },
-                new Actor { FirstName = "Remu", LastName = null, CupSize = null, BirthDate = null, IsRetired = false, HeightCm = null }
-            );
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { FirstName = "Yua", LastName = "Mikami", CupSize = "F", BirthDate = new DateTime(1993, 8, 16), IsRetired = true, HeightCm = 158 },
+            new Actor { FirstName = "Remu", LastName = null, CupSize = null, BirthDate = null, IsRetired = false, HeightCm = null });
 
         var service = TestServices.ActorService(factory);
         var cards = await service.GetActorCardsAsync();
@@ -1835,14 +1663,7 @@ public class ActorServiceTests
     public async Task UpdateAsync_RejectsBirthDateMakingActorUnder18_AndKeepsExistingBirthDate()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami", BirthDate = new DateTime(1993, 8, 16) };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", BirthDate = new DateTime(1993, 8, 16) })).Id;
 
         var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel
@@ -1865,14 +1686,7 @@ public class ActorServiceTests
     public async Task UpdateAsync_AllowsClearingBirthDate()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami", BirthDate = new DateTime(1993, 8, 16) };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", BirthDate = new DateTime(1993, 8, 16) })).Id;
 
         var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel { Id = actorId, FirstName = "Yua", LastName = "Mikami", BirthDate = null });
@@ -1887,15 +1701,10 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         var favoritedAt = new DateTime(2024, 5, 1, 0, 0, 0, DateTimeKind.Utc);
-        int favoriteId, plainId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var favorite = new Actor { FirstName = "Fav", IsFavorite = true, FavoritedAt = favoritedAt };
-            var plain = new Actor { FirstName = "Plain" };
-            db.Actors.AddRange(favorite, plain);
-            await db.SaveChangesAsync();
-            (favoriteId, plainId) = (favorite.Id, plain.Id);
-        }
+        var seededFavorite = new Actor { FirstName = "Fav", IsFavorite = true, FavoritedAt = favoritedAt };
+        var seededPlain = new Actor { FirstName = "Plain" };
+        await factory.AddRangeAsync(seededFavorite, seededPlain);
+        var (favoriteId, plainId) = (seededFavorite.Id, seededPlain.Id);
         var service = TestServices.ActorService(factory);
 
         Assert.True((await service.SetFavoriteAsync(favoriteId, true)).Success);
@@ -1953,15 +1762,10 @@ public class ActorServiceTests
     public async Task CreateAsync_AndUpdateAsync_NameTheActorThatAlreadyHasTheName()
     {
         using var factory = new TestDbContextFactory();
-        int existingId, otherId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var existing = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var other = new Actor { FirstName = "Remu" };
-            db.Actors.AddRange(existing, other);
-            await db.SaveChangesAsync();
-            (existingId, otherId) = (existing.Id, other.Id);
-        }
+        var existing = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var other = new Actor { FirstName = "Remu" };
+        await factory.AddRangeAsync(existing, other);
+        var (existingId, otherId) = (existing.Id, other.Id);
         var service = TestServices.ActorService(factory);
 
         var created = await service.CreateAsync("Yua", "Mikami");
@@ -1981,16 +1785,11 @@ public class ActorServiceTests
     public async Task GetByIdAsync_ReadsTheDatedCupSizes_SoSavingItsEditModelKeepsThem()
     {
         using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Periods" };
-            actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2020, 1, 1), CupSize = "C" });
-            actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2022, 1, 1), CupSize = "E" });
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actor = new Actor { FirstName = "Periods" };
+        actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2020, 1, 1), CupSize = "C" });
+        actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2022, 1, 1), CupSize = "E" });
+        await factory.AddAsync(actor);
+        var actorId = actor.Id;
         var service = TestServices.ActorService(factory);
 
         var read = await service.GetByIdAsync(actorId);

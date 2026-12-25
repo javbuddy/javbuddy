@@ -62,16 +62,12 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "GOT-1", Status = MovieStatus.Got },
-                new Movie { Code = "MISSING-1", Status = MovieStatus.Missing },
-                new Movie { Code = "BLACKLISTED-1", Status = MovieStatus.Got, CleanupBlacklisted = true },
-                new Movie { Code = "SNOOZED-ACTIVE-1", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(10) },
-                new Movie { Code = "SNOOZED-EXPIRED-1", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(-1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "GOT-1", Status = MovieStatus.Got },
+            new Movie { Code = "MISSING-1", Status = MovieStatus.Missing },
+            new Movie { Code = "BLACKLISTED-1", Status = MovieStatus.Got, CleanupBlacklisted = true },
+            new Movie { Code = "SNOOZED-ACTIVE-1", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(10) },
+            new Movie { Code = "SNOOZED-EXPIRED-1", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(-1) });
 
         var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.Random));
 
@@ -193,14 +189,10 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "NEWER", Status = MovieStatus.Got, FileAddedAt = new DateTime(2026, 6, 1) },
-                new Movie { Code = "OLDEST", Status = MovieStatus.Got, FileAddedAt = new DateTime(2024, 1, 1) },
-                new Movie { Code = "MIDDLE", Status = MovieStatus.Got, FileAddedAt = new DateTime(2025, 3, 1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "NEWER", Status = MovieStatus.Got, FileAddedAt = new DateTime(2026, 6, 1) },
+            new Movie { Code = "OLDEST", Status = MovieStatus.Got, FileAddedAt = new DateTime(2024, 1, 1) },
+            new Movie { Code = "MIDDLE", Status = MovieStatus.Got, FileAddedAt = new DateTime(2025, 3, 1) });
 
         var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.OldestAdded));
 
@@ -214,14 +206,10 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "SMALL", Status = MovieStatus.Got, LocalFileSizeBytes = 100 },
-                new Movie { Code = "LARGE", Status = MovieStatus.Got, LocalFileSizeBytes = 900 },
-                new Movie { Code = "MEDIUM", Status = MovieStatus.Got, LocalFileSizeBytes = 500 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "SMALL", Status = MovieStatus.Got, LocalFileSizeBytes = 100 },
+            new Movie { Code = "LARGE", Status = MovieStatus.Got, LocalFileSizeBytes = 900 },
+            new Movie { Code = "MEDIUM", Status = MovieStatus.Got, LocalFileSizeBytes = 500 });
 
         var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.LargestFirst));
 
@@ -235,14 +223,10 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ZOE-1", Status = MovieStatus.Got, MetaActresses = "Zoe" },
-                new Movie { Code = "AMY-1", Status = MovieStatus.Got, MetaActresses = "Amy" },
-                new Movie { Code = "AMY-2", Status = MovieStatus.Got, MetaActresses = "Amy, Co-Star" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ZOE-1", Status = MovieStatus.Got, MetaActresses = "Zoe" },
+            new Movie { Code = "AMY-1", Status = MovieStatus.Got, MetaActresses = "Amy" },
+            new Movie { Code = "AMY-2", Status = MovieStatus.Got, MetaActresses = "Amy, Co-Star" });
 
         var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.ByActress));
 
@@ -256,11 +240,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(Enumerable.Range(0, 10).Select(i => new Movie { Code = $"RND-{i}", Status = MovieStatus.Got }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(Enumerable.Range(0, 10).Select(i => new Movie { Code = $"RND-{i}", Status = MovieStatus.Got }));
 
         var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.Random));
 
@@ -278,14 +258,7 @@ public class MovieCleanupServiceTests
         await File.WriteAllTextAsync(Path.Combine(folder, "DEL-123.mp4"), "video bytes");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "poster bytes");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "DEL-123", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "DEL-123", Status = MovieStatus.Got })).Id;
 
         var result = await service.DeleteAsync(movieId);
 
@@ -308,14 +281,7 @@ public class MovieCleanupServiceTests
         var filePath = Path.Combine(folder, "PERM-1.mp4");
         await File.WriteAllTextAsync(filePath, "video bytes");
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "PERM-1", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "PERM-1", Status = MovieStatus.Got })).Id;
 
         OperationResult result;
         if (OperatingSystem.IsWindows())
@@ -372,14 +338,7 @@ public class MovieCleanupServiceTests
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var service = TestServices.MovieCleanupService(factory, localLibraryClient);
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "OUT-1", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "OUT-1", Status = MovieStatus.Got })).Id;
 
         var result = await service.DeleteAsync(movieId);
 
@@ -414,11 +373,7 @@ public class MovieCleanupServiceTests
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var refused = new Movie { Code = "OUT-1", Status = MovieStatus.Got };
         var deleted = new Movie { Code = "DEL-1", Status = MovieStatus.Got };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(refused, deleted);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(refused, deleted);
         var notifier = TestServices.MovieChangeNotifier();
         var notified = 0;
         notifier.Changed += () => notified++;
@@ -438,14 +393,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "NEVER-ON-DISK", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "NEVER-ON-DISK", Status = MovieStatus.Got })).Id;
 
         var result = await service.DeleteAsync(movieId);
 
@@ -461,14 +409,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "SNZ-1", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SNZ-1", Status = MovieStatus.Got })).Id;
 
         var before = DateTime.UtcNow;
         var result = await service.SnoozeAsync(movieId);
@@ -488,14 +429,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "BLK-1", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "BLK-1", Status = MovieStatus.Got })).Id;
 
         var blacklistResult = await service.BlacklistAsync(movieId);
         Assert.True(blacklistResult.Success);
@@ -593,14 +527,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "CARD-1", MetaTitle = "Card Movie", Status = MovieStatus.Got, LocalFileSizeBytes = 42 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "CARD-1", MetaTitle = "Card Movie", Status = MovieStatus.Got, LocalFileSizeBytes = 42 })).Id;
 
         var loaded = await service.GetQueueMovieAsync(movieId);
 
@@ -618,14 +545,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "CAST-1", Status = MovieStatus.Got, MetaActresses = "Mikami Yua, Unknown Actress" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "CAST-1", Status = MovieStatus.Got, MetaActresses = "Mikami Yua, Unknown Actress" })).Id;
 
         // Simulates an edit made after the queue's Movie instance was loaded.
         await using (var db = await factory.CreateDbContextAsync())
@@ -645,14 +565,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "CAST-2", Status = MovieStatus.Got, MetaActresses = null };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "CAST-2", Status = MovieStatus.Got, MetaActresses = null })).Id;
 
         Assert.Null(await service.GetMetaActressesAsync(movieId));
         Assert.Null(await service.GetMetaActressesAsync(movieId + 999));
@@ -714,14 +627,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "TAG-3", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "TAG-3", Status = MovieStatus.Got })).Id;
 
         Assert.Empty(await service.GetMovieTagsAsync(movieId));
     }
@@ -733,14 +639,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "BFR-1", Status = MovieStatus.Got, HasBrokenBFrames = false };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "BFR-1", Status = MovieStatus.Got, HasBrokenBFrames = false })).Id;
 
         var result = await service.MarkBrokenBFrameAsync(movieId);
 
@@ -757,14 +656,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "BFR-CLEAR", Status = MovieStatus.Got, HasBrokenBFrames = true };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "BFR-CLEAR", Status = MovieStatus.Got, HasBrokenBFrames = true })).Id;
 
         var result = await service.UnmarkBrokenBFrameAsync(movieId);
 
@@ -781,14 +673,10 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Id = 10, Code = "GOT-BFR", Status = MovieStatus.Got, HasBrokenBFrames = true },
-                new Movie { Id = 11, Code = "GOT-OK", Status = MovieStatus.Got, HasBrokenBFrames = false },
-                new Movie { Id = 12, Code = "MISSING-BFR", Status = MovieStatus.Missing, HasBrokenBFrames = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Id = 10, Code = "GOT-BFR", Status = MovieStatus.Got, HasBrokenBFrames = true },
+            new Movie { Id = 11, Code = "GOT-OK", Status = MovieStatus.Got, HasBrokenBFrames = false },
+            new Movie { Id = 12, Code = "MISSING-BFR", Status = MovieStatus.Missing, HasBrokenBFrames = true });
 
         var count = await service.GetBrokenBFrameCountAsync();
         var ids = await service.GetBrokenBFrameMovieIdsAsync();
@@ -919,18 +807,13 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int m1Id, m2Id, m3Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var m1 = new Movie { Code = "ELIGIBLE-1", Status = MovieStatus.Got };
-            var m2 = new Movie { Code = "DELETED-WHILE-AWAY", Status = MovieStatus.Got };
-            var m3 = new Movie { Code = "SNOOZED-WHILE-AWAY", Status = MovieStatus.Got };
-            db.Movies.AddRange(m1, m2, m3);
-            await db.SaveChangesAsync();
-            m1Id = m1.Id;
-            m2Id = m2.Id;
-            m3Id = m3.Id;
-        }
+        var m1 = new Movie { Code = "ELIGIBLE-1", Status = MovieStatus.Got };
+        var m2 = new Movie { Code = "DELETED-WHILE-AWAY", Status = MovieStatus.Got };
+        var m3 = new Movie { Code = "SNOOZED-WHILE-AWAY", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(m1, m2, m3);
+        var m1Id = m1.Id;
+        var m2Id = m2.Id;
+        var m3Id = m3.Id;
 
         var queue = new List<Movie>
         {
@@ -964,16 +847,11 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int m1Id, m2Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var m1 = new Movie { Code = "FAV-NEW", Status = MovieStatus.Got, MetaActresses = "Yua Mikami" };
-            var m2 = new Movie { Code = "FAV-KEEP", Status = MovieStatus.Got, MetaActresses = "Someone Else" };
-            db.Movies.AddRange(m1, m2);
-            await db.SaveChangesAsync();
-            m1Id = m1.Id;
-            m2Id = m2.Id;
-        }
+        var m1 = new Movie { Code = "FAV-NEW", Status = MovieStatus.Got, MetaActresses = "Yua Mikami" };
+        var m2 = new Movie { Code = "FAV-KEEP", Status = MovieStatus.Got, MetaActresses = "Someone Else" };
+        await factory.AddRangeAsync(m1, m2);
+        var m1Id = m1.Id;
+        var m2Id = m2.Id;
 
         var queue = new List<Movie>
         {
@@ -983,11 +861,7 @@ public class MovieCleanupServiceTests
         service.StartSession([.. queue.Select(m => m.Id)], CleanupOrder.Random);
 
         // While away, Mikami Yua is marked as favorite
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = true });
 
         var resumed = await service.ResumeSessionAsync();
 
@@ -1003,14 +877,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int m1Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var m1 = new Movie { Code = "GONE-1", Status = MovieStatus.Got };
-            db.Movies.Add(m1);
-            await db.SaveChangesAsync();
-            m1Id = m1.Id;
-        }
+        var m1Id = (await factory.AddAsync(new Movie { Code = "GONE-1", Status = MovieStatus.Got })).Id;
 
         service.StartSession([m1Id], CleanupOrder.Random);
 
@@ -1045,15 +912,10 @@ public class MovieCleanupServiceTests
         using var factory = new TestDbContextFactory();
         var (service, root) = CreateService(factory);
         using var _ = root;
-        int childId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var parent = new Tag { Name = "Genre" };
-            var child = new Tag { Name = "Solo", ParentTag = parent };
-            db.Tags.AddRange(parent, child);
-            await db.SaveChangesAsync();
-            childId = child.Id;
-        }
+        var parent = new Tag { Name = "Genre" };
+        var child = new Tag { Name = "Solo", ParentTag = parent };
+        await factory.AddRangeAsync(parent, child);
+        var childId = child.Id;
         service.StartSession([1], CleanupOrder.Random);
 
         await service.RecordTagEditAsync(1, childId, added: true);
@@ -1068,14 +930,7 @@ public class MovieCleanupServiceTests
         using var factory = new TestDbContextFactory();
         var (service, root) = CreateService(factory);
         using var _ = root;
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
         service.StartSession([1], CleanupOrder.Random);
 
         await service.RecordActorEditAsync(1, actorId, added: false);
@@ -1351,15 +1206,11 @@ public class MovieCleanupServiceTests
         using var factory = new TestDbContextFactory();
         var (service, root) = CreateService(factory);
         using var _ = root;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "REV-OK", Status = MovieStatus.Got },
-                new Movie { Code = "REV-BLACK", Status = MovieStatus.Got, CleanupBlacklisted = true },
-                new Movie { Code = "REV-SNOOZED", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(10) },
-                new Movie { Code = "REV-MISSING", Status = MovieStatus.Missing });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "REV-OK", Status = MovieStatus.Got },
+            new Movie { Code = "REV-BLACK", Status = MovieStatus.Got, CleanupBlacklisted = true },
+            new Movie { Code = "REV-SNOOZED", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(10) },
+            new Movie { Code = "REV-MISSING", Status = MovieStatus.Missing });
 
         var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.Random, mode: CleanupMode.Review));
 
@@ -1401,14 +1252,7 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "REV-STAMP-1", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "REV-STAMP-1", Status = MovieStatus.Got })).Id;
 
         var before = DateTime.UtcNow;
         var result = await service.StampReviewedAsync(movieId);
@@ -1443,13 +1287,9 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "REV-UNREVIEWED", Status = MovieStatus.Got, LastReviewedAt = null },
-                new Movie { Code = "REV-REVIEWED", Status = MovieStatus.Got, LastReviewedAt = DateTime.UtcNow.AddDays(-1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "REV-UNREVIEWED", Status = MovieStatus.Got, LastReviewedAt = null },
+            new Movie { Code = "REV-REVIEWED", Status = MovieStatus.Got, LastReviewedAt = DateTime.UtcNow.AddDays(-1) });
 
         var unreviewedQueue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.Random, mode: CleanupMode.Review, unreviewedOnly: true));
         var allQueue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.Random, mode: CleanupMode.Review, unreviewedOnly: false));
@@ -1474,17 +1314,11 @@ public class MovieCleanupServiceTests
         var (service, root) = CreateService(factory);
         using var _ = root;
 
-        int m1Id;
-        int m2Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var m1 = new Movie { Code = "RES-1", Status = MovieStatus.Got };
-            var m2 = new Movie { Code = "RES-2", Status = MovieStatus.Got };
-            db.Movies.AddRange(m1, m2);
-            await db.SaveChangesAsync();
-            m1Id = m1.Id;
-            m2Id = m2.Id;
-        }
+        var seededM1 = new Movie { Code = "RES-1", Status = MovieStatus.Got };
+        var m2 = new Movie { Code = "RES-2", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(seededM1, m2);
+        var m1Id = seededM1.Id;
+        var m2Id = m2.Id;
 
         service.StartSession(
             [m1Id, m2Id],

@@ -466,16 +466,11 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(root.AddMovieFolder("SNIS-125"), "SNIS-125.nfo");
         const string nfo = "<movie><title>SNIS-125</title><actor><name>Someone Else</name></actor></movie>";
         await File.WriteAllTextAsync(nfoPath, nfo);
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "SNIS-125", Status = MovieStatus.Got };
-            movie.MovieActors.Add(new MovieActor { Actor = actor });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "SNIS-125", Status = MovieStatus.Got };
+        movie.MovieActors.Add(new MovieActor { Actor = actor });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var drift = await service.CheckMovieNfoDriftAsync(movieId, record);
 
@@ -739,22 +734,17 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "SNIS-128",
-                Status = MovieStatus.Got,
-                MetaTitle = "Old Title",
-                MetaDirector = "Old Director",
-                NfoDriftKind = NfoDriftKind.ExternalEdit,
-                NfoConflictDetails = "Conflict",
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "SNIS-128",
+            Status = MovieStatus.Got,
+            MetaTitle = "Old Title",
+            MetaDirector = "Old Director",
+            NfoDriftKind = NfoDriftKind.ExternalEdit,
+            NfoConflictDetails = "Conflict",
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var stale = await service.ImportMovieNfoAsync(movieId, nfo + "<!-- stale -->");
         Assert.False(stale.Success);
@@ -790,23 +780,18 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "SNIS-129.nfo");
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "SNIS-129",
-                Status = MovieStatus.Got,
-                MetaTitle = "Scraped",
-                MetaSourceName = "javinizer",
-                MetaRatingScore = 7.5,
-                MetaRatingVotes = 12,
-                MetaCoverUrl = "https://example.test/cover.jpg",
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "SNIS-129",
+            Status = MovieStatus.Got,
+            MetaTitle = "Scraped",
+            MetaSourceName = "javinizer",
+            MetaRatingScore = 7.5,
+            MetaRatingVotes = 12,
+            MetaCoverUrl = "https://example.test/cover.jpg",
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -840,19 +825,13 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-130.nfo"), nfo);
 
-        int movieId, actorId;
-        using (var db = factory.CreateDbContext())
-        {
-            var actor = new Actor { FirstName = "Julia", LastName = "Main" };
-            actor.Aliases.Add(new ActorAlias { Name = "Julia Main" });
-            actor.Aliases.Add(new ActorAlias { Name = "Kyoko Alias" });
-            db.Actors.Add(actor);
-            var movie = new Movie { Code = "SNIS-130", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-            actorId = actor.Id;
-        }
+        var actor = new Actor { FirstName = "Julia", LastName = "Main" };
+        actor.Aliases.Add(new ActorAlias { Name = "Julia Main" });
+        actor.Aliases.Add(new ActorAlias { Name = "Kyoko Alias" });
+        var movie = new Movie { Code = "SNIS-130", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
+        await factory.AddRangeAsync(actor, movie);
+        var movieId = movie.Id;
+        var actorId = actor.Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -886,15 +865,9 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-132.nfo"), nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            db.IgnoredTags.Add(new IgnoredTag { Value = "Banned Genre" });
-            var movie = new Movie { Code = "SNIS-132", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "SNIS-132", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
+        await factory.AddRangeAsync(new IgnoredTag { Value = "Banned Genre" }, movie);
+        var movieId = movie.Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -918,14 +891,7 @@ public class NfoSyncServiceTests
         var nfo = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>SNIS-133</title></movie>";
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-133.nfo"), nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SNIS-133", Status = MovieStatus.Got, MediaDurationSeconds = 5400 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SNIS-133", Status = MovieStatus.Got, MediaDurationSeconds = 5400 })).Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -944,14 +910,7 @@ public class NfoSyncServiceTests
         Assert.False((await service.ImportMovieNfoAsync(9999, "<movie/>")).Success);
 
         var folder = root.AddMovieFolder("SNIS-131");
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SNIS-131", Status = MovieStatus.Got, MetaTitle = "Keep" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SNIS-131", Status = MovieStatus.Got, MetaTitle = "Keep" })).Id;
 
         Assert.False((await service.ImportMovieNfoAsync(movieId, "<movie/>")).Success);
 
@@ -977,14 +936,9 @@ public class NfoSyncServiceTests
         var nfo = "<movie><name>Yua Mikami</name>";
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SNIS-128", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "SNIS-128", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var result = await service.ResolveMovieNfoConflictAsync(movieId, nfo, "<<<invalid xml>>>");
         Assert.False(result.Success);
@@ -1372,18 +1326,13 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(Path.Combine(folder, "FLD-003.nfo"), nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "FLD-003",
-                Status = MovieStatus.Got
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "FLD-003",
+            Status = MovieStatus.Got
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1584,20 +1533,15 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "FLD-005",
-                Status = MovieStatus.Got,
-                MetaReleaseDate = new DateTime(2024, 6, 15),
-                MetaRuntimeMinutes = 118,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "FLD-005",
+            Status = MovieStatus.Got,
+            MetaReleaseDate = new DateTime(2024, 6, 15),
+            MetaRuntimeMinutes = 118,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var proposed = await service.GenerateProposedNfoAsync(movieId);
 
@@ -1623,20 +1567,15 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "FLD-006.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "FLD-006",
-                Status = MovieStatus.Got,
-                MetaReleaseDate = new DateTime(2024, 6, 15),
-                MetaRuntimeMinutes = 118,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "FLD-006",
+            Status = MovieStatus.Got,
+            MetaReleaseDate = new DateTime(2024, 6, 15),
+            MetaRuntimeMinutes = 118,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var proposed = await service.GenerateProposedNfoAsync(movieId);
 
@@ -1662,14 +1601,7 @@ public class NfoSyncServiceTests
         await File.WriteAllTextAsync(nfoPath, "<movie><studio>Old Studio</studio></movie>");
         var originalXml = await File.ReadAllTextAsync(nfoPath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-001", Status = MovieStatus.Got, MetaStudio = "New Studio" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-001", Status = MovieStatus.Got, MetaStudio = "New Studio" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1694,14 +1626,7 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("STR-002");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-002.nfo"), "<movie><director></director></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-002", Status = MovieStatus.Got, MetaDirector = "New Director" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-002", Status = MovieStatus.Got, MetaDirector = "New Director" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1720,14 +1645,7 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("STR-003");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-003.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-003", Status = MovieStatus.Got, MetaLabel = "New Label" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-003", Status = MovieStatus.Got, MetaLabel = "New Label" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1746,20 +1664,15 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("STR-004");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-004.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "STR-004",
-                Status = MovieStatus.Got,
-                MetaReleaseDate = new DateTime(2024, 6, 1),
-                MetaRuntimeMinutes = 105,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "STR-004",
+            Status = MovieStatus.Got,
+            MetaReleaseDate = new DateTime(2024, 6, 1),
+            MetaRuntimeMinutes = 105,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1779,14 +1692,7 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("STR-005");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-005.nfo"), "<movie><label>Matching</label></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-005", Status = MovieStatus.Got, MetaLabel = "Matching" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-005", Status = MovieStatus.Got, MetaLabel = "Matching" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1810,14 +1716,7 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("STR-006");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-006.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-006", Status = MovieStatus.Got, MetaRatingScore = 4.5, MetaRatingVotes = 20 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-006", Status = MovieStatus.Got, MetaRatingScore = 4.5, MetaRatingVotes = 20 })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1835,14 +1734,7 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("STR-007");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-007.nfo"), "<movie><label></label></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-007", Status = MovieStatus.Missing, MetaLabel = "New Label" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-007", Status = MovieStatus.Missing, MetaLabel = "New Label" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1857,14 +1749,7 @@ public class NfoSyncServiceTests
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-008", Status = MovieStatus.Got, MetaLabel = "New Label" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-008", Status = MovieStatus.Got, MetaLabel = "New Label" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1883,14 +1768,7 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "SYN-001.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Old Title</title><director></director></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-001", Status = MovieStatus.Got, MetaTitle = "New Title", MetaDirector = "New Director" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-001", Status = MovieStatus.Got, MetaTitle = "New Title", MetaDirector = "New Director" })).Id;
 
         var wrote = await service.SyncMovieMetadataToNfoAsync(movieId);
 
@@ -1964,14 +1842,7 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "SYN-002.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><id>SYN-002</id><plot>P</plot></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-002", Status = MovieStatus.Got, MetaTitle = "Added Title" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-002", Status = MovieStatus.Got, MetaTitle = "Added Title" })).Id;
 
         Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
         Assert.Contains("<title>Added Title</title>", await File.ReadAllTextAsync(nfoPath));
@@ -1988,14 +1859,7 @@ public class NfoSyncServiceTests
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-002", Status = MovieStatus.Missing, MetaTitle = "New Title" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-002", Status = MovieStatus.Missing, MetaTitle = "New Title" })).Id;
 
         var wrote = await service.SyncMovieMetadataToNfoAsync(movieId);
 
@@ -2015,14 +1879,7 @@ public class NfoSyncServiceTests
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Same Title</title></movie>");
         var originalXml = await File.ReadAllTextAsync(nfoPath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-003", Status = MovieStatus.Got, MetaTitle = "Same Title" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-003", Status = MovieStatus.Got, MetaTitle = "Same Title" })).Id;
 
         var wrote = await service.SyncMovieMetadataToNfoAsync(movieId);
 
