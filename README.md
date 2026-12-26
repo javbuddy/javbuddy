@@ -24,7 +24,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 - **Discover** (`/movies/discover`) scans studio sites for new and upcoming releases, grouped by studio with the credited actresses matched to the ones you track. Search, filter (for example to only releases with your actors) and sort what it found, and add a candidate to your wanted list in one click. Discovery is off until you enable a studio source in Settings > Metadata; once enabled, a scan runs weekly, or on demand with **Scan Now**.
 - **Missing** lists every tracked movie you don't own yet.
 - **Tags**: a tag library with replacement and ignore rules, and a review rail for tags that appear for the first time.
-- **Statistics** (`/system/statistics`): library overview with status, resolution and codec breakdowns, movies added per month, the space saved by removing scenes, and top actors and tags.
+- **Statistics** (`/system/statistics`): library overview in tabs, with status, resolution and codec breakdowns, movies added per month, the space saved by removing scenes, and top actors and tags.
 
 ### Playback, scenes & highlights
 - A built-in browser player streams straight from your library files, so you don't need a media server to watch.

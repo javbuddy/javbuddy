@@ -10,7 +10,7 @@ public sealed record SceneRemovalSavings(
     int Scenes,
     double Hours,
     IReadOnlyList<StatRow> TopMovies,
-    IReadOnlyList<StatRow> PerMonth)
+    IReadOnlyList<MonthStat> PerMonth)
 {
     public static SceneRemovalSavings None { get; } = new(0, 0, 0, 0, 0, [], []);
 
@@ -20,7 +20,7 @@ public sealed record SceneRemovalSavings(
     public double PercentOfOriginal => OriginalBytes == 0 ? 0 : Bytes * 100.0 / OriginalBytes;
 
     /// <param name="movies">The movies that have a video file, each with its removals.</param>
-    /// <param name="since">The start of the first month in <see cref="PerMonth"/>.</param>
+    /// <param name="since">The first month in <see cref="PerMonth"/> (<see cref="MonthStat.Since"/>).</param>
     public static SceneRemovalSavings Compute(IEnumerable<TrimmedMovie> movies, DateTime since, int topCount)
     {
         var counted = movies
@@ -39,11 +39,10 @@ public sealed record SceneRemovalSavings(
                 .Select(m => new StatRow(m.Code, m.Removals.Count, m.Removals.Sum(Saved)))
                 .OrderByDescending(r => r.Bytes).ThenBy(r => r.Label, StringComparer.Ordinal)
                 .Take(topCount)],
-            [.. removals
+            MonthStat.FillGaps(since, removals
                 .Where(r => r.RemovedAt >= since)
                 .GroupBy(r => new DateTime(r.RemovedAt.Year, r.RemovedAt.Month, 1))
-                .OrderBy(g => g.Key)
-                .Select(g => new StatRow(g.Key.ToString("yyyy-MM"), g.Count(), g.Sum(Saved)))]);
+                .Select(g => new MonthStat(g.Key, g.Count(), g.Sum(Saved)))));
     }
 
     /// <summary>The removals the movie's current file went through, oldest first. A file that was downloaded again is as long

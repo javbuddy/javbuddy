@@ -6,43 +6,40 @@ namespace Javbuddy.Tests.Components.Pages.SystemStatisticsSections;
 
 public class BarListTests : BunitContext
 {
-    [Fact]
-    public void Render_ScalesBarsToTheLargestRow()
-    {
-        var cut = Render<BarList>(p => p.Add(x => x.Rows, new[] { new StatRow("A", 10), new StatRow("B", 5) }));
-
-        var fills = cut.FindAll(".bar-list-fill");
-        Assert.Contains("width:100%", fills[0].GetAttribute("style"));
-        Assert.Contains("width:50%", fills[1].GetAttribute("style"));
-    }
+    private IRenderedComponent<BarList> RenderRows(params ChartRow[] rows) => Render<BarList>(p => p.Add(x => x.Rows, rows));
 
     [Fact]
-    public void Render_WithShowBytes_AppendsTheSize()
+    public void Render_ScalesBarsToTheLargestRow_AndShowsTheValues()
     {
-        var cut = Render<BarList>(p => p
-            .Add(x => x.Rows, new[] { new StatRow("A", 2, 2048) })
-            .Add(x => x.ShowBytes, true));
+        var cut = RenderRows(ChartRow.Bytes(new StatRow("A", 1, 4096)), ChartRow.Bytes(new StatRow("B", 9, 1024)));
 
-        Assert.Contains("2 ·", cut.Find(".bar-list-value").TextContent);
-    }
-
-    [Fact]
-    public void Render_ByBytes_ComparesAndShowsTheSizes()
-    {
-        var cut = Render<BarList>(p => p
-            .Add(x => x.Rows, new[] { new StatRow("A", 1, 4096), new StatRow("B", 9, 1024) })
-            .Add(x => x.ByBytes, true));
-
+        Assert.Equal(["width:100%", "width:25%"], cut.FindAll(".bar-list-fill").Select(f => f.GetAttribute("style")));
         Assert.Equal(["4 KB", "1 KB"], cut.FindAll(".bar-list-value").Select(v => v.TextContent));
-        Assert.Contains("width:25%", cut.FindAll(".bar-list-fill")[1].GetAttribute("style"));
+        Assert.Empty(cut.FindAll(".bar-list-track-shown"));
     }
 
     [Fact]
-    public void Render_WithNoRows_ShowsEmptyMessage()
+    public void Render_LinksOnlyTheLabelsThatHaveATarget()
     {
-        var cut = Render<BarList>(p => p.Add(x => x.Rows, Array.Empty<StatRow>()));
+        var opened = 0;
+        var cut = RenderRows(new ChartRow("A", 1, "1", Href: "/movies/A"), new ChartRow("B", 1, "1", OnOpen: () => opened++), new ChartRow("C", 1, "1"));
 
-        Assert.Empty(cut.FindAll(".bar-list"));
+        Assert.Equal("/movies/A", Assert.Single(cut.FindAll("a")).GetAttribute("href"));
+        var button = Assert.Single(cut.FindAll("button"));
+        Assert.Equal("B", button.TextContent);
+        button.Click();
+        Assert.Equal(1, opened);
+    }
+
+    [Fact]
+    public void Render_TellsLoadingFromEmpty()
+    {
+        var cut = Render<BarList>(p => p.Add(x => x.Rows, null));
+        Assert.Equal(3, cut.FindAll(".skeleton").Count);
+        Assert.DoesNotContain("No data", cut.Markup);
+
+        cut = RenderRows();
+        Assert.Empty(cut.FindAll(".skeleton, .bar-list"));
         Assert.Contains("No data", cut.Markup);
     }
 }

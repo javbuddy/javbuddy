@@ -1,0 +1,12 @@
+@* A number with its label (the child content) under it. *@
+<div class="stat-tile">
+    <span class="stat-tile-value"><StatValue Text="@Value" /></span>
+    <span class="stat-tile-label">@ChildContent</span>
+</div>
+
+@code {
+    /// <summary>The number, or null while it loads.</summary>
+    [Parameter, EditorRequired] public string? Value { get; set; }
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

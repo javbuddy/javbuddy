@@ -49,10 +49,10 @@ public class ActorPlaceholderIntegrationTests
         var library = Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
 
-        var stats = await new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System).GetAsync();
+        var service = new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 
-        Assert.Equal(1, stats.Actors);
-        Assert.Equal(["Hatano Yui"], stats.TopActors.Select(a => a.Label));
+        Assert.Equal(1, (await service.GetOverviewAsync()).Actors);
+        Assert.Equal(["Hatano Yui"], (await service.GetActorsAsync()).TopActors.Select(a => a.Label));
     }
 
     [Fact]

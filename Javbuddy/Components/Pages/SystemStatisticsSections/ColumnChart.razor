@@ -1,0 +1,86 @@
+@* Columns for months, years and ranges; with SecondPoints, two series stacked. *@
+@if (Points is null)
+{
+    <Skeleton Block="true" Height="170px" />
+}
+else if (max <= 0)
+{
+    <p class="column-chart-empty">No data.</p>
+}
+else
+{
+    <div class="column-chart-plot">
+        @for (var i = 0; i < Points.Count; i++)
+        {
+            var point = Points[i];
+            <div class="column-chart-column" aria-hidden="true">
+                @if (SecondPoints is not null)
+                {
+                    @Bar(SecondPoints[i].Value, "column-chart-second")
+                }
+                else if (Points.Count <= AllValuesShownUpTo || point.Value == max)
+                {
+                    <span class="column-chart-value">@point.Text</span>
+                }
+                @Bar(point.Value)
+            </div>
+        }
+        <ChartHits Label="@Label" Tips="tips" />
+    </div>
+    <div class="column-chart-axis" aria-hidden="true">
+        @for (var i = 0; i < Points.Count; i++)
+        {
+            <span>@(i % LabelEvery == 0 ? Points[i].AxisLabel ?? Points[i].Label : null)</span>
+        }
+    </div>
+    @if (SecondPoints is not null)
+    {
+        <div class="column-chart-legend">
+            <span><i class="column-chart-swatch"></i>@Name</span>
+            <span><i class="column-chart-swatch column-chart-second"></i>@SecondName</span>
+        </div>
+    }
+}
+
+@code {
+    private const int AllValuesShownUpTo = 8;
+
+    // The tallest column leaves room for its value above it.
+    private const double TallestPercent = 88;
+
+    private double max;
+    private IReadOnlyList<string> tips = [];
+
+    /// <summary>What the chart shows, for a screen reader.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>The columns, or null while they load.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ChartPoint>? Points { get; set; }
+
+    /// <summary>Stacked on <see cref="Points"/>, one for each of them. Needs both names, for the legend.</summary>
+    [Parameter] public IReadOnlyList<ChartPoint>? SecondPoints { get; set; }
+
+    [Parameter] public string? Name { get; set; }
+
+    [Parameter] public string? SecondName { get; set; }
+
+    /// <summary>Labels only every so many columns, where there are too many to label each.</summary>
+    [Parameter] public int LabelEvery { get; set; } = 1;
+
+    protected override void OnParametersSet()
+    {
+        if (Points is null) return;
+        max = Points.Select((p, i) => p.Value + (SecondPoints?[i].Value ?? 0)).DefaultIfEmpty().Max();
+        tips = [.. Points.Select((p, i) => SecondPoints is null
+            ? $"{p.Label}: {p.Text}"
+            : $"{p.Label}\n{Name}: {p.Text}\n{SecondName}: {SecondPoints[i].Text}")];
+    }
+
+    private RenderFragment Bar(double value, string? cssClass = null) => __builder =>
+    {
+        if (value > 0)
+        {
+            <span class="column-chart-bar @cssClass" style="height:@ChartFormat.Percent(value * TallestPercent / 100, max)"></span>
+        }
+    };
+}

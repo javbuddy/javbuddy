@@ -1,0 +1,59 @@
+@typeparam TStats where TStats : class
+@inject ILogger<StatisticsPanel<TStats>> Logger
+@implements IDisposable
+
+@* One tab's layout, a row of tiles and then the cards, and the loading of its statistics. Until they are in, the tiles and
+   cards get null and stand with slots in place of the numbers (docs/ui-guidelines.md, "Loading states"). *@
+@if (loadFailed)
+{
+    <p class="stats-error" role="alert">Couldn't load the statistics. Reload the page to try again.</p>
+}
+else
+{
+    <div class="stats-panel" aria-busy="@(stats is null ? "true" : null)">
+        @if (Tiles is not null)
+        {
+            <div class="stats-tiles">@Tiles(stats)</div>
+        }
+        <div class="stats-grid">@Cards(stats)</div>
+    </div>
+}
+
+@code {
+    private TStats? stats;
+    private bool loadFailed;
+    private readonly CancellationTokenSource cts = new();
+
+    [Parameter, EditorRequired] public Func<CancellationToken, Task<TStats>> Load { get; set; } = default!;
+
+    [Parameter] public RenderFragment<TStats?>? Tiles { get; set; }
+
+    [Parameter, EditorRequired] public RenderFragment<TStats?> Cards { get; set; } = default!;
+
+    // Loaded after the interactive circuit attaches, not in OnInitializedAsync, so navigating here renders the
+    // page (with its slots) immediately instead of holding the response until the stats are computed.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            stats = await Load(cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // page disposed while loading
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Loading library statistics failed");
+            loadFailed = true;
+        }
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        cts.Cancel();
+        cts.Dispose();
+    }
+}

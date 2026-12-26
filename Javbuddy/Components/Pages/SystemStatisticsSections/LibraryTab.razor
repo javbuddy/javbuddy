@@ -1,0 +1,16 @@
+@using Javbuddy.Services.Statistics
+@inject ILibraryStatisticsService StatisticsService
+
+<StatisticsPanel TStats="LibraryTabStatistics" Load="StatisticsService.GetLibraryAsync">
+    <Cards Context="stats">
+        <StatCard Title="Resolution">
+            <BarList Rows="@stats?.ByResolution.Select(ChartRow.Count).ToList()" />
+        </StatCard>
+        <StatCard Title="Video codec">
+            <BarList Rows="@stats?.ByCodec.Select(ChartRow.Count).ToList()" />
+        </StatCard>
+        <StatCard Title="Added per month">
+            <ColumnChart Label="Added per month" Points="@stats?.AddedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Count, m.Count.ToString("N0"))).ToList()" />
+        </StatCard>
+    </Cards>
+</StatisticsPanel>

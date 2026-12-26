@@ -1,0 +1,74 @@
+@* A line over time with the area under it filled. *@
+@if (Points is null)
+{
+    <Skeleton Block="true" Height="200px" />
+}
+else if (max <= 0)
+{
+    <p class="line-chart-empty">No data.</p>
+}
+else
+{
+    <div class="line-chart">
+        <div class="line-chart-scale" aria-hidden="true">
+            <span>@Format(top)</span>
+            <span>@Format(top / 2)</span>
+            <span>0</span>
+        </div>
+        <div class="line-chart-plot">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <path class="line-chart-grid" d="M0 0H100M0 50H100M0 100H100" />
+                <path class="line-chart-area" d="@($"{line}L100 100L0 100Z")" />
+                <path class="line-chart-line" d="@line" />
+            </svg>
+            <span class="line-chart-end" style="top:@ChartFormat.Percent(top - Points[^1].Value, top)"></span>
+            <ChartHits Label="@Label" Tips="tips" />
+        </div>
+        <div class="line-chart-axis" aria-hidden="true">
+            @for (var i = 0; i < Points.Count; i++)
+            {
+                if (Points[i].AxisLabel is { } axisLabel)
+                {
+                    <span class="@(i == 0 ? "line-chart-axis-first" : i == Points.Count - 1 ? "line-chart-axis-last" : null)" style="left:@ChartFormat.Percent(i, Points.Count - 1)">@axisLabel</span>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private double max;
+    private double top;
+    private string line = string.Empty;
+    private IReadOnlyList<string> tips = [];
+
+    /// <summary>What the chart shows, for a screen reader.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    /// <summary>The points, evenly spaced, or null while they load. Give the values in the unit they are shown in (TB, not
+    /// bytes), so the scale ends on a round number.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ChartPoint>? Points { get; set; }
+
+    /// <summary>Writes a value on the scale.</summary>
+    [Parameter, EditorRequired] public Func<double, string> Format { get; set; } = ChartFormat.Number;
+
+    protected override void OnParametersSet()
+    {
+        if (Points is null) return;
+        max = Points.Select(p => p.Value).DefaultIfEmpty().Max();
+        if (max <= 0) return;
+        top = RoundTop(max);
+        tips = [.. Points.Select(p => $"{p.Label}: {p.Text}")];
+        // A single point is a level line.
+        IReadOnlyList<ChartPoint> drawn = Points.Count == 1 ? [Points[0], Points[0]] : Points;
+        line = "M" + string.Join("L", drawn.Select((p, i) =>
+            $"{ChartFormat.Number(i * 100.0 / (drawn.Count - 1))} {ChartFormat.Number(100 - p.Value * 100 / top)}"));
+    }
+
+    // The end of the scale: twice a round number, so the middle is round too (14 with 7 for 12.4).
+    private static double RoundTop(double max)
+    {
+        var unit = Math.Pow(10, Math.Floor(Math.Log10(max / 2)));
+        return Math.Ceiling(max / 2 / unit) * unit * 2;
+    }
+}

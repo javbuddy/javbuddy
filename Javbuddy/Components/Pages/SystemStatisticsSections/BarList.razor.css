@@ -1,4 +1,8 @@
 .bar-list {
+    display: grid;
+    /* The columns are the list's, not each row's, so every bar has the same length to fill whatever its row's value. */
+    grid-template-columns: minmax(5rem, 34%) 1fr minmax(4rem, max-content);
+    column-gap: 0.6rem;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -6,9 +10,9 @@
 
 .bar-list-row {
     display: grid;
-    grid-template-columns: minmax(5rem, 11rem) 1fr auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    gap: 0.6rem;
     padding: 0.2rem 0;
     font-size: 0.85rem;
 }
@@ -18,27 +22,39 @@
     overflow-wrap: anywhere;
 }
 
+.bar-list-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+}
+
 .bar-list-track {
     height: 0.7rem;
-    background: rgba(127, 127, 127, 0.18);
     border-radius: 3px;
     overflow: hidden;
+}
+
+.bar-list-track-shown {
+    background: var(--stats-track);
 }
 
 .bar-list-fill {
     display: block;
     height: 100%;
     background: var(--jb-accent);
-    border-radius: 3px;
+    border-radius: 0 3px 3px 0;
 }
 
 .bar-list-value {
-    color: var(--jb-muted);
+    color: var(--stats-muted);
     font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
 }
 
 .bar-list-empty {
-    color: var(--jb-muted);
+    color: var(--stats-muted);
     font-size: 0.85rem;
     margin: 0;
 }

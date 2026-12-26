@@ -1,0 +1,16 @@
+@* A figure, or its slot while it loads. *@
+@if (Text is null)
+{
+    <Skeleton Width="@Width" />
+}
+else
+{
+    @Text
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Text { get; set; }
+
+    /// <summary>The slot's width.</summary>
+    [Parameter] public string Width { get; set; } = "3rem";
+}
