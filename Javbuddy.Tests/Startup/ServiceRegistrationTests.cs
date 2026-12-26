@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using System.Reflection;
 using Javbuddy.Components.Shared;
-using Javbuddy.Models;
-using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MediaInfo;
@@ -107,9 +105,7 @@ public sealed class ServiceRegistrationTests : IDisposable
     /// <summary>Interfaces of settings, entities and form models, and the object store that IObjectStoreProvider hands out.</summary>
     private static readonly Type[] NotServices =
     [
-        typeof(IActorImportOptions),
         typeof(IClipActorForm),
-        typeof(IEnrichmentSourceSettings),
         typeof(IHasConnectionUrls),
         typeof(IMediaTechnicalInfo),
         typeof(IObjectStore),

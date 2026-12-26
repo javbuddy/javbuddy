@@ -12,8 +12,8 @@ Composition over inheritance, Result type pattern, and testing patterns for mode
 
 **Avoid abstract base classes and inheritance hierarchies.** Use composition and interfaces instead.
 
-The exception is this project's HTTP plumbing: a new integration client extends `ApiClientBase<TSettings>` or
-`ThrottledScrapeClientBase<TSettings>` (`Services/Infrastructure/`), as `AGENTS.md` and `docs/architecture.md` prescribe.
+The exception is this project's HTTP plumbing: a new integration client extends `ApiClientBase<TSettings>`
+(`Services/Infrastructure/`), as `AGENTS.md` and `docs/architecture.md` prescribe.
 
 ```csharp
 // BAD: Abstract base class hierarchy

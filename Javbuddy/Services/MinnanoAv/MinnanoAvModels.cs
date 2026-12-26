@@ -49,7 +49,8 @@ public class MinnanoAvPerformerDetail
         Aliases.Count > 0;
 }
 
-public class MinnanoAvImportOptions : IActorImportOptions
+/// <summary>The per-field "import this" switches of an import from minnano-av.com.</summary>
+public class MinnanoAvImportOptions
 {
     public bool ImportJapaneseName { get; set; } = true;
     public bool ImportHeight { get; set; } = true;

@@ -1,4 +1,5 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.MinnanoAv
 
 @* The "Select fields to import" card of the actor metadata search modal (minnano-av.com):
    one row per importable field, ticked on or off, showing the source's new value against the
@@ -71,7 +72,7 @@
     /// <summary>What the source offers for the performer.</summary>
     [Parameter, EditorRequired] public ImportedActorData Values { get; set; } = default!;
 
-    [Parameter, EditorRequired] public IActorImportOptions Options { get; set; } = default!;
+    [Parameter, EditorRequired] public MinnanoAvImportOptions Options { get; set; } = default!;
 
     /// <summary>False when the source knows nothing biographical about the performer, which shows a warning.</summary>
     [Parameter] public bool HasKnownAttributes { get; set; } = true;

@@ -19,7 +19,7 @@ public class ActorImportFieldPickerTests : BunitContext
 
     private IRenderedComponent<ActorImportFieldPicker> Render(
         ImportedActorData data,
-        IActorImportOptions options,
+        MinnanoAvImportOptions options,
         bool hasKnownAttributes = true,
         Action<int>? onChanged = null) =>
         Render<ActorImportFieldPicker>(p => p

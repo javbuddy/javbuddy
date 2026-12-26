@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.MinnanoAv;
 
 namespace Javbuddy.Services.Actors;
 
@@ -23,7 +24,7 @@ public sealed record ImportedActorData(
 public sealed record ImportSelection(
     bool JapaneseName, bool Height, bool CupSize, bool Measurements, bool BirthDate, bool RetiredStatus, bool Aliases)
 {
-    public static ImportSelection From(IActorImportOptions o) => new(
+    public static ImportSelection From(MinnanoAvImportOptions o) => new(
         o.ImportJapaneseName, o.ImportHeight, o.ImportCupSize, o.ImportMeasurements, o.ImportBirthDate, o.ImportRetiredStatus, o.ImportAliases);
 }
 

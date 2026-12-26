@@ -201,7 +201,7 @@ public sealed class EmailService
 
 ## Composition Over Inheritance
 
-**Avoid abstract base classes**, except the infrastructure ones `AGENTS.md` and `docs/architecture.md` prescribe (`ApiClientBase<TSettings>`, `ThrottledScrapeClientBase<TSettings>`). Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
+**Avoid abstract base classes**, except the infrastructure one `AGENTS.md` and `docs/architecture.md` prescribe (`ApiClientBase<TSettings>`). Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
 
 See [composition-and-error-handling.md](composition-and-error-handling.md) for full examples.
 

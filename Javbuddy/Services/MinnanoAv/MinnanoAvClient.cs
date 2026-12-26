@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Javbuddy.Data;
@@ -17,21 +18,25 @@ public interface IMinnanoAvClient
     Task<bool> TestConnectionAsync(CancellationToken ct = default);
 }
 
+/// <summary>Scrapes minnano-av.com: effective settings from the single settings row, the app-wide
+/// <see cref="ScrapeThrottle"/> so batch enrichment doesn't hammer the site, and a browser-like
+/// <see cref="HttpClient"/> with the challenge solver as the fallback for a bot challenge.</summary>
 public partial class MinnanoAvClient(
     IHttpClientFactory httpClientFactory,
     IDbContextFactory<AppDbContext> dbFactory,
     ILogger<MinnanoAvClient> logger,
     IChallengeSolverClient challengeSolver,
     IConfiguration configuration,
-    ScrapeThrottle throttle)
-    : ThrottledScrapeClientBase<MinnanoAvSettings>(
-        httpClientFactory, dbFactory, db => db.MinnanoAvSettings, DefaultBaseUrl, DefaultRequestDelayMs,
-        "minnano-av.com", "MinnanoAv", logger, challengeSolver, configuration, throttle), IMinnanoAvClient
+    ScrapeThrottle throttle) : IMinnanoAvClient
 {
     public const string DefaultBaseUrl = "https://www.minnano-av.com";
     private const int DefaultRequestDelayMs = 750;
 
-    protected override IReadOnlyList<StringWithQualityHeaderValue> AcceptLanguages { get; } =
+    /// <summary>The site's name in messages, and its key in the request throttle and the challenge solver.</summary>
+    private const string SourceName = "minnano-av.com";
+
+    /// <summary>The Accept-Language values the site is requested with, in preference order.</summary>
+    private static readonly StringWithQualityHeaderValue[] AcceptLanguages =
     [
         new("ja"),
         new("en-US", 0.9),
@@ -94,10 +99,10 @@ public partial class MinnanoAvClient(
                 ? $"{baseUrl}/actress{id}.html"
                 : $"{baseUrl}/search_result.php?search_scope=actress&search_word={Uri.EscapeDataString(query.Trim())}";
 
-            var page = await FetchHtmlAsync(searchUrl, delayMs, useSolver, null, ct);
+            var page = await FetchHtmlAsync(searchUrl, delayMs, useSolver, ct);
             if (page.Html is not { } html)
             {
-                Logger.LogWarning("minnano-av.com search for '{Query}' returned HTTP status {StatusCode}", query, page.StatusCode);
+                logger.LogWarning("minnano-av.com search for '{Query}' returned HTTP status {StatusCode}", query, page.StatusCode);
                 return Array.Empty<MinnanoAvSearchResult>();
             }
 
@@ -135,12 +140,12 @@ public partial class MinnanoAvClient(
         }
         catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
         {
-            Logger.LogWarning("minnano-av.com performer search for '{Query}' failed: {Message}", query, ex.Message);
+            logger.LogWarning("minnano-av.com performer search for '{Query}' failed: {Message}", query, ex.Message);
             throw;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Logger.LogWarning(ex, "Error occurred during minnano-av.com performer search for '{Query}'", query);
+            logger.LogWarning(ex, "Error occurred during minnano-av.com performer search for '{Query}'", query);
             return Array.Empty<MinnanoAvSearchResult>();
         }
     }
@@ -160,10 +165,10 @@ public partial class MinnanoAvClient(
             var (baseUrl, delayMs, useSolver) = await GetEffectiveSettingsAsync(ct);
             var url = HtmlTextHelper.ResolveUrl(performerPathOrUrl, baseUrl)!;
 
-            var page = await FetchHtmlAsync(url, delayMs, useSolver, null, ct);
+            var page = await FetchHtmlAsync(url, delayMs, useSolver, ct);
             if (page.Html is not { } html)
             {
-                Logger.LogWarning("minnano-av.com detail request for '{Url}' returned HTTP status {StatusCode}", url, page.StatusCode);
+                logger.LogWarning("minnano-av.com detail request for '{Url}' returned HTTP status {StatusCode}", url, page.StatusCode);
                 return null;
             }
 
@@ -175,13 +180,122 @@ public partial class MinnanoAvClient(
         }
         catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
         {
-            Logger.LogWarning("minnano-av.com performer detail fetch for '{Url}' failed: {Message}", performerPathOrUrl, ex.Message);
+            logger.LogWarning("minnano-av.com performer detail fetch for '{Url}' failed: {Message}", performerPathOrUrl, ex.Message);
             throw;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Logger.LogWarning(ex, "Error occurred during minnano-av.com performer detail fetch for '{Url}'", performerPathOrUrl);
+            logger.LogWarning(ex, "Error occurred during minnano-av.com performer detail fetch for '{Url}'", performerPathOrUrl);
             return null;
+        }
+    }
+
+    private async Task<(string BaseUrl, int RequestDelayMs, bool UseChallengeSolver)> GetEffectiveSettingsAsync(CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var settings = await db.MinnanoAvSettings.ReadSingleRowAsync(ct);
+        var baseUrl = !string.IsNullOrWhiteSpace(settings?.BaseUrl)
+            ? settings.BaseUrl.TrimEnd('/')
+            : DefaultBaseUrl;
+        // MinnanoAv__UseChallengeSolver overrides the saved checkbox; unset, the solver is used (when one is
+        // configured) unless the saved setting says otherwise.
+        var useChallengeSolver = ScrapeSourceEnvConfig.GetUseChallengeSolver(configuration, "MinnanoAv") ?? settings?.UseChallengeSolver ?? true;
+        return (baseUrl, settings?.RequestDelayMs ?? DefaultRequestDelayMs, useChallengeSolver);
+    }
+
+    private HttpClient CreateConfiguredClient()
+    {
+        var client = httpClientFactory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(15);
+        // GetAsync buffers the whole body, and throws an HttpRequestException past this.
+        client.MaxResponseContentBufferSize = ScraperDefaults.MaxPageBytes;
+        client.DefaultRequestHeaders.UserAgent.Clear();
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(ScraperDefaults.BrowserUserAgent);
+        client.DefaultRequestHeaders.Accept.Clear();
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
+        client.DefaultRequestHeaders.AcceptLanguage.Clear();
+        foreach (var language in AcceptLanguages)
+        {
+            client.DefaultRequestHeaders.AcceptLanguage.Add(language);
+        }
+        return client;
+    }
+
+    /// <summary>One page fetched by <see cref="FetchHtmlAsync"/>: <see cref="Html"/> is null when the
+    /// site answered with a non-success status (<see cref="StatusCode"/>); <see cref="FinalUrl"/> is the
+    /// address after redirects, whichever path fetched it.</summary>
+    private sealed record FetchedPage(string? Html, string FinalUrl, int StatusCode);
+
+    /// <summary>GETs a page behind the request throttle. A plain request goes first; only when the
+    /// response is a bot challenge, a challenge solver is configured and this source has not switched it off
+    /// is the same request repeated through it. A challenge that cannot be passed throws <see cref="ScrapeBlockedException"/> rather than looking like "no results".</summary>
+    private async Task<FetchedPage> FetchHtmlAsync(string url, int delayMs, bool useChallengeSolver, CancellationToken ct)
+    {
+        await throttle.WaitAsync(SourceName, TimeSpan.FromMilliseconds(delayMs), ct);
+
+        var client = CreateConfiguredClient();
+        using var response = await client.GetAsync(url, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+
+        if (!ScrapeChallenge.IsChallenge(response, body))
+        {
+            return new FetchedPage(response.IsSuccessStatusCode ? body : null, response.RequestMessage?.RequestUri?.ToString() ?? url, (int)response.StatusCode);
+        }
+
+        if (!await challengeSolver.IsConfiguredAsync(ct))
+        {
+            throw new ScrapeBlockedException($"{SourceName} is protected by a bot challenge (Cloudflare). Configure a challenge solver (FlareSolverr or Trawl) under Settings → Connections.");
+        }
+
+        if (!useChallengeSolver)
+        {
+            throw new ScrapeBlockedException($"{SourceName} is protected by a bot challenge (Cloudflare), and the challenge solver is switched off for this source. Turn it on under Settings → Metadata.");
+        }
+
+        var uri = new Uri(url);
+        var solved = await challengeSolver.GetAsync(uri, SourceName, ct);
+        if (solved.Response is { } first && IsStillChallenge(first))
+        {
+            // A solver's first attempt at a site can come back still challenged (a cold browser or a fresh
+            // session); the next one goes through with the clearance it just earned, so try once more.
+            logger.LogInformation("{Source}: the challenge solver returned a challenge page; retrying once", SourceName);
+            solved = await challengeSolver.GetAsync(uri, SourceName, ct);
+        }
+
+        if (solved.Response is not { } page)
+        {
+            throw new ScrapeBlockedException($"{SourceName} is protected by a bot challenge (Cloudflare) and the challenge solver failed: {solved.Error}");
+        }
+
+        if (IsStillChallenge(page))
+        {
+            throw new ScrapeBlockedException($"{SourceName} is protected by a bot challenge (Cloudflare) that the challenge solver could not pass.");
+        }
+
+        var success = page.StatusCode is >= 200 and < 300;
+        return new FetchedPage(success ? page.Html : null, string.IsNullOrEmpty(page.FinalUrl) ? url : page.FinalUrl, page.StatusCode);
+    }
+
+    private static bool IsStillChallenge(SolvedResponse page) =>
+        ScrapeChallenge.IsChallenge((HttpStatusCode)page.StatusCode, false, false, page.Html);
+
+    public async Task<bool> TestConnectionAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var (baseUrl, _, useChallengeSolver) = await GetEffectiveSettingsAsync(ct);
+            var page = await FetchHtmlAsync(baseUrl, 0, useChallengeSolver, ct);
+            return page.Html is not null;
+        }
+        catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Failed to connect to {Source}: {Message}", SourceName, ex.Message);
+            return false;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Failed to connect to {Source}", SourceName);
+            return false;
         }
     }
 }
