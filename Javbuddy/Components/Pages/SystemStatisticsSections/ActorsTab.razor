@@ -4,7 +4,7 @@
 <StatisticsPanel TStats="ActorStatistics" Load="StatisticsService.GetActorsAsync">
     <Cards Context="stats">
         <StatCard Title="Top actors (movies)" Wide="true">
-            <BarList Rows="@stats?.TopActors.Select(a => ChartRow.Count(a) with { Href = $"/actors/{Uri.EscapeDataString(a.Label)}" }).ToList()" />
+            <BarList LoadingRows="10" Rows="@stats?.TopActors.Select(a => ChartRow.Count(a) with { Href = $"/actors/{Uri.EscapeDataString(a.Label)}" }).ToList()" />
         </StatCard>
     </Cards>
 </StatisticsPanel>

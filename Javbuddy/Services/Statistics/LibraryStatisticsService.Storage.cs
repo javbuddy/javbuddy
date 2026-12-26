@@ -119,10 +119,11 @@ public sealed partial class LibraryStatisticsService
         files.Sum(s => s.Bytes) / files.Sum(s => s.Files),
         files.Sum(s => s.FilesWithBitrate) is > 0 and var known ? files.Sum(s => s.Kbps) / 1000.0 / known : null);
 
-    // Without the torrents that were only taken over, and the grabs whose torrent never showed up in qBittorrent (the sync
-    // gives up on those): nothing was downloaded, and trying again makes a new entry.
+    // Without the torrents that were only taken over, and the grabs that left the queue before their torrent showed
+    // up in qBittorrent (the sync gave up on them, or the user removed them): nothing was downloaded, and trying again
+    // makes a new entry.
     private static IQueryable<TorrentDownload> Grabs(AppDbContext db) =>
-        db.TorrentDownloads.AsNoTracking().Where(d => !d.AddedOutsideJavbuddy && !(d.Hash == null && d.Status == TorrentDownloadStatus.Error));
+        db.TorrentDownloads.AsNoTracking().Where(d => !d.AddedOutsideJavbuddy && !(d.Hash == null && d.RemovedFromClientAt != null));
 
     private async Task<IReadOnlyList<MonthStat>> ComputeGrabbedPerMonthAsync(AppDbContext db, CancellationToken ct)
     {
@@ -135,7 +136,7 @@ public sealed partial class LibraryStatisticsService
         return MonthStat.FillGaps(since, months.Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count, r.Bytes)));
     }
 
-    // Spelled exactly, on both providers. An API client can leave the indexer out of a grab.
+    // Spelled exactly, on both providers. Prowlarr's answer can lack the indexer.
     private static async Task<IReadOnlyList<StatRow>> ComputeGrabsPerIndexerAsync(AppDbContext db, CancellationToken ct) =>
         [.. (await Grabs(db)
                 .GroupBy(d => d.Indexer ?? "")

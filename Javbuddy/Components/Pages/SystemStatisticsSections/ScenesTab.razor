@@ -6,7 +6,7 @@
 <StatisticsPanel TStats="SceneStatistics" Load="StatisticsService.GetScenesAsync">
     <Cards Context="stats">
         <StatCard Title="Top tags (movies)">
-            <BarList Rows="@stats?.TopTags.Select(t => new ChartRow(t.Label, t.Count, t.Count.ToString("N0"), OnOpen: () => ShowMovies(t.Name))).ToList()" />
+            <BarList LoadingRows="10" Rows="@stats?.TopTags.Select(t => new ChartRow(t.Label, t.Count, t.Count.ToString("N0"), OnOpen: () => ShowMovies(t.Name))).ToList()" />
         </StatCard>
     </Cards>
 </StatisticsPanel>

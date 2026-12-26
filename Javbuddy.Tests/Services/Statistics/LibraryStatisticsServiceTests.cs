@@ -512,9 +512,12 @@ public class LibraryStatisticsServiceTests
             new() { Movie = of ?? movie, MovieCode = "GRB", GrabbedAt = at, Size = size, Indexer = indexer, Hash = "a" };
         var takenOver = Grab(Utc(2026, 12, 5), 1_000_000, null);
         takenOver.AddedOutsideJavbuddy = true;
-        // The sync gave up on this one, unlike the next, which qBittorrent has with an error.
+        // The sync gave up on this one, unlike `failing`, which qBittorrent has with an error.
         var neverArrived = Grab(Utc(2026, 12, 6), 2_000_000, "b");
-        (neverArrived.Hash, neverArrived.Status) = (null, TorrentDownloadStatus.Error);
+        (neverArrived.Hash, neverArrived.Status, neverArrived.RemovedFromClientAt) = (null, TorrentDownloadStatus.Error, Utc(2026, 12, 7));
+        // The user removed this one from the queue before its torrent showed up.
+        var removedEarly = Grab(Utc(2026, 12, 6), 3_000_000, "b");
+        (removedEarly.Hash, removedEarly.Status, removedEarly.RemovedFromClientAt) = (null, TorrentDownloadStatus.Removed, Utc(2026, 12, 7));
         var failing = Grab(Utc(2026, 12, 7), 4, "b");
         failing.Status = TorrentDownloadStatus.Error;
         // Still waiting for its torrent.
@@ -523,7 +526,7 @@ public class LibraryStatisticsServiceTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.AddRange(
-                takenOver, neverArrived, failing, fresh,
+                takenOver, neverArrived, removedEarly, failing, fresh,
                 Grab(Utc(2026, 1), 1, "b"),
                 Grab(Utc(2026, 1).AddTicks(-10), 100, "a"),
                 Grab(Utc(2026, 10, 31), null, null),

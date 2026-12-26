@@ -15,11 +15,11 @@
             <ColumnChart Label="Saved per month" Points="@stats?.SceneRemovals.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList()" />
         </StatCard>
         <StatCard Title="Biggest savings">
-            <BarList Rows="@stats?.SceneRemovals.TopMovies.Select(m => ChartRow.Bytes(m) with { Href = $"/movies/{Uri.EscapeDataString(m.Label)}" }).ToList()" />
+            <BarList LoadingRows="10" Rows="@stats?.SceneRemovals.TopMovies.Select(m => ChartRow.Bytes(m) with { Href = $"/movies/{Uri.EscapeDataString(m.Label)}" }).ToList()" />
         </StatCard>
         <StatCard Title="Space hogs" Options="HogOptions" Context="option"
                   Note="@($"All versions of a movie together. {PerHour} leaves out movies shorter than {SpaceHogs.MinMinutes} minutes or of unknown length.")">
-            <BarList Rows="@HogRows(stats?.SpaceHogs, option)" />
+            <BarList LoadingRows="10" Rows="@HogRows(stats?.SpaceHogs, option)" />
         </StatCard>
         <StatCard Title="Average file size" Options="GroupOptions" Context="option">
             <BarList Rows="@Averages(stats?.FileAverages, option)?.Select(a => new ChartRow(a.Label, a.Bytes, ByteSizeFormatter.Format(a.Bytes))).ToList()" />
@@ -30,10 +30,10 @@
         <StatCard Title="By library root">
             <BarList Rows="@stats?.ByRoot.Select(ToRootRow).ToList()" />
         </StatCard>
-        <StatCard Title="Grabbed per month" Note="@GrabsNote">
+        <StatCard Title="Grabbed per month" Note="Grabs of movies deleted since then are not counted.">
             <ColumnChart Label="Grabbed per month" Points="@stats?.GrabbedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList()" />
         </StatCard>
-        <StatCard Title="Grabs per indexer" Note="@GrabsNote">
+        <StatCard Title="Grabs per indexer" Note="All grabs so far, except those of movies deleted since then.">
             <BarList Rows="@stats?.GrabsPerIndexer.Select(ChartRow.Count).ToList()" />
         </StatCard>
     </Cards>
@@ -42,7 +42,6 @@
 @code {
     private const string PerHour = "GB per hour";
     private const string Codec = "Codec";
-    private const string GrabsNote = "Grabs of movies deleted since then are not counted.";
     private static readonly string[] HogOptions = ["Biggest", PerHour];
     private static readonly string[] GroupOptions = ["Resolution", Codec];
 
