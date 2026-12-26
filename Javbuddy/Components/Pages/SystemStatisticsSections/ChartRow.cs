@@ -5,8 +5,9 @@ using Javbuddy.Services.Statistics;
 namespace Javbuddy.Components.Pages.SystemStatisticsSections;
 
 /// <summary>One bar of a <see cref="BarList"/>. Its label is a link with <paramref name="Href"/>, and a button with
-/// <paramref name="OnOpen"/> (for a target whose address is only made on the click, such as a filtered Movies page).</summary>
-public sealed record ChartRow(string Label, double Value, string Text, string? Href = null, Action? OnOpen = null)
+/// <paramref name="OnOpen"/> (for a target whose address is only made on the click, such as a filtered Movies page).
+/// With <paramref name="Actor"/>, their photo stands in front of it.</summary>
+public sealed record ChartRow(string Label, double Value, string Text, string? Href = null, Action? OnOpen = null, ActorStat? Actor = null)
 {
     public static ChartRow Count(StatRow row) => new(row.Label, row.Count, row.Count.ToString("N0"));
 

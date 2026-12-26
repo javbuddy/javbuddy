@@ -1,8 +1,11 @@
+using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -65,7 +68,7 @@ public class LibraryStatisticsServiceTests
         Assert.Equal(new[] { "4K", "1080p" }, library.ByResolution.Select(r => r.Label));
         Assert.Equal(new[] { "AVC", "HEVC" }, library.ByCodec.Select(r => r.Label).Order());
         Assert.Equal(new TagStat("Drama", "Drama", 1), Assert.Single((await service.GetScenesAsync()).TopTags));
-        Assert.Equal("Yumeno Aika", Assert.Single((await service.GetActorsAsync()).TopActors).Label);
+        Assert.Equal("Yumeno Aika", Assert.Single((await service.GetActorsAsync()).Top.ByMovies).Name);
         Assert.Equal([("/vr", 3000), ("/jav", 1000)], (await service.GetStorageAsync()).ByRoot.Select(r => (r.Label, r.Bytes)));
     }
 
@@ -93,6 +96,9 @@ public class LibraryStatisticsServiceTests
         Assert.Equal(12, storage.GrabbedPerMonth.Count);
         Assert.All(storage.GrabbedPerMonth, m => Assert.Equal((0, 0), (m.Count, m.Bytes)));
         Assert.Empty(storage.GrabsPerIndexer);
+        var actors = await service.GetActorsAsync();
+        Assert.All([actors.Top.ByMovies, actors.Top.ByRuntime, actors.Top.BySize, actors.Top.ByApexes, actors.Top.ByHighlights], Assert.Empty);
+        Assert.All([.. actors.AgeAtRelease, .. actors.Height, .. actors.CupSize, .. actors.ByMovieCount], r => Assert.Equal(0, r.Count));
     }
 
     [Fact]
@@ -147,7 +153,7 @@ public class LibraryStatisticsServiceTests
 
         var stats = await Service(factory).GetActorsAsync();
 
-        Assert.Equal([("Aika", 3), ("Aika", 2)], stats.TopActors.Select(r => (r.Label, r.Count)));
+        Assert.Equal([("Aika", 3), ("Aika", 2)], stats.Top.ByMovies.Select(r => (r.Name, (int)r.Value)));
     }
 
     [Fact]
@@ -180,8 +186,146 @@ public class LibraryStatisticsServiceTests
         var service = Service(factory);
 
         var tied = Enumerable.Range(0, 9).Select(i => 11 - i).ToList();
-        Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], (await service.GetActorsAsync()).TopActors.Select(r => r.Label));
+        Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], (await service.GetActorsAsync()).Top.ByMovies.Select(r => r.Name));
         Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], (await service.GetScenesAsync()).TopTags.Select(r => r.Label));
+    }
+
+    [Fact]
+    public async Task Get_TopActors_RankByEachValue()
+    {
+        using var factory = new TestDbContextFactory();
+        var photo = Utc(2026, 11, 3);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var shared = new Movie { Code = "TOP-000", LocalFileSizeBytes = 1000, MediaDurationSeconds = 7200, FileCount = 2 };
+            var small = new Movie { Code = "TOP-001", LocalFileSizeBytes = 10, MediaDurationSeconds = 9000 };
+            var unprobed = new Movie { Code = "TOP-002", LocalFileSizeBytes = 100 };
+            // It had a file once.
+            var wanted = new Movie { Code = "TOP-003", MediaDurationSeconds = 50000 };
+            var (one, two, wantedOnly) = (new Actor { FirstName = "One", LastName = "Actor" }, new Actor { FirstName = "Two" }, new Actor { FirstName = "Three" });
+            db.AddRange(shared, small, unprobed, wanted);
+            await db.SaveChangesAsync();
+            var placeholder = new Actor { FirstName = "Unknown", LastName = "TOP-000", PlaceholderMovieId = shared.Id };
+            db.AddRange(Link([shared, unprobed, wanted], one).Concat(Link([shared, small], two)).Concat(Link([wanted], wantedOnly)).Concat(Link([shared], placeholder)));
+            await db.SaveChangesAsync();
+            db.AddRange(
+                new ActorImage { ActorId = two.Id, Variant = "thumb", UpdatedAt = photo },
+                new ActorImage { ActorId = one.Id, Variant = "full", UpdatedAt = photo });
+            await db.SaveChangesAsync();
+        }
+
+        var top = (await Service(factory).GetActorsAsync()).Top;
+
+        static IEnumerable<(string, double)> Values(IReadOnlyList<ActorStat> actors) => actors.Select(a => (a.Name, a.Value));
+        Assert.Equal([("Actor One", 3), ("Two", 2), ("Three", 1)], Values(top.ByMovies));
+        Assert.Equal([("Two", 16200), ("Actor One", 7200)], Values(top.ByRuntime));
+        Assert.Equal([("Actor One", 1100), ("Two", 1010)], Values(top.BySize));
+        Assert.Equal([null, photo.Ticks, null], top.ByMovies.Select(a => a.ImageVersion));
+    }
+
+    [Fact]
+    public async Task Get_TopActors_CountOnlyTheClipsAboutThem()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "TOP-000" };
+            db.Add(movie);
+            await db.SaveChangesAsync();
+            Actor[] actors = [new() { FirstName = "Unknown", LastName = "TOP-000", PlaceholderMovieId = movie.Id }, new() { FirstName = "Both" }, new() { FirstName = "Shared" }];
+            db.AddRange(Link([movie], actors[0]).Concat(Link([movie], actors[1])).Concat(Link([movie], actors[2])));
+            await db.SaveChangesAsync();
+            // The first of each has its own actor, the other one takes over the movie's cast.
+            var highlight = new MovieHighlight { MovieId = movie.Id, StartSeconds = 100, EndSeconds = 200 };
+            highlight.HighlightActors.Add(new HighlightActor { MovieId = movie.Id, ActorId = actors[1].Id });
+            var apex = new MovieApex { MovieId = movie.Id, Seconds = 500 };
+            apex.ApexActors.Add(new ApexActor { MovieId = movie.Id, ActorId = actors[2].Id });
+            var grouped = new MovieApex { MovieId = movie.Id, Seconds = 600 };
+            db.AddRange(highlight, new MovieHighlight { MovieId = movie.Id, StartSeconds = 300, EndSeconds = 400 }, apex, grouped);
+            await db.SaveChangesAsync();
+            // Plays as one clip with the other apex, but still counts on its own.
+            grouped.GroupLeaderId = apex.Id;
+            await db.SaveChangesAsync();
+            await ClipActorSync.RefreshStaleAsync(db, NullLogger.Instance);
+        }
+
+        var top = (await Service(factory).GetActorsAsync()).Top;
+
+        Assert.Equal([("Both", 2), ("Shared", 1)], top.ByHighlights.Select(a => (a.Name, a.Value)));
+        Assert.Equal([("Shared", 2), ("Both", 1)], top.ByApexes.Select(a => (a.Name, a.Value)));
+    }
+
+    [Theory]
+    [InlineData("2000-06-15", "2020-06-14", "18–19")]
+    [InlineData("2000-06-15", "2020-06-15", "20–24")]
+    [InlineData("2000-02-29", "2025-02-28", "20–24")]
+    [InlineData("2000-02-29", "2025-03-01", "25–29")]
+    [InlineData("1981-06-15", "2026-06-14", "40–44")]
+    [InlineData("1981-06-15", "2026-06-15", "45+")]
+    [InlineData("2000-06-15", "2018-06-14", null)] // younger than an actor can be
+    [InlineData("2000-06-15", "1999-01-01", null)]
+    [InlineData("0001-01-01", "2020-01-01", null)]
+    [InlineData("2000-06-15", "2206-01-01", null)]
+    [InlineData("2000-06-15", null, null)]
+    [InlineData(null, "2020-01-01", null)]
+    public async Task Get_AgeAtRelease_IsInWholeYears_WithoutMistakes(string? birth, string? release, string? expected)
+    {
+        static DateTime? Date(string? text) => text is null ? null : DateTime.SpecifyKind(DateTime.Parse(text, CultureInfo.InvariantCulture), DateTimeKind.Utc);
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(Link([new Movie { Code = "AGE-001", MetaReleaseDate = Date(release) }], new Actor { FirstName = "Aika", BirthDate = Date(birth) }));
+            await db.SaveChangesAsync();
+        }
+
+        var ages = (await Service(factory, time: December).GetActorsAsync()).AgeAtRelease;
+
+        Assert.Equal(expected, ages.SingleOrDefault(a => a.Count == 1)?.Label);
+        Assert.Equal(expected is null ? 0 : 1, ages.Sum(a => a.Count));
+        Assert.Equal(["18–19", "20–24", "25–29", "30–34", "35–39", "40–44", "45+"], ages.Select(a => a.Label));
+    }
+
+    [Fact]
+    public async Task Get_HeightAndCupSize_CountKnownOnes_InOrder()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "TOP-000" };
+            db.Add(movie);
+            await db.SaveChangesAsync();
+            (int? Height, string? Cup)[] bodies =
+                [(149, "H"), (150, "K"), (154, "a "), (155, "B"), (169, "Unknown"), (170, ""), (181, "AA"), (0, "G"), (null, null)];
+            db.AddRange(bodies.Select((b, i) => new Actor { FirstName = $"Actor {i}", HeightCm = b.Height, CupSize = b.Cup }));
+            var changed = new Actor { FirstName = "Changed", CupSize = "C" };
+            changed.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = Utc(2024, 1), CupSize = "E" });
+            changed.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = Utc(2022, 1), CupSize = "D" });
+            db.AddRange(changed, new Actor { FirstName = "Unknown", LastName = "TOP-000", HeightCm = 160, CupSize = "F", PlaceholderMovieId = movie.Id });
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetActorsAsync();
+
+        Assert.Equal([new("<150", 1), new("150–154", 2), new("155–159", 1), new("160–164", 0), new("165–169", 1), new("170+", 2)], stats.Height);
+        Assert.Equal([new("A", 1), new("B", 1), new("C", 0), new("D", 0), new("E", 1), new("F", 0), new("G", 1), new("H+", 2)], stats.CupSize);
+    }
+
+    [Fact]
+    public async Task Get_ByMovieCount_LeavesOutActorsWithoutAMovie()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movies = Movies(5);
+            db.AddRange(movies);
+            await db.SaveChangesAsync();
+            db.Add(new Actor { FirstName = "None" });
+            foreach (var count in new[] { 1, 1, 2, 4, 5 }) db.AddRange(Link(movies[..count], new Actor { FirstName = $"Actor {Guid.NewGuid()}" }));
+            db.AddRange(Link(movies[..1], new Actor { FirstName = "Unknown", LastName = "TOP-000", PlaceholderMovieId = movies[0].Id }));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal([new("One movie", 2), new("Two to four", 2), new("Five or more", 1)], (await Service(factory).GetActorsAsync()).ByMovieCount);
     }
 
     [Fact]

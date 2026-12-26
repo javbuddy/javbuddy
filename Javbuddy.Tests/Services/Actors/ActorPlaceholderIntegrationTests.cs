@@ -52,7 +52,7 @@ public class ActorPlaceholderIntegrationTests
         var service = new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 
         Assert.Equal(1, (await service.GetOverviewAsync()).Actors);
-        Assert.Equal(["Hatano Yui"], (await service.GetActorsAsync()).TopActors.Select(a => a.Label));
+        Assert.Equal(["Hatano Yui"], (await service.GetActorsAsync()).Top.ByMovies.Select(a => a.Name));
     }
 
     [Fact]

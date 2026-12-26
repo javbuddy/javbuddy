@@ -1,0 +1,52 @@
+@using Javbuddy.Services.Statistics
+
+@* The top three actors with large photos, and the rest as bars that still compare with the first. *@
+@if (Actors is null)
+{
+    <ol class="actor-podium">
+        @for (var i = 0; i < PodiumPlaces; i++)
+        {
+            <li class="actor-podium-place">
+                <Skeleton Circle="true" Width="84px" Height="84px" />
+                <span class="actor-podium-name"><Skeleton Width="6rem" Height="1.5em" /></span>
+                <span class="actor-podium-value"><Skeleton Width="3rem" /></span>
+            </li>
+        }
+    </ol>
+    @for (var i = PodiumPlaces; i < LoadingPlaces; i++)
+    {
+        <div class="actor-ranking-slot"><Skeleton Block="true" Height="32px" /></div>
+    }
+}
+else
+{
+    @if (Actors.Count > 0)
+    {
+        <ol class="actor-podium">
+            @foreach (var actor in Actors.Take(PodiumPlaces))
+            {
+                <li class="actor-podium-place">
+                    <a class="actor-podium-name data-table-link" href="@Href(actor)"><ActorAvatar Actor="actor" />@actor.Name</a>
+                    <span class="actor-podium-value">@Format(actor.Value)</span>
+                </li>
+            }
+        </ol>
+    }
+    @if (Actors.Count is 0 or > PodiumPlaces)
+    {
+        <BarList Max="@Actors.FirstOrDefault()?.Value" Rows="@Actors.Skip(PodiumPlaces).Select(a => new ChartRow(a.Name, a.Value, Format(a.Value), Href(a), Actor: a)).ToList()" />
+    }
+}
+
+@code {
+    private const int PodiumPlaces = 3;
+    private const int LoadingPlaces = 10;
+
+    /// <summary>The actors, highest value first, or null while they load.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ActorStat>? Actors { get; set; }
+
+    /// <summary>Writes a value out.</summary>
+    [Parameter, EditorRequired] public Func<double, string> Format { get; set; } = default!;
+
+    private static string Href(ActorStat actor) => $"/actors/{Uri.EscapeDataString(actor.Name)}";
+}
