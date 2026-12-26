@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Javbuddy.Data;
-using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Microsoft.EntityFrameworkCore;
