@@ -34,6 +34,7 @@ using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Services.VideoRepair;
@@ -224,6 +225,8 @@ public static class ServiceRegistration
         services.AddScoped<IFfmpegClient, FfmpegClient>();
         services.AddScoped<IVrMergeService, VrMergeService>();
         services.AddSingleton<IVrMergeJobTracker, VrMergeJobTracker>();
+        services.AddSingleton<SortQueueSignal>();
+        services.AddScoped<ISortQueueService, SortQueueService>();
         services.AddScoped<IVideoRepairService, VideoRepairService>();
         services.AddSingleton<IVideoRepairJobTracker, VideoRepairJobTracker>();
         // Journal of staging/backup files next to users' videos, so a run the process didn't survive
@@ -233,6 +236,8 @@ public static class ServiceRegistration
             sp.GetRequiredService<ILogger<LibraryStagingJournal>>(),
             sp.GetRequiredService<TimeProvider>()));
         services.AddHostedService<LibraryStagingRecoveryService>();
+        // After the recovery, which removes what an interrupted merge left behind.
+        services.AddHostedService<SortQueueWorker>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();

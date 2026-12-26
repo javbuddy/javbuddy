@@ -12,8 +12,11 @@ public interface IVrMergeService
     /// survivor for duration/stream shape. Returns null if fewer than 2 parts are detected.</summary>
     Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default);
 
+    /// <summary>Probes these files, in the given order, as the parts of one video.</summary>
+    Task<VrMergeCandidate> ProbeAsync(string folderPath, string codeBase, IReadOnlyList<VrFileEntry> files, CancellationToken ct = default);
+
     /// <summary>Merges the given parts (already ordered/filtered by the caller) into
-    /// "&lt;folder&gt;.mp4", via a "&lt;folder&gt;.merging.&lt;guid&gt;.mp4" staging name (see
+    /// "&lt;folder&gt;.mp4" or <see cref="VrMergeRequest.OutputFileName"/>, via a "&lt;folder&gt;.merging.&lt;guid&gt;.mp4" staging name (see
     /// MovieVersionParser.MergeStagingMarker) that is removed however the run ends short of
     /// success, so a failed, cancelled or crashed run never leaves a plausible-looking file for
     /// javinizer-go or a library scan to pick up. The merged file is only kept when every part is in it to its end
@@ -43,14 +46,18 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
         var detected = VrPartDetector.DetectParts(files);
         if (detected.Count < 2) return null;
 
-        var codeBase = Path.GetFileName(folderPath.TrimEnd('/', '\\')).ToUpperInvariant();
+        return await ProbeAsync(folderPath, Path.GetFileName(folderPath.TrimEnd('/', '\\')).ToUpperInvariant(), detected, ct);
+    }
+
+    public async Task<VrMergeCandidate> ProbeAsync(string folderPath, string codeBase, IReadOnlyList<VrFileEntry> files, CancellationToken ct = default)
+    {
         var parts = new List<VrMergeCandidatePart>();
         var warnings = new List<string>();
         FfprobeMediaInfo? reference = null;
 
-        for (var i = 0; i < detected.Count; i++)
+        for (var i = 0; i < files.Count; i++)
         {
-            var file = detected[i];
+            var file = files[i];
             var chapterTitle = VrPartDetector.ChapterTitle(codeBase, i);
             var info = await ffmpegClient.ProbeAsync(file.Path, ct);
 
@@ -131,7 +138,7 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
         }
 
         var folderName = Path.GetFileName(request.FolderPath.TrimEnd('/', '\\'));
-        var outputPath = Path.Combine(request.FolderPath, folderName + ".mp4");
+        var outputPath = Path.Combine(request.FolderPath, request.OutputFileName ?? folderName + ".mp4");
         if (File.Exists(outputPath))
         {
             return VrMergeResult.Failed($"\"{Path.GetFileName(outputPath)}\" already exists in this folder — remove or rename it before merging.");

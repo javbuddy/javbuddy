@@ -1,3 +1,4 @@
+using Javbuddy.Models;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
 
@@ -86,5 +87,27 @@ public class TorrentCleanupSafetyTests
     public void OtherFileMissingBesideTheParts_IsNotAMerge()
     {
         Assert.Null(FindMerged([.. Parts, File("extra/ABCD-124.mp4", 9000)], 19_100));
+    }
+
+    [Theory]
+    [InlineData(19_050, "ABCD-123.PART3_8K.mp4", true)]
+    [InlineData(19_051, "ABCD-123.PART3_8K.mp4", false)] // the library's video isn't the merged one
+    [InlineData(19_050, "other.mp4", false)]             // a file that wasn't merged
+    public void RecordedMerge_CoversItsPartsWhileTheMergedVideoIsInTheLibrary(long librarySize, string thirdPart, bool expected)
+    {
+        var record = new TorrentMerge
+        {
+            MergedSize = 19_050,
+            Parts =
+            [
+                new() { Path = "/app/ABCD-123/ABCD-123.PART1_8K.mp4", Size = 9000 },
+                new() { Path = "/app/ABCD-123/ABCD-123.PART2_8K.mp4", Size = 8000 },
+                new() { Path = $"/app/ABCD-123/{thirdPart}", Size = 2100 },
+            ],
+        };
+
+        var merged = TorrentCleanupSafety.AreAllMerged([.. Parts.Select(p => new TorrentCleanupFile(p.Name!, p.Size))], [record], [new("ABCD-123.mp4", librarySize)]);
+
+        Assert.Equal(expected, merged);
     }
 }

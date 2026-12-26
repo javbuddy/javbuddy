@@ -1,0 +1,322 @@
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Metrics;
+using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.VrMerge;
+using Microsoft.EntityFrameworkCore;
+
+namespace Javbuddy.Services.Torrents.SortQueue;
+
+/// <summary>Works off the sort queue, strictly one download at a time: merge its VR parts, have javinizer-go organize it, then
+/// delete the torrent if chosen. The stage is saved before each step, so a restart goes on where it stopped: an interrupted
+/// merge starts over, an organize that javinizer-go carried on with is picked up again.</summary>
+public sealed class SortQueueWorker(
+    IServiceScopeFactory scopeFactory,
+    IDbContextFactory<AppDbContext> dbFactory,
+    IVrMergeJobTracker mergeJobs,
+    SortQueueSignal signal,
+    TaskActivityTracker activities,
+    TorrentChangeNotifier changeNotifier,
+    DatabaseMaintenanceGate maintenanceGate,
+    ILogger<SortQueueWorker> logger,
+    TimeProvider timeProvider) : BackgroundService
+{
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a sort waits for javinizer-go. After a restart both may come up together, and without it one short
+    /// outage would fail every waiting sort in a row.</summary>
+    private static readonly TimeSpan JavinizerTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan JavinizerRetryDelay = TimeSpan.FromSeconds(10);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (!await RunNextAsync(stoppingToken)) await signal.WaitAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                // Not one sort's failure, which is saved with it, but the queue itself: most likely the database.
+                logger.LogError(ex, "The sort queue stopped at an error and goes on in {Delay}", RetryDelay);
+                try
+                {
+                    await Task.Delay(RetryDelay, timeProvider, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>Runs the interrupted sort if there is one, otherwise the first that waits. False when the queue is empty.</summary>
+    public async Task<bool> RunNextAsync(CancellationToken ct)
+    {
+        using var access = await maintenanceGate.EnterSharedAsync(ct);
+        QueuedSort? sort;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var sorts = db.QueuedSorts.AsNoTracking().Include(s => s.TorrentDownload);
+            sort = await sorts.Where(s => SortQueueService.RunningStages.Contains(s.Stage)).OrderBy(s => s.Position).FirstOrDefaultAsync(ct)
+                ?? await sorts.Where(s => s.Stage == SortStage.Waiting).OrderBy(s => s.Position).FirstOrDefaultAsync(ct);
+        }
+
+        if (sort?.TorrentDownload is null) return false;
+
+        using var span = JavbuddyTracing.StartRoot("torrent sort");
+        try
+        {
+            var error = await RunAsync(sort, sort.TorrentDownload, ct);
+            if (error is not null) await FailAsync(sort, error, ct);
+            span.SetOutcome(error is null ? "success" : "failure");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            span.SetOutcome("failure", ex);
+            logger.LogError(ex, "Sorting torrent download {TorrentDownloadId} failed", sort.TorrentDownloadId);
+            await FailAsync(sort, ex.Message, ct);
+        }
+
+        return true;
+    }
+
+    /// <summary>Null when the sort is done, was cancelled or was removed; otherwise why it failed.</summary>
+    private async Task<string?> RunAsync(QueuedSort sort, TorrentDownload download, CancellationToken ct)
+    {
+        if (sort.Stage != SortStage.Deleting)
+        {
+            if (download.JavinizerBatchJobId != sort.JavinizerJobId)
+            {
+                return "The movie was looked up again after this sort was queued. Check the result and add it to the queue again.";
+            }
+
+            if (sort.Stage != SortStage.Organizing)
+            {
+                var (goOn, mergeError) = await MergeAsync(sort, download, ct);
+                if (!goOn) return mergeError;
+                if (!await EnterStageAsync(sort, SortStage.Organizing, ct)) return null;
+            }
+
+            if (await OrganizeAsync(sort, download, ct) is { } organizeError) return organizeError;
+        }
+
+        await DeleteIfChosenAsync(sort, ct);
+        return null;
+    }
+
+    private async Task<(bool GoOn, string? Error)> MergeAsync(QueuedSort sort, TorrentDownload download, CancellationToken ct)
+    {
+        List<TorrentMerge> merges;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            merges = await db.TorrentMerges.AsNoTracking().Include(m => m.Parts).AsSingleQuery()
+                .Where(m => m.TorrentDownloadId == sort.TorrentDownloadId && m.MergedAt == null)
+                .OrderBy(m => m.Id)
+                .ToListAsync(ct);
+        }
+
+        if (merges.Count == 0) return (true, null);
+
+        // Checked before the stage is saved: from then on a file with that name is this merge's own, written and verified just
+        // before Javbuddy stopped, since the merge only gives a video its final name once it is verified.
+        var resumed = sort.Stage == SortStage.Merging;
+        if (!resumed)
+        {
+            if (merges.FirstOrDefault(m => File.Exists(m.OutputPath)) is { } taken)
+            {
+                return (false, $"\"{Path.GetFileName(taken.OutputPath)}\" already exists in the download's folder. Remove or rename it before merging.");
+            }
+
+            if (!await EnterStageAsync(sort, SortStage.Merging, ct)) return (false, null);
+        }
+
+        foreach (var merge in merges)
+        {
+            if (!(resumed && File.Exists(merge.OutputPath)))
+            {
+                VrMergeResult result;
+                try
+                {
+                    result = await mergeJobs.GetOrStart(sort.TorrentDownloadId, download.MovieCode,
+                        (services, progress, token) => MergeAsync(services.GetRequiredService<IVrMergeService>(), merge, progress, token)).Task!.WaitAsync(ct);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested && signal.TakeCancelRequest(sort.TorrentDownloadId))
+                {
+                    await RemoveAsync(sort, ct);
+                    return (false, null);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    // The app is shutting down and stopped the merge first. It starts over after the restart.
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                    throw;
+                }
+
+                // Cancelled a moment too late to stop the merge.
+                if (signal.TakeCancelRequest(sort.TorrentDownloadId) && !result.Success)
+                {
+                    await RemoveAsync(sort, ct);
+                    return (false, null);
+                }
+
+                if (!result.Success) return (false, result.ErrorMessage ?? "Merging the parts failed.");
+            }
+
+            var size = new FileInfo(merge.OutputPath).Length;
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            await db.TorrentMerges.Where(m => m.Id == merge.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.MergedSize, size).SetProperty(m => m.MergedAt, now), ct);
+        }
+
+        return (true, null);
+    }
+
+    private static async Task<VrMergeResult> MergeAsync(IVrMergeService service, TorrentMerge merge, IProgress<Ffmpeg.FfmpegProgress> progress, CancellationToken ct)
+    {
+        var parts = merge.Parts.OrderBy(p => p.Position).ToList();
+        foreach (var part in parts)
+        {
+            var file = new FileInfo(part.Path);
+            if (!file.Exists) return VrMergeResult.Failed($"\"{file.Name}\" no longer exists.");
+            if (file.Length != part.Size) return VrMergeResult.Failed($"\"{file.Name}\" changed since this sort was queued.");
+        }
+
+        var folder = Path.GetDirectoryName(merge.OutputPath)!;
+        var candidate = await service.ProbeAsync(folder, merge.ChapterName, [.. parts.Select(p => new VrFileEntry(p.Path, Path.GetFileName(p.Path), p.Size))], ct);
+        return await service.MergeAsync(
+            new VrMergeRequest { FolderPath = folder, CodeBase = merge.ChapterName, OrderedParts = candidate.Parts, OutputFileName = Path.GetFileName(merge.OutputPath) },
+            progress,
+            ct);
+    }
+
+    private async Task<string?> OrganizeAsync(QueuedSort sort, TorrentDownload download, CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ITorrentSortService>();
+        var activity = activities.Start($"Sorting · {download.MovieCode}", "Organizing files…");
+        var error = "File organization was interrupted.";
+        try
+        {
+            error = await WaitForJavinizerAsync(service, sort.TorrentDownloadId, ct);
+            if (error is not null) return error;
+
+            var result = await service.OrganizeAsync(sort.TorrentDownloadId, sort.Destination, ct);
+            return error = result.Success ? null : result.ErrorMessage ?? "Organizing the files failed.";
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            throw;
+        }
+        finally
+        {
+            activities.Complete(activity, error ?? "Files organized.", failed: error is not null && !ct.IsCancellationRequested);
+        }
+    }
+
+    private async Task<string?> WaitForJavinizerAsync(ITorrentSortService service, int torrentDownloadId, CancellationToken ct)
+    {
+        var started = timeProvider.GetTimestamp();
+        while (true)
+        {
+            var job = await service.PollJobAsync(torrentDownloadId, includeData: false, ct);
+            if (job.Success) return null;
+            if (job.NotFound) return "javinizer-go no longer has this sorting job. Look up the movie again.";
+            if (timeProvider.GetElapsedTime(started) >= JavinizerTimeout) return job.ErrorMessage ?? "javinizer-go can't be reached.";
+            await Task.Delay(JavinizerRetryDelay, timeProvider, ct);
+        }
+    }
+
+    private async Task DeleteIfChosenAsync(QueuedSort sort, CancellationToken ct)
+    {
+        // Read again: the user may have changed it while the files were moved.
+        bool delete;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            delete = await db.QueuedSorts.Where(s => s.Id == sort.Id).Select(s => s.DeleteAfterwards).FirstOrDefaultAsync(ct)
+                && await db.TorrentDownloads.AnyAsync(d => d.Id == sort.TorrentDownloadId && d.RemovedFromClientAt == null, ct);
+        }
+
+        string? keptReason = null;
+        if (delete)
+        {
+            await EnterStageAsync(sort, SortStage.Deleting, ct);
+            try
+            {
+                await using var scope = scopeFactory.CreateAsyncScope();
+                var result = await scope.ServiceProvider.GetRequiredService<ITorrentSortService>().CleanupSourceAsync(sort.TorrentDownloadId, ct: ct);
+                if (!result.Success) keptReason = result.ErrorMessage ?? "The download couldn't be deleted.";
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // The movie is sorted, so this isn't a failed sort.
+                logger.LogWarning(ex, "Deleting torrent download {TorrentDownloadId} after sorting failed", sort.TorrentDownloadId);
+                keptReason = $"The download couldn't be deleted: {ex.Message}";
+            }
+        }
+
+        await FinishAsync(sort, SortStage.Sorted, error: null, keptReason, ct);
+    }
+
+    /// <summary>False when the sort is no longer in the stage it was read in: the user removed it meanwhile.</summary>
+    private async Task<bool> EnterStageAsync(QueuedSort sort, SortStage stage, CancellationToken ct)
+    {
+        var from = sort.Stage;
+        var startedAt = sort.StartedAt ?? timeProvider.GetUtcNow().UtcDateTime;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var updated = await db.QueuedSorts.Where(s => s.Id == sort.Id && s.Stage == from)
+                .ExecuteUpdateAsync(s => s.SetProperty(q => q.Stage, stage).SetProperty(q => q.StartedAt, startedAt), ct);
+            if (updated == 0) return false;
+        }
+
+        (sort.Stage, sort.StartedAt) = (stage, startedAt);
+        changeNotifier.NotifyChanged();
+        return true;
+    }
+
+    private async Task FailAsync(QueuedSort sort, string error, CancellationToken ct)
+    {
+        logger.LogWarning("Sorting torrent download {TorrentDownloadId} failed: {Error}", sort.TorrentDownloadId, error);
+        await FinishAsync(sort, SortStage.Failed, error, keptReason: null, ct);
+    }
+
+    private async Task FinishAsync(QueuedSort sort, SortStage stage, string? error, string? keptReason, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            await db.QueuedSorts.Where(s => s.Id == sort.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(q => q.Stage, stage)
+                .SetProperty(q => q.Error, error)
+                .SetProperty(q => q.KeptReason, keptReason)
+                .SetProperty(q => q.FinishedAt, now), ct);
+        }
+
+        changeNotifier.NotifyChanged();
+    }
+
+    private async Task RemoveAsync(QueuedSort sort, CancellationToken ct)
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            await db.QueuedSorts.Where(s => s.Id == sort.Id).ExecuteDeleteAsync(ct);
+            await db.TorrentMerges.Where(m => m.TorrentDownloadId == sort.TorrentDownloadId && m.MergedAt == null).ExecuteDeleteAsync(ct);
+        }
+
+        changeNotifier.NotifyChanged();
+    }
+}

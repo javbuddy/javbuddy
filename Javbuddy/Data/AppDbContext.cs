@@ -38,6 +38,9 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<ScheduledTaskBaseline> ScheduledTaskBaselines => Set<ScheduledTaskBaseline>();
     public DbSet<QBittorrentSettings> QBittorrentSettings => Set<QBittorrentSettings>();
     public DbSet<TorrentDownload> TorrentDownloads => Set<TorrentDownload>();
+    public DbSet<QueuedSort> QueuedSorts => Set<QueuedSort>();
+    public DbSet<TorrentMerge> TorrentMerges => Set<TorrentMerge>();
+    public DbSet<TorrentMergePart> TorrentMergeParts => Set<TorrentMergePart>();
     public DbSet<R18DevSettings> R18DevSettings => Set<R18DevSettings>();
     public DbSet<PathMapping> PathMappings => Set<PathMapping>();
     public DbSet<MediaInfoSettings> MediaInfoSettings => Set<MediaInfoSettings>();
@@ -310,6 +313,19 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
         {
             CaseInsensitive(entity.Property(t => t.MovieCode));
             entity.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<QueuedSort>(entity =>
+        {
+            entity.HasIndex(s => s.TorrentDownloadId).IsUnique();
+            entity.Property(s => s.Stage).HasConversion<string>().HasMaxLength(20);
+            entity.HasOne(s => s.TorrentDownload).WithMany().HasForeignKey(s => s.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TorrentMerge>(entity =>
+        {
+            entity.HasOne(m => m.TorrentDownload).WithMany().HasForeignKey(m => m.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(m => m.Parts).WithOne(p => p.TorrentMerge).HasForeignKey(p => p.TorrentMergeId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<PathMapping>(entity => entity.HasIndex(p => p.QBittorrentPrefix).IsUnique());

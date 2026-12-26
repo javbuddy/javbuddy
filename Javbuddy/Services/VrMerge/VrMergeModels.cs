@@ -35,6 +35,9 @@ public sealed record VrMergeRequest
     public required string FolderPath { get; init; }
     public required string CodeBase { get; init; }
     public required IReadOnlyList<VrMergeCandidatePart> OrderedParts { get; init; }
+
+    /// <summary>The merged file's name; the folder's name when null.</summary>
+    public string? OutputFileName { get; init; }
 }
 
 public sealed record VrMergeResult

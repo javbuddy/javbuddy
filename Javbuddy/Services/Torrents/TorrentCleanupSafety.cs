@@ -1,3 +1,4 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.VrMerge;
@@ -87,6 +88,20 @@ public static class TorrentCleanupSafety
 
         return null;
     }
+
+    /// <summary>Whether every one of the <paramref name="missing"/> files is a part of a merge Javbuddy made and verified, and
+    /// each merged video is in the library with the size it had then.</summary>
+    public static bool AreAllMerged(IReadOnlyCollection<TorrentCleanupFile> missing, IReadOnlyCollection<TorrentMerge> recorded, IReadOnlyCollection<TorrentCleanupFile> libraryVideos)
+    {
+        var parts = recorded
+            .Where(m => m.MergedSize > 0 && libraryVideos.Any(v => v.Size == m.MergedSize))
+            .SelectMany(m => m.Parts)
+            .Select(p => (FileName(p.Path), p.Size))
+            .ToHashSet();
+        return missing.All(m => parts.Contains((FileName(m.Name), m.Size)));
+    }
+
+    private static string FileName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 
     private static List<TorrentCleanupFile> Sorted(IEnumerable<TorrentCleanupFile> files) =>
         files.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();

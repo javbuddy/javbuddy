@@ -147,7 +147,10 @@ public sealed class TorrentSortService(
     private const string NoActiveJobMessage = "This torrent has no active sorting job.";
 
     private static readonly TimeSpan OrganizePollInterval = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan OrganizePollTimeout = TimeSpan.FromMinutes(45);
+
+    /// <summary>Only for a job that hangs: moving a VR movie to a slow network drive can take hours, and the sort queue must not
+    /// start the next one meanwhile. A javinizer-go that is gone or stopped is noticed much sooner.</summary>
+    private static readonly TimeSpan OrganizePollTimeout = TimeSpan.FromHours(12);
 
     /// <summary>How many status checks in a row may fail while waiting for an organize before giving up.</summary>
     private const int MaxFailedOrganizeChecks = 5;
@@ -801,22 +804,36 @@ public sealed class TorrentSortService(
         var unmatched = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, storedVideos.Select(v => v.Size));
         if (unmatched.Count == 0) return (new OperationResult(true, null), torrentFiles.Files, savePath, null);
 
+        var recorded = await GetRecordedMergesAsync(torrentDownloadId, ct);
+        var leftover = FindLeftoverMerge(listings, savePath, fileNames, storedVideos, recorded);
+        if (leftover is null && TorrentCleanupSafety.AreAllMerged(unmatched, recorded, storedVideos))
+        {
+            return (new OperationResult(true, null), torrentFiles.Files, savePath, null);
+        }
+
         var merge = TorrentCleanupSafety.FindMergedVideo(torrentFiles.Files, unmatched, storedVideos);
-        var leftover = FindLeftoverMerge(listings, savePath, fileNames, storedVideos);
         var warning = new TorrentCleanupWarning(code, merge?.Parts ?? unmatched, lookup.FolderPath, libraryVideos, merge?.MergedVideo, leftover);
         return (new OperationResult(true, null), torrentFiles.Files, savePath, warning);
     }
 
-    /// <summary>A video that the merge step wrote into one of the torrent's folders (named after the folder) and that has no
+    private async Task<List<TorrentMerge>> GetRecordedMergesAsync(int torrentDownloadId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.TorrentMerges.AsNoTracking().Include(m => m.Parts).AsSingleQuery()
+            .Where(m => m.TorrentDownloadId == torrentDownloadId && m.MergedAt != null)
+            .ToListAsync(ct);
+    }
+
+    /// <summary>A video that a merge wrote into one of the torrent's folders (named after the folder or the movie) and that has no
     /// library video of its size, or null. This only informs: the library's file may have been changed since it was sorted, or
     /// Javbuddy may not see the torrent's folder, and qBittorrent doesn't delete a file that isn't the torrent's.</summary>
-    private static TorrentCleanupFile? FindLeftoverMerge(List<FolderListing> listings, string savePath, List<string> torrentFileNames, List<TorrentCleanupFile> storedVideos)
+    private static TorrentCleanupFile? FindLeftoverMerge(List<FolderListing> listings, string savePath, List<string> torrentFileNames, List<TorrentCleanupFile> storedVideos, List<TorrentMerge> recorded)
     {
         var own = torrentFileNames.Select(name => $"{savePath.TrimEnd('/', '\\')}/{name}").ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var listing in listings)
         {
             // The merge names the file after the folder as Javbuddy sees it, which a path mapping may call something else.
-            string[] mergedNames = [$"{FolderName(listing.Folder)}.mp4", $"{FolderName(listing.AppFolder)}.mp4"];
+            string[] mergedNames = [$"{FolderName(listing.Folder)}.mp4", $"{FolderName(listing.AppFolder)}.mp4", .. recorded.Select(m => FolderName(m.OutputPath))];
             foreach (var name in listing.FileNames.Where(f => mergedNames.Contains(f, StringComparer.OrdinalIgnoreCase)))
             {
                 var path = $"{listing.Folder.TrimEnd('/', '\\')}/{name}";
@@ -953,6 +970,14 @@ public sealed class TorrentSortService(
         await db.TorrentDownloads
             .Where(d => d.Id == torrentDownloadId && d.SortedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, now), ct);
+        // The queue had given up on it, but javinizer-go went on and finished.
+        await db.QueuedSorts
+            .Where(s => s.TorrentDownloadId == torrentDownloadId && s.Stage == SortStage.Failed)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(q => q.Stage, SortStage.Sorted)
+                .SetProperty(q => q.Error, (string?)null)
+                .SetProperty(q => q.KeptReason, q => q.DeleteAfterwards ? "Javbuddy lost contact with javinizer-go while the files were moved." : null)
+                .SetProperty(q => q.FinishedAt, now), ct);
         changeNotifier.NotifyChanged();
     }
 

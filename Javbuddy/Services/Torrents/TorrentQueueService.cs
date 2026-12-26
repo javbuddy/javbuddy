@@ -22,7 +22,7 @@ public sealed record TorrentQueueRemovalResult(IReadOnlyList<int> Removed, IRead
 
     public string? ErrorMessage => Success
         ? null
-        : $"qBittorrent didn't remove {Failed.Count} of {Removed.Count + Failed.Count} torrents (is it reachable?); they are still in the queue.";
+        : $"Javbuddy didn't remove {Failed.Count} of {Removed.Count + Failed.Count} torrents; they are still in the queue: {Failed[0].Reason}";
 }
 
 public interface ITorrentQueueService
@@ -105,9 +105,12 @@ public sealed class TorrentQueueService(
         // Refused before qBittorrent drops the torrents when that couldn't be recorded.
         using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
+        // One that waits to be sorted leaves the sort queue too; one that is being sorted has to finish first.
+        await db.QueuedSorts.Where(s => ids.Contains(s.TorrentDownloadId) && (s.Stage == SortStage.Waiting || s.Stage == SortStage.Failed)).ExecuteDeleteAsync(ct);
+        var sorting = await db.QueuedSorts.Where(s => ids.Contains(s.TorrentDownloadId) && s.Stage != SortStage.Sorted).Select(s => s.TorrentDownloadId).ToListAsync(ct);
+        var kept = sorting.ToDictionary(id => id, _ => "It is being sorted right now.");
+        var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id) && !sorting.Contains(d.Id)).ToListAsync(ct);
 
-        var kept = new Dictionary<int, string>();
         var changed = false;
         async Task MarkRemovedAsync(IEnumerable<TorrentDownload> removed, CancellationToken saveCt)
         {
