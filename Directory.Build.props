@@ -1,7 +1,7 @@
 <Project>
 
   <PropertyGroup>
-    <Version>0.19.1</Version>
+    <Version>0.19.2</Version>
     <!-- .NET 11's Runtime Async: the runtime tracks async suspension/resumption natively
          instead of the compiler emitting state-machine classes, giving cleaner live stack
          traces and lower overhead. A net11.0 project turns it on with this property alone,
