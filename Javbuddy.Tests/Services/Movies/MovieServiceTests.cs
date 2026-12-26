@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
@@ -380,6 +381,67 @@ public class MovieServiceTests
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.False(await readDb.Movies.AnyAsync());
         Assert.Equal("ABC-123", (await readDb.DeletedMovies.SingleAsync()).Code);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_RecordsWhatTheFolderHeld_AndTakesItsSceneRemovals()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "12345");
+        Directory.CreateDirectory(Path.Combine(folder, ".actors"));
+        File.WriteAllText(Path.Combine(folder, ".actors", "photo.jpg"), "12");
+        var removal = new CompletedSceneRemoval { Movie = new Movie { Code = "ABC-123", LocalFileSizeBytes = 999 }, OriginalBytes = 1000, NewBytes = 600 };
+        await factory.AddAsync(removal);
+
+        var result = await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(removal.MovieId, deleteFiles: true);
+
+        Assert.True(result.Success);
+        await using var readDb = await factory.CreateDbContextAsync();
+        var deletion = await readDb.MovieFileDeletions.SingleAsync();
+        Assert.Equal(("ABC-123", 7), (deletion.Code, deletion.FreedBytes));
+        Assert.Equal((await readDb.DeletedMovies.SingleAsync()).DeletedAt, deletion.DeletedAt);
+        Assert.False(await readDb.CompletedSceneRemovals.AnyAsync());
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task DeleteAsync_ThatRemovesNoFile_RecordsNoFreedSpace(bool deleteFiles, bool hasFile)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        if (hasFile) File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+
+        Assert.True((await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles)).Success);
+
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.False(await readDb.Movies.AnyAsync());
+        Assert.False(await readDb.MovieFileDeletions.AnyAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhoseSaveLosesARace_StillRecordsTheFreedSpace_AndDeletesNoOtherFolder()
+    {
+        var race = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(race);
+        using var root = new TempDirectory();
+        File.WriteAllText(Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.mp4"), "video");
+        // The one the lookup finds once the movie's own is gone.
+        var similar = root.AddMovieFolder("ABC-0123");
+        File.WriteAllText(Path.Combine(similar, "ABC-0123.mp4"), "other video");
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        race.Do(() => throw new MovieConflictException([movieId]));
+
+        Assert.True((await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles: true)).Success);
+
+        Assert.True(race.Ran);
+        Assert.True(Directory.Exists(similar));
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.Equal(5, (await readDb.MovieFileDeletions.SingleAsync()).FreedBytes);
     }
 
     [Fact]

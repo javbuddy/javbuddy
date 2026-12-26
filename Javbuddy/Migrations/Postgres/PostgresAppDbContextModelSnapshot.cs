@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226181731_AddCompletedSceneRemoval";
+    public override string LastMigrationId => "20261226200528_AddMovieFileDeletion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1770,6 +1770,29 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("MovieFiles");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MovieFileDeletion", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("DeletedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("FreedBytes")
+                    .HasColumnType("bigint");
+
+                b.HasKey("Id");
+
+                b.ToTable("MovieFileDeletions");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MovieHighlight", b =>

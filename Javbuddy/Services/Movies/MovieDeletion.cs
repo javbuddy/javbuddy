@@ -5,21 +5,24 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
+using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
 
-/// <summary>Deleting a tracked movie, shared by <see cref="MovieService"/> and <see cref="MovieCleanupService"/>. Each of
-/// them loads the movie and answers for one that's already gone in its own way.</summary>
+/// <summary>Deleting a tracked movie, shared by <see cref="MovieService"/> and <see cref="MovieCleanupService"/>.</summary>
 public static class MovieDeletion
 {
-    /// <summary>Deletes a movie tracked by <paramref name="db"/>: with <paramref name="deleteFiles"/> its folder first
+    /// <summary>Deletes a movie: with <paramref name="deleteFiles"/> its folder first
     /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
-    /// the deletion history, its unidentified performers' images, the record itself and its stored cover crop.
+    /// the deletion history, the space it freed (<see cref="MovieFileDeletion"/>), its unidentified performers' images, the
+    /// record itself and its stored cover crop.
     /// Takes the clock, not a time: the deletion is stamped after the folder is gone, which can take a while.</summary>
-    public static async Task<OperationResult> DeleteAsync(
-        AppDbContext db,
-        Movie movie,
+    /// <param name="whenGone">The answer for a movie that doesn't exist any more.</param>
+    public static Task<OperationResult> DeleteAsync(
+        IDbContextFactory<AppDbContext> dbFactory,
+        int movieId,
         bool deleteFiles,
+        OperationResult whenGone,
         ILibraryFolderResolver folderResolver,
         IActorImageCacheService actorImageCache,
         IActorPhotoService actorPhotos,
@@ -29,19 +32,33 @@ public static class MovieDeletion
         TimeProvider timeProvider,
         CancellationToken ct = default)
     {
-        // Refused before the folder goes when its record couldn't be deleted after it.
-        using var access = deleteFiles ? maintenanceGate.EnterSharedOrThrow() : null;
-        if (deleteFiles && await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct) is { } error)
+        // Kept across the attempts: when the save loses to another one, the next attempt must not look for the folder again.
+        // It is gone, and the search could settle on another folder with a similar name.
+        long? freedBytes = null;
+        return MovieConcurrency.RunAsync(async () =>
         {
-            return OperationResult.Fail(error);
-        }
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var movie = await db.Movies.FindAsync([movieId], ct);
+            if (movie is null) return whenGone;
 
-        await DeletedMovieHistory.RecordAsync(db, movie, timeProvider.GetUtcNow().UtcDateTime, ct);
-        await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
-        db.Movies.Remove(movie);
-        await db.SaveChangesAsync(ct);
-        if (!string.IsNullOrWhiteSpace(movie.Code)) await coverCrops.DeleteAsync(movie.Code);
-        movieChangeNotifier.NotifyChanged();
-        return OperationResult.Ok();
+            // Refused before the folder goes when its record couldn't be deleted after it.
+            using var access = deleteFiles ? maintenanceGate.EnterSharedOrThrow() : null;
+            if (deleteFiles && freedBytes is null)
+            {
+                var (freed, error) = await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct);
+                if (error is not null) return OperationResult.Fail(error);
+                freedBytes = freed;
+            }
+
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            await DeletedMovieHistory.RecordAsync(db, movie, now, ct);
+            if (freedBytes is > 0 and var bytes) db.MovieFileDeletions.Add(new MovieFileDeletion { Code = movie.Code, FreedBytes = bytes, DeletedAt = now });
+            await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
+            db.Movies.Remove(movie);
+            await db.SaveChangesAsync(ct);
+            if (!string.IsNullOrWhiteSpace(movie.Code)) await coverCrops.DeleteAsync(movie.Code);
+            movieChangeNotifier.NotifyChanged();
+            return OperationResult.Ok();
+        });
     }
 }

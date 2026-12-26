@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226181704_AddCompletedSceneRemoval";
+    public override string LastMigrationId => "20261226200459_AddMovieFileDeletion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1787,6 +1787,28 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("MovieFiles");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MovieFileDeletion", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("DeletedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("FreedBytes")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("MovieFileDeletions");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MovieHighlight", b =>

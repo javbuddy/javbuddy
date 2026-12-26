@@ -9,6 +9,7 @@ namespace Javbuddy.Services.Statistics;
 public sealed record StorageStatistics(
     IReadOnlyList<StatRow> ByRoot,
     SceneRemovalSavings SceneRemovals,
+    DeletionSavings Deletions,
     SpaceHogs SpaceHogs,
     FileAverages FileAverages,
     IReadOnlyList<MonthStat> GrabbedPerMonth,
@@ -61,19 +62,31 @@ public sealed partial class LibraryStatisticsService
             .Where(r => r.Movie.LocalFileSizeBytes != null)
             .Select(r => new { r.Movie.Code, r.Movie.MediaDurationSeconds, Removal = r })
             .ToListAsync(ct);
+        var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
         var sceneRemovals = SceneRemovalSavings.Compute(
             removals.GroupBy(r => r.Removal.MovieId).Select(g => new TrimmedMovie(g.First().Code, g.First().MediaDurationSeconds, [.. g.Select(r => r.Removal)])),
-            MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime),
+            since,
             TopCount);
 
         return new StorageStatistics(
             [.. rootCounts.OrderByDescending(kv => kv.Value.Bytes).ThenBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new StatRow(kv.Key, kv.Value.Count, kv.Value.Bytes))],
             sceneRemovals,
+            await ComputeDeletionsAsync(db, since, ct),
             await ComputeSpaceHogsAsync(db, ct),
             await ComputeFileAveragesAsync(db, ct),
             await ComputeGrabbedPerMonthAsync(db, ct),
             await ComputeGrabsPerIndexerAsync(db, ct));
+    }
+
+    private static async Task<DeletionSavings> ComputeDeletionsAsync(AppDbContext db, DateTime since, CancellationToken ct)
+    {
+        var deletions = await db.MovieFileDeletions.AsNoTracking().ToListAsync(ct);
+        var codesWithFile = deletions.Count == 0 ? [] : await db.Movies.AsNoTracking()
+            .Where(m => m.LocalFileSizeBytes != null)
+            .Select(m => m.Code)
+            .ToListAsync(ct);
+        return DeletionSavings.Compute(deletions, codesWithFile, since, TopCount);
     }
 
     private static async Task<SpaceHogs> ComputeSpaceHogsAsync(AppDbContext db, CancellationToken ct)

@@ -1,7 +1,7 @@
 namespace Javbuddy.Models;
 
 /// <summary>What one finished scene removal took out of a movie's video file, kept for the Statistics page. Goes with its
-/// movie: a deleted movie no longer saves any space.</summary>
+/// movie: what deleting that freed counts on its own (<see cref="MovieFileDeletion"/>).</summary>
 public sealed class CompletedSceneRemoval
 {
     public int Id { get; set; }

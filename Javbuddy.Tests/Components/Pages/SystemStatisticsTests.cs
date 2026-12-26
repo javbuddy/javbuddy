@@ -33,6 +33,7 @@ public class SystemStatisticsTests : BunitContext
         service.GetStorageAsync(Arg.Any<CancellationToken>()).Returns(new StorageStatistics(
             [new StatRow("/library", 1, 100 * Gb)],
             new SceneRemovalSavings(10 * Gb, 40 * Gb, 2, 5, 3, [new StatRow("AAA-001", 1, 10 * Gb)], [new MonthStat(new DateTime(2026, 12, 1), 1, 10 * Gb)]),
+            new DeletionSavings(30 * Gb, 2, [new StatRow("GONE-001", 1, 25 * Gb)], [new MonthStat(new DateTime(2026, 12, 1), 2, 30 * Gb)]),
             new SpaceHogs([new StatRow("BIG-001", 1, 48 * Gb)], [new StatRow("HOUR-001", 1, 21 * Gb)]),
             new FileAverages([new FileAverage("4K", 18 * Gb, 24.04), new FileAverage("Unknown", Gb, null)], [new FileAverage("HEVC", 14 * Gb, 21)]),
             [new MonthStat(new DateTime(2026, 11, 1), 0), new MonthStat(new DateTime(2026, 12, 1), 2, 7 * Gb)],
@@ -206,11 +207,26 @@ public class SystemStatisticsTests : BunitContext
         var cut = RenderAt("/system/statistics?view=storage");
 
         cut.WaitForAssertion(() => Assert.Equal(
-            ["10 GB", "2", "5", "3\u00a0h", "5 GB", "+10%"],
+            ["10 GB", "2", "5", "3\u00a0h", "5 GB", "+10%", "30 GB"],
             cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim(' ', '\n', '\r'))));
         Assert.Contains("25%", cut.FindAll(".stat-tile-label")[4].TextContent);
+        Assert.Equal("Freed by deleting 2 movies", cut.FindAll(".stat-tile-label")[6].TextContent.Trim());
         Assert.Equal(["10 GB", "48 GB", "18 GB", "1 GB", "24 Mbps", "1 movie · 100 GB", "3"], cut.FindAll(".bar-list-value").Select(v => v.TextContent));
         Assert.Equal("/movies/AAA-001", cut.Find("a.bar-list-label").GetAttribute("href"));
+    }
+
+    [Fact]
+    public void Storage_ShowsWhatDeletingMoviesFreed_WithoutLinks()
+    {
+        var cut = RenderAt("/system/statistics?view=storage");
+        cut.WaitForElement(".bar-list-label");
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+
+        Assert.Equal("Dec 2026\nRemoving scenes: 10 GB\nDeleting movies: 30 GB", Card("Space freed per month").QuerySelector(".chart-hit")!.GetAttribute("data-tip"));
+        Card("Biggest savings").QuerySelectorAll(".stat-card-switch button")[1].Click();
+
+        Assert.Equal("GONE-001", Card("Biggest savings").QuerySelector("span.bar-list-label")!.TextContent);
+        Assert.Null(Card("Biggest savings").QuerySelector("a"));
     }
 
     [Fact]

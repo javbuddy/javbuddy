@@ -344,16 +344,7 @@ public sealed class MovieService(
     }
 
     public Task<OperationResult> DeleteAsync(int movieId, bool deleteFiles = false, CancellationToken ct = default) =>
-        MovieConcurrency.RunAsync(() => DeleteCoreAsync(movieId, deleteFiles, ct));
-
-    private async Task<OperationResult> DeleteCoreAsync(int movieId, bool deleteFiles, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var tracked = await db.Movies.FindAsync([movieId], ct);
-        if (tracked is null) return OperationResult.Ok();
-
-        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
-    }
+        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles, whenGone: OperationResult.Ok(), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)
     {
@@ -364,11 +355,7 @@ public sealed class MovieService(
 
         try
         {
-            // Hidden dotfiles (.actors/, a lingering .nfsXXXX) go too, so list them. A symlinked
-            // subfolder is skipped: the recursive delete removes only the link, never what it points
-            // at, so listing its target's files would claim they're deleted when they aren't.
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-            var files = new DirectoryInfo(folder).EnumerateFiles("*", options)
+            var files = MovieFolderDeletion.EnumerateFiles(folder)
                 .Select(f => new MovieFolderFile(Path.GetRelativePath(folder, f.FullName), f.Length))
                 .OrderBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
                 .ToList();

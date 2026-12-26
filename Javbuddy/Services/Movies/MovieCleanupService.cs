@@ -369,19 +369,7 @@ public sealed class MovieCleanupService(
     }
 
     public Task<OperationResult> DeleteAsync(int movieId, CancellationToken ct = default) =>
-        MovieConcurrency.RunAsync(() => DeleteCoreAsync(movieId, ct));
-
-    private async Task<OperationResult> DeleteCoreAsync(int movieId, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.FindAsync([movieId], ct);
-        if (movie is null)
-        {
-            return OperationResult.Fail("Movie not found.");
-        }
-
-        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
-    }
+        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles: true, whenGone: OperationResult.Fail("Movie not found."), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90), ct);

@@ -267,6 +267,23 @@ public class LibraryStatisticsServiceTests
     }
 
     [Fact]
+    public async Task Get_Deletions_CountOnlyMoviesWithoutAFile()
+    {
+        using var factory = new TestDbContextFactory();
+        var now = DateTime.UtcNow;
+        MovieFileDeletion Deletion(string code, long bytes) => new() { Code = code, FreedBytes = bytes, DeletedAt = now };
+        await factory.AddRangeAsync([Deletion("DEL-001", 100), Deletion("DEL-002", 200), Deletion("DEL-003", 400)]);
+        // Wanted again takes no space back; downloaded again does.
+        await factory.AddRangeAsync([new Movie { Code = "DEL-002" }, new Movie { Code = "DEL-003", LocalFileSizeBytes = 390 }]);
+
+        var freed = (await Service(factory).GetStorageAsync()).Deletions;
+
+        Assert.Equal((300, 2), (freed.Bytes, freed.Movies));
+        Assert.Equal([new("DEL-002", 1, 200), new("DEL-001", 1, 100)], freed.TopMovies);
+        Assert.Equal(new MonthStat(new DateTime(now.Year, now.Month, 1), 2, 300), freed.PerMonth[^1]);
+    }
+
+    [Fact]
     public async Task Get_CachesEachTabForFiveMinutes_ApartFromTheOthers()
     {
         using var factory = new TestDbContextFactory();
