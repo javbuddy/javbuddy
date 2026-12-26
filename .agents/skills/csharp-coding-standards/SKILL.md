@@ -275,7 +275,7 @@ See [performance-and-api-design.md](performance-and-api-design.md) for complete 
 
 ### Type Design for Performance
 
-Seal every class and record that nothing derives from. In this repo CA1852 fails the build for an unsealed internal or private one, but can't see public ones, so check those yourself. Also prefer `readonly record struct` and static pure functions, defer enumeration until it's needed, and reach for `FrozenDictionary`/`FrozenSet` for static lookup data. See [type-design-performance.md](type-design-performance.md) for the full guidance and examples.
+Seal every class and record that nothing derives from. In this repo CA1852 fails the build for an unsealed internal or private one, but can't see public ones; `SealedTypesTests` fails for those. Also prefer `readonly record struct` and static pure functions, defer enumeration until it's needed, and reach for `FrozenDictionary`/`FrozenSet` for static lookup data. See [type-design-performance.md](type-design-performance.md) for the full guidance and examples.
 
 ---
 
@@ -372,7 +372,7 @@ public readonly record struct OrderError(string Code, string Message);
 - Prefer composition over inheritance
 - Use primary constructors for trivial field-assignment constructors
 - Read the time from an injected `TimeProvider`
-- Seal every class and record that nothing derives from (CA1852 covers only non-public ones); prefer static pure functions and defer enumeration — see [type-design-performance.md](type-design-performance.md)
+- Seal every class and record that nothing derives from (CA1852 covers non-public ones, `SealedTypesTests` the public ones); prefer static pure functions and defer enumeration — see [type-design-performance.md](type-design-performance.md)
 
 ### DON'Ts
 - Don't use mutable classes when records work
