@@ -246,7 +246,7 @@ public sealed class MovieDiscoveryService(
             {
                 await using var movieDb = await dbFactory.CreateDbContextAsync(ct);
                 if (await movieDb.Movies.FindAsync([result.Movie.Id], ct) is not { } tracked) return;
-                DiscoveredCandidateMetadataMapper.Apply(tracked, candidate);
+                DiscoveredCandidateMetadataMapper.Apply(tracked, candidate, timeProvider.GetUtcNow().UtcDateTime);
                 await MovieActorAssociation.SynchronizeAsync(movieDb, tracked, ct);
                 await movieDb.SaveChangesAsync(ct);
             });

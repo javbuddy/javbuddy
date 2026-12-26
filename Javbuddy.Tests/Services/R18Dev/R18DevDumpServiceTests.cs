@@ -26,7 +26,7 @@ public class R18DevDumpServiceTests : IDisposable
         var configuration = TestConfig.Of(("ConnectionStrings:Default", $"Data Source={Path.Combine(tempDir, "Test.db")}"));
         dumpPath = R18DevDumpPaths.GetDbPath(configuration);
         store = new R18DevDumpStore(configuration);
-        settingsService = new R18DevSettingsService(factory, TestConfig.Empty);
+        settingsService = new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System);
         service = new R18DevDumpService(store, settingsService, NullLogger<R18DevDumpService>.Instance);
     }
 

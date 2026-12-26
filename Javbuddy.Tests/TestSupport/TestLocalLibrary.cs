@@ -54,7 +54,8 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
         client = new LocalLibraryClient(folders, nfo, mediaInfoProber, NullLogger<LocalLibraryClient>.Instance);
         refresh = new MovieLocalRefreshService(
             dbFactory, folders, client, mediaInfoProber, NullLogger<MovieLocalRefreshService>.Instance,
-            trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(), mainVideoChanged ?? Substitute.For<IMainVideoChangeHandler>());
+            trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(), mainVideoChanged ?? Substitute.For<IMainVideoChangeHandler>(),
+            TimeProvider.System);
     }
 
     /// <summary>The library in this root folder, set the way an environment variable sets it. The prober is a bare

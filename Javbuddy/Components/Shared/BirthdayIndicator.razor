@@ -1,5 +1,6 @@
+@inject TimeProvider TimeProvider
 
-@if (ActorPhysicalAttributesHelper.IsBirthday(BirthDate, AsOf))
+@if (ActorPhysicalAttributesHelper.IsBirthday(BirthDate, Today))
 {
     <span class="birthday-indicator" role="img" title="@Label" aria-label="@Label">🎉</span>
 }
@@ -13,7 +14,9 @@
     /// <summary>Overrides "today" (tests only); defaults to the same basis as the displayed age.</summary>
     [Parameter] public DateOnly? AsOf { get; set; }
 
-    private string Label => ActorPhysicalAttributesHelper.CalculateAge(BirthDate, AsOf) is int age
+    private DateOnly Today => AsOf ?? DateOnly.FromDateTime(TimeProvider.GetUtcNow().UtcDateTime);
+
+    private string Label => ActorPhysicalAttributesHelper.CalculateAge(BirthDate, Today) is int age
         ? $"Birthday today (turns {age})"
         : "Birthday today";
 }

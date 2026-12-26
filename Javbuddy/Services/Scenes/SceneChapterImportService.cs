@@ -36,7 +36,8 @@ public interface ISceneChapterImportService
 public sealed class SceneChapterImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
-    IFfmpegClient ffmpegClient) : ISceneChapterImportService
+    IFfmpegClient ffmpegClient,
+    TimeProvider timeProvider) : ISceneChapterImportService
 {
     // Chapter ends within this of the next chapter's start are treated as contiguous.
     private const double ContiguousToleranceSeconds = 0.05;
@@ -80,7 +81,7 @@ public sealed class SceneChapterImportService(
                 StartSeconds = ranges[i].StartSeconds,
                 EndSeconds = ranges[i].EndSeconds,
                 Title = ranges[i].Title,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = timeProvider.GetUtcNow().UtcDateTime
             };
             if (SceneRanges.Validate(scene, accepted, movieDuration) is { } error)
             {

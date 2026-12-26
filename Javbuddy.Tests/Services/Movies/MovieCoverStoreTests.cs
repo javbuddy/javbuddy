@@ -22,7 +22,7 @@ public class MovieCoverStoreTests
     [Fact]
     public async Task ACropReplacesTheCopyOfACachedOne_AndDeleteRemovesBoth()
     {
-        var store = new MovieCoverStore(stores);
+        var store = new MovieCoverStore(stores, TimeProvider.System);
         await store.SaveCacheCopyAsync("ABC-123", [1]);
         Assert.Equal([1], await ReadAsync(store, "abc-123"));
 

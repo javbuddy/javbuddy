@@ -39,7 +39,8 @@ public interface IVideoRepairJobTracker
 public sealed class VideoRepairJobTracker(
     TaskActivityTracker activities,
     ILogger<VideoRepairJobTracker> logger,
-    BackgroundJobRunner jobRunner) : IVideoRepairJobTracker
+    BackgroundJobRunner jobRunner,
+    TimeProvider timeProvider) : IVideoRepairJobTracker
 {
     private readonly Dictionary<int, VideoRepairJob> jobs = [];
     private readonly Lock gate = new();
@@ -95,6 +96,7 @@ public sealed class VideoRepairJobTracker(
                 MovieFileId = movieFileId,
                 MovieCode = movieCode,
                 FileName = fileName,
+                StartedAt = timeProvider.GetUtcNow().UtcDateTime,
             };
 
             var progress = new ImmediateProgress<FfmpegProgress>(p => job.LatestProgress = p);

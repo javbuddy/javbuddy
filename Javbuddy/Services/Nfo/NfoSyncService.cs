@@ -169,7 +169,8 @@ public sealed class NfoSyncService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalNfoStore nfoStore,
     ILogger<NfoSyncService> logger,
-    DatabaseMaintenanceGate maintenanceGate) : INfoSyncService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : INfoSyncService
 {
     public async Task<ActorNfoSyncPreviewResult> PreviewSyncActorAsync(
         int actorId,
@@ -551,7 +552,7 @@ public sealed class NfoSyncService(
             target.MediaNfoLastWriteUtc = written.LastWriteUtc;
             updateCast(target);
             RecordWrite(target, preWrite, writtenRoot, written);
-            await NfoHistoryService.AddGenerationAsync(context, target.Id, previousContent, newContent: null, trigger, ct);
+            await NfoHistoryService.AddGenerationAsync(context, target.Id, previousContent, newContent: null, trigger, timeProvider.GetUtcNow().UtcDateTime, ct);
             await context.SaveChangesAsync(ct);
         }
 
@@ -939,7 +940,7 @@ public sealed class NfoSyncService(
         else
         {
             // Gone again right after the write: only what it replaced is left to keep.
-            await NfoHistoryService.AddGenerationAsync(db, movie.Id, expectedOriginalNfoContent, updatedNfoContent, NfoWriteTrigger.ConflictResolution, ct);
+            await NfoHistoryService.AddGenerationAsync(db, movie.Id, expectedOriginalNfoContent, updatedNfoContent, NfoWriteTrigger.ConflictResolution, timeProvider.GetUtcNow().UtcDateTime, ct);
             await db.SaveChangesAsync(ct);
         }
         return new(true, false);
@@ -1005,7 +1006,7 @@ public sealed class NfoSyncService(
             // metadata, so a rescan doesn't re-scrape over what was just imported.
             var (score, votes, cover, backdrop) =
                 (movie.MetaRatingScore, movie.MetaRatingVotes, movie.MetaCoverUrl, movie.MetaBackdropUrl);
-            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata, timeProvider.GetUtcNow().UtcDateTime);
             movie.MetaRatingScore ??= score;
             movie.MetaRatingVotes ??= votes;
             movie.MetaCoverUrl ??= cover;

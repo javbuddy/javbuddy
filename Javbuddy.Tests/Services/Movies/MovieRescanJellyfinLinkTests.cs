@@ -94,7 +94,7 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
         var jellyfin = new JellyfinClient(new FakeHttpClientFactory(new FakeHttpMessageHandler(server.RespondAsync)), factory, TestConfig.Empty);
         var service = new MovieRescanService(factory, library, library, library, library, Substitute.For<IJavinizerClient>(), jellyfin,
             Substitute.For<INfoSyncService>(), Substitute.For<ITrickplayTrigger>(), TestServices.MovieChangeNotifier(),
-            NullLogger<MovieRescanService>.Instance, TestServices.TaskActivityTracker());
+            NullLogger<MovieRescanService>.Instance, TestServices.TaskActivityTracker(), TimeProvider.System);
 
         var result = await service.RescanAsync(movieId);
         Assert.True(result.Success);
@@ -343,7 +343,7 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
             if (!url.StartsWith("/Items?ids=", StringComparison.Ordinal)) return;
             await using var db = await factory.CreateDbContextAsync();
             var movie = await db.Movies.SingleAsync(m => m.Id == movieId);
-            JellyfinMetadataMapper.ApplyMatch(movie, new JellyfinItemDto { Id = newItemId, ServerId = ServerId });
+            JellyfinMetadataMapper.ApplyMatch(movie, new JellyfinItemDto { Id = newItemId, ServerId = ServerId }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         };
 

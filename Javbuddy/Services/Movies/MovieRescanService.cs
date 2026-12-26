@@ -50,7 +50,8 @@ public sealed class MovieRescanService(
     ITrickplayTrigger trickplayTrigger,
     MovieChangeNotifier movieChangeNotifier,
     ILogger<MovieRescanService> logger,
-    TaskActivityTracker activities) : IMovieRescanService
+    TaskActivityTracker activities,
+    TimeProvider timeProvider) : IMovieRescanService
 {
     public async Task<MovieRescanResult> RescanAsync(int movieId, CancellationToken ct = default)
     {
@@ -139,7 +140,7 @@ public sealed class MovieRescanService(
 
                         if ((wasMissing || !hasExistingMetadata) && local.Metadata is not null)
                         {
-                            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata);
+                            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata, timeProvider.GetUtcNow().UtcDateTime);
                             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, local.Metadata);
                             nfoApplied = nfoReadError is null;
                             keptForUnreadableNfo = nfoReadError is not null;
@@ -217,7 +218,7 @@ public sealed class MovieRescanService(
                             var scrapeResult = scraped ??= await javinizerClient.ScrapeAsync(code, ct);
                             if (scrapeResult.Success && scrapeResult.Movie is not null)
                             {
-                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie);
+                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime);
                                 await db.SaveChangesAsync(ct);
                                 externalMetadataApplied = true;
                                 rawGenres = scrapeResult.Movie.Genres?.Select(g => g.Name).OfType<string>().ToList();
@@ -273,12 +274,12 @@ public sealed class MovieRescanService(
                 {
                     if (match is not null)
                     {
-                        JellyfinMetadataMapper.ApplyMatch(movie, match);
+                        JellyfinMetadataMapper.ApplyMatch(movie, match, timeProvider.GetUtcNow().UtcDateTime);
                         jellyfinLinked = true;
                     }
                     else if (lookupResult.Success)
                     {
-                        movie.JellyfinCheckedAt = DateTime.UtcNow;
+                        movie.JellyfinCheckedAt = timeProvider.GetUtcNow().UtcDateTime;
                         // A rescan usually follows a file change, so the link sync starts its back-off over.
                         movie.JellyfinRetryAt = null;
                     }

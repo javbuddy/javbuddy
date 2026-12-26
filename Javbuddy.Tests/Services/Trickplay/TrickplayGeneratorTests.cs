@@ -22,7 +22,7 @@ public class TrickplayGeneratorTests : IDisposable
 
     public TrickplayGeneratorTests()
     {
-        store = new TrickplayStore(dbFactory, new ObjectStoreProvider(new FileSystemObjectStore(root), root));
+        store = new TrickplayStore(dbFactory, new ObjectStoreProvider(new FileSystemObjectStore(root), root), TimeProvider.System);
         // Writes as many sheets as a real run would (100 thumbnails each).
         ffmpeg.GenerateTrickplayAsync(Arg.Any<string>(), Arg.Any<FfmpegTrickplayRequest>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -55,7 +55,7 @@ public class TrickplayGeneratorTests : IDisposable
     private readonly TrickplayGenerationTracker tracker = new();
 
     private TrickplayGenerator Generator(IConfiguration? configuration = null) =>
-        new(dbFactory, streams, ffmpeg, store, new TrickplaySettingsService(dbFactory, configuration ?? Config()), tracker, NullLogger<TrickplayGenerator>.Instance);
+        new(dbFactory, streams, ffmpeg, store, new TrickplaySettingsService(dbFactory, configuration ?? Config()), tracker, NullLogger<TrickplayGenerator>.Instance, TimeProvider.System);
 
     private async Task<int> AddMovieAsync(string fileName, double? duration, int? width, int? height, string code = "ABC-123")
     {

@@ -247,7 +247,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
         var trickplay = Substitute.For<IHighlightTrickplayService>();
         var (movieId, _) = await SeedAsync();
 
-        await new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, queue, trickplay).EnsureQueuedAsync(movieId);
+        await new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, queue, trickplay, TimeProvider.System).EnsureQueuedAsync(movieId);
 
         await trickplay.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { movieId })), Arg.Any<CancellationToken>());
     }
@@ -256,7 +256,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
     public async Task RequestingMissingMedia_AlsoQueuesTheHighlightsTrickplay_ButCurrentMediaDoesnt()
     {
         var trickplay = Substitute.For<IHighlightTrickplayService>();
-        var service = new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, queue, trickplay);
+        var service = new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, queue, trickplay, TimeProvider.System);
         var (movieId, highlightId) = await SeedAsync();
 
         Assert.Null(await service.GetFilePathAsync(highlightId, "thumb"));

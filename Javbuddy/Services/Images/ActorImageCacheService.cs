@@ -76,7 +76,8 @@ public sealed class ActorImageCacheService(
     ImageUploadSettings uploadSettings,
     InFlightImageConversions inFlightConversions,
     MissingActorPortraits missingPortraits,
-    DatabaseMaintenanceGate maintenanceGate) : IActorImageCacheService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : IActorImageCacheService
 {
     public const string VariantThumb = "thumb";
     public const string VariantFull = "full";
@@ -145,7 +146,7 @@ public sealed class ActorImageCacheService(
         // As the lookup has it: an unidentified performer only has an uploaded portrait, and only one converted from a
         // file in the library expires.
         if (row.IsPlaceholder && !isCustom) return null;
-        if (!isCustom && !isRemote && imageCache.Settings.IsExpired(row.UpdatedAt)) return null;
+        if (!isCustom && !isRemote && imageCache.Settings.IsExpired(row.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime)) return null;
 
         var path = imageCache.GetStoragePath(row.StorageId);
         return File.Exists(path) ? path : null;
@@ -296,8 +297,8 @@ public sealed class ActorImageCacheService(
         var thumbExisting = existingList.FirstOrDefault(a => a.Variant == VariantThumb);
         var fullExisting = existingList.FirstOrDefault(a => a.Variant == VariantFull);
 
-        var thumbFresh = thumbExisting is not null && IsFresh(thumbExisting, srcInfo, sourceCode) && !imageCache.Settings.IsExpired(thumbExisting.UpdatedAt);
-        var fullFresh = fullExisting is not null && IsFresh(fullExisting, srcInfo, sourceCode) && !imageCache.Settings.IsExpired(fullExisting.UpdatedAt);
+        var thumbFresh = thumbExisting is not null && IsFresh(thumbExisting, srcInfo, sourceCode) && !imageCache.Settings.IsExpired(thumbExisting.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
+        var fullFresh = fullExisting is not null && IsFresh(fullExisting, srcInfo, sourceCode) && !imageCache.Settings.IsExpired(fullExisting.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
 
         string? existingThumbPath = thumbFresh ? imageCache.GetStoragePath(thumbExisting!.StorageId) : null;
         string? existingFullPath = fullFresh ? imageCache.GetStoragePath(fullExisting!.StorageId) : null;
@@ -325,7 +326,7 @@ public sealed class ActorImageCacheService(
             imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
             upsertRows: async () =>
             {
-                var updatedAt = DateTime.UtcNow;
+                var updatedAt = timeProvider.GetUtcNow().UtcDateTime;
                 await db.UpsertActorImagePairAsync(
                     actorId: actorId,
                     sourceMovieCode: sourceCode,
@@ -477,7 +478,7 @@ public sealed class ActorImageCacheService(
             imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
             upsertRows: async () =>
             {
-                var updatedAt = DateTime.UtcNow;
+                var updatedAt = timeProvider.GetUtcNow().UtcDateTime;
                 await db.UpsertActorImagePairAsync(
                     actorId: actorId,
                     sourceMovieCode: SourceMovieCodeCustom,
@@ -664,10 +665,10 @@ public sealed class ActorImageCacheService(
 
         var thumbFresh = remoteThumb is not null
             && string.Equals(remoteThumb.SourceUrl, remoteImageUrl, StringComparison.OrdinalIgnoreCase)
-            && !imageCache.Settings.IsExpired(remoteThumb.UpdatedAt);
+            && !imageCache.Settings.IsExpired(remoteThumb.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
         var fullFresh = remoteFull is not null
             && string.Equals(remoteFull.SourceUrl, remoteImageUrl, StringComparison.OrdinalIgnoreCase)
-            && !imageCache.Settings.IsExpired(remoteFull.UpdatedAt);
+            && !imageCache.Settings.IsExpired(remoteFull.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
 
         string? existingThumbPath = thumbFresh ? imageCache.GetStoragePath(remoteThumb!.StorageId) : null;
         string? existingFullPath = fullFresh ? imageCache.GetStoragePath(remoteFull!.StorageId) : null;
@@ -712,7 +713,7 @@ public sealed class ActorImageCacheService(
             imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
             upsertRows: async () =>
             {
-                var updatedAt = DateTime.UtcNow;
+                var updatedAt = timeProvider.GetUtcNow().UtcDateTime;
                 await db.UpsertActorImagePairAsync(
                     actorId: actorId,
                     sourceMovieCode: SourceMovieCodeRemote,

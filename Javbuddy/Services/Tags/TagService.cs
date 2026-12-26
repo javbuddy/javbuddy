@@ -99,7 +99,7 @@ public interface ITagService
     Task<OperationResult> SetMovieTagPropagatesDownAsync(int movieId, int tagId, bool propagatesDown, CancellationToken ct = default);
 }
 
-public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue driftChecks, ClipActorRefreshSignal clipActors) : ITagService
+public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue driftChecks, ClipActorRefreshSignal clipActors, TimeProvider timeProvider) : ITagService
 {
     private const string ActorTagsCannotMerge = "Actor tags can't be merged.";
 
@@ -289,7 +289,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             Name = trimmed,
             ParentTagId = parentTagId,
             NeedsReview = false,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
 
         try

@@ -24,7 +24,7 @@ public sealed class DeoVrThumbnailServiceTests : IDisposable
     }
 
     private DeoVrThumbnailService Service() =>
-        new(dbFactory, imageCacheService, imageCache, maintenance, new InFlightImageConversions(), NullLogger<DeoVrThumbnailService>.Instance);
+        new(dbFactory, imageCacheService, imageCache, maintenance, new InFlightImageConversions(), NullLogger<DeoVrThumbnailService>.Instance, TimeProvider.System);
 
     private async Task<int> SeedAsync(string? coverUrl = "https://img.example.com/abc.jpg")
     {

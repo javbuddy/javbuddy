@@ -65,7 +65,7 @@ public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
 
 /// <summary>Aggregates counts across movies, scenes, highlights, apexes, actors and tags for the Statistics page,
 /// in SQL. The per-root breakdown reads Movie.LocalRootPath (no filesystem access), and the result is cached briefly.</summary>
-public sealed class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, LibraryStatisticsCache cache) : ILibraryStatisticsService
+public sealed class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, LibraryStatisticsCache cache, TimeProvider timeProvider) : ILibraryStatisticsService
 {
     public Task<LibraryStatistics> GetAsync(CancellationToken ct = default) =>
         cache.GetOrComputeAsync(() => ComputeAsync(ct), ct);
@@ -131,7 +131,7 @@ public sealed class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbF
             .Take(TopCount)
             .ToListAsync(ct);
 
-        var now = DateTime.UtcNow;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         var since = new DateTime(now.Year, now.Month, 1).AddMonths(-11);
         var until = since.AddMonths(12); // a file with a future creation time must not add a 13th month
         var addedPerMonth = (await db.MovieFiles.AsNoTracking()

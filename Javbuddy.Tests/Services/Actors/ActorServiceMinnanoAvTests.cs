@@ -178,7 +178,7 @@ public class ActorServiceMinnanoAvTests
             .Returns(new ActorImageDownloadResult(true, new byte[] { 1, 2, 3 }, "image/jpeg"));
         imageCache.SaveCustomImageAsync(actorId, Arg.Any<byte[]>(), null, Arg.Any<CancellationToken>()).Returns((null, null));
 
-        var service = new ActorImportService(dbFactory, imageCacheService: imageCache);
+        var service = new ActorImportService(dbFactory, imageCacheService: imageCache, timeProvider: TimeProvider.System);
         var detail = new MinnanoAvPerformerDetail { Name = "通野未帆", Romaji = "Tohno Miho", ImageUrl = "https://img.example/a.jpg" };
 
         var result = await service.ImportOrEnrichFromMinnanoAvAsync(detail, actorId, new MinnanoAvImportOptions { ImportImage = true });
@@ -199,7 +199,7 @@ public class ActorServiceMinnanoAvTests
         imageCache.DownloadImageFromUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new ActorImageDownloadResult(false, ErrorMessage: "HTTP 403"));
 
-        var service = new ActorImportService(dbFactory, imageCacheService: imageCache);
+        var service = new ActorImportService(dbFactory, imageCacheService: imageCache, timeProvider: TimeProvider.System);
         var detail = new MinnanoAvPerformerDetail { Name = "通野未帆", Romaji = "Tohno Miho", HeightCm = 160, ImageUrl = "https://img.example/a.jpg" };
 
         var result = await service.ImportOrEnrichFromMinnanoAvAsync(detail, actorId, new MinnanoAvImportOptions { ImportImage = true });

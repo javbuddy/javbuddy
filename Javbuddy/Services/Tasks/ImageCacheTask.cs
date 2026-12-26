@@ -44,7 +44,8 @@ public sealed class ImageCacheTask(
     IDeoVrSettingsService deoVrSettingsService,
     IDeoVrThumbnailService deoVrThumbnailService,
     IDeoVrTimelineService deoVrTimelineService,
-    ICacheOnlyImageCopier cacheOnlyImages) : IScheduledTask
+    ICacheOnlyImageCopier cacheOnlyImages,
+    TimeProvider timeProvider) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
 
@@ -70,7 +71,7 @@ public sealed class ImageCacheTask(
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
-        var startedAt = DateTime.UtcNow;
+        var startedAt = timeProvider.GetUtcNow().UtcDateTime;
         progress.Report(new TaskProgress(0, null, "Copying images that exist only in the cache"));
         var cacheOnly = await cacheOnlyImages.CopyAsync(ct);
         // Before the conversions, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its poster

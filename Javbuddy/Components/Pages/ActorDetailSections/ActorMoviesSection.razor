@@ -3,6 +3,7 @@
 @using Javbuddy.Services.Actors
 @using Javbuddy.Services.Movies
 @inject IMovieService MovieService
+@inject TimeProvider TimeProvider
 @inject ILogger<ActorMoviesSection> Logger
 
 @* Actor Detail's Movies section: the actor's filmography as a windowed poster grid, with the Movies page's filter
@@ -349,7 +350,7 @@
         movie = Movies.FirstOrDefault(m => m.Id == movie.Id) ?? movie;
         movie.IsFavorite = isFavorite;
         // As MovieService stores it, for the Date favorited sort.
-        movie.FavoritedAt = movie.IsFavorite ? DateTime.UtcNow : null;
+        movie.FavoritedAt = movie.IsFavorite ? TimeProvider.GetUtcNow().UtcDateTime : null;
         if (Loading) heartsWhileLoading[movie.Id] = (movie.IsFavorite, movie.FavoritedAt);
         // Changed in place, so the view key can't see it; the Favorites filter and sort have to re-run.
         viewStale = true;

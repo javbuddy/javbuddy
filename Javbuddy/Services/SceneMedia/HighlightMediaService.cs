@@ -49,7 +49,8 @@ public sealed class HighlightMediaService(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     SceneMediaQueue queue,
-    IHighlightTrickplayService highlightTrickplay) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, HighlightMediaService.Role), IHighlightMediaService
+    IHighlightTrickplayService highlightTrickplay,
+    TimeProvider timeProvider) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, timeProvider, HighlightMediaService.Role), IHighlightMediaService
 {
     public const string Role = "highlight";
 

@@ -22,7 +22,7 @@ public class DeoVrServiceTests : IDisposable
     public void Dispose() => dbFactory.Dispose();
 
     private DeoVrService Service() =>
-        new(dbFactory, settings, new DeoVrGroupService(dbFactory), TestServices.MovieGridQueryService(dbFactory), new TrickplayStore(dbFactory, stores), subtitles);
+        new(dbFactory, settings, new DeoVrGroupService(dbFactory), TestServices.MovieGridQueryService(dbFactory), new TrickplayStore(dbFactory, stores, TimeProvider.System), subtitles);
 
     private async Task<(Movie Mide, Movie Sivr, Movie Missing)> SeedAsync()
     {
@@ -183,11 +183,11 @@ public class DeoVrServiceTests : IDisposable
 
         // A set for another version doesn't count: DeoVR's one timeline is the primary file's.
         var rifeIdentity = TrickplayIdentity.For("MIDE-400-RIFE.mkv", 3600.4, 1920, 1080)!;
-        await new TrickplayStore(dbFactory, stores).SaveAsync("MIDE-400", new TrickplaySet { Identity = rifeIdentity, FileName = "MIDE-400-RIFE.mkv" }, []);
+        await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("MIDE-400", new TrickplaySet { Identity = rifeIdentity, FileName = "MIDE-400-RIFE.mkv" }, []);
         Assert.Null((await Service().GetVideoAsync(mide.Id, Base))!.TimelinePreview);
 
         var identity = TrickplayIdentity.For("MIDE-400.mkv", 3600.9, 1920, 1080)!;
-        await new TrickplayStore(dbFactory, stores).SaveAsync("MIDE-400", new TrickplaySet { Identity = identity, FileName = "MIDE-400.mkv" }, []);
+        await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("MIDE-400", new TrickplaySet { Identity = identity, FileName = "MIDE-400.mkv" }, []);
         var video = await Service().GetVideoAsync(mide.Id, Base);
 
         Assert.Equal($"{Base}/deovr/timeline/{mide.Id}/{identity}/4096_timelinePreview341x195.jpg", video!.TimelinePreview);

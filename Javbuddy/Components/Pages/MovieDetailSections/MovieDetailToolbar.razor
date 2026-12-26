@@ -4,6 +4,7 @@
 @inject IMovieService MovieService
 @inject IMovieRescanService MovieRescanService
 @inject IMoviePosterGenerationService PosterGeneration
+@inject TimeProvider TimeProvider
 @inject ILogger<MovieDetailToolbar> Logger
 
 @* Movie Detail's toolbar: Back, the dialogs' buttons (Prowlarr search, Edit, Media Info, the Refresh and Tools menus),
@@ -183,7 +184,7 @@
     private Task ToggleFavorite() => GuardAsync(async () =>
     {
         Movie.IsFavorite = await MovieService.ToggleFavoriteAsync(Movie.Id);
-        Movie.FavoritedAt = Movie.IsFavorite ? DateTime.UtcNow : null;
+        Movie.FavoritedAt = Movie.IsFavorite ? TimeProvider.GetUtcNow().UtcDateTime : null;
     }, "Could not update the favorite");
 
     private Task ToggleStatus() => GuardAsync(async () =>

@@ -12,7 +12,7 @@ public class LibraryStatisticsServiceTests
     {
         library ??= Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string> { "/jav", "/vr" });
-        return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(time ?? TimeProvider.System));
+        return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(time ?? TimeProvider.System), TimeProvider.System);
     }
 
     [Theory]

@@ -17,7 +17,8 @@ public interface IActorImportService
 
 public sealed class ActorImportService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageCacheService imageCacheService) : IActorImportService
+    IActorImageCacheService imageCacheService,
+    TimeProvider timeProvider) : IActorImportService
 {
     public async Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)
     {
@@ -130,12 +131,12 @@ public sealed class ActorImportService(
         var takenAliases = clashes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (actor is not null)
         {
-            ActorImportApplier.ApplyToExisting(db, actor, data, selection, takenAliases);
+            ActorImportApplier.ApplyToExisting(db, actor, data, selection, takenAliases, timeProvider.GetUtcNow().UtcDateTime);
         }
         else
         {
             var (firstName, lastName) = deriveNewActorNames();
-            actor = ActorImportApplier.CreateNew(firstName, lastName, data, selection, takenAliases);
+            actor = ActorImportApplier.CreateNew(firstName, lastName, data, selection, takenAliases, timeProvider.GetUtcNow().UtcDateTime);
             db.Actors.Add(actor);
         }
 

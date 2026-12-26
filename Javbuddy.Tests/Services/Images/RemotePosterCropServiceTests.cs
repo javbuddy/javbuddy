@@ -29,7 +29,7 @@ public class RemotePosterCropServiceTests : IDisposable
     private static byte[] LandscapeCover() => TestImages.Png(800, 538, SKColors.SteelBlue);
 
     private RemotePosterCropService Create(FakeHttpMessageHandler handler) =>
-        new(new FakeHttpClientFactory(handler), cache, factory, maintenance, new InFlightImageConversions(), memoryCache);
+        new(new FakeHttpClientFactory(handler), cache, factory, maintenance, new InFlightImageConversions(), memoryCache, TimeProvider.System);
 
     private static FakeHttpMessageHandler Serving(byte[] bytes, int[]? hits = null) => new((_, _) =>
     {
@@ -197,7 +197,7 @@ public class RemotePosterCropServiceTests : IDisposable
         var handler = Serving(LandscapeCover());
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
-        var service = new RemotePosterCropService(http, cache, factory, maintenance, new InFlightImageConversions(), memoryCache);
+        var service = new RemotePosterCropService(http, cache, factory, maintenance, new InFlightImageConversions(), memoryCache, TimeProvider.System);
 
         await service.GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantThumb);
 

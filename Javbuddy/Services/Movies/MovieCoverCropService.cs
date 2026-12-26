@@ -59,7 +59,8 @@ public sealed class MovieCoverCropService(
     ImageUploadSettings uploadSettings,
     MovieChangeNotifier movieChangeNotifier,
     ILogger<MovieCoverCropService> logger,
-    DatabaseMaintenanceGate maintenanceGate) : IMovieCoverCropService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : IMovieCoverCropService
 {
     private static readonly string[] FanartCandidates = { "fanart.jpg", "fanart.jpeg", "fanart.png", "fanart.webp" };
     private const string PosterFileName = "poster.jpg";
@@ -373,7 +374,7 @@ public sealed class MovieCoverCropService(
             fullStorageId: fullStorageId,
             sourceLength: posterInfo.Length,
             sourceLastWriteUtc: posterInfo.LastWriteTimeUtc,
-            updatedAt: DateTime.UtcNow,
+            updatedAt: timeProvider.GetUtcNow().UtcDateTime,
             blurHash: BlurHashes.FromEncoded(thumbBytes),
             ct: ct);
 

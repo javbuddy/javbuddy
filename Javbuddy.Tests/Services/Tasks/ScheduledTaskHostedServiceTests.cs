@@ -49,7 +49,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
     private readonly TestDbContextFactory factory = TestDbContextFactory.WithConnectionPerContext();
     private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly SignalingFakeTimeProvider time = new();
-    private readonly ScheduledTaskRunTracker tracker = new();
+    private readonly ScheduledTaskRunTracker tracker = new(TimeProvider.System);
     private readonly ListLogger<ScheduledTaskHostedService> logger = new();
     private ServiceProvider? provider;
     private ScheduledTaskHostedService? service;
@@ -74,6 +74,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
         services.AddSingleton<ILogger<BackgroundJobRunner>>(NullLogger<BackgroundJobRunner>.Instance);
         services.AddSingleton<ScheduledTaskCancellationRegistry>();
         services.AddSingleton(tracker);
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<ScheduledTaskRunner>();
         foreach (var task in tasks) services.AddSingleton(task);
         services.AddSingleton<DatabaseMaintenanceGate>();

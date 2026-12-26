@@ -229,7 +229,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["AGE-001"], Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(21, 21) }), CodeAscending, 0, 10)));
         Assert.Equal(["AGE-002", "AGE-004"], Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(20, 20) }), CodeAscending, 0, 10)));
         // No release date: her age today is what counts.
-        var todayAge = Javbuddy.Services.Actors.ActorPhysicalAttributesHelper.CalculateAge(new DateTime(2000, 6, 15))!.Value;
+        var todayAge = Javbuddy.Services.Actors.ActorPhysicalAttributesHelper.CalculateAge(new DateTime(2000, 6, 15), DateOnly.FromDateTime(DateTime.UtcNow))!.Value;
         Assert.Contains("AGE-003", Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(todayAge, todayAge) }), CodeAscending, 0, 10)));
         // Open-ended ranges work on either side.
         Assert.Equal(["AGE-001"], Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(21, null) }), CodeAscending, 0, 10)).Where(c => c != "AGE-003").ToList());

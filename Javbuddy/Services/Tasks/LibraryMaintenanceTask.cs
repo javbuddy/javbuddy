@@ -16,7 +16,8 @@ public sealed class LibraryMaintenanceTask(
     IActorImageDataStore dataStore,
     IMovieCoverStore movieCovers,
     TempFolders tempFolders,
-    ILogger<LibraryMaintenanceTask> logger) : IScheduledTask
+    ILogger<LibraryMaintenanceTask> logger,
+    TimeProvider timeProvider) : IScheduledTask
 {
     private static readonly TimeSpan UnreferencedSourceMaxAge = TimeSpan.FromDays(1);
 
@@ -31,7 +32,7 @@ public sealed class LibraryMaintenanceTask(
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
         // Uploads in progress wait in the staging folder, however long ago it was made.
-        var leftovers = StartupTempFiles.Sweep(tempFolders, StartupTempFiles.SweepAge, DateTime.UtcNow, logger, inUse: dataStore.StagingPath);
+        var leftovers = StartupTempFiles.Sweep(tempFolders, StartupTempFiles.SweepAge, timeProvider.GetUtcNow().UtcDateTime, logger, inUse: dataStore.StagingPath);
 
         const string stage = "Deleting unreferenced actor image originals";
         progress.Report(new TaskProgress(0, null, stage));
@@ -60,7 +61,7 @@ public sealed class LibraryMaintenanceTask(
             }
         }
 
-        var cutoff = DateTimeOffset.UtcNow - UnreferencedSourceMaxAge;
+        var cutoff = timeProvider.GetUtcNow() - UnreferencedSourceMaxAge;
         var deleted = 0;
         var checkedCount = 0;
         foreach (var item in stored)

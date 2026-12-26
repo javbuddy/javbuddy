@@ -255,7 +255,7 @@ public class JellyfinLinkSyncTaskTests
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration(), notifier);
+        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration(), notifier, TimeProvider.System);
         var progress = new RecordingProgress();
 
         await task.RunAsync(CancellationToken.None, progress);

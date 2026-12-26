@@ -20,7 +20,8 @@ public sealed class ActorEnrichmentService(
     IEnumerable<IActorMetadataSource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
-    ILogger<ActorEnrichmentService> logger) : IActorEnrichmentService
+    ILogger<ActorEnrichmentService> logger,
+    TimeProvider timeProvider) : IActorEnrichmentService
 {
     private readonly List<IActorMetadataSource> sources = sources.OrderBy(s => s.Priority).ToList();
 
@@ -244,7 +245,7 @@ public sealed class ActorEnrichmentService(
 
         // BirthDate
         if (result.BirthDate.HasValue
-            && ActorPhysicalAttributesHelper.IsAllowedBirthDate(result.BirthDate)
+            && ActorPhysicalAttributesHelper.IsAllowedBirthDate(result.BirthDate, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime))
             && (options.OverwriteExisting || !actor.BirthDate.HasValue)
             && actor.BirthDate != result.BirthDate)
         {
@@ -286,7 +287,7 @@ public sealed class ActorEnrichmentService(
                 {
                     ActorId = actor.Id,
                     Name = trimmed,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
                 actor.Aliases.Add(newAlias);
                 db.ActorAliases.Add(newAlias);

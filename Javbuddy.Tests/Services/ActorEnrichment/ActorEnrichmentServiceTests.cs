@@ -333,7 +333,7 @@ public class ActorEnrichmentServiceTests
                 new ArgumentException("Actor image must be JPEG, PNG, or WebP. (Parameter 'bytes')")));
 
         var logger = new ListLogger<ActorEnrichmentService>();
-        var service = new ActorEnrichmentService([source], factory, imageCacheService, logger);
+        var service = new ActorEnrichmentService([source], factory, imageCacheService, logger, TimeProvider.System);
 
         var result = await service.EnrichActorAsync(actorId);
 

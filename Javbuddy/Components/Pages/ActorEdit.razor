@@ -4,6 +4,7 @@
 @inject IActorService ActorService
 @inject IActorImageCacheService ActorImageCacheService
 @inject NavigationManager Nav
+@inject TimeProvider TimeProvider
 @inject ILogger<ActorEdit> Logger
 @rendermode InteractiveServer
 
@@ -96,7 +97,7 @@ else
                     {
                     <div class="col-md-6">
                         <label class="form-label" for="actor-birthdate">Birthdate</label>
-                        <InputDate id="actor-birthdate" class="form-control" @bind-Value="model.BirthDate" max="@ActorPhysicalAttributesHelper.LatestAllowedBirthDate().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" disabled="@FormDisabled" />
+                        <InputDate id="actor-birthdate" class="form-control" @bind-Value="model.BirthDate" max="@ActorPhysicalAttributesHelper.LatestAllowedBirthDate(DateOnly.FromDateTime(TimeProvider.GetUtcNow().UtcDateTime)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" disabled="@FormDisabled" />
                         <small class="text-muted">Actor's birthdate (optional). The actor must be at least @ActorPhysicalAttributesHelper.MinimumActorAge.</small>
                     </div>
                     }
@@ -335,7 +336,9 @@ else
     private bool showAliasModal;
     private bool hasCustomImage;
     private bool hasImage;
-    private long imageVersion = DateTime.UtcNow.Ticks;
+    private long imageVersion;
+
+    protected override void OnInitialized() => imageVersion = TimeProvider.GetUtcNow().UtcDateTime.Ticks;
 
     // Prerendered HTML has no live circuit yet, so anything typed into the form in that window is
     // wiped when the interactive render replaces it — OnAfterRender's firstRender only fires once
@@ -398,11 +401,11 @@ else
 
     // From the 18th birthday of the birthdate being edited (none without one) to today.
     private string? CupSizePeriodMin => ActorPhysicalAttributesHelper.EarliestCupSizePeriodDate(model.BirthDate)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    private static string CupSizePeriodMax => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private string CupSizePeriodMax => DateOnly.FromDateTime(TimeProvider.GetUtcNow().UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private async Task OnPhotoChanged()
     {
-        imageVersion = DateTime.UtcNow.Ticks;
+        imageVersion = TimeProvider.GetUtcNow().UtcDateTime.Ticks;
         if (actor is not null)
         {
             hasCustomImage = await ActorImageCacheService.HasCustomImageAsync(actor.Id);

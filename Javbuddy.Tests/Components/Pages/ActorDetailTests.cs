@@ -79,7 +79,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(query ?? TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System));
         actorService.GetByRouteNameAsync(actor.DisplayName, Arg.Any<CancellationToken>()).Returns(actor);
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -961,7 +961,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(_ => factory);
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System));
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -1388,7 +1388,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var attrBlock = cut.Find(".actor-hero-attributes");
         Assert.NotNull(attrBlock);
         Assert.Contains("Birthdate:", attrBlock.TextContent);
-        var expectedAge = ActorPhysicalAttributesHelper.CalculateAge(actor.BirthDate.Value);
+        var expectedAge = ActorPhysicalAttributesHelper.CalculateAge(actor.BirthDate.Value, DateOnly.FromDateTime(DateTime.UtcNow));
         Assert.Contains($"16.08.1993 ({expectedAge})", attrBlock.TextContent);
         Assert.Contains("Measurements:", attrBlock.TextContent);
         Assert.Contains("89-65-94", attrBlock.TextContent);

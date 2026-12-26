@@ -19,7 +19,7 @@ public sealed class DeoVrJpegCacheTests : IDisposable
     }
 
     private DeoVrJpegCache Create(string role) =>
-        new(factory, imageCache, Substitute.For<IImageCacheMaintenanceService>(), role, DeoVrTimeline.CacheVariant);
+        new(factory, imageCache, Substitute.For<IImageCacheMaintenanceService>(), role, DeoVrTimeline.CacheVariant, TimeProvider.System);
 
     private Task<DateTimeOffset?> WriteAsync(DeoVrJpegCache cache, string source, byte[] bytes) =>
         cache.TryWriteAsync("ABC-123", bytes, row => row.SourceIdentity = source, failures.Add, CancellationToken.None);

@@ -49,7 +49,7 @@ public interface IMovieDetailQueryService
 }
 
 /// <summary>Movie Detail's reads, kept out of the page so it doesn't open a DbContext itself.</summary>
-public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient mediaServer) : IMovieDetailQueryService
+public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient mediaServer, TimeProvider timeProvider) : IMovieDetailQueryService
 {
     public async Task<Movie?> GetByCodeAsync(string code, CancellationToken ct = default)
     {
@@ -157,13 +157,14 @@ public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFa
             .Select(ai => new { ai.ActorId, ai.UpdatedAt })
             .ToDictionaryAsync(ai => ai.ActorId, ai => ai.UpdatedAt.Ticks, ct);
 
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         var entries = castNames.Select(name =>
         {
             var match = castIndex.FindMatch(name);
             var hasImage = match is not null && actorThumbnails.ContainsKey(match.Id);
             var imageVersion = match is not null && actorThumbnails.TryGetValue(match.Id, out var v) ? v : (long?)null;
             var birthDate = match is not null ? birthDates[match.Id] : null;
-            var age = ActorPhysicalAttributesHelper.CalculateAgeAtRelease(birthDate, movie.MetaReleaseDate);
+            var age = ActorPhysicalAttributesHelper.CalculateAgeAtRelease(birthDate, movie.MetaReleaseDate, today);
             return new MovieCastEntry(name, match?.Id, hasImage, imageVersion, age, birthDate);
         }).ToList();
         entries.AddRange(placeholders.Select(placeholder => new MovieCastEntry(

@@ -21,6 +21,7 @@ public class MovieDetailToolbarTests : BunitContext
 
     public MovieDetailToolbarTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(movieService);
         Services.AddSingleton(rescanService);
         Services.AddSingleton(posterGeneration);

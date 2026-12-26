@@ -33,7 +33,7 @@ public sealed class UnreadableNfoTests : IDisposable
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
         library = TestLocalLibrary.Over(factory, root, prober);
-        nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         javinizer.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://javinizer");
         javinizer.ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped", SourceName = "javinizer-go" }, null));
@@ -105,7 +105,7 @@ public sealed class UnreadableNfoTests : IDisposable
     {
         var jellyfin = Substitute.For<IJellyfinClient>();
         return new MovieRescanService(factory, library, library, library, library, javinizer, jellyfin, nfoSync, Substitute.For<ITrickplayTrigger>(),
-            TestServices.MovieChangeNotifier(), NullLogger<MovieRescanService>.Instance, TestServices.TaskActivityTracker()).RescanAsync(id);
+            TestServices.MovieChangeNotifier(), NullLogger<MovieRescanService>.Instance, TestServices.TaskActivityTracker(), TimeProvider.System).RescanAsync(id);
     }
 
     [Theory]
@@ -261,7 +261,7 @@ public sealed class UnreadableNfoTests : IDisposable
         jellyfin.LookupMovieAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaServerLookupResult(true, [], null));
         var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        var add = new MovieAddService(factory, jellyfin, library, library, javinizer, notifier, matcher, NullLogger<MovieAddService>.Instance);
+        var add = new MovieAddService(factory, jellyfin, library, library, javinizer, notifier, matcher, NullLogger<MovieAddService>.Instance, TimeProvider.System);
 
         using (AddFolder("malformed"))
         {

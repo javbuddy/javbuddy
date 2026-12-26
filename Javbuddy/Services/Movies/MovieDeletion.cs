@@ -25,6 +25,7 @@ public static class MovieDeletion
         IMovieCoverCropCache coverCrops,
         MovieChangeNotifier movieChangeNotifier,
         DatabaseMaintenanceGate maintenanceGate,
+        TimeProvider timeProvider,
         CancellationToken ct = default)
     {
         // Refused before the folder goes when its record couldn't be deleted after it.
@@ -34,7 +35,7 @@ public static class MovieDeletion
             return OperationResult.Fail(error);
         }
 
-        await DeletedMovieHistory.RecordAsync(db, movie, ct);
+        await DeletedMovieHistory.RecordAsync(db, movie, timeProvider.GetUtcNow().UtcDateTime, ct);
         await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
         db.Movies.Remove(movie);
         await db.SaveChangesAsync(ct);

@@ -45,7 +45,7 @@ public static class ProwlarrEnvConfig
     public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
-public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, TimeProvider timeProvider)
     : ApiClientBase<ProwlarrSettings>(httpClientFactory, dbFactory, configuration, ProwlarrEnvConfig.Fields, ProwlarrEnvConfig.HasRequiredFields), IProwlarrClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
@@ -113,7 +113,7 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
                 {
                     foreach (var status in await ReadListAsync<ProwlarrIndexerStatusDto>(statusResponse, token))
                     {
-                        if (status.DisabledTill is { } till && till.ToUniversalTime() > DateTime.UtcNow)
+                        if (status.DisabledTill is { } till && till.ToUniversalTime() > timeProvider.GetUtcNow().UtcDateTime)
                         {
                             blockedTill[status.IndexerId] = till;
                         }

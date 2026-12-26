@@ -27,7 +27,8 @@ public sealed partial class MinnanoAvClient(
     ILogger<MinnanoAvClient> logger,
     IChallengeSolverClient challengeSolver,
     IConfiguration configuration,
-    ScrapeThrottle throttle) : IMinnanoAvClient
+    ScrapeThrottle throttle,
+    TimeProvider timeProvider) : IMinnanoAvClient
 {
     public const string DefaultBaseUrl = "https://www.minnano-av.com";
     private const int DefaultRequestDelayMs = 750;
@@ -53,7 +54,7 @@ public sealed partial class MinnanoAvClient(
 
     private void RememberRedirectedDetail(string path, MinnanoAvPerformerDetail detail)
     {
-        var now = DateTime.UtcNow;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         foreach (var stale in redirectedDetails.Where(e => now - e.Value.StoredAt > RedirectedDetailLifetime).Select(e => e.Key))
         {
             redirectedDetails.TryRemove(stale, out _);
@@ -155,7 +156,7 @@ public sealed partial class MinnanoAvClient(
         if (string.IsNullOrWhiteSpace(performerPathOrUrl)) return null;
 
         if (redirectedDetails.TryRemove(DetailCacheKey(performerPathOrUrl), out var remembered)
-            && DateTime.UtcNow - remembered.StoredAt <= RedirectedDetailLifetime)
+            && timeProvider.GetUtcNow().UtcDateTime - remembered.StoredAt <= RedirectedDetailLifetime)
         {
             return remembered.Detail;
         }

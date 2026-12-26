@@ -63,7 +63,8 @@ public sealed class ApexMediaService(
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
-    SceneMediaQueue queue) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, ApexMediaService.Role), IApexMediaService
+    SceneMediaQueue queue,
+    TimeProvider timeProvider) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, timeProvider, ApexMediaService.Role), IApexMediaService
 {
     public const string Role = "apex";
 

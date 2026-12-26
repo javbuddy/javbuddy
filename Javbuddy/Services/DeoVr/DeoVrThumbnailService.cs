@@ -32,14 +32,15 @@ public sealed class DeoVrThumbnailService(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     InFlightImageConversions inFlightConversions,
-    ILogger<DeoVrThumbnailService> logger) : IDeoVrThumbnailService
+    ILogger<DeoVrThumbnailService> logger,
+    TimeProvider timeProvider) : IDeoVrThumbnailService
 {
     public const string CacheRole = "deovr-thumb";
     public const string CacheVariant = "deovr-thumb";
     public const int MaxEdge = 800;
     public const int JpegQuality = 80;
 
-    private readonly DeoVrJpegCache cache = new(dbFactory, imageCache, cacheMaintenance, CacheRole, CacheVariant);
+    private readonly DeoVrJpegCache cache = new(dbFactory, imageCache, cacheMaintenance, CacheRole, CacheVariant, timeProvider);
 
     private sealed record Thumbnail(byte[] Bytes, DateTimeOffset LastModified);
 
@@ -109,7 +110,7 @@ public sealed class DeoVrThumbnailService(
             return null;
         }
 
-        var lastModified = DateTimeOffset.UtcNow;
+        var lastModified = timeProvider.GetUtcNow();
         if (caches)
         {
             lastModified = await cache.TryWriteAsync(

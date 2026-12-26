@@ -59,7 +59,7 @@ public sealed class VideoRepairJob
     public Task<VideoRepairResult>? Task { get; set; }
     public CancellationTokenSource Cts { get; } = new();
     public FfmpegProgress? LatestProgress { get; set; }
-    public DateTime StartedAt { get; } = DateTime.UtcNow;
+    public required DateTime StartedAt { get; init; }
 }
 
 public static class VideoFileJobs

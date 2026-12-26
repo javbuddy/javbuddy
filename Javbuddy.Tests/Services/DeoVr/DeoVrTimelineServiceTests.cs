@@ -27,10 +27,10 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
         if (Directory.Exists(imageCache.RootPath)) Directory.Delete(imageCache.RootPath, recursive: true);
     }
 
-    private TrickplayStore Store() => new(dbFactory, stores);
+    private TrickplayStore Store() => new(dbFactory, stores, TimeProvider.System);
 
     private DeoVrTimelineService Service() =>
-        new(dbFactory, Store(), imageCache, maintenance, new InFlightImageConversions(), NullLogger<DeoVrTimelineService>.Instance);
+        new(dbFactory, Store(), imageCache, maintenance, new InFlightImageConversions(), NullLogger<DeoVrTimelineService>.Instance, TimeProvider.System);
 
     private static TrickplaySet NewSet(string identity = Identity) => new()
     {

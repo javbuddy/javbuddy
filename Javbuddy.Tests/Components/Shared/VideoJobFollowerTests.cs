@@ -13,7 +13,7 @@ public class VideoJobFollowerTests
     {
         using var follower = new VideoJobFollower(Inline, Fast);
         var finished = new TaskCompletionSource<string?>();
-        follower.Follow(new VideoRepairJob { Task = task }, "Scene detection", () => Task.CompletedTask, error =>
+        follower.Follow(new VideoRepairJob { StartedAt = DateTime.UtcNow, Task = task }, "Scene detection", () => Task.CompletedTask, error =>
         {
             finished.TrySetResult(error);
             return Task.CompletedTask;
@@ -53,7 +53,7 @@ public class VideoJobFollowerTests
         var ticks = 0;
         var tickedTwice = new TaskCompletionSource();
         var finished = new TaskCompletionSource();
-        follower.Follow(new VideoRepairJob { Task = running.Task }, "X", () =>
+        follower.Follow(new VideoRepairJob { StartedAt = DateTime.UtcNow, Task = running.Task }, "X", () =>
         {
             if (Interlocked.Increment(ref ticks) >= 2) tickedTwice.TrySetResult();
             return Task.CompletedTask;
@@ -75,7 +75,7 @@ public class VideoJobFollowerTests
         var running = new TaskCompletionSource<VideoRepairResult>();
         var finished = false;
         var follower = new VideoJobFollower(Inline, Fast);
-        follower.Follow(new VideoRepairJob { Task = running.Task }, "X", () => Task.CompletedTask, _ =>
+        follower.Follow(new VideoRepairJob { StartedAt = DateTime.UtcNow, Task = running.Task }, "X", () => Task.CompletedTask, _ =>
         {
             finished = true;
             return Task.CompletedTask;

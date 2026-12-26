@@ -199,6 +199,27 @@ public sealed class EmailService
 
 ---
 
+## Reading the Clock
+
+Inject `TimeProvider` (registered as `TimeProvider.System`) and never read the system clock directly, so a test can set the time. Keep the value type the site needs: `.UtcDateTime` for a `DateTime` that is stored or compared (Kind `Utc`), `GetUtcNow()` for a `DateTimeOffset`. A static helper gets the time from its caller. In a query, read the clock into a local before building it.
+
+```csharp
+// DO
+public sealed class SnoozeService(TimeProvider timeProvider)
+{
+    public void Snooze(Movie movie) => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90);
+}
+
+public static void ApplyMatch(Movie movie, MediaServerItemDto item, DateTime now) => movie.JellyfinCheckedAt = now;
+
+// DON'T
+movie.CleanupSnoozedUntil = DateTime.UtcNow.AddDays(90);
+```
+
+Exceptions: entity timestamp defaults in `Models/` and `ActorCardModel.Age`, which have nothing to inject into.
+
+---
+
 ## Composition Over Inheritance
 
 **Avoid abstract base classes**, except the infrastructure one `AGENTS.md` and `docs/architecture.md` prescribe (`ApiClientBase<TSettings>`). Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
@@ -350,6 +371,7 @@ public readonly record struct OrderError(string Code, string Message);
 - Pool buffers with `ArrayPool<T>` for large allocations
 - Prefer composition over inheritance
 - Use primary constructors for trivial field-assignment constructors
+- Read the time from an injected `TimeProvider`
 - Seal every class and record that nothing derives from (CA1852 covers only non-public ones); prefer static pure functions and defer enumeration — see [type-design-performance.md](type-design-performance.md)
 
 ### DON'Ts

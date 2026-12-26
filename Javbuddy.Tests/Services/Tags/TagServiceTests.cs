@@ -34,7 +34,7 @@ public class TagServiceTests
     private static (TagService Service, NfoSyncService NfoSync) CreateServiceWithRealNfoSync(TestDbContextFactory factory, TempDirectory root)
     {
         var localLibraryClient = TestLocalLibrary.Over(factory, root.Path);
-        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         return (TestServices.TagService(factory, nfoSync), nfoSync);
     }
 

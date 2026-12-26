@@ -26,7 +26,7 @@ public class LocalLibraryMetadataMapperTests
             VideoFileSizeBytes = 5_000_000_000,
         };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Equal("Local Title", movie.MetaTitle);
         Assert.Equal("Local Original", movie.MetaOriginalTitle);
@@ -47,7 +47,7 @@ public class LocalLibraryMetadataMapperTests
         var movie = new Movie { Code = "SIVR-505" };
         var metadata = new LocalMovieMetadata { HasSubtitleFile = true, HasTrailerFile = true };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.True(movie.MediaHasSubtitleFile);
         Assert.True(movie.MediaHasTrailerFile);
@@ -63,7 +63,7 @@ public class LocalLibraryMetadataMapperTests
             Genres = ["VR", "Solowork"],
         };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Equal("Araki Noa", movie.MetaActresses);
         Assert.Equal("VR, Solowork", movie.MetaGenres);
@@ -75,7 +75,7 @@ public class LocalLibraryMetadataMapperTests
         var movie = new Movie { Code = "SIVR-505" };
         var metadata = new LocalMovieMetadata();
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Null(movie.MetaActresses);
         Assert.Null(movie.MetaGenres);
@@ -91,7 +91,7 @@ public class LocalLibraryMetadataMapperTests
             FanartFallbackUrl = "http://example.test/fanart.jpg",
         };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Equal("http://example.test/poster.jpg", movie.MetaCoverUrl);
         Assert.Equal("http://example.test/fanart.jpg", movie.MetaBackdropUrl);
@@ -150,7 +150,7 @@ public class LocalLibraryMetadataMapperTests
             },
         };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Equal("MPEG-4", movie.MediaContainerFormat);
         Assert.Equal("Base Media", movie.MediaContainerFormatProfile);
@@ -197,7 +197,7 @@ public class LocalLibraryMetadataMapperTests
             MediaProbe = MediaProbeResult.Failed("MediaInfo could not open the video file."),
         };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Null(movie.MediaWidth);
         Assert.Null(movie.MediaHeight);
@@ -217,7 +217,7 @@ public class LocalLibraryMetadataMapperTests
         };
         var metadata = new LocalMovieMetadata { MediaProbe = MediaProbeResult.SkippedResult() };
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Equal(1920, movie.MediaWidth);
         Assert.Equal(1080, movie.MediaHeight);
@@ -230,7 +230,7 @@ public class LocalLibraryMetadataMapperTests
         var movie = new Movie { Code = "SIVR-505", MediaWidth = 1920 };
         var metadata = new LocalMovieMetadata();
 
-        LocalLibraryMetadataMapper.Apply(movie, metadata);
+        LocalLibraryMetadataMapper.Apply(movie, metadata, DateTime.UtcNow);
 
         Assert.Equal(1920, movie.MediaWidth);
     }
@@ -284,7 +284,7 @@ public class GeneratedMetadataTests
     {
         var movie = new Javbuddy.Models.Movie { Code = "abc-001" };
 
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true });
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true }, DateTime.UtcNow);
 
         Assert.Equal(LocalLibraryMetadataMapper.GeneratedSourceName, movie.MetaSourceName);
         Assert.NotNull(movie.MetaFetchedAt);
@@ -295,7 +295,7 @@ public class GeneratedMetadataTests
     {
         var movie = new Javbuddy.Models.Movie { Code = "abc-001", MetaTitle = "Edited", MetaSourceName = "Local" };
 
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true });
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true }, DateTime.UtcNow);
 
         Assert.Equal("Edited", movie.MetaTitle);
         Assert.Equal("Local", movie.MetaSourceName);
@@ -307,7 +307,7 @@ public class GeneratedMetadataTests
         // Before "Generated" existed, a folder without an .nfo was imported as "Local" with nothing in it.
         var movie = new Javbuddy.Models.Movie { Code = "abc-001", MetaSourceName = "Local" };
 
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true });
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true }, DateTime.UtcNow);
 
         Assert.Equal(LocalLibraryMetadataMapper.GeneratedSourceName, movie.MetaSourceName);
     }
@@ -317,7 +317,7 @@ public class GeneratedMetadataTests
     {
         var movie = new Javbuddy.Models.Movie { Code = "abc-001", MetaSourceName = "javinizer-go", MetaStudio = "Studio" };
 
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true });
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true }, DateTime.UtcNow);
 
         Assert.Equal("javinizer-go", movie.MetaSourceName);
         Assert.Equal("Studio", movie.MetaStudio);
@@ -333,7 +333,7 @@ public class GeneratedMetadataTests
         var movie = new Javbuddy.Models.Movie { Code = "abc-001", MetaSourceName = "Generated" };
         typeof(Javbuddy.Models.Movie).GetProperty(field)!.SetValue(movie, "set by the user");
 
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true });
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, new LocalMovieMetadata { IsGenerated = true }, DateTime.UtcNow);
 
         Assert.Equal("set by the user", typeof(Javbuddy.Models.Movie).GetProperty(field)!.GetValue(movie));
     }
@@ -367,7 +367,7 @@ public class GeneratedMetadataTests
     {
         var movie = new Movie { Code = "abc-001", MediaDurationSeconds = 5400 };
         var metadata = new LocalMovieMetadata { IsGenerated = true };
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata, DateTime.UtcNow);
 
         LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, metadata);
 
@@ -380,7 +380,7 @@ public class GeneratedMetadataTests
     {
         var file = new MovieFile { FileName = "SSNI-258-LTX.mp4", ContentType = MovieContentType.Censored };
 
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag }, DateTime.UtcNow);
 
         Assert.Equal(Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag, file.JasnaSettingsJson);
         Assert.Equal("0.12.3", file.JasnaVersion);
@@ -394,7 +394,7 @@ public class GeneratedMetadataTests
     {
         var file = new MovieFile { FileName = "a.mp4", JasnaVersion = "0.12.3", JasnaContentTypeApplied = true, ContentType = MovieContentType.Uncensored };
 
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag }, DateTime.UtcNow);
 
         Assert.Equal(MovieContentType.Uncensored, file.ContentType);
     }
@@ -404,7 +404,7 @@ public class GeneratedMetadataTests
     {
         var file = new MovieFile { FileName = "a.mp4", JasnaVersion = "0.12.3", JasnaRestoration = "ltx", JasnaSettingsJson = "{}", ContentType = MovieContentType.Decensored };
 
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = "Encoded by HandBrake" });
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = "Encoded by HandBrake" }, DateTime.UtcNow);
 
         Assert.Null(file.JasnaSettingsJson);
         Assert.Null(file.JasnaVersion);
@@ -417,11 +417,11 @@ public class GeneratedMetadataTests
     {
         var tagged = new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag };
         var file = new MovieFile { FileName = "a.mp4" };
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, tagged);
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, tagged, DateTime.UtcNow);
         file.ContentType = MovieContentType.Uncensored;
 
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true });
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, tagged);
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true }, DateTime.UtcNow);
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, tagged, DateTime.UtcNow);
 
         Assert.Equal("0.12.3", file.JasnaVersion);
         Assert.Equal(MovieContentType.Uncensored, file.ContentType);
@@ -432,7 +432,7 @@ public class GeneratedMetadataTests
     {
         var file = new MovieFile { FileName = "a.mp4", JasnaVersion = "0.12.3", MediaProbeRevision = 0 };
 
-        LocalLibraryMetadataMapper.ApplyMediaProbe(file, MediaProbeResult.Failed("timed out"));
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, MediaProbeResult.Failed("timed out"), DateTime.UtcNow);
 
         Assert.Equal("0.12.3", file.JasnaVersion);
         Assert.Equal(0, file.MediaProbeRevision);

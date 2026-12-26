@@ -86,7 +86,7 @@ public interface IMovieHighlightService
 /// highlightMedia deletes a deleted highlight's screenshot/preview and is told about range edits so
 /// media generation waits for them to settle. clipTags refreshes the movie's clip tags after each
 /// change. clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IHighlightMediaService highlightMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieHighlightService
+public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IHighlightMediaService highlightMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors, TimeProvider timeProvider) : IMovieHighlightService
 {
     private const int TitleMaxLength = 200;
 
@@ -206,7 +206,7 @@ public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFact
             StartSeconds = startSeconds,
             EndSeconds = endSeconds,
             Title = normalizedTitle,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
         foreach (var tagId in distinctTagIds ?? [])
         {
@@ -323,7 +323,7 @@ public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFact
         if (highlight is null) return false;
 
         highlight.IsFavorite = !highlight.IsFavorite;
-        highlight.FavoritedAt = highlight.IsFavorite ? DateTime.UtcNow : null;
+        highlight.FavoritedAt = highlight.IsFavorite ? timeProvider.GetUtcNow().UtcDateTime : null;
         await db.SaveChangesAsync(ct);
         return highlight.IsFavorite;
     }

@@ -31,7 +31,7 @@ public interface ILocalImageCacheService
     Task<string?> ResolveSourcePathAsync(string code, string role, int index, CancellationToken ct = default);
 }
 
-public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions) : ILocalImageCacheService
+public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions, TimeProvider timeProvider) : ILocalImageCacheService
 {
     public const string RolePoster = "poster";
     public const string RoleFanart = "fanart";
@@ -65,7 +65,7 @@ public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClien
         if (existing is not null)
         {
             var isFresh = srcExists ? IsFresh(existing, srcInfo!) : true;
-            if (isFresh && !imageCache.Settings.IsExpired(existing.UpdatedAt))
+            if (isFresh && !imageCache.Settings.IsExpired(existing.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime))
             {
                 var cachedPath = imageCache.GetStoragePath(existing.StorageId);
                 if (File.Exists(cachedPath)) return cachedPath;
@@ -96,10 +96,10 @@ public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClien
             var thumbCached = existing.FirstOrDefault(c => c.Variant == VariantThumb);
             var fullCached = existing.FirstOrDefault(c => c.Variant == VariantFull);
 
-            var thumbPath = thumbCached is not null && !imageCache.Settings.IsExpired(thumbCached.UpdatedAt)
+            var thumbPath = thumbCached is not null && !imageCache.Settings.IsExpired(thumbCached.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime)
                 ? imageCache.GetStoragePath(thumbCached.StorageId)
                 : null;
-            var fullPath = fullCached is not null && !imageCache.Settings.IsExpired(fullCached.UpdatedAt)
+            var fullPath = fullCached is not null && !imageCache.Settings.IsExpired(fullCached.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime)
                 ? imageCache.GetStoragePath(fullCached.StorageId)
                 : null;
 
@@ -133,8 +133,8 @@ public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClien
         var thumbCached = existing.FirstOrDefault(c => c.Variant == VariantThumb);
         var fullCached = existing.FirstOrDefault(c => c.Variant == VariantFull);
 
-        var thumbFresh = thumbCached is not null && IsFresh(thumbCached, srcInfo) && !imageCache.Settings.IsExpired(thumbCached.UpdatedAt);
-        var fullFresh = fullCached is not null && IsFresh(fullCached, srcInfo) && !imageCache.Settings.IsExpired(fullCached.UpdatedAt);
+        var thumbFresh = thumbCached is not null && IsFresh(thumbCached, srcInfo) && !imageCache.Settings.IsExpired(thumbCached.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
+        var fullFresh = fullCached is not null && IsFresh(fullCached, srcInfo) && !imageCache.Settings.IsExpired(fullCached.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
 
         string? existingThumbPath = thumbFresh ? imageCache.GetStoragePath(thumbCached!.StorageId) : null;
         string? existingFullPath = fullFresh ? imageCache.GetStoragePath(fullCached!.StorageId) : null;
@@ -174,7 +174,7 @@ public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClien
                     fullStorageId: fullStorageId,
                     sourceLength: srcInfo.Length,
                     sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
-                    updatedAt: DateTime.UtcNow,
+                    updatedAt: timeProvider.GetUtcNow().UtcDateTime,
                     blurHash: role == RolePoster ? BlurHashes.FromEncoded(thumbBytes) : null,
                     ct: ct);
             },

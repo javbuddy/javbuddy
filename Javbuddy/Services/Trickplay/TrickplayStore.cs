@@ -84,7 +84,7 @@ public interface ITrickplayStore
 /// IsClip for a highlight's set.</summary>
 public sealed record TrickplaySetLocation(string CodeFolder, string Identity, bool IsClip = false);
 
-public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IObjectStoreProvider stores) : ITrickplayStore
+public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IObjectStoreProvider stores, TimeProvider timeProvider) : ITrickplayStore
 {
     private readonly IObjectStore store = stores.Get(ObjectStoreArea.Trickplay);
 
@@ -218,7 +218,7 @@ public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IO
                 .ToHashSet(StringComparer.Ordinal);
         }
 
-        var cutoff = DateTimeOffset.UtcNow - olderThan;
+        var cutoff = timeProvider.GetUtcNow() - olderThan;
         var deleted = 0;
         foreach (var (prefix, newest) in newestByPrefix)
         {

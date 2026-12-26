@@ -114,6 +114,5 @@ public sealed class Actor
 
     public string? FormattedHeight => Services.Actors.ActorPhysicalAttributesHelper.FormatHeight(HeightCm);
     public string? FormattedMeasurements => Services.Actors.ActorPhysicalAttributesHelper.FormatMeasurements(Bust, Waist, Hips);
-    public string? FormattedBirthDate => Services.Actors.ActorPhysicalAttributesHelper.FormatBirthDate(BirthDate);
     public bool HasPhysicalAttributes => HeightCm.HasValue || !string.IsNullOrWhiteSpace(CupSize) || CupSizePeriods.Count > 0 || Bust.HasValue || Waist.HasValue || Hips.HasValue || BirthDate.HasValue;
 }

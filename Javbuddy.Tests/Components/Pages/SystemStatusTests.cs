@@ -37,6 +37,7 @@ public class SystemStatusTests : InteractiveBunitContext
     private (IJavinizerClient Javinizer, IProwlarrClient Prowlarr, IQBittorrentClient QBittorrent, IJellyfinClient Jellyfin) SetUpServices(
         string? connectionString = null, string contentRootPath = "", ImageCacheSettings? imageCacheSettings = null)
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         JSInterop.SetupModule("./Components/Shared/UptimeClock.razor.js").Mode = JSRuntimeMode.Loose;
 

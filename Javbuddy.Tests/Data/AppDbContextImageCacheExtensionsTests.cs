@@ -167,7 +167,8 @@ public class AppDbContextImageCacheExtensionsTests
             index: 1,
             thumbStorageId: thumb1,
             fullStorageId: full1,
-            sourceLength: 100);
+            sourceLength: 100,
+            updatedAt: DateTime.UtcNow);
 
         var thumb2 = Guid.NewGuid();
         var full2 = Guid.NewGuid();
@@ -179,7 +180,8 @@ public class AppDbContextImageCacheExtensionsTests
             thumbStorageId: thumb2,
             fullStorageId: full2,
             sourceLength: 200,
-            sourceUrl: "https://example.com/fanart.jpg");
+            sourceUrl: "https://example.com/fanart.jpg",
+            updatedAt: DateTime.UtcNow);
 
         var rows = await db.CachedImages.Where(c => c.Code == code && c.Role == "fanart" && c.Index == 1).ToListAsync();
         Assert.Equal(2, rows.Count);
@@ -209,7 +211,8 @@ public class AppDbContextImageCacheExtensionsTests
                 sourceMovieCode: $"TEST-00{i}",
                 thumbStorageId: Guid.NewGuid(),
                 fullStorageId: Guid.NewGuid(),
-                sourceLength: 1000 + i);
+                sourceLength: 1000 + i,
+                updatedAt: DateTime.UtcNow);
         });
 
         await Task.WhenAll(tasks);
@@ -234,7 +237,8 @@ public class AppDbContextImageCacheExtensionsTests
                 index: 0,
                 thumbStorageId: Guid.NewGuid(),
                 fullStorageId: Guid.NewGuid(),
-                sourceLength: 500 + i);
+                sourceLength: 500 + i,
+                updatedAt: DateTime.UtcNow);
         });
 
         await Task.WhenAll(tasks);
@@ -251,8 +255,8 @@ public class AppDbContextImageCacheExtensionsTests
         await using var db = await factory.CreateDbContextAsync();
         var newStorageId = Guid.NewGuid();
 
-        await db.UpsertCachedImagePairAsync("abc-123", "poster", 0, Guid.NewGuid(), Guid.NewGuid());
-        await db.UpsertCachedImagePairAsync("ABC-123", "poster", 0, newStorageId, newStorageId);
+        await db.UpsertCachedImagePairAsync("abc-123", "poster", 0, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow);
+        await db.UpsertCachedImagePairAsync("ABC-123", "poster", 0, newStorageId, newStorageId, DateTime.UtcNow);
 
         var rows = await db.CachedImages.AsNoTracking().ToListAsync();
         Assert.Equal(2, rows.Count);

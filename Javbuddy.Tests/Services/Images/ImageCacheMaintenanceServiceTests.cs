@@ -295,7 +295,7 @@ public class ImageCacheMaintenanceServiceTests
         SetLastUsed(served, DateTime.UtcNow.AddDays(-30));
         SetLastUsed(unused, DateTime.UtcNow.AddDays(-2));
 
-        imageCache.MarkServed(new FileInfo(served));
+        imageCache.MarkServed(new FileInfo(served), DateTime.UtcNow);
         await ReportAndEvictAsync(TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
 
         Assert.True(File.Exists(served));
@@ -314,7 +314,7 @@ public class ImageCacheMaintenanceServiceTests
         {
             await File.WriteAllTextAsync(path, "x");
             SetLastUsed(path, old);
-            imageCache.MarkServed(new FileInfo(path));
+            imageCache.MarkServed(new FileInfo(path), DateTime.UtcNow);
         }
 
         Assert.True(File.GetLastAccessTimeUtc(cached) > DateTime.UtcNow.AddMinutes(-5));

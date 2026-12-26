@@ -117,7 +117,8 @@ public sealed class ActorPhotoService(
     ImageUploadSettings uploadSettings,
     IImageCacheMaintenanceService cacheMaintenance,
     IFfmpegClient ffmpeg,
-    ILogger<ActorPhotoService> logger) : IActorPhotoService
+    ILogger<ActorPhotoService> logger,
+    TimeProvider timeProvider) : IActorPhotoService
 {
     public const string VariantOriginal = "original";
 
@@ -321,7 +322,7 @@ public sealed class ActorPhotoService(
             // Albums order by UploadedAt, so it comes from the position in the batch: reading the clock per file would
             // let a clock step during a long upload reorder the pages. One microsecond apart, the finest step Postgres
             // keeps (SQLite keeps the 100 ns tick).
-            var batchStart = DateTime.UtcNow;
+            var batchStart = timeProvider.GetUtcNow().UtcDateTime;
             foreach (var item in PhotoFileNameOrder.Sort(items, item => item.FileName))
             {
                 ct.ThrowIfCancellationRequested();

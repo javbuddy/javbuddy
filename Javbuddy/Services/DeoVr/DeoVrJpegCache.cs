@@ -14,7 +14,8 @@ public sealed class DeoVrJpegCache(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     string role,
-    string variant)
+    string variant,
+    TimeProvider timeProvider)
 {
     private const int CacheIndex = 0;
 
@@ -42,7 +43,7 @@ public sealed class DeoVrJpegCache(
             return null;
         }
 
-        imageCache.MarkServed(new FileInfo(path));
+        imageCache.MarkServed(new FileInfo(path), timeProvider.GetUtcNow().UtcDateTime);
         var lastModified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
         return new StoredObject(path, stream, stream.Length, lastModified, FileSystemObjectStore.ETagFor(lastModified, stream.Length));
     }
@@ -74,7 +75,7 @@ public sealed class DeoVrJpegCache(
     }
 
     private bool IsCurrent(CachedImage row, Func<CachedImage, bool> matchesSource) =>
-        matchesSource(row) && !imageCache.Settings.IsExpired(row.UpdatedAt);
+        matchesSource(row) && !imageCache.Settings.IsExpired(row.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime);
 
     // EF.Constant: role and variant are fixed per service, so they go into the SQL as literals, not as parameters.
     private async Task<CachedImage?> FindRowAsync(string code, CancellationToken ct)
@@ -96,7 +97,7 @@ public sealed class DeoVrJpegCache(
         }
         row.StorageId = storageId;
         stamp(row);
-        row.UpdatedAt = DateTime.UtcNow;
+        row.UpdatedAt = timeProvider.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
     }
 }

@@ -99,7 +99,7 @@ public interface IMovieSceneService
 /// which media variants the scene list advertises.
 /// clipTags refreshes the movie's clip tags after a scene tag change or delete.
 /// clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieSceneService
+public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors, TimeProvider timeProvider) : IMovieSceneService
 {
     private const int TitleMaxLength = 200;
 
@@ -181,7 +181,7 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
             StartSeconds = startSeconds,
             EndSeconds = endSeconds,
             Title = normalizedTitle,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
         var others = await db.Scenes.AsNoTracking().Where(s => s.MovieId == movieId).ToListAsync(ct);
         var error = SceneRanges.Validate(scene, others, movie.MediaDurationSeconds);
@@ -335,7 +335,7 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
         if (scene is null) return false;
 
         scene.IsFavorite = !scene.IsFavorite;
-        scene.FavoritedAt = scene.IsFavorite ? DateTime.UtcNow : null;
+        scene.FavoritedAt = scene.IsFavorite ? timeProvider.GetUtcNow().UtcDateTime : null;
         await db.SaveChangesAsync(ct);
         return scene.IsFavorite;
     }

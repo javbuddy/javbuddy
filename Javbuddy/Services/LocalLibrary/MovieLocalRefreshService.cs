@@ -52,7 +52,8 @@ public sealed class MovieLocalRefreshService(
     IMediaInfoProber mediaInfoProber,
     ILogger<MovieLocalRefreshService> logger,
     ITrickplayTrigger trickplayTrigger,
-    IMainVideoChangeHandler mainVideoChanged) : IMovieLocalRefreshService
+    IMainVideoChangeHandler mainVideoChanged,
+    TimeProvider timeProvider) : IMovieLocalRefreshService
 {
     public Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default) =>
         MovieConcurrency.RunAsync(() => RefreshLocalMetadataCoreAsync(movieId, ct));
@@ -83,7 +84,7 @@ public sealed class MovieLocalRefreshService(
             }
         }
 
-        LocalLibraryMetadataMapper.Apply(movie, result.Metadata);
+        LocalLibraryMetadataMapper.Apply(movie, result.Metadata, timeProvider.GetUtcNow().UtcDateTime);
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
         if (result.Metadata.HasNfoMetadata)
         {
@@ -141,7 +142,7 @@ public sealed class MovieLocalRefreshService(
             // as a warning (not MediaScanError) settles LibraryRescanTask's retry filter on this
             // movie instead of retrying it every single scheduled run forever.
             const string warning = "No video file found in the local folder.";
-            movie.MediaScannedAt = DateTime.UtcNow;
+            movie.MediaScannedAt = timeProvider.GetUtcNow().UtcDateTime;
             movie.MediaScanError = null;
             movie.MediaScanWarning = warning;
             movie.FileCount = 0;
@@ -288,7 +289,7 @@ public sealed class MovieLocalRefreshService(
                 db.MovieFiles.Add(mf);
 
                 var probe = await mediaInfoProber.ProbeAsync(vPath, ct);
-                LocalLibraryMetadataMapper.ApplyMediaProbe(mf, probe);
+                LocalLibraryMetadataMapper.ApplyMediaProbe(mf, probe, timeProvider.GetUtcNow().UtcDateTime);
             }
             else
             {
@@ -304,7 +305,7 @@ public sealed class MovieLocalRefreshService(
                     var probe = await mediaInfoProber.ProbeAsync(vPath, ct);
                     if (probe.Success || !probedAsOnDisk)
                     {
-                        LocalLibraryMetadataMapper.ApplyMediaProbe(mf, probe);
+                        LocalLibraryMetadataMapper.ApplyMediaProbe(mf, probe, timeProvider.GetUtcNow().UtcDateTime);
                     }
                     else
                     {
@@ -334,7 +335,7 @@ public sealed class MovieLocalRefreshService(
         var oldHeight = movie.MediaHeight;
         var totalBytes = movie.MovieFiles.Sum(f => f.FileSizeBytes);
 
-        LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, primaryFile, movie.MovieFiles.Count, totalBytes);
+        LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, primaryFile, movie.MovieFiles.Count, totalBytes, timeProvider.GetUtcNow().UtcDateTime);
 
         // Only a genuine resolution change counts as "upgraded" — both old and new must be known,
         // so the very first successful probe for a movie (oldWidth/oldHeight still null) never
@@ -517,7 +518,7 @@ public sealed class MovieLocalRefreshService(
                 return new OperationResult(false, $"The .nfo couldn't be read ({error}).");
             }
 
-            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata, timeProvider.GetUtcNow().UtcDateTime);
             await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
             await TagNormalization.ApplyToMovieAsync(db, movie, metadata.Genres, ct);
             logger.LogDebug(".nfo file observed for previously unpopulated {Code} — descriptive metadata populated", movie.Code);

@@ -67,7 +67,7 @@ public class SceneChapterWriterTests : BunitContext
     {
         writer.GetPlanAsync(7, Arg.Any<CancellationToken>()).Returns(new ChapterWritePlanResult(Plan));
         var done = new TaskCompletionSource<VideoRepairResult>();
-        var job = new VideoRepairJob { Kind = VideoFileJobKind.Chapters, MovieId = 7, FileName = "ABC-123.mp4", Task = done.Task, LatestProgress = new FfmpegProgress(42, TimeSpan.Zero) };
+        var job = new VideoRepairJob { StartedAt = DateTime.UtcNow, Kind = VideoFileJobKind.Chapters, MovieId = 7, FileName = "ABC-123.mp4", Task = done.Task, LatestProgress = new FfmpegProgress(42, TimeSpan.Zero) };
         writer.StartAsync(7, Arg.Any<CancellationToken>()).Returns(job);
         var cut = RenderWriter();
 
@@ -95,7 +95,7 @@ public class SceneChapterWriterTests : BunitContext
     [Fact]
     public void ARunningWrite_IsPickedUpOnRender()
     {
-        var job = new VideoRepairJob { Kind = VideoFileJobKind.Chapters, MovieId = 7, FileName = "ABC-123.mp4", Task = new TaskCompletionSource<VideoRepairResult>().Task };
+        var job = new VideoRepairJob { StartedAt = DateTime.UtcNow, Kind = VideoFileJobKind.Chapters, MovieId = 7, FileName = "ABC-123.mp4", Task = new TaskCompletionSource<VideoRepairResult>().Task };
         writer.GetRunningJob(7).Returns(job);
 
         Assert.Contains("Writing chapters into ABC-123.mp4", RenderWriter().Find(".scene-chapter-writer-status").TextContent);

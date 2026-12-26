@@ -66,7 +66,7 @@ public class R18DevDumpImporterTests : IDisposable
             .AddInMemoryCollection(settings.Select(s => KeyValuePair.Create(s.Key, s.Value)))
             .Build();
 
-        return new R18DevDumpImporter(httpClientFactory, dbFactory, configuration) { DownloadIdleTimeout = TimeSpan.FromMilliseconds(200) };
+        return new R18DevDumpImporter(httpClientFactory, dbFactory, configuration, TimeProvider.System) { DownloadIdleTimeout = TimeSpan.FromMilliseconds(200) };
     }
 
     private string LiveDbPath => Path.Combine(tempDir, "Test.r18dev.db");

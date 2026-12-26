@@ -43,7 +43,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         // Movie 1: Needs update (contains alias "Yua Mikami")
         var folder1 = root.AddMovieFolder("IPX-001");
@@ -126,7 +126,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("IPX-001");
         await File.WriteAllTextAsync(Path.Combine(folder, "IPX-001.nfo"),
@@ -165,7 +165,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("IPX-004");
         var nfoPath = Path.Combine(folder, "IPX-004.nfo");
@@ -212,7 +212,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FGAN-188");
         var nfoPath = Path.Combine(folder, "FGAN-188.nfo");
@@ -305,7 +305,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SIVR-505");
         var nfoPath = Path.Combine(folder, "SIVR-505.nfo");
@@ -370,7 +370,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-123");
         var nfo = """
@@ -421,7 +421,7 @@ public class NfoSyncServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
-        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         var nfoPath = Path.Combine(root.AddMovieFolder("SNIS-125"), "SNIS-125.nfo");
         const string nfo = "<movie><title>SNIS-125</title><actor><name>Someone Else</name></actor></movie>";
         await File.WriteAllTextAsync(nfoPath, nfo);
@@ -451,7 +451,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-124");
         var nfo = """
@@ -498,7 +498,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-125");
         var nfoPath = Path.Combine(folder, "SNIS-125.nfo");
@@ -553,7 +553,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-126");
         var nfoPath = Path.Combine(folder, "SNIS-126.nfo");
@@ -609,7 +609,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-127");
         var nfoPath = Path.Combine(folder, "SNIS-127.nfo");
@@ -678,7 +678,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-128");
         var nfoPath = Path.Combine(folder, "SNIS-128.nfo");
@@ -732,7 +732,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-129");
         var nfo = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>Fixed Title</title></movie>";
@@ -772,7 +772,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-130");
         var nfo = """
@@ -811,7 +811,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-132");
         var nfo = """
@@ -844,7 +844,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-133");
         var nfo = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>SNIS-133</title></movie>";
@@ -864,7 +864,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         Assert.False((await service.ImportMovieNfoAsync(9999, "<movie/>")).Success);
 
@@ -888,7 +888,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-128");
         var nfoPath = Path.Combine(folder, "SNIS-128.nfo");
@@ -924,7 +924,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder1 = root.AddMovieFolder("CONF-001");
         await File.WriteAllTextAsync(Path.Combine(folder1, "CONF-001.nfo"), "<movie><actor><name>Old Name</name></actor></movie>");
@@ -969,7 +969,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         var actorService = TestServices.ActorService(factory);
 
         var folder = root.AddMovieFolder("REN-001");
@@ -1081,7 +1081,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SSNI-999");
         var nfoPath = Path.Combine(folder, "SSNI-999.nfo");
@@ -1159,7 +1159,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-001");
         var nfo = """
@@ -1231,7 +1231,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-002");
         var nfo = """
@@ -1271,7 +1271,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         // The .nfo has a <plot>/<director>; Javbuddy has no value for either yet.
         var folder = root.AddMovieFolder("FLD-003");
@@ -1305,7 +1305,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-004");
         var nfoPath = Path.Combine(folder, "FLD-004.nfo");
@@ -1362,7 +1362,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-005");
         var nfo = """
@@ -1396,7 +1396,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-006");
         var nfoPath = Path.Combine(folder, "FLD-006.nfo");
@@ -1434,7 +1434,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-007");
         var nfoPath = Path.Combine(folder, "FLD-007.nfo");
@@ -1479,7 +1479,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-005");
         var nfoPath = Path.Combine(folder, "FLD-005.nfo");
@@ -1520,7 +1520,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("FLD-006");
         var nfoPath = Path.Combine(folder, "FLD-006.nfo");
@@ -1550,7 +1550,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         // The metadata editor modal never writes to the .nfo directly — Save only updates
         // the DB, so even a field whose .nfo element already has *some* value must still be
@@ -1580,7 +1580,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("STR-002");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-002.nfo"), "<movie><director></director></movie>");
@@ -1599,7 +1599,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("STR-003");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-003.nfo"), "<movie><title>T</title></movie>");
@@ -1618,7 +1618,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("STR-004");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-004.nfo"), "<movie><title>T</title></movie>");
@@ -1646,7 +1646,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("STR-005");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-005.nfo"), "<movie><label>Matching</label></movie>");
@@ -1670,7 +1670,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("STR-006");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-006.nfo"), "<movie><title>T</title></movie>");
@@ -1688,7 +1688,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("STR-007");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-007.nfo"), "<movie><label></label></movie>");
@@ -1706,7 +1706,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var movieId = (await factory.AddAsync(new Movie { Code = "STR-008", Status = MovieStatus.Got, MetaLabel = "New Label" })).Id;
 
@@ -1721,7 +1721,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SYN-001");
         var nfoPath = Path.Combine(folder, "SYN-001.nfo");
@@ -1748,7 +1748,7 @@ public class NfoSyncServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
-        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         var nfoPath = Path.Combine(root.AddMovieFolder("SYN-009"), "SYN-009.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Edited by hand</title><runtime>120</runtime></movie>");
         using var db = factory.CreateDbContext();
@@ -1774,7 +1774,7 @@ public class NfoSyncServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
-        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         var nfoPath = Path.Combine(root.AddMovieFolder("SYN-010"), "SYN-010.nfo");
         await File.WriteAllTextAsync(nfoPath, before);
         using var db = factory.CreateDbContext();
@@ -1795,7 +1795,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SYN-002");
         var nfoPath = Path.Combine(folder, "SYN-002.nfo");
@@ -1816,7 +1816,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var movieId = (await factory.AddAsync(new Movie { Code = "SYN-002", Status = MovieStatus.Missing, MetaTitle = "New Title" })).Id;
 
@@ -1831,7 +1831,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SYN-003");
         var nfoPath = Path.Combine(folder, "SYN-003.nfo");
@@ -1853,7 +1853,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         // ApplyFieldUpdates only ever touches the scalar descriptive fields — a pre-existing actor
         // mismatch is untouched by the title write below, but the recheck afterward must still
@@ -1892,7 +1892,7 @@ public class NfoSyncServiceTests
         TestDbContextFactory factory, TempDirectory root, string title = "Title A", string nfoTitle = "Title A")
     {
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         var folder = root.AddMovieFolder("DRF-001");
         var nfoPath = Path.Combine(folder, "DRF-001.nfo");
         await File.WriteAllTextAsync(nfoPath, $"<movie><title>{nfoTitle}</title><plot>Plot A</plot><actor><name>Mikami Yua</name></actor></movie>");
@@ -2237,7 +2237,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         var folder = root.AddMovieFolder("MOV-009");
         // The name on disk is one the placeholder answers to: a real actor would be renamed to their canonical name.
         await File.WriteAllTextAsync(Path.Combine(folder, "MOV-009.nfo"), "<movie><actor><name>Alt</name></actor></movie>");
@@ -2268,7 +2268,7 @@ public class NfoSyncServiceTests
         using var factory = new TestDbContextFactory();
         var library = Substitute.For<ITestLocalLibrary>();
         var gate = new DatabaseMaintenanceGate();
-        var service = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, gate);
+        var service = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, gate, TimeProvider.System);
         using var vacuum = await gate.EnterExclusiveAsync();
 
         await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.SyncActorAsync(1));

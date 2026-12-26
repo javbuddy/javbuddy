@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -11,6 +12,7 @@ public class UptimeClockTests : BunitContext
 
     public UptimeClockTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         module = JSInterop.SetupModule(ModulePath);
         module.SetupVoid("start", _ => true);
         // Completed: disposing the context waits on the component's dispose call.

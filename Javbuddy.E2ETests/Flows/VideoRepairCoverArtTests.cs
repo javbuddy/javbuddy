@@ -85,7 +85,7 @@ public sealed class VideoRepairCoverArtTests : IDisposable
             (staging, info) => client.RemuxDts2PtsAsync(path, info, staging, TimeSpan.FromSeconds(2), null),
             _ => null,
             NullLogger.Instance,
-            new LibraryStagingJournal(journalFolder, NullLogger<LibraryStagingJournal>.Instance),
+            new LibraryStagingJournal(journalFolder, NullLogger<LibraryStagingJournal>.Instance, TimeProvider.System),
             CancellationToken.None);
     }
 

@@ -23,7 +23,7 @@ public interface IRemotePosterCropService
     Task<string?> GetOrCreateAsync(string code, string coverUrl, string variant, CancellationToken ct = default);
 }
 
-public sealed class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions, IMemoryCache memoryCache) : IRemotePosterCropService
+public sealed class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions, IMemoryCache memoryCache, TimeProvider timeProvider) : IRemotePosterCropService
 {
     /// <summary>How long a cover that couldn't be downloaded or decoded is left alone before it is tried again.</summary>
     private static readonly TimeSpan FailureLifetime = TimeSpan.FromMinutes(10);
@@ -103,7 +103,7 @@ public sealed class RemotePosterCropService(IHttpClientFactory httpClientFactory
                 sourceLength: 0L,
                 sourceLastWriteUtc: DateTime.MinValue,
                 sourceUrl: coverUrl,
-                updatedAt: DateTime.UtcNow,
+                updatedAt: timeProvider.GetUtcNow().UtcDateTime,
                 blurHash: BlurHashes.FromEncoded(thumbBytes),
                 ct: ct),
             deleteFullRow: null,

@@ -38,7 +38,7 @@ public sealed record ImageCacheStats(int MovieImageRows, int ActorImageRows, int
     public long TotalBytes => StillImageBytes + PreviewBytes + TimelineBytes;
 }
 
-public sealed class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, ImageCacheSizeTracker sizeTracker, ICacheOnlyImageCopier cacheOnlyImages) : IImageCacheMaintenanceService
+public sealed class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, ImageCacheSizeTracker sizeTracker, ICacheOnlyImageCopier cacheOnlyImages, TimeProvider timeProvider) : IImageCacheMaintenanceService
 {
     /// <summary>Eviction frees down to this share of the limit rather than to the limit itself, so
     /// a full cache isn't rescanned on the very next conversion.</summary>
@@ -131,7 +131,7 @@ public sealed class ImageCacheMaintenanceService(ILocalImageCache imageCache, ID
 
     private async Task ScanAndEvictAsync(long maxSizeBytes, CancellationToken ct)
     {
-        var startedAt = DateTime.UtcNow;
+        var startedAt = timeProvider.GetUtcNow().UtcDateTime;
         var snapshot = sizeTracker.TrackedBytes;
         var totalBytes = 0L;
         var entries = new List<CacheEntry>();

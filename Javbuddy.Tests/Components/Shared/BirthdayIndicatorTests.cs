@@ -1,10 +1,13 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Shared;
 
 public class BirthdayIndicatorTests : BunitContext
 {
+    public BirthdayIndicatorTests() => Services.AddSingleton(TimeProvider.System);
+
     [Fact]
     public void BirthdayToday_ShowsConfetti_WithAgeInLabel()
     {

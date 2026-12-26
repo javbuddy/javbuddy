@@ -75,7 +75,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         var gate = new DatabaseMaintenanceGate();
         using var metrics = TestServices.JavbuddyMetrics();
         var runner = new ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(),
-            new ScheduledTaskRunTracker(), NullLogger<ScheduledTaskRunner>.Instance, gate);
+            new ScheduledTaskRunTracker(TimeProvider.System), NullLogger<ScheduledTaskRunner>.Instance, gate, TimeProvider.System);
         var rescan = await gate.EnterSharedAsync();
 
         var notices = new List<bool>();

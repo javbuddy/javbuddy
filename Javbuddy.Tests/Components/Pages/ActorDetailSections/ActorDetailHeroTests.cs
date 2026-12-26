@@ -1,11 +1,14 @@
 using Bunit;
 using Javbuddy.Components.Pages.ActorDetailSections;
 using Javbuddy.Models;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Pages.ActorDetailSections;
 
 public class ActorDetailHeroTests : BunitContext
 {
+    public ActorDetailHeroTests() => Services.AddSingleton(TimeProvider.System);
+
     private static Actor MikamiYua() => new() { Id = 7, FirstName = "Yua", LastName = "Mikami" };
 
     private IRenderedComponent<ActorDetailHero> RenderHero(Actor actor, Action<ComponentParameterCollectionBuilder<ActorDetailHero>>? configure = null) =>

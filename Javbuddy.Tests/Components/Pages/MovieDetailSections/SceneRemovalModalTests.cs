@@ -57,6 +57,7 @@ public class SceneRemovalModalTests : BunitContext
 
     private static VideoRepairJob Job(Task<VideoRepairResult> task) => new()
     {
+        StartedAt = DateTime.UtcNow,
         MovieId = 1,
         MovieCode = "ABC-123",
         FileName = "ABC-123.mp4",

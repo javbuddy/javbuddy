@@ -11,7 +11,7 @@ namespace Javbuddy.Services.MovieDiscovery;
 /// cover art, a title, and a release date.</summary>
 public static class DiscoveredCandidateMetadataMapper
 {
-    public static void Apply(Movie movie, DiscoveredMovieCandidate candidate)
+    public static void Apply(Movie movie, DiscoveredMovieCandidate candidate, DateTime now)
     {
         movie.MetaTitle = candidate.Title;
         movie.MetaStudio = candidate.Studio;
@@ -22,6 +22,6 @@ public static class DiscoveredCandidateMetadataMapper
         movie.MetaBackdropUrl = candidate.CoverImageUrl;
         movie.MetaActresses = candidate.ActressNames.Count > 0 ? string.Join(", ", candidate.ActressNames) : null;
         movie.MetaSourceName = candidate.SourceName;
-        movie.MetaFetchedAt = DateTime.UtcNow;
+        movie.MetaFetchedAt = now;
     }
 }

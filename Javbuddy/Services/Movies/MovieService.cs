@@ -220,7 +220,8 @@ public sealed class MovieService(
     IActorImageCacheService actorImageCache,
     IActorPhotoService actorPhotos,
     IMovieCoverCropCache coverCrops,
-    DatabaseMaintenanceGate maintenanceGate) : IMovieService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : IMovieService
 {
     public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
         UpdateFileAsync(movieId, fileId, new MovieFileEdit(SetPrimary: true), ct);
@@ -255,7 +256,7 @@ public sealed class MovieService(
                     other.IsPrimary = other == file;
                     other.IsPrimaryPinned = other == file;
                 }
-                LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, file, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes));
+                LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, file, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes), timeProvider.GetUtcNow().UtcDateTime);
                 await mainVideoChanged.RecordPreviousFileAsync(movieId, previous, ClipMediaSource.From(movie.MovieFiles), ct);
             }
             await db.SaveChangesAsync(ct);
@@ -313,7 +314,7 @@ public sealed class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return false;
 
-        MovieFlags.SetFavorite(tracked, !tracked.IsFavorite, DateTime.UtcNow);
+        MovieFlags.SetFavorite(tracked, !tracked.IsFavorite, timeProvider.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(ct);
         movieChangeNotifier.NotifyChanged();
         return tracked.IsFavorite;
@@ -323,7 +324,7 @@ public sealed class MovieService(
         SetAsync(movieId, movie => MovieFlags.SetStatus(movie, status), ct);
 
     public Task<bool> SetFavoriteAsync(int movieId, bool isFavorite, CancellationToken ct = default) =>
-        SetAsync(movieId, movie => MovieFlags.SetFavorite(movie, isFavorite, DateTime.UtcNow), ct);
+        SetAsync(movieId, movie => MovieFlags.SetFavorite(movie, isFavorite, timeProvider.GetUtcNow().UtcDateTime), ct);
 
     private Task<bool> SetAsync(int movieId, Func<Movie, bool> apply, CancellationToken ct) =>
         MovieConcurrency.RetryAsync(() => SetCoreAsync(movieId, apply, ct));
@@ -351,7 +352,7 @@ public sealed class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return OperationResult.Ok();
 
-        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, ct);
+        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
     }
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)
@@ -662,7 +663,7 @@ public sealed class MovieService(
             await using var stampDb = await dbFactory.CreateDbContextAsync(ct);
             if (await stampDb.Movies.FindAsync([movieId], ct) is not { } created) return;
             created.MetaSourceName = LocalLibraryMetadataMapper.LocalSourceName;
-            created.MetaFetchedAt = DateTime.UtcNow;
+            created.MetaFetchedAt = timeProvider.GetUtcNow().UtcDateTime;
             await stampDb.SaveChangesAsync(ct);
         });
         movieChangeNotifier.NotifyChanged();

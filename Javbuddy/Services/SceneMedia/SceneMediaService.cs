@@ -57,7 +57,8 @@ public sealed class SceneMediaService(
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
-    SceneMediaQueue queue) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, SceneMediaService.Role), ISceneMediaService
+    SceneMediaQueue queue,
+    TimeProvider timeProvider) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, timeProvider, SceneMediaService.Role), ISceneMediaService
 {
     public const string Role = "scene";
     public const string VariantThumb = LocalImageCacheService.VariantThumb;

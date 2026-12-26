@@ -130,7 +130,8 @@ public sealed class TorrentSortService(
     TorrentChangeNotifier changeNotifier,
     MovieChangeNotifier movieChangeNotifier,
     DatabaseMaintenanceGate maintenanceGate,
-    ILogger<TorrentSortService> logger) : ITorrentSortService
+    ILogger<TorrentSortService> logger,
+    TimeProvider timeProvider) : ITorrentSortService
 {
     private const string NoActiveJobMessage = "This torrent has no active sorting job.";
 
@@ -648,7 +649,7 @@ public sealed class TorrentSortService(
             return new TorrentCleanupResult(false, "qBittorrent failed to delete the torrent.");
         }
 
-        row.RemovedFromClientAt = DateTime.UtcNow;
+        row.RemovedFromClientAt = timeProvider.GetUtcNow().UtcDateTime;
         row.Status = TorrentDownloadStatus.Removed;
         await db.SaveChangesAsync(ct);
         changeNotifier.NotifyChanged();
@@ -885,7 +886,7 @@ public sealed class TorrentSortService(
     private async Task SetSortedAtAsync(int torrentDownloadId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var now = DateTime.UtcNow;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         await db.TorrentDownloads
             .Where(d => d.Id == torrentDownloadId && d.SortedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, now), ct);

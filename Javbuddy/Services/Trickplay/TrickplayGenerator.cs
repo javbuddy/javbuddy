@@ -54,7 +54,8 @@ public sealed class TrickplayGenerator(
     ITrickplayStore store,
     ITrickplaySettingsService settingsService,
     TrickplayGenerationTracker tracker,
-    ILogger<TrickplayGenerator> logger) : ITrickplayGenerator
+    ILogger<TrickplayGenerator> logger,
+    TimeProvider timeProvider) : ITrickplayGenerator
 {
     public const int IntervalSeconds = 10;
     public const int ThumbnailWidth = 320;
@@ -149,7 +150,7 @@ public sealed class TrickplayGenerator(
                 DurationSeconds = lengthSeconds,
                 LeftEyeOnly = leftEyeOnly,
                 KeyframeOnly = keyframeOnly,
-                GeneratedAt = DateTime.UtcNow,
+                GeneratedAt = timeProvider.GetUtcNow().UtcDateTime,
                 FileName = main.FileName!,
                 SourceIdentity = sourceIdentity,
                 StartSeconds = startSeconds,

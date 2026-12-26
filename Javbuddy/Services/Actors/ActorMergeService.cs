@@ -30,7 +30,8 @@ public sealed class ActorMergeService(
     IActorImageCacheService imageCacheService,
     INfoSyncService nfoSyncService,
     MovieChangeNotifier movieChangeNotifier,
-    DatabaseMaintenanceGate maintenanceGate) : IActorMergeService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : IActorMergeService
 {
     public async Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default)
     {
@@ -151,7 +152,7 @@ public sealed class ActorMergeService(
             if (!target.IsFavorite && source.IsFavorite)
             {
                 target.IsFavorite = true;
-                target.FavoritedAt = source.FavoritedAt ?? DateTime.UtcNow;
+                target.FavoritedAt = source.FavoritedAt ?? timeProvider.GetUtcNow().UtcDateTime;
             }
             target.HeightCm ??= source.HeightCm;
             if (string.IsNullOrWhiteSpace(target.CupSize) && ActorPhysicalAttributesHelper.StandardCupSizeOrNull(source.CupSize) is { } sourceCupSize)
@@ -168,7 +169,7 @@ public sealed class ActorMergeService(
             target.Bust ??= source.Bust;
             target.Waist ??= source.Waist;
             target.Hips ??= source.Hips;
-            if (ActorPhysicalAttributesHelper.IsAllowedBirthDate(source.BirthDate))
+            if (ActorPhysicalAttributesHelper.IsAllowedBirthDate(source.BirthDate, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)))
             {
                 target.BirthDate ??= source.BirthDate;
             }
@@ -218,7 +219,7 @@ public sealed class ActorMergeService(
                 {
                     ActorId = target.Id,
                     Name = trimmed,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
                 target.Aliases.Add(newAlias);
                 db.ActorAliases.Add(newAlias);

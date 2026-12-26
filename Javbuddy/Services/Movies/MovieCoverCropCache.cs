@@ -29,7 +29,8 @@ public sealed class MovieCoverCropCache(
     IDbContextFactory<AppDbContext> dbFactory,
     IImageCacheMaintenanceService cacheMaintenance,
     InFlightImageConversions inFlightConversions,
-    ILogger<MovieCoverCropCache> logger) : IMovieCoverCropCache
+    ILogger<MovieCoverCropCache> logger,
+    TimeProvider timeProvider) : IMovieCoverCropCache
 {
     /// <summary><see cref="CachedImage.SourceUrl"/> of a crop's cached variants.</summary>
     public const string CustomSourceUrl = "custom";
@@ -134,7 +135,7 @@ public sealed class MovieCoverCropCache(
             sourceLength: 0L,
             sourceLastWriteUtc: DateTime.MinValue,
             sourceUrl: CustomSourceUrl,
-            updatedAt: DateTime.UtcNow,
+            updatedAt: timeProvider.GetUtcNow().UtcDateTime,
             blurHash: BlurHashes.FromEncoded(thumbBytes),
             ct: ct);
         cacheMaintenance.ReportWritten((cachesThumb ? thumbBytes.LongLength : 0) + (cachesFull ? fullBytes.LongLength : 0));

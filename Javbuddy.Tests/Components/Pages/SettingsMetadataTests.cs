@@ -29,6 +29,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
 
     public SettingsMetadataTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         JSInterop.AllowEscapeKeys();
         connectionStatusService.GetLocalLibraryStatusAsync(Arg.Any<CancellationToken>())
             .Returns(new ConnectionStatus("locallibrary", false, false, "Not configured"));
@@ -71,7 +72,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton(store ?? Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton(configuration);
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration, TimeProvider.System));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
         Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
@@ -257,7 +258,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton<IConfiguration>(TestConfig.Empty);
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
         Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));

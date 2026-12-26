@@ -66,6 +66,7 @@ public sealed class LibraryRescanTask(
     INfoSyncService nfoSyncService,
     MovieChangeNotifier movieChangeNotifier,
     NewMovieArtworkSignal newMovieArtworkSignal,
+    TimeProvider timeProvider,
     TimeSpan? movieChangeNotifyInterval = null) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
@@ -248,7 +249,7 @@ public sealed class LibraryRescanTask(
             if (!movies.TryGetValue(id, out var movie) || movie.Status != MovieStatus.Missing) continue;
 
             movie.Status = MovieStatus.Got;
-            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata, timeProvider.GetUtcNow().UtcDateTime);
             await MovieActorAssociation.SynchronizeAsync(db, movie, actors, ct);
             if (metadata.HasNfoMetadata)
             {
@@ -305,7 +306,7 @@ public sealed class LibraryRescanTask(
 
         var imported = 0;
         var processed = 0;
-        var lastMovieChangeNotifyAt = DateTime.UtcNow;
+        var lastMovieChangeNotifyAt = timeProvider.GetUtcNow().UtcDateTime;
         using var semaphore = new SemaphoreSlim(MaxConcurrency);
 
         foreach (var chunk in newCodes.Chunk(ApplyChunkSize))
@@ -353,9 +354,9 @@ public sealed class LibraryRescanTask(
             }
             imported += rows.Count;
 
-            if (DateTime.UtcNow - lastMovieChangeNotifyAt >= notifyThrottle)
+            if (timeProvider.GetUtcNow().UtcDateTime - lastMovieChangeNotifyAt >= notifyThrottle)
             {
-                lastMovieChangeNotifyAt = DateTime.UtcNow;
+                lastMovieChangeNotifyAt = timeProvider.GetUtcNow().UtcDateTime;
                 movieChangeNotifier.NotifyChanged();
             }
         }
@@ -427,7 +428,7 @@ public sealed class LibraryRescanTask(
             if (keepExisting && LocalLibraryMetadataMapper.HasExistingMetadata(tracked)) continue;
 
             var metadata = row.Metadata!;
-            LocalLibraryMetadataMapper.Apply(tracked, metadata);
+            LocalLibraryMetadataMapper.Apply(tracked, metadata, timeProvider.GetUtcNow().UtcDateTime);
             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, metadata);
             await MovieActorAssociation.SynchronizeAsync(db, tracked, actors, ct);
             if (metadata.HasNfoMetadata)

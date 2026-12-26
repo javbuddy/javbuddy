@@ -53,7 +53,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
-    private ClipMediaGenerator Create() => new(factory, localLibrary, ffmpeg, imageCache, maintenance);
+    private ClipMediaGenerator Create() => new(factory, localLibrary, ffmpeg, imageCache, maintenance, TimeProvider.System);
 
     private async Task SeedMovieAsync()
     {

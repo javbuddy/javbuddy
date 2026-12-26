@@ -32,7 +32,7 @@ public sealed class SceneChapterImportServiceTests : IDisposable
         }
     }
 
-    private SceneChapterImportService CreateService() => new(factory, localLibrary, ffmpeg);
+    private SceneChapterImportService CreateService() => new(factory, localLibrary, ffmpeg, TimeProvider.System);
 
     private async Task<int> SeedMovieAsync(double? duration = 10, params (string Name, bool Primary)[] files)
     {

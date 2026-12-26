@@ -57,7 +57,8 @@ public sealed class TorrentQueueService(
     IQBittorrentClient qBittorrentClient,
     ScheduledTaskLauncher taskLauncher,
     TorrentChangeNotifier changeNotifier,
-    DatabaseMaintenanceGate maintenanceGate) : ITorrentQueueService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : ITorrentQueueService
 {
     // RemovedFromClientAt/SortedAt (not Status) is the source of truth for "in the queue": an
     // errored torrent stays in it until removed or sorted.
@@ -112,7 +113,7 @@ public sealed class TorrentQueueService(
         {
             foreach (var row in removed)
             {
-                row.RemovedFromClientAt = DateTime.UtcNow;
+                row.RemovedFromClientAt = timeProvider.GetUtcNow().UtcDateTime;
                 row.Status = TorrentDownloadStatus.Removed;
             }
             changed |= await db.SaveChangesAsync(saveCt) > 0;

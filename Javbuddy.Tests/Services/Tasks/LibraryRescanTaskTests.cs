@@ -490,8 +490,8 @@ public class LibraryRescanTaskTests
         using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123", Status = MovieStatus.Got });
-            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "XYZ-999", Status = MovieStatus.Got });
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123", Status = MovieStatus.Got }, DateTime.UtcNow);
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "XYZ-999", Status = MovieStatus.Got }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
 

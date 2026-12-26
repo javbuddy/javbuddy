@@ -119,7 +119,8 @@ public sealed record ActorCardModel(
         _ => CensoredCount
     };
 
-    public int? Age => ActorPhysicalAttributesHelper.CalculateAge(BirthDate);
+    // Reads the system clock: a card is plain data with no TimeProvider to ask (AGENTS.md, "Tech stack & conventions").
+    public int? Age => ActorPhysicalAttributesHelper.CalculateAge(BirthDate, DateOnly.FromDateTime(DateTime.UtcNow));
 
     // "No metadata" for the Actors overview's needs-attention chip: none of the physical
     // attributes the detail page shows are set.
@@ -193,7 +194,8 @@ public sealed class ActorService(
     IActorPhotoService actorPhotoService,
     IActorImageDataStore dataStore,
     IJellyfinClient jellyfinClient,
-    MovieChangeNotifier movieChangeNotifier) : IActorService
+    MovieChangeNotifier movieChangeNotifier,
+    TimeProvider timeProvider) : IActorService
 {
     public async Task<Actor?> GetByRouteNameAsync(string routeName, CancellationToken ct = default)
     {
@@ -249,7 +251,8 @@ public sealed class ActorService(
             return ActorOperationResult.Fail("First name is required.");
         }
 
-        if (!ActorPhysicalAttributesHelper.IsAllowedBirthDate(model.BirthDate))
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        if (!ActorPhysicalAttributesHelper.IsAllowedBirthDate(model.BirthDate, today))
         {
             return ActorOperationResult.Fail($"Birthdate must make the actor at least {ActorPhysicalAttributesHelper.MinimumActorAge} years old.");
         }
@@ -297,7 +300,7 @@ public sealed class ActorService(
             return ActorOperationResult.Fail($"Cup size must be one of {ActorPhysicalAttributesHelper.StandardCupSizes[0]}-{ActorPhysicalAttributesHelper.StandardCupSizes[^1]}.");
         }
 
-        if (ValidateCupSizePeriods(model.CupSizePeriods, model.BirthDate) is { } periodError)
+        if (ValidateCupSizePeriods(model.CupSizePeriods, model.BirthDate, today) is { } periodError)
         {
             return ActorOperationResult.Fail(periodError);
         }
@@ -335,7 +338,7 @@ public sealed class ActorService(
                 {
                     ActorId = actor.Id,
                     Name = oldDisplayName,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
                 actor.Aliases.Add(alias);
                 db.ActorAliases.Add(alias);
@@ -352,7 +355,7 @@ public sealed class ActorService(
                     {
                         ActorId = actor.Id,
                         Name = oldReversed,
-                        CreatedAt = DateTime.UtcNow
+                        CreatedAt = timeProvider.GetUtcNow().UtcDateTime
                     };
                     actor.Aliases.Add(alias);
                     db.ActorAliases.Add(alias);
@@ -424,7 +427,7 @@ public sealed class ActorService(
 
     /// <summary>Null when every row has a date between the actor's 18th birthday (when known) and today, a
     /// standard cup size, and no two share a date.</summary>
-    public static string? ValidateCupSizePeriods(IReadOnlyList<ActorCupSizePeriodModel> periods, DateTime? birthDate, DateOnly? today = null)
+    public static string? ValidateCupSizePeriods(IReadOnlyList<ActorCupSizePeriodModel> periods, DateTime? birthDate, DateOnly today)
     {
         if (periods.Any(p => p.EffectiveFrom is null || ActorPhysicalAttributesHelper.NormalizeCupSize(p.CupSize) is null))
         {
@@ -434,8 +437,7 @@ public sealed class ActorService(
         {
             return $"Cup size must be one of {ActorPhysicalAttributesHelper.StandardCupSizes[0]}-{ActorPhysicalAttributesHelper.StandardCupSizes[^1]}.";
         }
-        var latest = today ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        if (periods.Any(p => DateOnly.FromDateTime(p.EffectiveFrom!.Value) > latest))
+        if (periods.Any(p => DateOnly.FromDateTime(p.EffectiveFrom!.Value) > today))
         {
             return "A dated cup size can't start in the future.";
         }
@@ -639,7 +641,7 @@ public sealed class ActorService(
         {
             ActorId = actor.Id,
             Name = trimmed,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
         actor.Aliases.Add(newAlias);
         db.ActorAliases.Add(newAlias);
@@ -806,7 +808,7 @@ public sealed class ActorService(
     public async Task<ActorCardPage> GetActorListPageAsync(ActorListQuery query, int skip, int take, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var (ids, total) = await ActorListQueries.LoadPageIdsAsync(db, query, skip, take, DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        var (ids, total) = await ActorListQueries.LoadPageIdsAsync(db, query, skip, take, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime), ct);
         if (ids.Count == 0) return new ActorCardPage([], total);
 
         // The page's cards only: the counts, photos and aliases are aggregated for these ids, not for every actor.
@@ -934,7 +936,7 @@ public sealed class ActorService(
         // An unidentified performer isn't someone to follow: favorites drive the "favorite actor" filters and Cleanup.
         if (actor is null || actor.IsPlaceholder) return false;
 
-        ApplyFavorite(actor, !actor.IsFavorite, DateTime.UtcNow);
+        ApplyFavorite(actor, !actor.IsFavorite, timeProvider.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(ct);
         return actor.IsFavorite;
     }
@@ -946,7 +948,7 @@ public sealed class ActorService(
         if (actor is null) return OperationResult.Fail("Actor not found.");
         if (isFavorite && actor.IsPlaceholder) return OperationResult.Fail("An unidentified performer can't be a favorite.");
 
-        if (ApplyFavorite(actor, isFavorite, DateTime.UtcNow))
+        if (ApplyFavorite(actor, isFavorite, timeProvider.GetUtcNow().UtcDateTime))
         {
             await db.SaveChangesAsync(ct);
         }
