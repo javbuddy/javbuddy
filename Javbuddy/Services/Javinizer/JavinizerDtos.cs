@@ -446,6 +446,12 @@ public sealed class BatchJobResponseDto
     /// <summary>The job's profile was deleted, so javinizer-go applies its own settings to the job.</summary>
     [JsonPropertyName("profile_missing")]
     public bool ProfileMissing { get; set; }
+
+    /// <summary>Whether the user left the file out; javinizer-go keys it by result id or by path.</summary>
+    public bool IsExcluded(BatchFileResultDto result) =>
+        Excluded is not null
+        && ((!string.IsNullOrEmpty(result.ResultId) && Excluded.GetValueOrDefault(result.ResultId))
+            || (!string.IsNullOrEmpty(result.FilePath) && Excluded.GetValueOrDefault(result.FilePath)));
 }
 
 /// <summary>javinizer-go's OperationListResponse (<c>GET /api/v1/jobs/{id}/operations</c>). Can be
@@ -475,12 +481,91 @@ public sealed class JobOperationDto
 /// <summary>The javinizer-go <c>RevertStatusEnum</c> values of a file that isn't (surely) where organizing put it.</summary>
 public static class JavinizerRevertStatus
 {
+    public const string Applied = "applied";
+    public const string NoOp = "noop";
     public const string Reverted = "reverted";
     public const string Failed = "failed";
 }
 
+/// <summary>The javinizer-go <c>error_code</c> values of a file it refused to organize because of an actor conflict.</summary>
+public static class JavinizerFileErrorCode
+{
+    public const string ActorConflict = "credit_conflict";
+    public const string ActorConflictStatusUnavailable = "credit_status_unavailable";
+}
+
+/// <summary>What an <see cref="ActressConflictDto"/> is about.</summary>
+public static class JavinizerConflictField
+{
+    public const string Name = "credited_name";
+    public const string Photo = "reported_thumb_url";
+    public const string Identity = "identity_link";
+}
+
+/// <summary>What <c>POST /api/v1/actresses/collisions/{id}/resolve</c> can do about a conflict.</summary>
+public static class JavinizerConflictResolution
+{
+    /// <summary>The movie uses what javinizer-go has stored.</summary>
+    public const string KeepKnown = "keep_identity";
+    /// <summary>What was scraped replaces what javinizer-go has stored, and confirms an actress it wasn't sure about.</summary>
+    public const string UseScraped = "adopt_canonical";
+    /// <summary>As <see cref="KeepKnown"/>, and the scraped name becomes an alias.</summary>
+    public const string AddAlias = "adopt_alias";
+    /// <summary>The credit goes to another actress, who has to be a verified one.</summary>
+    public const string Reassign = "reassign";
+}
+
+/// <summary>javinizer-go's collisionResponse (internal/api/actress/candidates.go): a scraped cast member that differs from
+/// the actress it was linked to. While one is open, javinizer-go doesn't organize the movie.</summary>
+public sealed class ActressConflictDto
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    /// <summary>One of <see cref="JavinizerConflictField"/>.</summary>
+    [JsonPropertyName("field")]
+    public string Field { get; set; } = "";
+
+    [JsonPropertyName("reported_value")]
+    public string ReportedValue { get; set; } = "";
+
+    [JsonPropertyName("canonical_value")]
+    public string CanonicalValue { get; set; } = "";
+
+    [JsonPropertyName("allowed_resolutions")]
+    public List<string>? AllowedResolutions { get; set; }
+
+    [JsonPropertyName("current_actress_id")]
+    public int CurrentActressId { get; set; }
+
+    [JsonPropertyName("current_actress")]
+    public ActressViewDto? CurrentActress { get; set; }
+}
+
+public sealed class ActressConflictListDto
+{
+    [JsonPropertyName("collisions")]
+    public List<ActressConflictDto>? Conflicts { get; set; }
+}
+
+public sealed class ResolveActressConflictRequestDto
+{
+    [JsonPropertyName("resolution")]
+    public string Resolution { get; set; } = "";
+
+    [JsonPropertyName("target_actress_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TargetActressId { get; set; }
+}
+
 public sealed class BatchFileResultDto
 {
+    /// <summary>Whether the file has its movie. One that only an actor conflict kept from being organized is "failed" in
+    /// javinizer-go, but nothing is wrong with its match.</summary>
+    [JsonIgnore]
+    public bool IsMatched => Movie is not null
+        && (Status != JavinizerJobStatus.Failed || ErrorCode is JavinizerFileErrorCode.ActorConflict or JavinizerFileErrorCode.ActorConflictStatusUnavailable);
+
     [JsonPropertyName("result_id")]
     public string ResultId { get; set; } = string.Empty;
 
@@ -588,6 +673,12 @@ public sealed class OrganizePreviewRequestDto
 
     [JsonPropertyName("skip_download")]
     public bool SkipDownload { get; set; }
+
+    /// <summary>The files to organize. Without it, javinizer-go skips every file an earlier attempt marked as failed; with
+    /// it, every file that isn't listed. Omitted when null.</summary>
+    [JsonPropertyName("retry_file_paths")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? RetryFilePaths { get; set; }
 
     /// <summary>Unsaved-edits override, honored only by the per-result preview endpoint
     /// (javinizer-go OrganizePreviewRequest.Movie): the sort editor's live preview.

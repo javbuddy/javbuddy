@@ -215,6 +215,7 @@ public static class ServiceRegistration
         services.AddScoped<ITorrentTakeoverService, TorrentTakeoverService>();
         services.AddScoped<ITorrentHistoryService, TorrentHistoryService>();
         services.AddScoped<ITorrentSortService, TorrentSortService>();
+        services.AddScoped<ISortActorConflictService, SortActorConflictService>();
         services.AddScoped<ISortEditorLookupService, SortEditorLookupService>();
         services.AddTransient<TorrentSortWizardState>();
         services.AddScoped<IPathMappingService, PathMappingService>();

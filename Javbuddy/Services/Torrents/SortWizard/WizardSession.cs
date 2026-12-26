@@ -24,13 +24,10 @@ public sealed class WizardSession(TaskActivityTracker activities)
     /// validation, so it lives here rather than in either step.</summary>
     public string? ReviewError { get; set; }
 
-    public bool IsExcluded(BatchFileResultDto? result)
-    {
-        if (result is null || JobData?.Excluded is null) return false;
-        if (!string.IsNullOrEmpty(result.ResultId) && JobData.Excluded.TryGetValue(result.ResultId, out var byId) && byId) return true;
-        if (!string.IsNullOrEmpty(result.FilePath) && JobData.Excluded.TryGetValue(result.FilePath, out var byPath) && byPath) return true;
-        return false;
-    }
+    /// <summary>The cast members the user has to decide on in the Review step before the job can be organized.</summary>
+    public IReadOnlyList<SortActorConflict> ActorConflicts { get; set; } = [];
+
+    public bool IsExcluded(BatchFileResultDto? result) => result is not null && JobData?.IsExcluded(result) == true;
 
     public long StartActivity(string message) =>
         activities.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message);

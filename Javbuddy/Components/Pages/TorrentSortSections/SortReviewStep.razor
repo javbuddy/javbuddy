@@ -24,7 +24,7 @@
 {
     var activeResults = Session.JobData.Results.Values.Where(r => !Session.IsExcluded(r)).ToList();
     var excludedResults = Session.JobData.Results.Values.Where(r => Session.IsExcluded(r)).ToList();
-    var failedActiveCount = activeResults.Count(r => r.Status == JavinizerJobStatus.Failed || r.Movie is null);
+    var failedActiveCount = activeResults.Count(r => !r.IsMatched);
 
     @if (failedActiveCount > 0)
     {
@@ -48,7 +48,7 @@
         {
             var resultId = result.ResultId;
             var movie = result.Movie;
-            var isMatched = movie is not null && result.Status != JavinizerJobStatus.Failed;
+            var isMatched = result.IsMatched;
 
             <div class="sort-movie-card mb-4" @key="result">
                 <div class="sort-movie-header">
@@ -90,6 +90,10 @@
 
                 @if (isMatched && movie is not null)
                 {
+                    @foreach (var conflict in Session.ActorConflicts.Where(c => c.ContentId == movie.Code))
+                    {
+                        <SortActorConflictNotice @key="conflict.Id" Conflict="conflict" Review="Step" />
+                    }
                     <div class="sort-movie-body">
                         <div class="sort-movie-poster-col">
                             @if (!string.IsNullOrWhiteSpace(movie.PosterUrl))

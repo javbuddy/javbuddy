@@ -20,6 +20,8 @@ public sealed record JavinizerOrganizePreviewResult(bool Success, OrganizePrevie
 public sealed record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>? Results, string? ErrorMessage);
 public sealed record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
+public sealed record JavinizerActressConflictsResult(bool Success, List<ActressConflictDto>? Conflicts, string? ErrorMessage);
+public sealed record JavinizerActressSearchResult(bool Success, List<ActressViewDto>? Actresses, string? ErrorMessage);
 public sealed record JavinizerPosterCropResult(bool Success, PosterCropResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerSecurityConfigResult(bool Success, JavinizerSecurityConfigDto? Security, string? ErrorMessage);
 /// <summary><paramref name="Status"/>: what javinizer-go answered; null when it didn't.</summary>
@@ -78,6 +80,14 @@ public interface IJavinizerClient
     Task<JavinizerSourcesResult> GetResultSourcesAsync(string jobId, string resultId, CancellationToken ct = default);
     Task<JavinizerFieldOverrideResult> OverrideFieldAsync(string jobId, string resultId, string field, string source, CancellationToken ct = default);
     Task<JavinizerScrapersResult> GetScrapersAsync(CancellationToken ct = default);
+
+    /// <summary>The open conflicts between a movie's scraped cast and javinizer-go's actress database.
+    /// <paramref name="contentId"/> is <see cref="MovieViewDto.Code"/>.</summary>
+    Task<JavinizerActressConflictsResult> GetActressConflictsAsync(string contentId, CancellationToken ct = default);
+
+    /// <summary><paramref name="resolution"/> is a <see cref="JavinizerConflictResolution"/>; reassigning needs a target.</summary>
+    Task<OperationResult> ResolveActressConflictAsync(long conflictId, string resolution, int? targetActressId = null, CancellationToken ct = default);
+    Task<JavinizerActressSearchResult> SearchActressesAsync(string query, CancellationToken ct = default);
     /// <summary>A job's temp poster: <c>{movieId}-full.jpg</c> (the uncropped source) when
     /// <paramref name="fullSize"/>, else the cropped <c>{movieId}.jpg</c>.</summary>
     Task<JavinizerBytesResult> GetTempPosterAsync(string jobId, string movieId, bool fullSize, CancellationToken ct = default);
@@ -272,6 +282,28 @@ public sealed class JavinizerClient(IHttpClientFactory httpClientFactory, IDbCon
     {
         var (success, body, error) = await SendAsync<AvailableScrapersResponseDto>(HttpMethod.Get, "/api/v1/scrapers", null, ct);
         return new JavinizerScrapersResult(success, success ? body?.Scrapers ?? [] : null, error);
+    }
+
+    public async Task<JavinizerActressConflictsResult> GetActressConflictsAsync(string contentId, CancellationToken ct = default)
+    {
+        var path = $"/api/v1/actresses/collisions?movie_id={Uri.EscapeDataString(contentId)}";
+        var (success, body, error) = await SendAsync<ActressConflictListDto>(HttpMethod.Get, path, null, ct);
+        return new JavinizerActressConflictsResult(success, success ? body?.Conflicts ?? [] : null, error);
+    }
+
+    public async Task<OperationResult> ResolveActressConflictAsync(long conflictId, string resolution, int? targetActressId = null, CancellationToken ct = default)
+    {
+        var path = FormattableString.Invariant($"/api/v1/actresses/collisions/{conflictId}/resolve");
+        var request = new ResolveActressConflictRequestDto { Resolution = resolution, TargetActressId = targetActressId };
+        var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Post, path, request, ct);
+        return new OperationResult(success, error);
+    }
+
+    public async Task<JavinizerActressSearchResult> SearchActressesAsync(string query, CancellationToken ct = default)
+    {
+        var path = $"/api/v1/actresses/search?q={Uri.EscapeDataString(query)}";
+        var (success, body, error) = await SendAsync<List<ActressViewDto>>(HttpMethod.Get, path, null, ct);
+        return new JavinizerActressSearchResult(success, success ? body ?? [] : null, error);
     }
 
     /// <summary>The full-size poster source javinizer-go measures manual crops against (its own
