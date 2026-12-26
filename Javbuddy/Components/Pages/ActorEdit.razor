@@ -366,7 +366,7 @@ else
 
     /// <summary>The actor and its image flags, handed from the prerender to the interactive render, so an in-app
     /// navigation keeps the form instead of blanking while it loads them again.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public ActorEditHeader? PrerenderedHeader { get; set; }
 
     public sealed record ActorEditHeader(string RouteName, Actor? Actor, bool HasCustomImage, bool HasImage);

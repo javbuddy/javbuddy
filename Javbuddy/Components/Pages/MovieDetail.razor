@@ -270,12 +270,12 @@ else
     /// <summary>What the first screen shows, handed from the prerender to the interactive render: without it the
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
     /// empty frame, then the page. The extrafanart listing is loaded by its section.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public MovieDetailFirstScreen? PrerenderedFirstScreen { get; set; }
 
     /// <summary>The actor tags that go with <see cref="PrerenderedFirstScreen"/>. Apart from it, so that a movie with too
     /// many of them only loads those again, not the whole page.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public MovieActorTags? PrerenderedActorTags { get; set; }
 
     public sealed record MovieDetailFirstScreen(

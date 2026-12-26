@@ -104,7 +104,7 @@
 
     /// <summary>The prerender's listing, handed to the interactive render so the section doesn't disappear while that
     /// lists the folder again.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public MovieImagesListing? PrerenderedListing { get; set; }
 
     private const int ListingBudgetBytes = 4 * 1024;

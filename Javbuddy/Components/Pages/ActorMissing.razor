@@ -272,7 +272,7 @@ else
     /// <summary>The actor and whether r18.dev is on, handed from the prerender to the interactive render, so an in-app
     /// navigation keeps the toolbar and the filmography's frame instead of blanking while it loads them again. The
     /// filmography itself is only ever loaded by the interactive render.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public ActorMissingHeader? PrerenderedHeader { get; set; }
 
     public sealed record ActorMissingHeader(string RouteName, Actor? Actor, bool R18DevEnabled);

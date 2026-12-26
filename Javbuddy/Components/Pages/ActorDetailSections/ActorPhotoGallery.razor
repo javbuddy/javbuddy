@@ -263,7 +263,7 @@
     private bool handoverTaken;
 
     /// <summary>The prerender's albums and photo list, handed to the interactive render so it doesn't query them again.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public PhotoGalleryHandover? PrerenderedGallery { get; set; }
 
     // Shares the page's persisted-state blob (and the circuit's 128 KB start message, see Program.cs) with Actor
