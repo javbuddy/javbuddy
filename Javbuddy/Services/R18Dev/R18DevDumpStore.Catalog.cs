@@ -7,7 +7,7 @@ namespace Javbuddy.Services.R18Dev;
 
 /// <summary>The catalog browse's queries: paged, filtered and counted over the
 /// precomputed columns and indexes <see cref="R18DevCatalogFacets"/> adds at import.</summary>
-public partial class R18DevDumpStore
+public sealed partial class R18DevDumpStore
 {
     // ReadFilmographyEntry's columns, read from the precomputed facet columns instead of the
     // per-row subqueries FilmographyEntryColumnsSql runs.

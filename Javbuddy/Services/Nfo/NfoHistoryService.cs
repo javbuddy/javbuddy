@@ -60,7 +60,7 @@ public interface INfoHistoryService
 /// instead of a ".nfo.bak" next to the file in the media folder. Every Javbuddy .nfo write goes
 /// through NfoFileWriter, which returns the content it replaced; the writer's caller stores it via
 /// <see cref="AddGenerationAsync"/>. History is lost with the database, which is accepted.</summary>
-public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore, DatabaseMaintenanceGate maintenanceGate) : INfoHistoryService
+public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore, DatabaseMaintenanceGate maintenanceGate) : INfoHistoryService
 {
     public const int GenerationsKept = 5;
 

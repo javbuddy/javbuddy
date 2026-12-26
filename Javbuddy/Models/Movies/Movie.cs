@@ -6,7 +6,7 @@ using Javbuddy.Services.MediaInfo;
 
 namespace Javbuddy.Models;
 
-public class Movie : IMediaTechnicalInfo
+public sealed class Movie : IMediaTechnicalInfo
 {
     public int Id { get; set; }
 

@@ -31,7 +31,7 @@ public enum MetricOutcome { Succeeded, Failed, Cancelled }
 /// Every counter with an <c>outcome</c> label is private and recorded through a Record method taking an enum, so all of
 /// them use the same words: <c>succeeded</c>, <c>failed</c>, <c>cancelled</c>, and <c>interrupted</c> for task runs. The
 /// <c>task</c> label is always <see cref="Tasks.IScheduledTask.Slug"/>, never the display name.</summary>
-public class JavbuddyMetrics : IDisposable
+public sealed class JavbuddyMetrics : IDisposable
 {
     public const string MeterName = "Javbuddy";
 

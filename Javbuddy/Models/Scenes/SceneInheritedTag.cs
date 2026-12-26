@@ -3,7 +3,7 @@ namespace Javbuddy.Models;
 /// <summary>A tag the scene inherits from a parent that passes it down (MovieTag/SceneTag/HighlightTag
 /// PropagatesDown), less its exclusions. Stored like the effective actors, by ClipActorSync only, for the Scenes
 /// wall's filters; ClipTagInheritance is the definition.</summary>
-public class SceneInheritedTag
+public sealed class SceneInheritedTag
 {
     public int SceneId { get; set; }
     public Scene Scene { get; set; } = null!;

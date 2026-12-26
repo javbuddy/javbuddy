@@ -2,7 +2,7 @@ using Javbuddy.Services.Ffmpeg;
 
 namespace Javbuddy.Services.VideoRepair;
 
-public record VideoRepairResult
+public sealed record VideoRepairResult
 {
     public bool Success { get; init; }
     public string? OutputPath { get; init; }
@@ -18,7 +18,7 @@ public record VideoRepairResult
 /// size; an error message keeps the original.</param>
 public sealed record IntendedChange(double ExpectedSeconds, Func<string, long, Task<string?>> BeforeSwap);
 
-public record VideoRepairCandidate
+public sealed record VideoRepairCandidate
 {
     public int MovieId { get; init; }
     public string MovieCode { get; init; } = string.Empty;
@@ -49,7 +49,7 @@ public enum VideoFileJobKind
     SceneRemoval,
 }
 
-public class VideoRepairJob
+public sealed class VideoRepairJob
 {
     public VideoFileJobKind Kind { get; init; } = VideoFileJobKind.Repair;
     public int MovieId { get; init; }

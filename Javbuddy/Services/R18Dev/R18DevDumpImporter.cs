@@ -27,7 +27,7 @@ public interface IR18DevDumpImporter
 /// decompressed dump in memory, and a failed import never touches the previously-working DB
 /// (built into a ".importing" temp file, only renamed over the live path on success). A dump that is
 /// cut off, holds no movies or holds less than half as many as the imported one counts as failed.</summary>
-public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevDumpImporter
+public sealed class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevDumpImporter
 {
     private const string DefaultDumpUrl = "https://r18.dev/dumps/latest";
 

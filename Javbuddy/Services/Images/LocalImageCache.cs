@@ -204,7 +204,7 @@ public interface ILocalImageCache
     }
 }
 
-public class LocalImageCache(IConfiguration configuration, IWebHostEnvironment env) : ILocalImageCache
+public sealed class LocalImageCache(IConfiguration configuration, IWebHostEnvironment env) : ILocalImageCache
 {
     public string RootPath { get; } = ResolveRootPath(configuration, env.ContentRootPath);
 

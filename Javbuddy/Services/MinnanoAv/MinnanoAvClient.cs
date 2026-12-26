@@ -21,7 +21,7 @@ public interface IMinnanoAvClient
 /// <summary>Scrapes minnano-av.com: effective settings from the single settings row, the app-wide
 /// <see cref="ScrapeThrottle"/> so batch enrichment doesn't hammer the site, and a browser-like
 /// <see cref="HttpClient"/> with the challenge solver as the fallback for a bot challenge.</summary>
-public partial class MinnanoAvClient(
+public sealed partial class MinnanoAvClient(
     IHttpClientFactory httpClientFactory,
     IDbContextFactory<AppDbContext> dbFactory,
     ILogger<MinnanoAvClient> logger,

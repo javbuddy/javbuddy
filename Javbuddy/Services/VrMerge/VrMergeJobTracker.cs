@@ -8,7 +8,7 @@ namespace Javbuddy.Services.VrMerge;
 /// <summary>State of one in-flight (or finished) merge job. Mutable and reference-shared rather than
 /// a record, so progress updates and the eventual Task result are visible to any caller holding the
 /// same instance without needing to re-fetch it from the tracker.</summary>
-public class VrMergeJob
+public sealed class VrMergeJob
 {
     public Task<VrMergeResult>? Task { get; internal set; }
     public CancellationTokenSource Cts { get; } = new();
@@ -37,7 +37,7 @@ public interface IVrMergeJobTracker
     void Cancel(int torrentDownloadId);
 }
 
-public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker activities, BackgroundJobRunner jobRunner, ILogger<VrMergeJobTracker> logger) : IVrMergeJobTracker
+public sealed class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker activities, BackgroundJobRunner jobRunner, ILogger<VrMergeJobTracker> logger) : IVrMergeJobTracker
 {
     private readonly Dictionary<int, VrMergeJob> jobs = [];
     private readonly Lock gate = new();

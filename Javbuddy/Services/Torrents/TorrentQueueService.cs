@@ -52,7 +52,7 @@ public interface ITorrentQueueService
 /// <summary>Activity &gt; Queue's reads and removals: the active (not sorted, not removed) downloads,
 /// and removing selected ones from qBittorrent (torrent only, files kept; a torrent added outside Javbuddy stays in
 /// qBittorrent) and marking them Removed.</summary>
-public class TorrentQueueService(
+public sealed class TorrentQueueService(
     IDbContextFactory<AppDbContext> dbFactory,
     IQBittorrentClient qBittorrentClient,
     ScheduledTaskLauncher taskLauncher,

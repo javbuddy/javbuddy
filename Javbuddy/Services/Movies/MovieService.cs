@@ -209,7 +209,7 @@ public interface IMovieService
 
 /// <summary>Mutations for MovieDetail.razor's toolbar actions — extracted so the page doesn't
 /// open a DbContext directly for anything beyond its own read-only display query.</summary>
-public class MovieService(
+public sealed class MovieService(
     IDbContextFactory<AppDbContext> dbFactory,
     MovieChangeNotifier movieChangeNotifier,
     INfoSyncService nfoSyncService,

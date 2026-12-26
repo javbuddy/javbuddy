@@ -57,7 +57,7 @@ namespace Javbuddy.Services.Tasks;
 /// root can be reached the whole run is skipped, leaving the tracked library untouched until the
 /// share comes back (every per-movie folder lookup would only fail anyway). When only one root, or a drive mounted in a
 /// folder inside a root, can't be reached, step 3 leaves its movies alone (UnreachableFolders).</summary>
-public class LibraryRescanTask(
+public sealed class LibraryRescanTask(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,

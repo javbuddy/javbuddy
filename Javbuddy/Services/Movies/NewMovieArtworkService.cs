@@ -17,7 +17,7 @@ public interface INewMovieArtworkService
     Task<int> GeneratePendingAsync(CancellationToken ct = default);
 }
 
-public class NewMovieArtworkService(
+public sealed class NewMovieArtworkService(
     IDbContextFactory<AppDbContext> dbFactory,
     INewMovieArtworkSettingsService settingsService,
     ILibraryFolderResolver folderResolver,

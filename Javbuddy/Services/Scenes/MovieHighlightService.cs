@@ -86,7 +86,7 @@ public interface IMovieHighlightService
 /// highlightMedia deletes a deleted highlight's screenshot/preview and is told about range edits so
 /// media generation waits for them to settle. clipTags refreshes the movie's clip tags after each
 /// change. clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IHighlightMediaService highlightMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieHighlightService
+public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IHighlightMediaService highlightMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieHighlightService
 {
     private const int TitleMaxLength = 200;
 

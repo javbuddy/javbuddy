@@ -7,7 +7,7 @@ namespace Javbuddy.Services.Movies;
 /// running Add New or Library Import — without the user needing to refresh the page. Singleton:
 /// each circuit is a separate component-state world, so this is the one thing every circuit
 /// shares to signal across that boundary.</summary>
-public class MovieChangeNotifier(ILogger<MovieChangeNotifier> logger)
+public sealed class MovieChangeNotifier(ILogger<MovieChangeNotifier> logger)
 {
     /// <summary>Raised after one or more movies have been added. Handlers run on whatever thread
     /// called NotifyChanged — a Blazor component handling this must marshal back onto its own

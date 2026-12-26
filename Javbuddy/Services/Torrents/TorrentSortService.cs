@@ -13,25 +13,25 @@ using SkiaSharp;
 namespace Javbuddy.Services.Torrents;
 
 /// <summary><paramref name="AccessIssue"/>: the scan failed because javinizer-go isn't allowed to open the folder.</summary>
-public record TorrentScanResult(bool Success, List<FileInfoDto>? Files, string? ErrorMessage, DestinationAccessIssue? AccessIssue = null);
-public record TorrentBatchScrapeStartResult(bool Success, string? JobId, string? ErrorMessage);
+public sealed record TorrentScanResult(bool Success, List<FileInfoDto>? Files, string? ErrorMessage, DestinationAccessIssue? AccessIssue = null);
+public sealed record TorrentBatchScrapeStartResult(bool Success, string? JobId, string? ErrorMessage);
 
 /// <summary>The poster to crop, with its pixel size (crop bounds are measured on it). Normally
 /// javinizer-go's full-size <c>{id}-full.jpg</c>; <paramref name="IsFullSize"/> is false when only
 /// the already-cropped <c>{id}.jpg</c> exists (a legacy envelope), which javinizer-go's crop
 /// endpoint then crops itself but stores no crop geometry for.</summary>
-public record PosterCropSource(byte[] Bytes, string ContentType, int Width, int Height, bool IsFullSize = true);
+public sealed record PosterCropSource(byte[] Bytes, string ContentType, int Width, int Height, bool IsFullSize = true);
 
 /// <summary>Preview of what <see cref="ITorrentSortService.CleanupSourceAsync"/> would delete, read from
 /// qBittorrent's own file list for the torrent: <paramref name="EntryPaths"/> are its files relative to
 /// <paramref name="ResolvedPath"/>, the torrent's save path as qBittorrent sees it, each including the torrent's own
 /// folder when it has one. Read-only; the delete itself goes through qBittorrent's API too. <paramref name="Warning"/> is
 /// what the user has to acknowledge first, if anything.</summary>
-public record TorrentCleanupPreviewResult(bool Success, string? ResolvedPath, List<string>? EntryPaths, string? ErrorMessage, TorrentCleanupWarning? Warning = null);
+public sealed record TorrentCleanupPreviewResult(bool Success, string? ResolvedPath, List<string>? EntryPaths, string? ErrorMessage, TorrentCleanupWarning? Warning = null);
 
 /// <summary>The outcome of <see cref="ITorrentSortService.CleanupSourceAsync"/>. <paramref name="NeedsAcknowledgement"/>: nothing
 /// was deleted because there is a warning the user hasn't seen; a new preview has it.</summary>
-public record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bool NeedsAcknowledgement = false) : OperationResult(Success, ErrorMessage);
+public sealed record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bool NeedsAcknowledgement = false) : OperationResult(Success, ErrorMessage);
 
 public interface ITorrentSortService
 {
@@ -117,7 +117,7 @@ public interface ITorrentSortService
 /// batch-job API: resolves a TorrentDownload row to its javinizer-go job id, calls the external
 /// API, and writes the row/Movie back — the same "resolve state → call external API → write DB"
 /// shape TorrentGrabService already uses for grabbing.</summary>
-public class TorrentSortService(
+public sealed class TorrentSortService(
     IJavinizerClient javinizerClient,
     IJavinizerLayoutProfileService layoutProfile,
     IJavinizerDestinationAccessService destinationAccess,

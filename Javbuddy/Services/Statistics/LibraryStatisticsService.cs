@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Statistics;
 
 /// <summary>One labelled count (and optionally a byte total) in a breakdown.</summary>
-public record StatRow(string Label, int Count, long Bytes = 0);
+public sealed record StatRow(string Label, int Count, long Bytes = 0);
 
-public record LibraryStatistics(
+public sealed record LibraryStatistics(
     int Movies,
     int MoviesGot,
     int MoviesMissing,
@@ -37,7 +37,7 @@ public interface ILibraryStatisticsService
 }
 
 /// <summary>Holds the last computed statistics for a few minutes. Singleton, because the service itself is scoped.</summary>
-public class LibraryStatisticsCache(TimeProvider timeProvider)
+public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -65,7 +65,7 @@ public class LibraryStatisticsCache(TimeProvider timeProvider)
 
 /// <summary>Aggregates counts across movies, scenes, highlights, apexes, actors and tags for the Statistics page,
 /// in SQL. The per-root breakdown reads Movie.LocalRootPath (no filesystem access), and the result is cached briefly.</summary>
-public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, LibraryStatisticsCache cache) : ILibraryStatisticsService
+public sealed class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, LibraryStatisticsCache cache) : ILibraryStatisticsService
 {
     public Task<LibraryStatistics> GetAsync(CancellationToken ct = default) =>
         cache.GetOrComputeAsync(() => ComputeAsync(ct), ct);

@@ -42,7 +42,7 @@ public interface IHighlightMediaService
 /// The flow is ClipMediaService's, and generation shares the single SceneMediaQueue worker. highlightTrickplay
 /// has the highlights' own trickplay sets queued along with their media,
 /// so playing a highlight never has to.</summary>
-public class HighlightMediaService(
+public sealed class HighlightMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,

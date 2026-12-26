@@ -4,7 +4,7 @@ using Javbuddy.Services.Infrastructure;
 namespace Javbuddy.Models;
 
 /// <summary>Single-row settings for connecting to a Jellyfin instance.</summary>
-public class JellyfinSettings : IHasConnectionUrls
+public sealed class JellyfinSettings : IHasConnectionUrls
 {
     public int Id { get; set; }
 

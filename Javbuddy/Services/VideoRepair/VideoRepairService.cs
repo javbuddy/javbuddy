@@ -26,7 +26,7 @@ public interface IVideoRepairService
         CancellationToken ct = default);
 }
 
-public class VideoRepairService(
+public sealed class VideoRepairService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,

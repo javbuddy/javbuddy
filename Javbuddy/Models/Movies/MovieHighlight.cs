@@ -5,7 +5,7 @@ namespace Javbuddy.Models;
 /// <summary>A standout moment inside a movie. Unlike a Scene it doesn't partition the
 /// movie: highlights may overlap each other and any scene, and always have an explicit end. Never
 /// written to the file as a chapter.</summary>
-public class MovieHighlight
+public sealed class MovieHighlight
 {
     public int Id { get; set; }
 

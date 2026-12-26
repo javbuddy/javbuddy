@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// taken over from Activity &gt; Torrents (<see cref="AddedOutsideJavbuddy"/>). Rows are never deleted —
 /// they back both the Activity &gt; Queue view (RemovedFromClientAt == null &amp;&amp; SortedAt == null, still in the
 /// download/sort pipeline) and the Activity &gt; History view (rows that have left the queue: RemovedFromClientAt != null || SortedAt != null).</summary>
-public class TorrentDownload
+public sealed class TorrentDownload
 {
     public int Id { get; set; }
 

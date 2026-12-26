@@ -64,7 +64,7 @@ public interface IActorTagService
 
 /// <summary>Actor-scoped tags (Tag.IsActorTag): "blonde" for one actor in a movie or clip. They flow down and roll up
 /// per actor (ClipActorTags); they never become plain MovieTags.</summary>
-public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTagSyncService clipTags, INfoDriftCheckQueue driftChecks) : IActorTagService
+public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTagSyncService clipTags, INfoDriftCheckQueue driftChecks) : IActorTagService
 {
     public async Task<IReadOnlyList<ActorTagListItem>> GetActorTagsAsync(string? search = null, CancellationToken ct = default)
     {

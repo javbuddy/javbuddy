@@ -95,7 +95,7 @@ public static class LocalLibraryEnvConfig
     public static bool IsSet(IConfiguration configuration) => GetRootPaths(configuration).Count > 0;
 }
 
-public class LibraryFolderResolver(
+public sealed class LibraryFolderResolver(
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
     LibraryFolderIndexCache folderIndexes,

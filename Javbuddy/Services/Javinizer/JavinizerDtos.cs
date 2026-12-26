@@ -7,13 +7,13 @@ namespace Javbuddy.Services.Javinizer;
 // Mirrors javinizer-go's internal/api/contracts package (ScrapeRequest,
 // ScrapeResponse, MovieView, ActressView, GenreView, ErrorResponse).
 
-public class ScrapeRequestDto
+public sealed class ScrapeRequestDto
 {
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
 }
 
-public class ScrapeResponseDto
+public sealed class ScrapeResponseDto
 {
     [JsonPropertyName("cached")]
     public bool Cached { get; set; }
@@ -28,7 +28,7 @@ public class ScrapeResponseDto
     public List<string>? Errors { get; set; }
 }
 
-public class MovieViewDto
+public sealed class MovieViewDto
 {
     /// <summary>The human-facing release code (e.g. "MIAA-137") — confirmed live against both
     /// /api/v1/scrape and a real /api/v1/batch job result for the same title. This is what
@@ -141,7 +141,7 @@ public class MovieViewDto
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
-public class CropBoundsDto
+public sealed class CropBoundsDto
 {
     [JsonPropertyName("x")]
     public double X { get; set; }
@@ -164,7 +164,7 @@ public class CropBoundsDto
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
-public class ActressViewDto
+public sealed class ActressViewDto
 {
     [JsonPropertyName("id")]
     public int? Id { get; set; }
@@ -210,7 +210,7 @@ public class ActressViewDto
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
-public class UpdateMovieRequestDto
+public sealed class UpdateMovieRequestDto
 {
     [JsonPropertyName("movie")]
     public MovieViewDto Movie { get; set; } = new();
@@ -228,13 +228,13 @@ public class UpdateMovieRequestDto
 /// dedicated endpoint javinizer-go's own review UI uses to change a poster. Unlike the generic
 /// whole-movie PATCH, this downloads the image server-side and regenerates CroppedPosterUrl, which
 /// the generic PATCH leaves stale (confirmed against the real javinizer-go source/instance).</summary>
-public class PosterFromUrlRequestDto
+public sealed class PosterFromUrlRequestDto
 {
     [JsonPropertyName("url")]
     public string Url { get; set; } = "";
 }
 
-public class GenreViewDto
+public sealed class GenreViewDto
 {
     [JsonPropertyName("name")]
     public string? Name { get; set; }
@@ -248,7 +248,7 @@ public class GenreViewDto
 /// <summary>javinizer-go's ErrorResponse (internal/api/contracts/system_types.go): a summary in
 /// <c>error</c>, optional per-item details in <c>errors</c>, and a stable machine-readable
 /// <c>code</c> (with <c>params</c> for localisation, unused here).</summary>
-public class ErrorResponseDto
+public sealed class ErrorResponseDto
 {
     [JsonPropertyName("error")]
     public string? Error { get; set; }
@@ -287,7 +287,7 @@ public static class JavinizerJobStatus
     public const string Reverted = "reverted";
 }
 
-public class ScanRequestDto
+public sealed class ScanRequestDto
 {
     [JsonPropertyName("path")]
     public string Path { get; set; } = string.Empty;
@@ -299,7 +299,7 @@ public class ScanRequestDto
     public string? Filter { get; set; }
 }
 
-public class ScanResponseDto
+public sealed class ScanResponseDto
 {
     [JsonPropertyName("files")]
     public List<FileInfoDto> Files { get; set; } = new();
@@ -313,7 +313,7 @@ public class ScanResponseDto
     public List<string>? Skipped { get; set; }
 }
 
-public class FileInfoDto
+public sealed class FileInfoDto
 {
     [JsonPropertyName("name")]
     public string? Name { get; set; }
@@ -346,7 +346,7 @@ public class FileInfoDto
     public string? PartSuffix { get; set; }
 }
 
-public class BatchScrapeRequestDto
+public sealed class BatchScrapeRequestDto
 {
     [JsonPropertyName("files")]
     public List<string> Files { get; set; } = new();
@@ -387,13 +387,13 @@ public class BatchScrapeRequestDto
     public string? ProfileId { get; set; }
 }
 
-public class BatchScrapeResponseDto
+public sealed class BatchScrapeResponseDto
 {
     [JsonPropertyName("job_id")]
     public string JobId { get; set; } = string.Empty;
 }
 
-public class BatchJobResponseDto
+public sealed class BatchJobResponseDto
 {
     [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
@@ -450,7 +450,7 @@ public class BatchJobResponseDto
 
 /// <summary>javinizer-go's OperationListResponse (<c>GET /api/v1/jobs/{id}/operations</c>). Can be
 /// empty for an organized job: javinizer-go doesn't always record what it did.</summary>
-public class JobOperationsResponseDto
+public sealed class JobOperationsResponseDto
 {
     [JsonPropertyName("job_status")]
     public string JobStatus { get; set; } = string.Empty;
@@ -459,7 +459,7 @@ public class JobOperationsResponseDto
     public List<JobOperationDto>? Operations { get; set; }
 }
 
-public class JobOperationDto
+public sealed class JobOperationDto
 {
     [JsonPropertyName("id")]
     public long Id { get; set; }
@@ -479,7 +479,7 @@ public static class JavinizerRevertStatus
     public const string Failed = "failed";
 }
 
-public class BatchFileResultDto
+public sealed class BatchFileResultDto
 {
     [JsonPropertyName("result_id")]
     public string ResultId { get; set; } = string.Empty;
@@ -531,7 +531,7 @@ public class BatchFileResultDto
 
 /// <summary>javinizer-go's ReviewApplyOverrides: a field that is set overrides the server's configuration, even with
 /// false, and a null one leaves it alone.</summary>
-public class ReviewApplyOverridesDto
+public sealed class ReviewApplyOverridesDto
 {
     [JsonPropertyName("destination")]
     public string? Destination { get; set; }
@@ -566,7 +566,7 @@ public class ReviewApplyOverridesDto
 
 /// <summary>Shared by both POST /batch/{id}/results/{resultId}/preview and POST
 /// /batch/{id}/organize — the two request bodies are structurally identical.</summary>
-public class OrganizePreviewRequestDto
+public sealed class OrganizePreviewRequestDto
 {
     [JsonPropertyName("destination")]
     public string? Destination { get; set; }
@@ -597,7 +597,7 @@ public class OrganizePreviewRequestDto
     public MovieViewDto? Movie { get; set; }
 }
 
-public class OrganizePreviewResponseDto
+public sealed class OrganizePreviewResponseDto
 {
     [JsonPropertyName("folder_name")]
     public string? FolderName { get; set; }
@@ -642,7 +642,7 @@ public class OrganizePreviewResponseDto
     public string? OperationMode { get; set; }
 }
 
-public class BatchRescrapeRequestDto
+public sealed class BatchRescrapeRequestDto
 {
     [JsonPropertyName("force")]
     public bool Force { get; set; }
@@ -663,7 +663,7 @@ public class BatchRescrapeRequestDto
     public string? ArrayStrategy { get; set; }
 }
 
-public class JavinizerVersionResponseDto
+public sealed class JavinizerVersionResponseDto
 {
     [JsonPropertyName("current")]
     public string? Current { get; set; }
@@ -678,14 +678,14 @@ public class JavinizerVersionResponseDto
 /// <summary>Response of GET /api/v1/batch/{id}/results/{resultId}/sources: each scraper's raw
 /// result for the movie (javinizer-go contracts.SourceResultsResponse), compared in the sort
 /// editor's source viewer.</summary>
-public class SourceResultsResponseDto
+public sealed class SourceResultsResponseDto
 {
     [JsonPropertyName("results")]
     public List<ScraperSourceResultDto>? Results { get; set; }
 }
 
 /// <summary>The subset of javinizer-go's models.ScraperResult the sort editor compares.</summary>
-public class ScraperSourceResultDto
+public sealed class ScraperSourceResultDto
 {
     [JsonPropertyName("source")]
     public string Source { get; set; } = "";
@@ -726,7 +726,7 @@ public class ScraperSourceResultDto
 
 /// <summary>Request body for POST /api/v1/batch/{id}/results/{resultId}/field-override: take one
 /// field's value from a named source (javinizer-go contracts.FieldOverrideRequest).</summary>
-public class FieldOverrideRequestDto
+public sealed class FieldOverrideRequestDto
 {
     [JsonPropertyName("field")]
     public string Field { get; set; } = "";
@@ -735,7 +735,7 @@ public class FieldOverrideRequestDto
     public string Source { get; set; } = "";
 }
 
-public class FieldOverrideResponseDto
+public sealed class FieldOverrideResponseDto
 {
     [JsonPropertyName("movie")]
     public MovieViewDto? Movie { get; set; }
@@ -748,7 +748,7 @@ public class FieldOverrideResponseDto
 }
 
 /// <summary>One entry of GET /api/v1/scrapers (javinizer-go contracts.ScraperInfo).</summary>
-public class ScraperInfoDto
+public sealed class ScraperInfoDto
 {
     [JsonPropertyName("name")]
     public string Name { get; set; } = "";
@@ -760,7 +760,7 @@ public class ScraperInfoDto
     public bool Enabled { get; set; }
 }
 
-public class AvailableScrapersResponseDto
+public sealed class AvailableScrapersResponseDto
 {
     [JsonPropertyName("scrapers")]
     public List<ScraperInfoDto>? Scrapers { get; set; }
@@ -769,7 +769,7 @@ public class AvailableScrapersResponseDto
 /// <summary>Request body for POST /api/v1/batch/{id}/results/{resultId}/poster-crop: pixel bounds
 /// on the full-size source javinizer-go measures (temp/posters/{job}/{movieId}-full.jpg). The
 /// manual crop replaces the scraper auto-crop (javinizer-go contracts.PosterCropRequest).</summary>
-public class PosterCropRequestDto
+public sealed class PosterCropRequestDto
 {
     [JsonPropertyName("x")]
     public int X { get; set; }
@@ -784,7 +784,7 @@ public class PosterCropRequestDto
     public int Height { get; set; }
 }
 
-public class PosterCropResponseDto
+public sealed class PosterCropResponseDto
 {
     [JsonPropertyName("cropped_poster_url")]
     public string? CroppedPosterUrl { get; set; }
@@ -800,19 +800,19 @@ public class PosterCropResponseDto
 // block is read here; PUT /api/v1/config/security takes the operator-editable subset of it
 // (SecurityUpdateRequest), with all four fields required.
 
-public class JavinizerConfigDto
+public sealed class JavinizerConfigDto
 {
     [JsonPropertyName("api")]
     public JavinizerApiConfigDto? Api { get; set; }
 }
 
-public class JavinizerApiConfigDto
+public sealed class JavinizerApiConfigDto
 {
     [JsonPropertyName("security")]
     public JavinizerSecurityConfigDto? Security { get; set; }
 }
 
-public class JavinizerSecurityConfigDto
+public sealed class JavinizerSecurityConfigDto
 {
     [JsonPropertyName("allowed_directories")]
     public List<string> AllowedDirectories { get; set; } = [];
@@ -837,7 +837,7 @@ public class JavinizerSecurityConfigDto
     }
 }
 
-public class JavinizerSecurityResponseDto
+public sealed class JavinizerSecurityResponseDto
 {
     [JsonPropertyName("security")]
     public JavinizerSecurityConfigDto? Security { get; set; }
@@ -847,7 +847,7 @@ public class JavinizerSecurityResponseDto
 
 /// <summary>A profile, both as javinizer-go returns it and as it takes it. Updating one (<c>PUT</c>) replaces all of it, so
 /// everything it can hold is here, with <see cref="Overrides"/> as raw JSON to send back settings Javbuddy doesn't know.</summary>
-public class JavinizerProfileDto
+public sealed class JavinizerProfileDto
 {
     [JsonPropertyName("id")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -879,7 +879,7 @@ public class JavinizerProfileDto
     public JsonObject? Overrides { get; set; }
 }
 
-public class UpdateJobProfileRequestDto
+public sealed class UpdateJobProfileRequestDto
 {
     [JsonPropertyName("profile_id")]
     public string ProfileId { get; set; } = string.Empty;

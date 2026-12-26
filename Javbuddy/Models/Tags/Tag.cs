@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// <summary>Canonical tag/genre catalog entry — the authoritative record a movie's raw scraped
 /// or imported genre strings resolve onto (see TagNormalization). Genres and tags are a single
 /// unified taxonomy in Javbuddy; there is no separate genre-only concept.</summary>
-public class Tag
+public sealed class Tag
 {
     public const string HierarchyDelimiter = "##";
 

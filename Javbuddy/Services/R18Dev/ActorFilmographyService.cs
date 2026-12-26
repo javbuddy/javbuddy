@@ -20,7 +20,7 @@ public interface IActorFilmographyService
 
 /// <summary>Backs the actor Missing page: joins the sidecar dump store (which can't see the main
 /// database) with the local library.</summary>
-public class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, IR18DevDumpStore dumpStore) : IActorFilmographyService
+public sealed class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, IR18DevDumpStore dumpStore) : IActorFilmographyService
 {
     public async Task<ActorFilmographyResult> GetFilmographyAsync(int actorId, string displayName, string? r18DevName, CancellationToken ct = default)
     {

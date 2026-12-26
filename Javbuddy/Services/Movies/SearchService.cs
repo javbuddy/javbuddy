@@ -22,7 +22,7 @@ public interface ISearchService
     Task<SearchResults> SearchAsync(string term, int limit = 6, CancellationToken ct = default);
 }
 
-public class SearchService(IDbContextFactory<AppDbContext> dbFactory) : ISearchService
+public sealed class SearchService(IDbContextFactory<AppDbContext> dbFactory) : ISearchService
 {
     public async Task<SearchResults> SearchAsync(string term, int limit = 6, CancellationToken ct = default)
     {

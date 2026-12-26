@@ -165,7 +165,7 @@ public interface INfoSyncService
         CancellationToken ct = default);
 }
 
-public class NfoSyncService(
+public sealed class NfoSyncService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalNfoStore nfoStore,
     ILogger<NfoSyncService> logger,

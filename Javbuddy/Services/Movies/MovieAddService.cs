@@ -34,7 +34,7 @@ public interface IMovieAddService
 /// <summary>Shared by MovieAdd.razor (manual add) and MovieDetail.razor's r18.dev preview branch
 /// ("Add to Library" on a movie not yet in the library) — both need the identical
 /// local-library-then-javinizer-go metadata pipeline, not two copies that can drift apart.</summary>
-public class MovieAddService(
+public sealed class MovieAddService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMediaServerClient mediaServerClient,
     ILocalLibraryClient localLibraryClient,

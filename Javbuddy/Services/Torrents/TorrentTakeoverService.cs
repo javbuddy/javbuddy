@@ -41,7 +41,7 @@ public interface ITorrentTakeoverService
 
 /// <summary>Activity &gt; Torrents: lists every torrent in qBittorrent, including ones Javbuddy didn't grab, and takes one
 /// over so it can be merged, scanned, scraped and organized like a grabbed torrent.</summary>
-public class TorrentTakeoverService(
+public sealed class TorrentTakeoverService(
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieAddService movieAddService,

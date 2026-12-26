@@ -50,7 +50,7 @@ public static class JavinizerLayout
 }
 
 /// <summary>Whether javinizer-go has Javbuddy's layout profile. <see cref="Error"/> is set when that couldn't be read.</summary>
-public record LayoutProfileStatus(bool IsSetUp, string? Error = null);
+public sealed record LayoutProfileStatus(bool IsSetUp, string? Error = null);
 
 public interface IJavinizerLayoutProfileService
 {
@@ -67,7 +67,7 @@ public interface IJavinizerLayoutProfileService
 
 /// <summary>Manages the javinizer-go profile that Torrent sort uses, so that nobody has to edit javinizer-go's config.
 /// The profile existing is what turns it on: without it, javinizer-go's own settings apply.</summary>
-public class JavinizerLayoutProfileService(IJavinizerClient javinizerClient) : IJavinizerLayoutProfileService
+public sealed class JavinizerLayoutProfileService(IJavinizerClient javinizerClient) : IJavinizerLayoutProfileService
 {
     public const string Slug = "javbuddy";
 

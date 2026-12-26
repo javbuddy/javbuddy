@@ -2,7 +2,7 @@ namespace Javbuddy.Models;
 
 /// <summary>A tag on one actor within one apex. Like SceneActorTag, the actor is one of the movie's cast.
 /// MovieId must equal MovieApex.MovieId (set by the service).</summary>
-public class ApexActorTag
+public sealed class ApexActorTag
 {
     public int ApexId { get; set; }
     public MovieApex Apex { get; set; } = null!;

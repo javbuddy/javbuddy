@@ -31,7 +31,7 @@ namespace Javbuddy.Services.Tasks;
 ///    extrafanart index beyond a still-live folder's current count) and ActorImages rows (actors
 ///    no longer tracked), then sweeps the whole cache directory for any file neither table
 ///    references any more.</summary>
-public class ImageCacheTask(
+public sealed class ImageCacheTask(
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
     ILocalImageCacheService movieImageCacheService,

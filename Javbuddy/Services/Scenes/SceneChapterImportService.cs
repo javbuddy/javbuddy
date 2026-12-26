@@ -33,7 +33,7 @@ public interface ISceneChapterImportService
 /// merge writes (<c>CODE-A</c>, <c>CODE-B</c>, …) — as its initial scenes. Manual
 /// only: triggered from the scene editor, never by a library rescan. The file is found by
 /// MovieVideoFiles.FindMainAsync.</summary>
-public class SceneChapterImportService(
+public sealed class SceneChapterImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient) : ISceneChapterImportService

@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 
 /// <summary>One user-uploaded actor gallery photo. Both variants are optimized WebP files held
 /// under opaque keys in the local image cache; database rows never expose the cache path.</summary>
-public class ActorPhoto
+public sealed class ActorPhoto
 {
     public int Id { get; set; }
 

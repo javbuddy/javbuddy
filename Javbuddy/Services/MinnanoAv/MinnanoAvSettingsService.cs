@@ -21,7 +21,7 @@ public interface IMinnanoAvSettingsService
 /// A form save copies only the user-editable fields; LastEnrichedAt/LastEnrichSummary are owned by the batch
 /// job (<see cref="SaveEnrichmentOutcomeAsync"/>), so a form save from a page loaded before the batch
 /// finished can't roll them back.</summary>
-public class MinnanoAvSettingsService(IDbContextFactory<AppDbContext> dbFactory) : IMinnanoAvSettingsService
+public sealed class MinnanoAvSettingsService(IDbContextFactory<AppDbContext> dbFactory) : IMinnanoAvSettingsService
 {
     private readonly SingleRowSettingsRepository<MinnanoAvSettings> repository = new(dbFactory,
         (existing, form) =>

@@ -4,7 +4,7 @@ using Javbuddy.Services.Infrastructure;
 namespace Javbuddy.Models;
 
 /// <summary>Single-row settings for connecting to a Prowlarr instance.</summary>
-public class ProwlarrSettings : IHasConnectionUrls
+public sealed class ProwlarrSettings : IHasConnectionUrls
 {
     public int Id { get; set; }
 

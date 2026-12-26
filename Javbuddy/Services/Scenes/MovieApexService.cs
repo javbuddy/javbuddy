@@ -119,7 +119,7 @@ public interface IMovieApexService
 /// apexMedia reports each apex's hover preview and deletes it with the apex. clipTags refreshes the
 /// movie's clip tags after each change. playbackSettings gives the default apex window. clipActors
 /// wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public class MovieApexService(
+public sealed class MovieApexService(
     IDbContextFactory<AppDbContext> dbFactory,
     IApexMediaService apexMedia,
     IClipTagSyncService clipTags,

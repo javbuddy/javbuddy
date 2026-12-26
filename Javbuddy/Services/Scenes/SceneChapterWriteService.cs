@@ -39,7 +39,7 @@ public interface ISceneChapterWriteService
 /// Activity entry, progress) and its safe file replacement (VideoFileReplacer), verifying the new
 /// file's chapter count before swapping it in; then refreshes the stored media info and asks the
 /// media server to refresh the item so it picks the chapters up.</summary>
-public class SceneChapterWriteService(
+public sealed class SceneChapterWriteService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,

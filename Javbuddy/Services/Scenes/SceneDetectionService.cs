@@ -43,7 +43,7 @@ public interface ISceneDetectionService
 /// started it; a new scan replaces pending ones, while dismissed ones are kept and suppress the
 /// same point next time. Suggestions are stored as the scan finds them, so they can
 /// be worked through while it runs. Nothing becomes a scene until the user accepts it.</summary>
-public class SceneDetectionService(
+public sealed class SceneDetectionService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,

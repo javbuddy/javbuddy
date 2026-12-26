@@ -5,11 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Prowlarr;
 
-public record ProwlarrSearchResult(bool Success, List<ReleaseResourceDto>? Releases, string? ErrorMessage);
+public sealed record ProwlarrSearchResult(bool Success, List<ReleaseResourceDto>? Releases, string? ErrorMessage);
 
 /// <summary>An indexer Prowlarr skips when searching. <see cref="DisabledTill"/> is null for one switched off
 /// in Prowlarr (<c>enable: false</c>); otherwise Prowlarr blocked it temporarily after repeated failures.</summary>
-public record ProwlarrDisabledIndexer(int Id, string Name, DateTime? DisabledTill = null)
+public sealed record ProwlarrDisabledIndexer(int Id, string Name, DateTime? DisabledTill = null)
 {
     public string Reason => DisabledTill is null
         ? "disabled in Prowlarr"
@@ -45,7 +45,7 @@ public static class ProwlarrEnvConfig
     public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
-public class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
     : ApiClientBase<ProwlarrSettings>(httpClientFactory, dbFactory, configuration, ProwlarrEnvConfig.Fields, ProwlarrEnvConfig.HasRequiredFields), IProwlarrClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);

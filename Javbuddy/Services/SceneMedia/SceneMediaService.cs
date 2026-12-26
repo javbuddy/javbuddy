@@ -51,7 +51,7 @@ public interface ISceneMediaService
 /// anything missing, moved, from another file or expired is regenerated in the background (SceneMediaQueue) the next
 /// time it's needed. This class holds the scene rules (effective ends from neighboring scenes); the
 /// flow is ClipMediaService's, shared with highlights and apexes.</summary>
-public class SceneMediaService(
+public sealed class SceneMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,

@@ -9,21 +9,21 @@ namespace Javbuddy.Services.Movies;
 
 /// <summary>One image a cover can be cropped from. <paramref name="ThumbnailUrl"/> is a small variant for the source strip
 /// (the full URL is used when it is null).</summary>
-public record MovieCropSource(string Key, string Label, string Url, string? ThumbnailUrl = null);
+public sealed record MovieCropSource(string Key, string Label, string Url, string? ThumbnailUrl = null);
 
 /// <param name="HasLocalFolder">Whether a save writes poster.jpg into the movie's library folder,
 /// or (false) keeps the crop in Javbuddy's own storage (<see cref="IMovieCoverCropCache"/>).</param>
-public record MovieCropSources(
+public sealed record MovieCropSources(
     string Code,
     string? DefaultSourceKey,
     IReadOnlyList<MovieCropSource> Sources,
     bool HasLocalFolder = false);
 
-public record MovieCoverCropDownloadResult(bool Success, byte[]? Bytes, string? ContentType, string? ErrorMessage);
+public sealed record MovieCoverCropDownloadResult(bool Success, byte[]? Bytes, string? ContentType, string? ErrorMessage);
 
 /// <param name="Message">User-facing summary of where the crop ended up, set on success.</param>
 /// <param name="IsWarning">The crop was saved, but a leftover poster file couldn't be removed.</param>
-public record MovieCoverCropSaveResult(bool Success, string? ErrorMessage = null, string? Message = null, bool IsWarning = false)
+public sealed record MovieCoverCropSaveResult(bool Success, string? ErrorMessage = null, string? Message = null, bool IsWarning = false)
 {
     public static MovieCoverCropSaveResult Fail(string error) => new(false, error);
 }
@@ -47,7 +47,7 @@ public interface IMovieCoverCropService
     Task<byte[]?> RotateImageAsync(byte[] sourceBytes, bool clockwise, CancellationToken ct = default);
 }
 
-public class MovieCoverCropService(
+public sealed class MovieCoverCropService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,

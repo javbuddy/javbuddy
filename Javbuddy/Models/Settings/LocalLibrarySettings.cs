@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 
 /// <summary>Single-row settings for the local file-based metadata source (Stage 7): root
 /// directories containing one folder per movie, named after its release code.</summary>
-public class LocalLibrarySettings
+public sealed class LocalLibrarySettings
 {
     public int Id { get; set; }
 

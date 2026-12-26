@@ -31,7 +31,7 @@ public interface ILocalImageCacheService
     Task<string?> ResolveSourcePathAsync(string code, string role, int index, CancellationToken ct = default);
 }
 
-public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions) : ILocalImageCacheService
+public sealed class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions) : ILocalImageCacheService
 {
     public const string RolePoster = "poster";
     public const string RoleFanart = "fanart";

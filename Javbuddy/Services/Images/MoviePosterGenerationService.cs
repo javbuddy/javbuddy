@@ -19,7 +19,7 @@ public interface IMoviePosterGenerationService
 }
 
 /// <summary>For a movie that came without artwork (no scraper has covers for most uncensored releases).</summary>
-public class MoviePosterGenerationService(
+public sealed class MoviePosterGenerationService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,

@@ -8,7 +8,7 @@ namespace Javbuddy.Services.MovieDiscovery.Sources;
 /// ServiceRegistration with its own domain/name/logo/studio. No age-gate cookie is needed on any of
 /// them — verified live that both listing pages return the real page directly, with no prior
 /// visit to an age-check interstitial required.</summary>
-public class UpTimelyDiscoverySource(
+public sealed class UpTimelyDiscoverySource(
     string baseUrl,
     string sourceName,
     StudioLogo? logo,

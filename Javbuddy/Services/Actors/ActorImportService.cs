@@ -15,7 +15,7 @@ public interface IActorImportService
     Task<ActorOperationResult> ImportOrEnrichFromMinnanoAvAsync(MinnanoAvPerformerDetail detail, int? targetActorId = null, MinnanoAvImportOptions? options = null, CancellationToken ct = default);
 }
 
-public class ActorImportService(
+public sealed class ActorImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService) : IActorImportService
 {

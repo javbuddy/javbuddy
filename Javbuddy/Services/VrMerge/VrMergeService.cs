@@ -21,7 +21,7 @@ public interface IVrMergeService
     Task<VrMergeResult> MergeAsync(VrMergeRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 }
 
-public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal stagingJournal) : IVrMergeService
+public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal stagingJournal) : IVrMergeService
 {
     /// <summary>How much of a part's end may be missing from the merged file. Healthy merges of up to 26 parts, with
     /// video and audio of different lengths, measured under 0.1 s, however many parts there are. Not

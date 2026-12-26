@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
-public class ActorUpdateModel
+public sealed class ActorUpdateModel
 {
     public int Id { get; set; }
     public string FirstName { get; set; } = string.Empty;
@@ -60,13 +60,13 @@ public class ActorUpdateModel
 }
 
 /// <summary>One row of Actor Edit's dated cup size list.</summary>
-public class ActorCupSizePeriodModel
+public sealed class ActorCupSizePeriodModel
 {
     public DateTime? EffectiveFrom { get; set; }
     public string? CupSize { get; set; }
 }
 
-public record ActorOperationResult(bool Success, string? ErrorMessage = null, Actor? Actor = null, string? Warning = null)
+public sealed record ActorOperationResult(bool Success, string? ErrorMessage = null, Actor? Actor = null, string? Warning = null)
 {
     /// <summary>Set when the change was refused because another actor already has the name: that actor's id.</summary>
     public int? DuplicateOfId { get; init; }
@@ -84,9 +84,9 @@ public record ActorOperationResult(bool Success, string? ErrorMessage = null, Ac
 /// minimal (no movie count/suggestion fields like ActorMergeCandidate) since the caller only needs
 /// an id, a name, and enough to render the same avatar-or-initials treatment as the header search
 /// box's actor results.</summary>
-public record ActorSearchItem(int Id, string DisplayName, bool HasImage);
+public sealed record ActorSearchItem(int Id, string DisplayName, bool HasImage);
 
-public record ActorCardModel(
+public sealed record ActorCardModel(
     int Id,
     string DisplayName,
     int MovieCount,
@@ -186,7 +186,7 @@ public interface IActorService
     Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default);
 }
 
-public class ActorService(
+public sealed class ActorService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
     IActorEnrichmentService actorEnrichmentService,

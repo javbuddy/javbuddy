@@ -65,7 +65,7 @@ public sealed record ActorImageDownloadResult(
     string? ContentType = null,
     string? ErrorMessage = null);
 
-public class ActorImageCacheService(
+public sealed class ActorImageCacheService(
     ILocalLibraryClient localLibraryClient,
     ILocalImageCache imageCache,
     IDbContextFactory<AppDbContext> dbFactory,

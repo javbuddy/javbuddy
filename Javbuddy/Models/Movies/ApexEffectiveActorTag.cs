@@ -2,7 +2,7 @@ namespace Javbuddy.Models;
 
 /// <summary>One actor tag an apex has for an actor, own or inherited. Stored like SceneEffectiveActorTag, by
 /// ClipActorSync only. Nothing rolls up into an apex.</summary>
-public class ApexEffectiveActorTag
+public sealed class ApexEffectiveActorTag
 {
     public int ApexId { get; set; }
     public MovieApex Apex { get; set; } = null!;

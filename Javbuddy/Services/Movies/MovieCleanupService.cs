@@ -137,7 +137,7 @@ public interface IMovieCleanupService
     void DiscardSession();
 }
 
-public class MovieCleanupService(
+public sealed class MovieCleanupService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     MovieChangeNotifier movieChangeNotifier,

@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// bytes live on disk at ActorImageCache.GetStoragePath(StorageId). ActorId is a loose reference
 /// (no FK constraint), the same pattern CachedImage.Code uses for Movie — rows for actors that no
 /// longer exist are pruned by ImageCacheTask, not by a cascade delete.</summary>
-public class ActorImage
+public sealed class ActorImage
 {
     public int Id { get; set; }
 

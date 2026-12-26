@@ -138,7 +138,7 @@ public interface IClipTagSyncService
 
 /// <summary>Runs <see cref="ClipTagSync"/> after a scene, highlight or apex edit, plus the follow-ups any
 /// MovieTag change needs (MetaGenres, .nfo drift) — in one place, so the clip services take one dependency.</summary>
-public class ClipTagSyncService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService) : IClipTagSyncService
+public sealed class ClipTagSyncService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService) : IClipTagSyncService
 {
     public async Task<bool> RefreshAsync(int movieId, CancellationToken ct = default)
     {

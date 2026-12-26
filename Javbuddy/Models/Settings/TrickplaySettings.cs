@@ -3,7 +3,7 @@ namespace Javbuddy.Models;
 /// <summary>Single-row settings for trickplay (scrub-bar preview thumbnails). Each
 /// field can be overridden by a <c>Trickplay__&lt;Field&gt;</c> environment variable (see
 /// TrickplayEnvConfig).</summary>
-public class TrickplaySettings
+public sealed class TrickplaySettings
 {
     public int Id { get; set; }
 

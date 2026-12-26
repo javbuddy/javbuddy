@@ -40,7 +40,7 @@ public interface IR18DevSettingsService
 
 /// <summary>Settings &gt; Metadata's r18.dev tile: a single-row upsert onto <see cref="R18DevSettings"/>.
 /// The form and the import each write only their own fields.</summary>
-public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
+public sealed class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
 {
     private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory,
         (existing, form) =>

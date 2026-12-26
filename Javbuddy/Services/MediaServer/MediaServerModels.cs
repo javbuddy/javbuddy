@@ -23,6 +23,6 @@ public class MediaServerItemDto
     public string? Path { get; set; }
 }
 
-public record MediaServerLookupResult(bool Success, IReadOnlyList<MediaServerItemDto>? Items, string? ErrorMessage);
-public record MediaServerTestResult(bool Success, string Message, string? Version = null, string? ServerId = null)
+public sealed record MediaServerLookupResult(bool Success, IReadOnlyList<MediaServerItemDto>? Items, string? ErrorMessage);
+public sealed record MediaServerTestResult(bool Success, string Message, string? Version = null, string? ServerId = null)
     : ConnectionTestResult(Success, Message, Version);

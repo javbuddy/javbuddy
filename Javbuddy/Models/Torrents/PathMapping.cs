@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// into javinizer-go's own filesystem view of the same file — the two may run on different
 /// hosts/containers with different mounts for what is physically the same download (see the
 /// torrent sorting wizard, TorrentSort.razor).</summary>
-public class PathMapping
+public sealed class PathMapping
 {
     public int Id { get; set; }
 

@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 /// assigned: the (MovieId, ActorId) foreign key points at the movie's MovieActor link and cascades, so
 /// leaving the cast leaves its apexes too. MovieId must equal MovieApex.MovieId (set by MovieApexService). An
 /// apex without any inherits its actors, computed (ClipActors).</summary>
-public class ApexActor
+public sealed class ApexActor
 {
     public int ApexId { get; set; }
     public MovieApex Apex { get; set; } = null!;

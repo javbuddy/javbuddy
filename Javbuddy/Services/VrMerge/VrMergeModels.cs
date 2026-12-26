@@ -2,7 +2,7 @@ namespace Javbuddy.Services.VrMerge;
 
 /// <summary>One detected part, probed, carrying the chapter title it will receive at its current
 /// position — recomputed by the wizard state whenever the user reorders or excludes a part.</summary>
-public record VrMergeCandidatePart
+public sealed record VrMergeCandidatePart
 {
     public required string Path { get; init; }
     public required string Name { get; init; }
@@ -22,7 +22,7 @@ public record VrMergeCandidatePart
 
 /// <summary>Result of DetectAsync: the parts found in merge order, plus any stream-mismatch warnings
 /// (surfaced in the wizard modal, never blocking — the user decides whether to proceed).</summary>
-public record VrMergeCandidate
+public sealed record VrMergeCandidate
 {
     public required string FolderPath { get; init; }
     public required string CodeBase { get; init; }
@@ -30,14 +30,14 @@ public record VrMergeCandidate
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
-public record VrMergeRequest
+public sealed record VrMergeRequest
 {
     public required string FolderPath { get; init; }
     public required string CodeBase { get; init; }
     public required IReadOnlyList<VrMergeCandidatePart> OrderedParts { get; init; }
 }
 
-public record VrMergeResult
+public sealed record VrMergeResult
 {
     public bool Success { get; init; }
     public string? ErrorMessage { get; init; }

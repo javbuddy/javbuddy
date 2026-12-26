@@ -28,7 +28,7 @@ public interface ITagRuleService
 /// <summary>The rules that shape the tag library automatically: replacement rules, the ignore list and the
 /// non-Latin auto-ignore setting, and applying them to the whole library. clipActors wakes the
 /// stored-actor refresh after a library pass marked every movie stale.</summary>
-public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActorRefreshSignal clipActors) : ITagRuleService
+public sealed class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActorRefreshSignal clipActors) : ITagRuleService
 {
     private readonly SingleRowSettingsRepository<TagSettings> settingsRepository = new(dbFactory,
         (existing, changed) => existing.AutoIgnoreNonLatinTags = changed.AutoIgnoreNonLatinTags);

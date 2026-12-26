@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 /// must be an actor tag (Tag.IsActorTag). The (MovieId, ActorId) foreign key points at the movie's MovieActor
 /// link and cascades, so leaving the cast drops the tags. Scenes, highlights and apexes inherit them per actor
 /// (ClipActorTags).</summary>
-public class MovieActorTag
+public sealed class MovieActorTag
 {
     public int MovieId { get; set; }
 

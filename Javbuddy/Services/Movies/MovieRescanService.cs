@@ -38,7 +38,7 @@ public interface IMovieRescanService
 /// 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules.
 /// 3. Re-synchronize actor relationships and alias mappings.
 /// 4. Look the movie up in Jellyfin and store its "Open in Jellyfin" link, or clear one that turns out to be wrong.</summary>
-public class MovieRescanService(
+public sealed class MovieRescanService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,

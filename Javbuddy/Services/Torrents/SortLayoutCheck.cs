@@ -10,7 +10,7 @@ namespace Javbuddy.Services.Torrents;
 /// <param name="Value">What to set it to.</param>
 /// <param name="Planned">The planned folder or file name that causes it.</param>
 /// <param name="Effect">What Javbuddy does with it, as a sentence following <paramref name="Planned"/>.</param>
-public record SortLayoutProblem(string Setting, string Value, string Planned, string Effect);
+public sealed record SortLayoutProblem(string Setting, string Value, string Planned, string Effect);
 
 /// <summary>Checks a javinizer-go organize preview against the library scan's own rules
 /// (<see cref="LibraryFolderRules"/>, <see cref="MovieFolderFiles"/>), taking the destination to be a library root. Judges

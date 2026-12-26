@@ -45,7 +45,7 @@ public interface IMovieLocalRefreshService
     Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default);
 }
 
-public class MovieLocalRefreshService(
+public sealed class MovieLocalRefreshService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,

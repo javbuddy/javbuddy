@@ -13,7 +13,7 @@ public enum SceneSuggestionSource
 /// <summary>A scene boundary proposed by FFmpeg signal detection. Accepting one creates
 /// a scene and removes the suggestion; dismissing one keeps it (Dismissed) so a later detection run
 /// doesn't suggest the same point again.</summary>
-public class SceneSuggestion
+public sealed class SceneSuggestion
 {
     public int Id { get; set; }
 

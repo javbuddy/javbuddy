@@ -16,7 +16,7 @@ public interface IActorEnrichmentService
     Task<ActorBatchEnrichmentResult> EnrichAllAsync(ActorEnrichmentOptions? options = null, IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
 }
 
-public class ActorEnrichmentService(
+public sealed class ActorEnrichmentService(
     IEnumerable<IActorMetadataSource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,

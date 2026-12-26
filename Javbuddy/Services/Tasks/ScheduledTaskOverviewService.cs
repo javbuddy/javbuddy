@@ -30,7 +30,7 @@ public interface IScheduledTaskOverviewService
 
 /// <summary>System &gt; Tasks' read model: each task shown in the UI with its last finished run (and how it ended)
 /// and next due time, plus the 30 most recently queued runs of those tasks.</summary>
-public class ScheduledTaskOverviewService(
+public sealed class ScheduledTaskOverviewService(
     IDbContextFactory<AppDbContext> dbFactory,
     IEnumerable<IScheduledTask> scheduledTasks,
     ScheduledTaskRunTracker tracker) : IScheduledTaskOverviewService

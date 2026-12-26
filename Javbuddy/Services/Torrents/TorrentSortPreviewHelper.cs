@@ -6,7 +6,7 @@ namespace Javbuddy.Services.Torrents;
 /// display. RelativePath is just the file's own name (e.g. "START-591.mp4" or, for a nested
 /// entry, "fanart1.jpg") — never an absolute path and never prefixed with its parent folder, so
 /// the UI can render the "extrafanart/" folder line once and list nested entries under it.</summary>
-public record PreviewTreeEntry(string RelativePath, bool IsNested);
+public sealed record PreviewTreeEntry(string RelativePath, bool IsNested);
 
 /// <summary>Turns javinizer-go's OrganizePreviewResponseDto into a flat list of the files it will
 /// actually write, for TorrentSort.razor's Preview step. Field semantics verified against

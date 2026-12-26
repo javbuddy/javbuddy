@@ -49,7 +49,7 @@ public interface IMovieDetailQueryService
 }
 
 /// <summary>Movie Detail's reads, kept out of the page so it doesn't open a DbContext itself.</summary>
-public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient mediaServer) : IMovieDetailQueryService
+public sealed class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient mediaServer) : IMovieDetailQueryService
 {
     public async Task<Movie?> GetByCodeAsync(string code, CancellationToken ct = default)
     {

@@ -12,7 +12,7 @@ namespace Javbuddy.Services.MovieDiscovery.Sources;
 /// site's real markup — so one parser handles all of them; only
 /// the domain baked into card/actress links and the studio's display name vary per site, supplied
 /// via the constructor instead of one parser subclass per studio.</summary>
-public partial class UpTimelyHtmlParser(string baseUrl, string studio)
+public sealed partial class UpTimelyHtmlParser(string baseUrl, string studio)
 {
     // Compiled once per site, on the first parse: a parser is created for every site with every DI scope (just listing
     // the sources does that), and compiling a regex is slow.

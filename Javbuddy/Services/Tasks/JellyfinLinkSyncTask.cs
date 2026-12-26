@@ -13,7 +13,7 @@ namespace Javbuddy.Services.Tasks;
 /// (from the task's interval up to <see cref="MaximumRetryDelay"/>). Movie links made by versions up to 0.16.1 are cleared
 /// first, so they are looked up again. Only the link is stored; a match never changes the
 /// movie's status.</summary>
-public class JellyfinLinkSyncTask(
+public sealed class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,

@@ -6,7 +6,7 @@ using Javbuddy.Services.Common;
 namespace Javbuddy.Services.VrMerge;
 
 /// <summary>One file found in the scanned download folder.</summary>
-public record VrFileEntry(string Path, string Name, long SizeBytes);
+public sealed record VrFileEntry(string Path, string Name, long SizeBytes);
 
 /// <summary>Pure, dependency-free helpers for detecting a VR release's multi-part video files and
 /// building the ffmpeg concat list / FFMETADATA chapter file for merging them. Kept free of any I/O

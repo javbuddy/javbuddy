@@ -11,18 +11,18 @@ namespace Javbuddy.Services.QBittorrent;
 /// <summary>Outcome of deleting a torrent; <see cref="ErrorMessage"/> says why it wasn't, without qBittorrent's address
 /// (the API passes it on). <see cref="Unreachable"/>: qBittorrent gave no answer at all, so asking for another torrent
 /// would most likely fail the same way.</summary>
-public record QBittorrentDeleteResult(bool Success, string? ErrorMessage = null, bool Unreachable = false);
+public sealed record QBittorrentDeleteResult(bool Success, string? ErrorMessage = null, bool Unreachable = false);
 
 /// <summary>Outcome of listing one torrent's files; <see cref="Success"/> false means qBittorrent couldn't be queried
 /// or doesn't have the torrent.</summary>
-public record QBittorrentFilesResult(bool Success, List<QBittorrentFileDto> Files, string? ErrorMessage = null)
+public sealed record QBittorrentFilesResult(bool Success, List<QBittorrentFileDto> Files, string? ErrorMessage = null)
 {
     public static QBittorrentFilesResult Failure(string message) => new(false, [], message);
 }
 
 /// <summary>Outcome of listing a folder on qBittorrent's side; <see cref="Success"/> false means it couldn't be listed. A
 /// folder that doesn't exist is a success without files.</summary>
-public record QBittorrentFolderResult(bool Success, List<string> FileNames, string? ErrorMessage = null)
+public sealed record QBittorrentFolderResult(bool Success, List<string> FileNames, string? ErrorMessage = null)
 {
     public static QBittorrentFolderResult Failure(string message) => new(false, [], message);
 }
@@ -30,7 +30,7 @@ public record QBittorrentFolderResult(bool Success, List<string> FileNames, stri
 /// <summary>Outcome of listing torrents. <see cref="Success"/> false means qBittorrent couldn't be
 /// queried (not configured, API key rejected, non-2xx, timeout/unreachable) — distinct from a
 /// successful query that returned no torrents, so callers must not treat it as "nothing exists".</summary>
-public record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null)
+public sealed record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null)
 {
     public static QBittorrentTorrentsResult Failure(string message) => new(false, [], message);
 }
@@ -104,7 +104,7 @@ public static class QBittorrentEnvConfig
 /// scoped to it, so this app's downloads don't mix with unrelated torrents in the same
 /// qBittorrent instance. GetAllTorrentsAsync and GetTorrentsByHashAsync ignore the category,
 /// for Activity &gt; Torrents and for torrents taken over from it.</summary>
-public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration, QBittorrentEnvConfig.Fields, QBittorrentEnvConfig.HasRequiredFields), IQBittorrentClient
+public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration, QBittorrentEnvConfig.Fields, QBittorrentEnvConfig.HasRequiredFields), IQBittorrentClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 

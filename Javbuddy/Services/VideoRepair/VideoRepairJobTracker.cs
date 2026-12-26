@@ -36,7 +36,7 @@ public interface IVideoRepairJobTracker
     void Cancel(int movieId);
 }
 
-public class VideoRepairJobTracker(
+public sealed class VideoRepairJobTracker(
     TaskActivityTracker activities,
     ILogger<VideoRepairJobTracker> logger,
     BackgroundJobRunner jobRunner) : IVideoRepairJobTracker

@@ -7,7 +7,7 @@ namespace Javbuddy.Models;
 /// service such as Trawl) that Cloudflare-protected scrape sources can be routed through. It is only
 /// asked when a site serves a challenge, and not by a source that switched it off with its own
 /// <c>UseChallengeSolver</c> flag.</summary>
-public class FlareSolverrSettings : IHasConnectionUrls
+public sealed class FlareSolverrSettings : IHasConnectionUrls
 {
     public const int DefaultMaxTimeoutMs = 60000;
 

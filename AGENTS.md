@@ -36,6 +36,7 @@ A .NET Blazor Server app for tracking wanted/owned JAV movies, modeled on Sonarr
 - A UI pattern (markup + logic) used in 2+ places belongs in `Components/Shared/`, not copy-pasted between pages. Full UI/reuse guidelines: **docs/ui-guidelines.md**.
 - `.editorconfig` at the repo root encodes the project's actual formatting conventions (verified against the existing codebase, not aspirational) plus the built-in .NET analyzers (`EnableNETAnalyzers`/`AnalysisLevel` in `Directory.Build.props`).
 - Declare an interface in the same file as its implementation (`Foo.cs` holds `IFoo` then `Foo`), not in a dedicated `IFoo.cs`. An interface with several implementations, or one implemented across layers or by a base type (e.g. `IScheduledTask`, `IHasConnectionUrls`, `IActorMetadataSource`), keeps its own file.
+- Seal every class and record that nothing derives from. CA1852 (an error in `.editorconfig`) enforces it for types that aren't visible outside their assembly; the analyzer has no option for public ones, so sealing those is up to you and the reviewer. Leave a class open only when something really derives from it (`AppDbContext`, `OperationResult`).
 - Primary constructors (C# 12) are the enforced style (`csharp_style_prefer_primary_constructors`) for classes/records whose constructor body is trivial (field assignment or a pure base-call forward) — don't add a traditional constructor+field pair where one would do. A constructor with real logic in its body (e.g. building a field from a lambda) is correctly left traditional.
 
 ## Testing

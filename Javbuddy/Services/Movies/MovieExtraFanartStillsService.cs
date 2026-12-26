@@ -55,7 +55,7 @@ public interface IMovieExtraFanartStillsService
 
 /// <summary>Generates extrafanart from a movie's own video. WebP end to end: the bundled ffmpeg only has
 /// the libwebp encoder (no JPEG), and the extrafanart folder accepts WebP.</summary>
-public class MovieExtraFanartStillsService(
+public sealed class MovieExtraFanartStillsService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,

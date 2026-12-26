@@ -99,7 +99,7 @@ public interface IMovieSceneService
 /// which media variants the scene list advertises.
 /// clipTags refreshes the movie's clip tags after a scene tag change or delete.
 /// clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieSceneService
+public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieSceneService
 {
     private const int TitleMaxLength = 200;
 

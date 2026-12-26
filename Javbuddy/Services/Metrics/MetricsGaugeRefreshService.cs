@@ -22,7 +22,7 @@ namespace Javbuddy.Services.Metrics;
 /// the image cache (GetStatsAsync walks every file in the cache directory), the library composition (three
 /// GROUP BY scans of every movie file) and the last backup (opens every backup archive, and is skipped rather than
 /// waited for while a backup is being made; BackupService pushes it itself on every change it makes).</summary>
-public class MetricsGaugeRefreshService(
+public sealed class MetricsGaugeRefreshService(
     IServiceScopeFactory scopeFactory,
     JavbuddyMetrics metrics,
     ILogger<MetricsGaugeRefreshService> logger,

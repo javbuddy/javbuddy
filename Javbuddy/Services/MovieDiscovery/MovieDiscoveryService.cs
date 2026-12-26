@@ -38,7 +38,7 @@ public interface IMovieDiscoveryService
     Task DismissCandidateAsync(int candidateId, CancellationToken ct = default);
 }
 
-public class MovieDiscoveryService(
+public sealed class MovieDiscoveryService(
     IEnumerable<IStudioDiscoverySource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieAddService movieAddService,

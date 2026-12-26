@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
-public class Actor
+public sealed class Actor
 {
     public int Id { get; set; }
 

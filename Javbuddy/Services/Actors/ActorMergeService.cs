@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
-public record ActorMergeCandidate(
+public sealed record ActorMergeCandidate(
     int Id,
     string DisplayName,
     string? JapaneseNameKanji,
@@ -25,7 +25,7 @@ public interface IActorMergeService
     Task<ActorOperationResult> MergeAsync(int sourceActorId, int targetActorId, bool updateNfoOnDisk = false, CancellationToken ct = default);
 }
 
-public class ActorMergeService(
+public sealed class ActorMergeService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
     INfoSyncService nfoSyncService,

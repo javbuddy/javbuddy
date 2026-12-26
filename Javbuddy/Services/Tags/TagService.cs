@@ -16,7 +16,7 @@ public enum TagSortOrder
     DateAddedDesc
 }
 
-public record TagOperationResult(bool Success, string? ErrorMessage = null, Tag? Tag = null)
+public sealed record TagOperationResult(bool Success, string? ErrorMessage = null, Tag? Tag = null)
 {
     /// <summary>Set when the change was refused because another tag already has the name: that tag's id.</summary>
     public int? DuplicateOfId { get; init; }
@@ -29,7 +29,7 @@ public record TagOperationResult(bool Success, string? ErrorMessage = null, Tag?
     public static TagOperationResult Duplicate(int existingTagId, string error) => new(false, error, null) { DuplicateOfId = existingTagId };
 }
 
-public record TagListItem(
+public sealed record TagListItem(
     int Id,
     string Name,
     int MovieCount,
@@ -44,7 +44,7 @@ public record TagListItem(
     public int SceneCount { get; init; }
 }
 
-public record TagTreeNode(
+public sealed record TagTreeNode(
     int Id,
     string Name,
     int DirectMovieCount,
@@ -53,11 +53,11 @@ public record TagTreeNode(
     DateTime CreatedAt,
     IReadOnlyList<TagListItem> Subtags);
 
-public record TagMergeCandidate(int Id, string Name, int MovieCount, bool IsSuggested, int? ParentTagId = null, string? ParentTagName = null);
+public sealed record TagMergeCandidate(int Id, string Name, int MovieCount, bool IsSuggested, int? ParentTagId = null, string? ParentTagName = null);
 
-public record TagReplacementRuleItem(int Id, string SourceValue, TagMatchMode MatchMode, int TargetTagId, string TargetTagName, DateTime CreatedAt);
+public sealed record TagReplacementRuleItem(int Id, string SourceValue, TagMatchMode MatchMode, int TargetTagId, string TargetTagName, DateTime CreatedAt);
 
-public record IgnoredTagItem(int Id, string Value, TagMatchMode MatchMode, DateTime CreatedAt);
+public sealed record IgnoredTagItem(int Id, string Value, TagMatchMode MatchMode, DateTime CreatedAt);
 
 public interface ITagService
 {
@@ -99,7 +99,7 @@ public interface ITagService
     Task<OperationResult> SetMovieTagPropagatesDownAsync(int movieId, int tagId, bool propagatesDown, CancellationToken ct = default);
 }
 
-public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue driftChecks, ClipActorRefreshSignal clipActors) : ITagService
+public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue driftChecks, ClipActorRefreshSignal clipActors) : ITagService
 {
     private const string ActorTagsCannotMerge = "Actor tags can't be merged.";
 

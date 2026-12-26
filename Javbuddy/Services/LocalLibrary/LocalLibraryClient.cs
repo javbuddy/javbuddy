@@ -56,7 +56,7 @@ public interface ILocalLibraryClient
     Task<string?> ResolveActorImagePathAsync(string code, IReadOnlyList<string> candidateNames, CancellationToken ct = default);
 }
 
-public class LocalLibraryClient(
+public sealed class LocalLibraryClient(
     ILibraryFolderResolver folderResolver,
     ILocalNfoStore nfoStore,
     IMediaInfoProber mediaInfoProber,
