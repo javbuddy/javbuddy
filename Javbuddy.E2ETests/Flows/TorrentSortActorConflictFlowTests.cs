@@ -17,7 +17,7 @@ public class TorrentSortActorConflictFlowTests(E2EFixture fixture)
     public async Task KnownAliasIsSettled_UnknownNameIsDecidedInReview()
     {
         fixture.ResetFakes();
-        const string code = "E2E-CONFLICT-1";
+        const string code = "E2E-SORT-CONFLICT-1";
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code);
         var download = await DbSeeding.SeedTorrentDownloadAsync(fixture.DbFactory, movie);
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
