@@ -19,7 +19,7 @@
             <BarList LoadingRows="10" Rows="@ApexRows(stats?.ApexMovies, option)" />
         </StatCard>
         <StatCard Title="Top tags" Options="TagOptions" Context="option"
-                  Note="Movies includes wanted ones. Scenes and highlights also count tags passed down to them and tags of the clips inside them.">
+                  Note="Movies includes wanted ones. Scenes and highlights also count tags passed down to them and tags of the clips inside them. A subtag doesn't count for its parent.">
             <BarList LoadingRows="10" Rows="@TagRows(stats?.TopTags, option)" />
         </StatCard>
         <StatCard Title="Tags that appear together" Note="Movies that have both tags, wanted ones included. A tag and its own subtag don't count as a pair.">

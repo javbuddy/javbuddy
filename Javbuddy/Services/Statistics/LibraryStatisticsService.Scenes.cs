@@ -27,8 +27,8 @@ public sealed record ApexMovies(IReadOnlyList<ApexMovie> Total, IReadOnlyList<Ap
 
 public sealed record ApexMovie(string Code, double Apexes);
 
-/// <summary>The most used tags. A scene or highlight has the tags the Scenes page finds it by: its own, those passed down
-/// to it and those of the clips inside it.</summary>
+/// <summary>The most used tags. A scene or highlight has its own tags, those passed down to it and those of the clips
+/// inside it. A subtag doesn't count for its parent, unlike in the filters of the Movies and Scenes pages.</summary>
 public sealed record TopTags(IReadOnlyList<TagStat> OnMovies, IReadOnlyList<TagStat> OnScenes, IReadOnlyList<TagStat> OnHighlights);
 
 /// <summary>How often a tag is used. <paramref name="Label"/> shows a subtag with its parent; <paramref name="Name"/> is
@@ -70,7 +70,7 @@ public sealed partial class LibraryStatisticsService
             await ComputeTagPairsAsync(db, ct));
     }
 
-    // The same end as SceneRanges.ResolveEffectiveRanges gives a scene.
+    // The same end as SceneRanges.ResolveEffectiveRanges gives a scene (no two start at the same time).
     private static async Task<double?> AverageSceneSecondsAsync(AppDbContext db, CancellationToken ct) =>
         await db.Scenes
             .Select(s => new
