@@ -1,5 +1,4 @@
 using Bunit;
-using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
@@ -7,7 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
-namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
+namespace Javbuddy.Tests.Components.Shared;
 
 public class MovieCoverCropModalTests : BunitContext
 {
@@ -441,7 +440,7 @@ public class MovieCoverCropModalTests : BunitContext
     /// <summary>The modal's script, answering every call with a default unless the test sets one up.</summary>
     private BunitJSModuleInterop SetUpCropperModule()
     {
-        var module = JSInterop.SetupModule("./Components/Pages/MovieDetailSections/MovieCoverCropModal.razor.js");
+        var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
         module.Mode = JSRuntimeMode.Loose;
         return module;
     }

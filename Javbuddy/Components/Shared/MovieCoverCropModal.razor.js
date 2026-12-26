@@ -1,4 +1,4 @@
-import { ImageCropper, createCropperSession } from '../../Shared/CropperViewport.razor.js';
+import { ImageCropper, createCropperSession } from './CropperViewport.razor.js';
 
 // Default to the DVD front-case ratio (1:1.42).
 const DVD_COVER_ASPECT = 1.0 / 1.42;
