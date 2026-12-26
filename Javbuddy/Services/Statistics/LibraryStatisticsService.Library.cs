@@ -1,13 +1,36 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Statistics;
 
 /// <summary>What the Library tab shows.</summary>
+/// <param name="LocalMovies">The movies with a file, which all but <paramref name="Makers"/> and <paramref name="ReleaseYears"/> are
+/// about: those two count every movie, as the Movies page does.</param>
+/// <param name="Subtitles">How many movies have a subtitle file, subtitles inside the video, or neither.</param>
 public sealed record LibraryTabStatistics(
     IReadOnlyList<StatRow> ByResolution,
     IReadOnlyList<StatRow> ByCodec,
-    IReadOnlyList<MonthStat> AddedPerMonth);
+    IReadOnlyList<MonthStat> AddedPerMonth,
+    int LocalMovies,
+    TopMakers Makers,
+    ReleaseYears ReleaseYears,
+    ExtraVersions ExtraVersions,
+    IReadOnlyList<StatRow> Subtitles);
+
+public sealed record TopMakers(
+    IReadOnlyList<StatRow> Studios,
+    IReadOnlyList<StatRow> Labels,
+    IReadOnlyList<StatRow> Series,
+    IReadOnlyList<StatRow> Directors);
+
+/// <param name="PerYear">Every year from the oldest to the newest movie's.</param>
+public sealed record ReleaseYears(IReadOnlyList<StatRow> PerYear, ReleasedMovie? Oldest, ReleasedMovie? Newest);
+
+public sealed record ReleasedMovie(string Code, DateTime ReleaseDate);
+
+/// <summary>The movies with several versions, and the space all but their main ones take.</summary>
+public sealed record ExtraVersions(int Movies, long Bytes);
 
 public sealed partial class LibraryStatisticsService
 {
@@ -42,7 +65,60 @@ public sealed partial class LibraryStatisticsService
                 .ToListAsync(ct))
             .Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count));
 
-        return new LibraryTabStatistics(byResolution, byCodec, MonthStat.FillGaps(since, addedPerMonth));
+        var movies = db.Movies.AsNoTracking();
+        return new LibraryTabStatistics(
+            byResolution,
+            byCodec,
+            MonthStat.FillGaps(since, addedPerMonth),
+            await local.CountAsync(ct),
+            new TopMakers(
+                await TopNamesAsync(movies.Select(m => m.MetaStudio), ct),
+                await TopNamesAsync(movies.Select(m => m.MetaLabel), ct),
+                await TopNamesAsync(movies.Select(m => m.MetaSeries), ct),
+                await TopNamesAsync(movies.Select(m => m.MetaDirector), ct)),
+            await ComputeReleaseYearsAsync(movies, ct),
+            // Both as the "Multiple versions" filter and Movie Detail see it: each video file is a version.
+            new ExtraVersions(
+                await local.CountAsync(m => m.FileCount > 1, ct),
+                await db.MovieFiles.Where(f => !f.IsPrimary && f.Movie.LocalFileSizeBytes != null && f.Movie.FileCount > 1).SumAsync(f => f.FileSizeBytes, ct)),
+            // The two halves of the "Has subtitles" filter; a movie can have both.
+            [
+                new("Subtitle file", await local.CountAsync(m => m.MediaHasSubtitleFile, ct)),
+                new("Inside the video", await local.CountAsync(m => m.MediaSubtitleCount > 0, ct)),
+                new("None", await local.CountAsync(m => !m.MediaHasSubtitleFile && (m.MediaSubtitleCount ?? 0) <= 0, ct)),
+            ]);
+    }
+
+    // Spelled exactly, as the studio filter matches them. Ranked here and not in SQL, where text sorts differently per provider.
+    private static async Task<IReadOnlyList<StatRow>> TopNamesAsync(IQueryable<string?> names, CancellationToken ct) =>
+        [.. (await names
+                .Where(n => n != null)
+                .GroupBy(n => n)
+                .Select(g => new { Name = g.Key!, Count = g.Count() })
+                .ToListAsync(ct))
+            .Where(r => !string.IsNullOrWhiteSpace(r.Name))
+            .OrderByDescending(r => r.Count).ThenBy(r => r.Name, StringComparer.Ordinal)
+            .Take(TopCount)
+            .Select(r => new StatRow(r.Name, r.Count))];
+
+    private async Task<ReleaseYears> ComputeReleaseYearsAsync(IQueryable<Movie> movies, CancellationToken ct)
+    {
+        // A date outside these is a mistake (year 1 is a scraper's empty date), and would stretch the chart to thousands of years.
+        var from = new DateTime(1950, 1, 1);
+        var before = new DateTime(timeProvider.GetUtcNow().Year + 2, 1, 1);
+        var released = movies.Where(m => m.MetaReleaseDate >= from && m.MetaReleaseDate < before);
+
+        var counts = await released
+            .GroupBy(m => m.MetaReleaseDate!.Value.Year)
+            .Select(g => new { Year = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(r => r.Year, r => r.Count, ct);
+        if (counts.Count == 0) return new ReleaseYears([], null, null);
+
+        var first = counts.Keys.Min();
+        return new ReleaseYears(
+            [.. Enumerable.Range(first, counts.Keys.Max() - first + 1).Select(year => new StatRow($"{year}", counts.GetValueOrDefault(year)))],
+            await released.OrderBy(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct),
+            await released.OrderByDescending(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct));
     }
 
     public static string ResolutionBucket(int? height) => height switch

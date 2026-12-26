@@ -22,7 +22,13 @@ public class SystemStatisticsTests : BunitContext
         Services.AddSingleton(service);
         Services.AddSingleton(filters);
         service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview);
-        service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(new LibraryTabStatistics([new StatRow("4K", 3)], [new StatRow("HEVC", 2)], [new MonthStat(new DateTime(2026, 12, 1), 5)]));
+        service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(new LibraryTabStatistics(
+            [new StatRow("4K", 3)], [new StatRow("HEVC", 2)], [new MonthStat(new DateTime(2026, 12, 1), 5)],
+            LocalMovies: 5,
+            new TopMakers([new StatRow("Studio North", 4)], [new StatRow("Label One", 3)], [], [new StatRow("Director A", 1)]),
+            new ReleaseYears([.. Enumerable.Range(2009, 18).Select(y => new StatRow($"{y}", 1))], new ReleasedMovie("OLD-001", new DateTime(2009, 3, 1)), new ReleasedMovie("NEW-001", new DateTime(2026, 12, 1))),
+            new ExtraVersions(1, 6 * Gb),
+            [new StatRow("Subtitle file", 1), new StatRow("Inside the video", 0), new StatRow("None", 4)]));
         service.GetStorageAsync(Arg.Any<CancellationToken>()).Returns(new StorageStatistics(
             [new StatRow("/library", 1, 100 * Gb)],
             new SceneRemovalSavings(10 * Gb, 40 * Gb, 2, 5, 3, [new StatRow("AAA-001", 1, 10 * Gb)], [new MonthStat(new DateTime(2026, 12, 1), 1, 10 * Gb)])));
@@ -31,8 +37,12 @@ public class SystemStatisticsTests : BunitContext
     }
 
     private static readonly OverviewStatistics Overview = new(
-        Movies: 7, MoviesGot: 5, MoviesMissing: 2, MoviesVr: 0, MoviesFavorite: 0, TotalBytes: 0, TotalRuntimeHours: 0,
-        Actors: 0, ActorsFavorite: 0, Tags: 0, TagsNeedingReview: 0, Scenes: 0, Highlights: 0, Apexes: 0);
+        Movies: 7, MoviesGot: 5, MoviesMissing: 2, MoviesVr: 0, MoviesFavorite: 0, TotalBytes: 3 * Gb, TotalRuntimeHours: 0,
+        Actors: 0, ActorsFavorite: 0, Tags: 0, TagsNeedingReview: 0, Scenes: 0, Highlights: 0, Apexes: 0,
+        LocalMovies: 5, Growth: Growth(new DateTime(2024, 11, 1), 26), SceneCoverage: [new StatRow("Scenes", 1), new StatRow("None of them", 4)]);
+
+    private static MonthStat[] Growth(DateTime first, int months) =>
+        [.. Enumerable.Range(0, months).Select(i => new MonthStat(first.AddMonths(i), 5, i == months - 1 ? 3 * Gb : Gb / 2))];
 
     private NavigationManager Navigation => Services.GetRequiredService<NavigationManager>();
 
@@ -68,8 +78,8 @@ public class SystemStatisticsTests : BunitContext
 
         Assert.Equal("Library", OpenTab(cut));
         Assert.EndsWith("/system/statistics?view=library", Navigation.Uri);
-        cut.WaitForAssertion(() => Assert.Equal(["4K", "HEVC"], cut.FindAll(".bar-list-label").Select(l => l.TextContent)));
-        Assert.Equal("Dec 2026: 5", cut.Find(".chart-hit").GetAttribute("data-tip"));
+        cut.WaitForAssertion(() => Assert.Equal(["Studio North", "4K", "HEVC", "Subtitle file", "Inside the video", "None"], cut.FindAll("#stats-panel-library .bar-list-label").Select(l => l.TextContent)));
+        Assert.Equal("Dec 2026: 5", cut.Find("#stats-panel-library .chart-hit").GetAttribute("data-tip"));
 
         cut.Find("#stats-tab-overview").Click();
         cut.Find("#stats-tab-library").Click();
@@ -114,7 +124,7 @@ public class SystemStatisticsTests : BunitContext
 
         Assert.Equal(8, cut.FindAll("[aria-busy] .stat-tile-value .skeleton").Count);
         Assert.Contains("Library size", cut.Markup);
-        Assert.Equal("Status", cut.Find(".stat-card-title").TextContent);
+        Assert.Equal(["Library growth", "Status", "Scene coverage"], cut.FindAll(".stat-card-title").Select(t => t.TextContent));
         Assert.DoesNotContain("No data.", cut.Markup);
 
         tcs.SetResult(Overview);
@@ -123,6 +133,66 @@ public class SystemStatisticsTests : BunitContext
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.Empty(cut.FindAll("[aria-busy]"));
         Assert.Equal("Got 5, wanted 2", cut.Find(".stats-stack[role=img]").GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public void Growth_IsInTheLibrarysOwnUnit_AndSwitchesToMovies()
+    {
+        var cut = RenderAt("/system/statistics");
+
+        cut.WaitForAssertion(() => Assert.Equal(["4 GB", "2 GB", "0"], cut.FindAll(".line-chart-scale span").Select(s => s.TextContent)));
+        Assert.Equal("Nov 2024: 512 MB", cut.Find(".chart-hit").GetAttribute("data-tip"));
+
+        cut.FindAll(".stat-card-switch button")[1].Click();
+
+        // A scale to 6, for 5 movies.
+        Assert.Equal(["6", "3", "0"], cut.FindAll(".line-chart-scale span").Select(s => s.TextContent));
+        Assert.Equal("Dec 2026: 5", cut.FindAll(".chart-hit")[^1].GetAttribute("data-tip"));
+    }
+
+    [Theory]
+    [InlineData(2026, 12, 1, "Now")]
+    [InlineData(2026, 11, 2, "2026,Now")]
+    [InlineData(2024, 11, 26, "2025,2026,Now")] // 2024 would stand too close to 2025
+    [InlineData(2024, 3, 23, "2024,2025,Now")] // up to January 2026
+    [InlineData(2017, 1, 120, "2018,2019,2020,2021,2022,2023,2024,2025,Now")]
+    public void Growth_LabelsTheYears(int year, int month, int months, string expected)
+    {
+        service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview with { Growth = Growth(new DateTime(year, month, 1), months) });
+
+        var cut = RenderAt("/system/statistics");
+
+        cut.WaitForAssertion(() => Assert.Equal(expected.Split(','), cut.FindAll(".line-chart-axis span").Select(s => s.TextContent)));
+    }
+
+    [Fact]
+    public void Library_OnlyStudiosOpenTheMoviesPage()
+    {
+        var cut = RenderAt("/system/statistics?view=library");
+        cut.WaitForElement("button.bar-list-label");
+
+        cut.FindAll(".stat-card-switch button")[1].Click();
+        Assert.Equal("Label One", cut.Find("span.bar-list-label").TextContent);
+        cut.FindAll(".stat-card-switch button")[2].Click();
+        Assert.Contains("No data.", cut.Markup);
+        cut.FindAll(".stat-card-switch button")[3].Click();
+        Assert.Equal("Director A", cut.Find("span.bar-list-label").TextContent);
+        Assert.Empty(cut.FindAll("button.bar-list-label"));
+
+        cut.FindAll(".stat-card-switch button")[0].Click();
+        cut.Find("button.bar-list-label").Click();
+        Assert.Equal("Studio North", filters.PeekPendingFilter(Navigation.Uri.Split("?filter=")[1])?.Studio);
+    }
+
+    [Fact]
+    public void Library_NamesTheOldestAndNewestMovie_AndTheExtraVersions()
+    {
+        var cut = RenderAt("/system/statistics?view=library");
+
+        cut.WaitForAssertion(() => Assert.Equal("Oldest: OLD-001 (March 2009). Newest: NEW-001 (December 2026).", cut.Find(".stats-years-ends").TextContent.Trim()));
+        Assert.Equal(["/movies/OLD-001", "/movies/NEW-001"], cut.FindAll(".stats-years-ends a").Select(a => a.GetAttribute("href")));
+        Assert.Equal(["2009", "2012", "2015", "2018", "2021", "2024"], cut.FindAll(".column-chart-axis span").Select(s => s.TextContent).Where(t => t.StartsWith("20")));
+        Assert.Equal(["1", "6 GB"], cut.FindAll(".stats-versions-value").Select(v => v.TextContent.Trim()));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ public class LibraryStatisticsServiceTests
     {
         library ??= Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string> { "/jav", "/vr" });
-        return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(time ?? TimeProvider.System), TimeProvider.System);
+        return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(time ?? TimeProvider.System), time ?? TimeProvider.System);
     }
 
     [Theory]
@@ -76,7 +77,15 @@ public class LibraryStatisticsServiceTests
 
         var overview = await service.GetOverviewAsync();
         Assert.Equal((0, 0L, 0.0), (overview.Movies, overview.TotalBytes, overview.TotalRuntimeHours));
-        Assert.All((await service.GetLibraryAsync()).AddedPerMonth, m => Assert.Equal(0, m.Count));
+        Assert.Empty(overview.Growth);
+        Assert.All(overview.SceneCoverage, r => Assert.Equal(0, r.Count));
+        var library = await service.GetLibraryAsync();
+        Assert.All(library.AddedPerMonth, m => Assert.Equal(0, m.Count));
+        Assert.Empty(library.Makers.Studios);
+        Assert.Empty(library.ReleaseYears.PerYear);
+        Assert.Equal((null, null), (library.ReleaseYears.Oldest, library.ReleaseYears.Newest));
+        Assert.Equal(new ExtraVersions(0, 0), library.ExtraVersions);
+        Assert.All(library.Subtitles, r => Assert.Equal(0, r.Count));
         Assert.Equal(0, (await service.GetStorageAsync()).PercentSavedByRemovals);
     }
 
@@ -266,5 +275,161 @@ public class LibraryStatisticsServiceTests
         Assert.Single((await service.GetLibraryAsync()).ByCodec);
         time.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(1, (await service.GetOverviewAsync()).Movies);
+    }
+
+    private static readonly FakeTimeProvider December = new(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+
+    private static MovieFile FileOf(DateTime? added, long bytes, bool primary = true) =>
+        new() { FileName = $"{Guid.NewGuid()}.mkv", FileAddedAt = added, FileSizeBytes = bytes, IsPrimary = primary };
+
+    private static Movie WithFiles(string code, params MovieFile[] files)
+    {
+        var movie = new Movie { Code = code, LocalFileSizeBytes = files.Sum(f => f.FileSizeBytes), FileCount = files.Length };
+        foreach (var file in files) movie.MovieFiles.Add(file);
+        return movie;
+    }
+
+    private static DateTime Utc(int year, int month, int day = 1) => new(year, month, day, 0, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task Get_Growth_EndsAtTheLibraryAsItIs()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+        [
+            // Counts as a movie once, from its first file.
+            WithFiles("GRO-001", FileOf(Utc(2026, 11), 200, primary: false), FileOf(Utc(2026, 9).AddTicks(-10), 100)),
+            WithFiles("GRO-002", FileOf(Utc(2026, 9), 1000)),
+            // In the future: added this month.
+            WithFiles("GRO-003", FileOf(Utc(2031, 1), 10_000)),
+            // No date, and one from before file rows existed: there from the start.
+            WithFiles("GRO-004", FileOf(null, 100_000)),
+            new Movie { Code = "GRO-005", LocalFileSizeBytes = 1_000_000 },
+            new Movie { Code = "GRO-006" },
+        ]);
+
+        var stats = await Service(factory, time: December).GetOverviewAsync();
+
+        Assert.Equal(
+            [
+                new(new(2026, 8, 1), 3, 1_100_100),
+                new(new(2026, 9, 1), 4, 1_101_100),
+                new(new(2026, 10, 1), 4, 1_101_100),
+                new(new(2026, 11, 1), 4, 1_101_300),
+                new(new(2026, 12, 1), 5, 1_111_300),
+            ],
+            stats.Growth);
+        Assert.Equal((5, 1_111_300), (stats.LocalMovies, stats.TotalBytes));
+    }
+
+    [Fact]
+    public async Task Get_Growth_StartsAtTheTenYearsItCovers()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync([WithFiles("GRO-001", FileOf(Utc(1970, 1), 1)), WithFiles("GRO-002", FileOf(Utc(2017, 1), 10)), WithFiles("GRO-003", FileOf(Utc(2017, 2), 100))]);
+
+        var growth = (await Service(factory, time: December).GetOverviewAsync()).Growth;
+
+        Assert.Equal(120, growth.Count);
+        Assert.Equal([new(new(2017, 1, 1), 2, 11), new(new(2017, 2, 1), 3, 111)], growth.Take(2));
+        Assert.Equal(new MonthStat(new(2026, 12, 1), 3, 111), growth[^1]);
+    }
+
+    [Fact]
+    public async Task Get_Growth_WithoutAnyDate_IsTheLibraryNow()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(WithFiles("GRO-001", FileOf(null, 7)));
+
+        Assert.Equal(new MonthStat(new(2026, 12, 1), 1, 7), Assert.Single((await Service(factory, time: December).GetOverviewAsync()).Growth));
+    }
+
+    [Fact]
+    public async Task Get_SceneCoverage_CountsMoviesWithAFile()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movies = Enumerable.Range(0, 4).Select(i => new Movie { Code = $"COV-{i:D3}", LocalFileSizeBytes = i == 3 ? null : 1 }).ToList();
+            db.AddRange(movies);
+            await db.SaveChangesAsync();
+            db.AddRange(
+                new Scene { MovieId = movies[0].Id }, new Scene { MovieId = movies[0].Id, StartSeconds = 60 },
+                new MovieApex { MovieId = movies[0].Id, Seconds = 1 },
+                new MovieHighlight { MovieId = movies[1].Id, StartSeconds = 1, EndSeconds = 5 },
+                new Scene { MovieId = movies[3].Id });
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetOverviewAsync();
+
+        Assert.Equal([new("Scenes", 1), new("Highlights", 1), new("Apexes", 1), new("None of them", 1)], stats.SceneCoverage);
+        Assert.Equal(3, stats.LocalMovies);
+    }
+
+    [Fact]
+    public async Task Get_Makers_CountEachSpelling_WithoutBlanks_TiesByName()
+    {
+        using var factory = new TestDbContextFactory();
+        string?[] studios = ["b", "B", "b", "a", null, "", "  ", "\t", "É", .. Enumerable.Range(0, 9).Select(i => $"Z{i}")];
+        await factory.AddRangeAsync(studios.Select((s, i) => new Movie { Code = $"MAK-{i:D3}", MetaStudio = s, MetaLabel = i < 2 ? "Label" : null, MetaSeries = i < 3 ? "Series" : null, MetaDirector = i < 4 ? "One, Two" : null }));
+
+        var makers = (await Service(factory).GetLibraryAsync()).Makers;
+
+        Assert.Equal([("b", 2), ("B", 1), .. Enumerable.Range(0, 8).Select(i => ($"Z{i}", 1))], makers.Studios.Select(r => (r.Label, r.Count)));
+        Assert.Equal([new("Label", 2)], makers.Labels);
+        Assert.Equal([new("Series", 3)], makers.Series);
+        Assert.Equal([new("One, Two", 4)], makers.Directors);
+    }
+
+    [Fact]
+    public async Task Get_ReleaseYears_FillTheGaps_AndLeaveMistakesOut()
+    {
+        using var factory = new TestDbContextFactory();
+        DateTime?[] dates = [Utc(2024, 1), Utc(2021, 12, 31), Utc(2021, 12, 31), Utc(2024, 5, 2), Utc(2024, 5, 2), null, Utc(1, 1), Utc(2206, 3)];
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // Saved one at a time, so the ids follow the list.
+            foreach (var (date, i) in dates.Select((d, i) => (d, i)))
+            {
+                db.Add(new Movie { Code = $"YEA-{i:D3}", MetaReleaseDate = date });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var years = (await Service(factory, time: December).GetLibraryAsync()).ReleaseYears;
+
+        Assert.Equal([new("2021", 2), new("2022", 0), new("2023", 0), new("2024", 3)], years.PerYear);
+        Assert.Equal(("YEA-001", "YEA-003"), (years.Oldest?.Code, years.Newest?.Code));
+        Assert.Equal(new DateOnly(2021, 12, 31), DateOnly.FromDateTime(years.Oldest!.ReleaseDate));
+    }
+
+    [Fact]
+    public async Task Get_ExtraVersions_AreAllButTheMainFiles()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+        [
+            WithFiles("VER-001", FileOf(null, 1), FileOf(null, 10, primary: false), FileOf(null, 100, primary: false)),
+            WithFiles("VER-002", FileOf(null, 1000), FileOf(null, 10_000, primary: false)),
+            WithFiles("VER-003", FileOf(null, 100_000)),
+        ]);
+
+        Assert.Equal(new ExtraVersions(2, 10_110), (await Service(factory).GetLibraryAsync()).ExtraVersions);
+    }
+
+    [Fact]
+    public async Task Get_Subtitles_AgreeWithTheHasSubtitlesFilter()
+    {
+        using var factory = new TestDbContextFactory();
+        (bool File, int? Inside)[] movies = [(true, 0), (true, 2), (false, 1), (false, 0), (false, null)];
+        await factory.AddRangeAsync(movies.Select((m, i) => new Movie { Code = $"SUB-{i:D3}", LocalFileSizeBytes = 1, MediaHasSubtitleFile = m.File, MediaSubtitleCount = m.Inside })
+            .Append(new Movie { Code = "SUB-005" }));
+
+        var stats = await Service(factory).GetLibraryAsync();
+
+        Assert.Equal([new("Subtitle file", 2), new("Inside the video", 2), new("None", 2)], stats.Subtitles);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(stats.LocalMovies - 2, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.HasSubtitles]).CountAsync());
     }
 }
