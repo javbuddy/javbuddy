@@ -48,6 +48,8 @@ public static class MediaEndpoints
         // The URL stays the same when the file is rewritten in place (B-frame repair, chapter writing).
         // "no-cache" makes the browser revalidate instead of replaying cached byte ranges of the old
         // file (choppy or unplayable video); the file's ETag (also Last-Modified) lets it tell old from new.
+        // That doesn't reach the videos a page holds in memory, so the players add the file's version to the
+        // URL (MovieStreamService.PlayerUrl); it isn't read here.
         app.MapGet("/stream/movies/{movieId:int}", async (HttpContext http, int movieId, int? fileId, IMovieStreamService streamService, CancellationToken ct) =>
         {
             var path = fileId is { } id
@@ -61,7 +63,7 @@ public static class MediaEndpoints
                 path!,
                 MovieStreamService.ContentType(path!),
                 lastModified: info.LastWriteTimeUtc,
-                entityTag: new EntityTagHeaderValue($"\"{info.LastWriteTimeUtc.Ticks:x}-{info.Length:x}\""),
+                entityTag: new EntityTagHeaderValue($"\"{MovieStreamService.FileVersion(info)}\""),
                 enableRangeProcessing: true);
         });
 

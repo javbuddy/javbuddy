@@ -875,7 +875,7 @@
             // The local file is streamed.
             var path = await StreamService.GetMainFilePathAsync(requestedMovieId);
             if (currentMovie?.Id != requestedMovieId) return;
-            streamUrl = path is not null ? MovieStreamService.StreamUrl(requestedMovieId) : null;
+            streamUrl = path is not null ? MovieStreamService.PlayerUrl(requestedMovieId, path) : null;
             showPlayer = streamUrl is not null;
             // A video the VR 2D viewer can unwarp opens in it, as in the video player.
             vrProjection = showPlayer ? VrFormat.ViewerProjection(movie.VrType) : null;
