@@ -284,7 +284,7 @@ public class LibraryStatisticsServiceTests
 
     private static Movie WithFiles(string code, params MovieFile[] files)
     {
-        var movie = new Movie { Code = code, LocalFileSizeBytes = files.Sum(f => f.FileSizeBytes), FileCount = files.Length };
+        var movie = new Movie { Code = code, LocalFileSizeBytes = files.Sum(f => f.FileSizeBytes), FileCount = files.Length, FileAddedAt = files.Min(f => f.FileAddedAt) };
         foreach (var file in files) movie.MovieFiles.Add(file);
         return movie;
     }
@@ -297,7 +297,7 @@ public class LibraryStatisticsServiceTests
         using var factory = new TestDbContextFactory();
         await factory.AddRangeAsync(
         [
-            // Counts as a movie once, from its first file.
+            // Counts as a movie once, from its own date.
             WithFiles("GRO-001", FileOf(Utc(2026, 11), 200, primary: false), FileOf(Utc(2026, 9).AddTicks(-10), 100)),
             WithFiles("GRO-002", FileOf(Utc(2026, 9), 1000)),
             // In the future: added this month.
@@ -320,6 +320,17 @@ public class LibraryStatisticsServiceTests
             ],
             stats.Growth);
         Assert.Equal((5, 1_111_300), (stats.LocalMovies, stats.TotalBytes));
+    }
+
+    [Fact]
+    public async Task Get_Growth_AReplacedFile_DoesntMoveTheMovie()
+    {
+        using var factory = new TestDbContextFactory();
+        var replaced = WithFiles("GRO-001", FileOf(Utc(2026, 12), 100));
+        replaced.FileAddedAt = Utc(2026, 11);
+        await factory.AddAsync(replaced);
+
+        Assert.Equal([new(new(2026, 11, 1), 1), new(new(2026, 12, 1), 1, 100)], (await Service(factory, time: December).GetOverviewAsync()).Growth);
     }
 
     [Fact]

@@ -18,7 +18,7 @@
         <StatCard Title="Added per month">
             <ColumnChart Label="Added per month" Points="@stats?.AddedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Count, m.Count.ToString("N0"))).ToList()" />
         </StatCard>
-        <StatCard Title="Subtitles" Note="@(stats is null ? null : $"Share of the movies with a file ({stats.LocalMovies:N0}). A movie can have both kinds.")">
+        <StatCard Title="Subtitles" Note="Share of the movies with a file. A movie can have both kinds.">
             <ShareMeters Rows="@stats?.Subtitles" Total="@(stats?.LocalMovies ?? 0)" />
         </StatCard>
         <StatCard Title="Movies with several versions">
@@ -36,7 +36,11 @@
         <StatCard Title="Release year" Wide="true" Note="Includes wanted movies.">
             <ColumnChart Label="Release year" LabelEvery="@YearLabelEvery(stats?.ReleaseYears.PerYear.Count ?? 0)"
                          Points="@stats?.ReleaseYears.PerYear.Select(y => new ChartPoint(y.Label, y.Count, y.Count.ToString("N0"))).ToList()" />
-            @if (stats?.ReleaseYears is { Oldest: { } oldest, Newest: { } newest })
+            @if (stats is null)
+            {
+                <p class="stats-years-ends"><Skeleton Width="18rem" /></p>
+            }
+            else if (stats.ReleaseYears is { Oldest: { } oldest, Newest: { } newest })
             {
                 <p class="stats-years-ends">Oldest: @MovieLink(oldest). Newest: @MovieLink(newest).</p>
             }

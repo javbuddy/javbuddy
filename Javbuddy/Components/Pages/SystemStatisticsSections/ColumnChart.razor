@@ -18,7 +18,7 @@ else
                 {
                     @Bar(SecondPoints[i].Value, "column-chart-second")
                 }
-                else if (Points.Count <= AllValuesShownUpTo || point.Value == max)
+                else if (Points.Count <= AllValuesShownUpTo || i == highest)
                 {
                     <span class="column-chart-value">@point.Text</span>
                 }
@@ -49,6 +49,9 @@ else
     private const double TallestPercent = 88;
 
     private double max;
+
+    // The first of the highest columns: the same value over neighbouring ones would run together.
+    private int highest;
     private IReadOnlyList<string> tips = [];
 
     /// <summary>What the chart shows, for a screen reader.</summary>
@@ -71,6 +74,7 @@ else
     {
         if (Points is null) return;
         max = Points.Select((p, i) => p.Value + (SecondPoints?[i].Value ?? 0)).DefaultIfEmpty().Max();
+        highest = Points.Select(p => p.Value).ToList().IndexOf(max);
         tips = [.. Points.Select((p, i) => SecondPoints is null
             ? $"{p.Label}: {p.Text}"
             : $"{p.Label}\n{Name}: {p.Text}\n{SecondName}: {SecondPoints[i].Text}")];

@@ -155,7 +155,7 @@ public class SystemStatisticsTests : BunitContext
     [InlineData(2026, 11, 2, "2026,Now")]
     [InlineData(2024, 11, 26, "2025,2026,Now")] // 2024 would stand too close to 2025
     [InlineData(2024, 3, 23, "2024,2025,Now")] // up to January 2026
-    [InlineData(2017, 1, 120, "2018,2019,2020,2021,2022,2023,2024,2025,Now")]
+    [InlineData(2017, 1, 120, "2018,2020,2022,2024,Now")] // every other one
     public void Growth_LabelsTheYears(int year, int month, int months, string expected)
     {
         service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview with { Growth = Growth(new DateTime(year, month, 1), months) });

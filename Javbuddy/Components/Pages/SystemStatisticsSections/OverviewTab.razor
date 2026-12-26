@@ -14,7 +14,7 @@
     </Tiles>
     <Cards Context="stats">
         <StatCard Title="Library growth" Options="GrowthOptions" Wide="true" Context="option"
-                  Note="Based on when each file in the library was added. Movies deleted since then are not in the earlier totals.">
+                  Note="Based on when each file was added. Files deleted or replaced since then are not in the earlier sizes, nor deleted movies in the earlier numbers.">
             @if (option == Movies)
             {
                 <LineChart Label="Library growth, movies" Points="@GrowthPoints(stats, m => m.Count, m => m.Count.ToString("N0"))" Format="@(v => v.ToString("#,0.#"))" />
@@ -45,7 +45,7 @@
                 </div>
             }
         </StatCard>
-        <StatCard Title="Scene coverage" Note="@(stats is null ? null : $"Share of the movies with a file ({stats.LocalMovies:N0}).")">
+        <StatCard Title="Scene coverage" Note="Share of the movies with a file.">
             <ShareMeters Rows="@stats?.SceneCoverage" Total="@(stats?.LocalMovies ?? 0)" />
         </StatCard>
     </Cards>
@@ -58,7 +58,8 @@
     private static List<ChartPoint>? GrowthPoints(OverviewStatistics? stats, Func<MonthStat, double> value, Func<MonthStat, string> text) =>
         stats?.Growth.Select((m, i) => ChartPoint.ForMonth(m.Month, value(m), text(m)) with { AxisLabel = GrowthAxisLabel(stats.Growth, i) }).ToList();
 
-    // Each year where it starts, and "Now" at the end. A year too close to either end to fit beside its label has none.
+    // Each year where it starts, or every other one when there are many, and "Now" at the end. A year too close to either
+    // end to fit beside its label has none.
     private static string? GrowthAxisLabel(IReadOnlyList<MonthStat> growth, int index)
     {
         var last = growth.Count - 1;
@@ -66,6 +67,6 @@
         var room = last / 8.0;
         var month = growth[index].Month;
         if (index == 0) return Enumerable.Range(1, (int)room).Any(i => growth[i].Month.Month == 1) ? null : $"{month.Year}";
-        return month.Month == 1 && last - index >= room ? $"{month.Year}" : null;
+        return month.Month == 1 && last - index >= room && (last <= 72 || (growth[last].Month.Year - month.Year) % 2 == 0) ? $"{month.Year}" : null;
     }
 }

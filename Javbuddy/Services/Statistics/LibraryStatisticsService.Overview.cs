@@ -54,7 +54,7 @@ public sealed partial class LibraryStatisticsService
             Highlights: await db.MovieHighlights.CountAsync(ct),
             Apexes: await db.MovieApexes.CountAsync(ct),
             LocalMovies: localMovies,
-            Growth: await ComputeGrowthAsync(db, localMovies, totalBytes, ct),
+            Growth: await ComputeGrowthAsync(db, local, localMovies, totalBytes, ct),
             SceneCoverage:
             [
                 new("Scenes", await local.CountAsync(m => m.Scenes.Any(), ct)),
@@ -64,20 +64,19 @@ public sealed partial class LibraryStatisticsService
             ]);
     }
 
-    private async Task<IReadOnlyList<MonthStat>> ComputeGrowthAsync(AppDbContext db, int localMovies, long totalBytes, CancellationToken ct)
+    private async Task<IReadOnlyList<MonthStat>> ComputeGrowthAsync(AppDbContext db, IQueryable<Movie> local, int localMovies, long totalBytes, CancellationToken ct)
     {
         if (localMovies == 0) return [];
 
-        var dated = db.MovieFiles.AsNoTracking().Where(f => f.Movie.LocalFileSizeBytes != null && f.FileAddedAt != null);
-        var bytes = await dated
+        var bytes = await db.MovieFiles.AsNoTracking()
+            .Where(f => f.Movie.LocalFileSizeBytes != null && f.FileAddedAt != null)
             .GroupBy(f => new { f.FileAddedAt!.Value.Year, f.FileAddedAt!.Value.Month })
             .Select(g => new { g.Key.Year, g.Key.Month, Bytes = g.Sum(f => f.FileSizeBytes) })
             .ToListAsync(ct);
-        // A movie counts from its first file.
-        var movies = await dated
-            .GroupBy(f => f.MovieId)
-            .Select(g => new { AddedAt = g.Min(f => f.FileAddedAt)!.Value })
-            .GroupBy(m => new { m.AddedAt.Year, m.AddedAt.Month })
+        // The movie's own date, which replacing its file doesn't change.
+        var movies = await local
+            .Where(m => m.FileAddedAt != null)
+            .GroupBy(m => new { m.FileAddedAt!.Value.Year, m.FileAddedAt!.Value.Month })
             .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
             .ToListAsync(ct);
         List<MonthStat> added =

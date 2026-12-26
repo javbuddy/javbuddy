@@ -34,6 +34,14 @@ public class ColumnChartTests : BunitContext
     }
 
     [Fact]
+    public void Render_ManyColumns_ShowsATiedHighestValueOnce()
+    {
+        var cut = Render<ColumnChart>(p => p.Add(x => x.Label, "Years").Add(x => x.Points, Enumerable.Range(1, 9).Select(i => Point($"{i}", 5)).ToList()));
+
+        Assert.Single(cut.FindAll(".column-chart-value"));
+    }
+
+    [Fact]
     public void Render_Stacked_ScalesByTheSum_AndNamesBothParts()
     {
         var cut = Render<ColumnChart>(p => p
