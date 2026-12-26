@@ -72,6 +72,26 @@ else
         </section>
     </div>
 
+    <h2 class="stats-title">Saved by removing scenes</h2>
+    <div class="stats-tiles" aria-busy="@Busy">
+        <div class="stats-tile"><span class="stats-tile-value">@Value(s => ByteSizeFormatter.Format(s.SceneRemovals.Bytes))</span><span class="stats-tile-label">Space saved</span></div>
+        <div class="stats-tile"><span class="stats-tile-value">@Value(s => s.SceneRemovals.Movies)</span><span class="stats-tile-label">Movies trimmed</span></div>
+        <div class="stats-tile"><span class="stats-tile-value">@Value(s => s.SceneRemovals.Scenes)</span><span class="stats-tile-label">Scenes removed</span></div>
+        <div class="stats-tile"><span class="stats-tile-value">@Value(s => $"{s.SceneRemovals.Hours:0.#}\u00a0h")</span><span class="stats-tile-label">Length removed</span></div>
+        <div class="stats-tile"><span class="stats-tile-value">@Value(s => ByteSizeFormatter.Format(s.SceneRemovals.BytesPerMovie))</span><span class="stats-tile-label">Average per movie (@Value(s => $"{s.SceneRemovals.PercentOfOriginal:0.#}%", "1.5em") of its size)</span></div>
+        <div class="stats-tile"><span class="stats-tile-value">@Value(s => $"+{SavedShare(s):0.#}%")</span><span class="stats-tile-label">Library size without removals</span></div>
+    </div>
+    <div class="stats-grid stats-grid-below-tiles" aria-busy="@Busy">
+        <section class="stats-card">
+            <h3>Biggest savings</h3>
+            @Bars(s => s.SceneRemovals.TopMovies, byBytes: true)
+        </section>
+        <section class="stats-card">
+            <h3>Saved per month</h3>
+            @Bars(s => s.SceneRemovals.PerMonth, byBytes: true)
+        </section>
+    </div>
+
     <h2 class="stats-title">Actors &amp; tags</h2>
     <div class="stats-grid" aria-busy="@Busy">
         <section class="stats-card">
@@ -135,11 +155,11 @@ else
     };
 
     // A card's bars, or slots for a few until the stats are in.
-    private RenderFragment Bars(Func<LibraryStatistics, IReadOnlyList<StatRow>> rows, bool showBytes = false) => __builder =>
+    private RenderFragment Bars(Func<LibraryStatistics, IReadOnlyList<StatRow>> rows, bool showBytes = false, bool byBytes = false) => __builder =>
     {
         if (stats is not null)
         {
-            <BarList Rows="rows(stats)" ShowBytes="showBytes" />
+            <BarList Rows="rows(stats)" ShowBytes="showBytes" ByBytes="byBytes" />
         }
         else
         {
@@ -149,6 +169,10 @@ else
             }
         }
     };
+
+    // How much larger the library would be with the removed footage still in it.
+    private static double SavedShare(LibraryStatistics s) =>
+        s.TotalBytes == 0 ? 0 : s.SceneRemovals.Bytes * 100.0 / s.TotalBytes;
 
     private static string Pct(int part, int total) =>
         (total == 0 ? 0 : part * 100.0 / total).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";

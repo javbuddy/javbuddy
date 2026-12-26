@@ -41,6 +41,10 @@
     max-width: 1100px;
 }
 
+.stats-grid-below-tiles {
+    margin-top: 1rem;
+}
+
 .stats-card {
     padding: 0.8rem 1rem;
     border: 1px solid rgba(127, 127, 127, 0.3);

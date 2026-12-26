@@ -76,6 +76,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<DeoVrSettings> DeoVrSettings => Set<DeoVrSettings>();
     public DbSet<DeoVrGroup> DeoVrGroups => Set<DeoVrGroup>();
     public DbSet<PendingSceneRemoval> PendingSceneRemovals => Set<PendingSceneRemoval>();
+    public DbSet<CompletedSceneRemoval> CompletedSceneRemovals => Set<CompletedSceneRemoval>();
     public DbSet<TrickplaySet> TrickplaySets => Set<TrickplaySet>();
     public DbSet<DiscoveredMovieCandidate> DiscoveredMovieCandidates => Set<DiscoveredMovieCandidate>();
     public DbSet<NfoGeneration> NfoGenerations => Set<NfoGeneration>();
@@ -352,6 +353,12 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .HasForeignKey(pending => pending.MovieId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<CompletedSceneRemoval>(entity =>
+            entity.HasOne(removal => removal.Movie)
+                .WithMany()
+                .HasForeignKey(removal => removal.MovieId)
+                .OnDelete(DeleteBehavior.Cascade));
 
         modelBuilder.Entity<MovieHighlight>(entity =>
         {

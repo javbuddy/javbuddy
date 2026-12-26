@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224224442_AddPendingSceneRemoval";
+    public override string LastMigrationId => "20261226181704_AddCompletedSceneRemoval";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -559,6 +559,49 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("CachedImages");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.CompletedSceneRemoval", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("NewBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("NewDurationSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<long>("OriginalBytes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("OriginalDurationSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<int>("RemovedApexes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("RemovedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("RemovedHighlights")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("RemovedSceneSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<int>("RemovedScenes")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.ToTable("CompletedSceneRemovals");
             });
 
         modelBuilder.Entity("Javbuddy.Models.DeletedMovie", b =>
@@ -2740,6 +2783,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Apex");
 
                 b.Navigation("Tag");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.CompletedSceneRemoval", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
             });
 
         modelBuilder.Entity("Javbuddy.Models.HighlightActor", b =>

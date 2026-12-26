@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -205,6 +206,37 @@ public class LibraryStatisticsServiceTests
         expected.Add((now.AddMonths(-3).ToString("yyyy-MM"), 1));
         expected.Add((now.ToString("yyyy-MM"), 2));
         Assert.Equal(expected.OrderBy(e => e.Item1), stats.AddedPerMonth.Select(r => (r.Label, r.Count)));
+    }
+
+    [Fact]
+    public async Task Get_SceneRemovals_CountOnlyWhatTheLibraryStillSaves()
+    {
+        using var factory = new TestDbContextFactory();
+        var now = DateTime.UtcNow;
+        CompletedSceneRemoval Removal(string code, long? size, double? duration) => new()
+        {
+            Movie = new Movie { Code = code, LocalFileSizeBytes = size, MediaDurationSeconds = duration },
+            OriginalBytes = 1000,
+            NewBytes = 600,
+            OriginalDurationSeconds = 7200,
+            NewDurationSeconds = 3600,
+            RemovedScenes = 2,
+            RemovedAt = now,
+        };
+        var deleted = Removal("CUT-003", 600, 3600);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(Removal("CUT-001", 610, 3600.5), Removal("CUT-002", null, 3600), deleted, Removal("CUT-004", 1000, 7200));
+            await db.SaveChangesAsync();
+            await db.Movies.Where(m => m.Id == deleted.MovieId).ExecuteDeleteAsync();
+        }
+
+        var saved = (await Service(factory).GetAsync()).SceneRemovals;
+
+        // Without the one whose file is gone, the deleted one and the one downloaded again.
+        Assert.Equal((400, 1000, 1, 2, 1.0), (saved.Bytes, saved.OriginalBytes, saved.Movies, saved.Scenes, saved.Hours));
+        Assert.Equal(new StatRow("CUT-001", 1, 400), Assert.Single(saved.TopMovies));
+        Assert.Equal(new StatRow(now.ToString("yyyy-MM"), 1, 400), Assert.Single(saved.PerMonth));
     }
 
     [Fact]

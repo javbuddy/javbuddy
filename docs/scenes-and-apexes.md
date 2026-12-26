@@ -193,6 +193,7 @@ Movie Detail > **Tools > Remove scenes…** cuts whole scenes out of the video f
 - **The runtime** is set to the new length, in Javbuddy and in the movie's `.nfo`; nothing else in the `.nfo` changes. Where there was no runtime, none is added.
 - **Checks before the original goes:** the new file must have the expected length and streams, it must start with the same frame, and playing across every cut must not leave a gap in the picture. If anything fails, the original stays as it was.
 - **Not possible** for a movie with several versions, a file that isn't MP4, M4V, MOV, MKV or WebM or has more than one video track, and a file whose frame timestamps need **Repair Video** first.
+- **System > Statistics** shows what removals save. Each finished one is recorded as a `CompletedSceneRemoval`, in the same transaction that moves the clips. It goes with its movie, and doesn't count while the movie has no file or one that is as long as before the removal (`SceneRemovalSavings`).
 
 If Javbuddy is stopped in the middle, the next start finishes the job when the new file was already in place, and otherwise keeps the original. When the file can't be reached then, Javbuddy tries again every five minutes.
 
