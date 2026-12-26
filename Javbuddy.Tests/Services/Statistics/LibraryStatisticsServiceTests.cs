@@ -86,7 +86,13 @@ public class LibraryStatisticsServiceTests
         Assert.Equal((null, null), (library.ReleaseYears.Oldest, library.ReleaseYears.Newest));
         Assert.Equal(new ExtraVersions(0, 0), library.ExtraVersions);
         Assert.All(library.Subtitles, r => Assert.Equal(0, r.Count));
-        Assert.Equal(0, (await service.GetStorageAsync()).PercentSavedByRemovals);
+        var storage = await service.GetStorageAsync();
+        Assert.Equal(0, storage.PercentSavedByRemovals);
+        Assert.Empty(storage.SpaceHogs.Biggest.Concat(storage.SpaceHogs.PerHour));
+        Assert.Empty(storage.FileAverages.ByResolution.Concat(storage.FileAverages.ByCodec));
+        Assert.Equal(12, storage.GrabbedPerMonth.Count);
+        Assert.All(storage.GrabbedPerMonth, m => Assert.Equal((0, 0), (m.Count, m.Bytes)));
+        Assert.Empty(storage.GrabsPerIndexer);
     }
 
     [Fact]
@@ -442,5 +448,106 @@ public class LibraryStatisticsServiceTests
         Assert.Equal([new("Subtitle file", 2), new("Inside the video", 2), new("None", 2)], stats.Subtitles);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(stats.LocalMovies - 2, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.HasSubtitles]).CountAsync());
+    }
+
+    [Fact]
+    public async Task Get_SpaceHogs_PerHour_LeavesOutMoviesWithoutAUsableLength()
+    {
+        using var factory = new TestDbContextFactory();
+        (long? Bytes, double? Seconds)[] movies = [(3_000_000_000_000, 7200), (2_000_000_000_000, 3600), (5_000_000_000_000, null), (4_000_000_000_000, 299.9), (900, 300), (900, 0), (null, 3600)];
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // Saved one at a time, so the ids follow the list.
+            foreach (var (movie, i) in movies.Select((m, i) => (m, i)))
+            {
+                db.Add(new Movie { Code = $"HOG-{i:D3}", LocalFileSizeBytes = movie.Bytes, MediaDurationSeconds = movie.Seconds });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var hogs = (await Service(factory).GetStorageAsync()).SpaceHogs;
+
+        Assert.Equal(["HOG-002", "HOG-003", "HOG-000", "HOG-001", "HOG-004", "HOG-005"], hogs.Biggest.Select(r => r.Label));
+        Assert.Equal([("HOG-001", 2_000_000_000_000), ("HOG-000", 1_500_000_000_000), ("HOG-004", 10_800)], hogs.PerHour.Select(r => (r.Label, r.Bytes)));
+    }
+
+    [Fact]
+    public async Task Get_FileAverages_AreOverTheFiles_InTheLibraryTabsGroups()
+    {
+        using var factory = new TestDbContextFactory();
+        static MovieFile File(long bytes, int? height, string? codec, int? video, int? overall = null, bool primary = true)
+        {
+            var file = FileOf(null, bytes, primary);
+            (file.Height, file.VideoCodec, file.VideoBitRateKbps, file.OverallBitRateKbps) = (height, codec, video, overall);
+            return file;
+        }
+        var gone = WithFiles("AVG-004", File(999, 1080, "AVC", 999));
+        gone.LocalFileSizeBytes = null;
+        await factory.AddRangeAsync(
+        [
+            // Two heights in one group, and a second version that counts as a file of its own.
+            WithFiles("AVG-001", File(10, 2160, "HEVC", 2_000_000_000), File(40, 1080, "HEVC", 6000, primary: false)),
+            WithFiles("AVG-002", File(20, 2000, "HEVC", 2_000_000_000)),
+            // Only the whole file's bitrate is known, and none at all.
+            WithFiles("AVG-003", File(90, 2160, "AVC", null, 500_000_000)),
+            WithFiles("AVG-005", File(6, 1080, " ", null), File(3, null, null, 0, primary: false)),
+            gone,
+        ]);
+
+        var averages = (await Service(factory).GetStorageAsync()).FileAverages;
+
+        Assert.Equal([new("4K", 40, 1_500_000), new("1080p", 23, 6), new("Unknown", 3, null)], averages.ByResolution);
+        Assert.Equal(["HEVC", "Unknown", "AVC"], averages.ByCodec.Select(a => a.Label));
+        Assert.Equal([23, 4, 90], averages.ByCodec.Select(a => a.Bytes));
+        Assert.Equal([4_000_006 / 3.0, null, 500_000], averages.ByCodec.Select(a => a.Mbps));
+    }
+
+    [Fact]
+    public async Task Get_Grabs_CountWhatJavbuddySentToTheClient()
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = new Movie { Code = "GRB-001" };
+        var deleted = new Movie { Code = "GRB-002" };
+        TorrentDownload Grab(DateTime at, long? size, string? indexer, Movie? of = null) =>
+            new() { Movie = of ?? movie, MovieCode = "GRB", GrabbedAt = at, Size = size, Indexer = indexer, Hash = "a" };
+        var takenOver = Grab(Utc(2026, 12, 5), 1_000_000, null);
+        takenOver.AddedOutsideJavbuddy = true;
+        // The sync gave up on this one, unlike `failing`, which qBittorrent has with an error.
+        var neverArrived = Grab(Utc(2026, 12, 6), 2_000_000, "b");
+        (neverArrived.Hash, neverArrived.Status, neverArrived.RemovedFromClientAt) = (null, TorrentDownloadStatus.Error, Utc(2026, 12, 7));
+        // The user removed this one from the queue before its torrent showed up.
+        var removedEarly = Grab(Utc(2026, 12, 6), 3_000_000, "b");
+        (removedEarly.Hash, removedEarly.Status, removedEarly.RemovedFromClientAt) = (null, TorrentDownloadStatus.Removed, Utc(2026, 12, 7));
+        var failing = Grab(Utc(2026, 12, 7), 4, "b");
+        failing.Status = TorrentDownloadStatus.Error;
+        // Still waiting for its torrent.
+        var fresh = Grab(Utc(2026, 12, 20), 10_000_000_000, "B");
+        fresh.Hash = null;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(
+                takenOver, neverArrived, removedEarly, failing, fresh,
+                Grab(Utc(2026, 1), 1, "b"),
+                Grab(Utc(2026, 1).AddTicks(-10), 100, "a"),
+                Grab(Utc(2026, 10, 31), null, null),
+                Grab(Utc(2026, 11).AddTicks(-10), 7, " "),
+                Grab(Utc(2026, 12), 5_000_000, "b", deleted));
+            await db.SaveChangesAsync();
+            await db.Movies.Where(m => m.Id == deleted.Id).ExecuteDeleteAsync();
+        }
+
+        var stats = await Service(factory, time: December).GetStorageAsync();
+
+        Assert.Equal(
+            Enumerable.Range(1, 12).Select(month => month switch
+            {
+                1 => new MonthStat(new(2026, 1, 1), 1, 1),
+                10 => new MonthStat(new(2026, 10, 1), 2, 7),
+                12 => new MonthStat(new(2026, 12, 1), 2, 10_000_000_004),
+                _ => new MonthStat(new(2026, month, 1), 0),
+            }),
+            stats.GrabbedPerMonth);
+        // Of any age, spelled exactly, and those without an indexer together.
+        Assert.Equal([("Unknown", 2), ("b", 2), ("B", 1), ("a", 1)], stats.GrabsPerIndexer.Select(r => (r.Label, r.Count)));
     }
 }

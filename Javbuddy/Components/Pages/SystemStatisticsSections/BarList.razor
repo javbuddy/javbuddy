@@ -1,7 +1,7 @@
 @* Horizontal bars, scaled to the largest row or to Max. *@
 @if (Rows is null)
 {
-    @for (var i = 0; i < LoadingRowCount; i++)
+    @for (var i = 0; i < LoadingRows; i++)
     {
         <Skeleton Block="true" Height="1.2rem" CssClass="mb-1" />
     }
@@ -37,10 +37,11 @@ else
 }
 
 @code {
-    private const int LoadingRowCount = 3;
-
     /// <summary>The bars, or null while they load.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<ChartRow>? Rows { get; set; }
+
+    /// <summary>How many rows to leave room for while they load.</summary>
+    [Parameter] public int LoadingRows { get; set; } = 3;
 
     /// <summary>The value of a full bar, when that isn't the largest row.</summary>
     [Parameter] public double? Max { get; set; }

@@ -46,6 +46,8 @@ public class BarListTests : BunitContext
         var cut = Render<BarList>(p => p.Add(x => x.Rows, null));
         Assert.Equal(3, cut.FindAll(".skeleton").Count);
         Assert.DoesNotContain("No data", cut.Markup);
+        cut.Render(p => p.Add(x => x.LoadingRows, 10));
+        Assert.Equal(10, cut.FindAll(".skeleton").Count);
 
         cut = RenderRows();
         Assert.Empty(cut.FindAll(".skeleton, .bar-list"));

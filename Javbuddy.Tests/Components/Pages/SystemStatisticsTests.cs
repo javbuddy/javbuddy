@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Movies;
@@ -31,7 +32,11 @@ public class SystemStatisticsTests : BunitContext
             [new StatRow("Subtitle file", 1), new StatRow("Inside the video", 0), new StatRow("None", 4)]));
         service.GetStorageAsync(Arg.Any<CancellationToken>()).Returns(new StorageStatistics(
             [new StatRow("/library", 1, 100 * Gb)],
-            new SceneRemovalSavings(10 * Gb, 40 * Gb, 2, 5, 3, [new StatRow("AAA-001", 1, 10 * Gb)], [new MonthStat(new DateTime(2026, 12, 1), 1, 10 * Gb)])));
+            new SceneRemovalSavings(10 * Gb, 40 * Gb, 2, 5, 3, [new StatRow("AAA-001", 1, 10 * Gb)], [new MonthStat(new DateTime(2026, 12, 1), 1, 10 * Gb)]),
+            new SpaceHogs([new StatRow("BIG-001", 1, 48 * Gb)], [new StatRow("HOUR-001", 1, 21 * Gb)]),
+            new FileAverages([new FileAverage("4K", 18 * Gb, 24.04), new FileAverage("Unknown", Gb, null)], [new FileAverage("HEVC", 14 * Gb, 21)]),
+            [new MonthStat(new DateTime(2026, 11, 1), 0), new MonthStat(new DateTime(2026, 12, 1), 2, 7 * Gb)],
+            [new StatRow("Indexer A", 3)]));
         service.GetActorsAsync(Arg.Any<CancellationToken>()).Returns(new ActorStatistics([new StatRow("Sample Actor", 4)]));
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(new SceneStatistics([new TagStat("Long hair", "Hair › Long hair", 6)]));
     }
@@ -204,8 +209,29 @@ public class SystemStatisticsTests : BunitContext
             ["10 GB", "2", "5", "3\u00a0h", "5 GB", "+10%"],
             cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim(' ', '\n', '\r'))));
         Assert.Contains("25%", cut.FindAll(".stat-tile-label")[4].TextContent);
-        Assert.Equal(["10 GB", "1 movie · 100 GB"], cut.FindAll(".bar-list-value").Select(v => v.TextContent));
+        Assert.Equal(["10 GB", "48 GB", "18 GB", "1 GB", "24 Mbps", "1 movie · 100 GB", "3"], cut.FindAll(".bar-list-value").Select(v => v.TextContent));
         Assert.Equal("/movies/AAA-001", cut.Find("a.bar-list-label").GetAttribute("href"));
+    }
+
+    [Fact]
+    public void Storage_SwitchesTheHogsAndTheAverages_EachOnItsOwn()
+    {
+        var cut = RenderAt("/system/statistics?view=storage");
+        cut.WaitForElement(".bar-list-label");
+        void Switch(string card, int option) => Card(card).QuerySelectorAll(".stat-card-switch button")[option].Click();
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+        string Bars(string title) => string.Join(",", Card(title).QuerySelectorAll(".bar-list-row").Select(r => $"{r.QuerySelector(".bar-list-label")!.TextContent} {r.QuerySelector(".bar-list-value")!.TextContent}"));
+
+        Assert.Equal("/movies/BIG-001", Card("Space hogs").QuerySelector("a")!.GetAttribute("href"));
+        Switch("Space hogs", 1);
+        Switch("Average file size", 1);
+
+        Assert.Equal("HOUR-001 21 GB/h", Bars("Space hogs"));
+        Assert.Equal("/movies/HOUR-001", Card("Space hogs").QuerySelector("a")!.GetAttribute("href"));
+        Assert.Equal("HEVC 14 GB", Bars("Average file size"));
+        // A group without any known bitrate has no bar.
+        Assert.Equal("4K 24 Mbps", Bars("Average bitrate"));
+        Assert.Equal(["Nov 2026: 0 B", "Dec 2026: 7 GB"], Card("Grabbed per month").QuerySelectorAll(".chart-hit").Select(h => h.GetAttribute("data-tip")));
     }
 
     [Fact]

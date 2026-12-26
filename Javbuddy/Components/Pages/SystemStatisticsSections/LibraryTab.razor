@@ -7,7 +7,7 @@
 <StatisticsPanel TStats="LibraryTabStatistics" Load="StatisticsService.GetLibraryAsync">
     <Cards Context="stats">
         <StatCard Title="Top makers" Options="MakerOptions" Context="option" Note="Includes wanted movies.">
-            <BarList Rows="@MakerRows(stats?.Makers, option)" />
+            <BarList LoadingRows="10" Rows="@MakerRows(stats?.Makers, option)" />
         </StatCard>
         <StatCard Title="Resolution">
             <BarList Rows="@stats?.ByResolution.Select(ChartRow.Count).ToList()" />

@@ -51,7 +51,7 @@ public sealed partial class LibraryStatisticsService
                 .GroupBy(m => m.MediaVideoCodec ?? "")
                 .Select(g => new { Codec = g.Key, Count = g.Count() })
                 .ToListAsync(ct))
-            .GroupBy(r => string.IsNullOrWhiteSpace(r.Codec) ? "Unknown" : r.Codec)
+            .GroupBy(r => CodecLabel(r.Codec))
             .Select(g => new StatRow(g.Key, g.Sum(r => r.Count)))
             .OrderByDescending(r => r.Count).ThenBy(r => r.Label, StringComparer.Ordinal)
             .ToList();
@@ -130,6 +130,8 @@ public sealed partial class LibraryStatisticsService
         >= 700 => "720p",
         _ => "SD",
     };
+
+    private static string CodecLabel(string codec) => string.IsNullOrWhiteSpace(codec) ? "Unknown" : codec;
 
     private static int ResolutionOrder(string label) => label switch
     {
