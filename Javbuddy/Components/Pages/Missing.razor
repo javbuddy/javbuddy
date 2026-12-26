@@ -119,7 +119,8 @@
 
     /// <summary>The first window (a compressed <see cref="MissingFirstScreen"/>), handed from the prerender to the
     /// interactive render, so opening the page keeps the list instead of blanking while it loads it again.</summary>
-    [PersistentState(AllowUpdates = true)]
+    // Not on a circuit resume, whose snapshot holds the list as it was when the page opened: that loads it again.
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public byte[]? PrerenderedFirstScreen { get; set; }
 
     public sealed record MissingFirstScreen(bool SortDescending, MissingMoviesPage Page);

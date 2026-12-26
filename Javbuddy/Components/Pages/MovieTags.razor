@@ -82,7 +82,8 @@
     /// <summary>The page's lists (a compressed <see cref="TagsPageState.FirstScreen"/>), handed from the prerender to the
     /// interactive render, so opening the page keeps the counts and the table instead of blanking while it loads them
     /// again.</summary>
-    [PersistentState(AllowUpdates = true)]
+    // Not on a circuit resume, whose snapshot holds the list as it was when the page opened: that loads it again.
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public byte[]? PrerenderedFirstScreen { get; set; }
 
     protected override async Task OnInitializedAsync()

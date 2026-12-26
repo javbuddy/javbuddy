@@ -428,4 +428,16 @@ public class MovieTagsTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.Empty(tagService.ReceivedCalls());
     }
+
+    [Fact]
+    public void SelectAll_CoversTheVirtualizedRowsToo()
+    {
+        RegisterServices([.. Enumerable.Range(1, 120).Select(i => Item(i, $"Tag {i:000}"))]);
+        var cut = Render<MovieTags>();
+
+        cut.Find("input[aria-label='Select all']").Change(true);
+
+        cut.WaitForAssertion(() => Assert.Contains("120 selected", cut.Find(".tags-bulk-bar").TextContent));
+        Assert.Equal(50, cut.FindAll("tbody tr input[type=checkbox]").Take(50).Count(c => c.HasAttribute("checked")));
+    }
 }

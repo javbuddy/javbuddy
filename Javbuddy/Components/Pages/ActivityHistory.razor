@@ -206,7 +206,8 @@ else
     /// render, so an in-app navigation keeps the table instead of blanking while it loads it again. The rows carry only
     /// the table's columns. Compressed, because as plain JSON a full page of Japanese release titles was too big to hand
     /// over.</summary>
-    [PersistentState(AllowUpdates = true)]
+    // Not on a circuit resume, whose snapshot holds the list as it was when the page opened: that loads it again.
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public byte[]? PrerenderedFirstScreen { get; set; }
 
     public sealed record HistoryFirstScreen(bool Deleted, int Page, TorrentHistoryPage? History, DeletedMoviePage? DeletedMovies);

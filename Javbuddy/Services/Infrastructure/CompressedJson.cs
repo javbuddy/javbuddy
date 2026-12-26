@@ -27,8 +27,9 @@ public static class CompressedJson
         return output.ToArray();
     }
 
-    /// <summary>The value <see cref="ToBytes"/> wrote. Throws <see cref="JsonException"/> or
-    /// <see cref="InvalidDataException"/> for bytes in another format.</summary>
+    /// <summary>The value <see cref="ToBytes"/> wrote. Throws <see cref="JsonException"/>,
+    /// <see cref="InvalidDataException"/> or <see cref="InvalidOperationException"/> (what Brotli's decoder throws) for bytes
+    /// in another format.</summary>
     public static T? FromBytes<T>(byte[] bytes)
     {
         using var brotli = new BrotliStream(new MemoryStream(bytes), CompressionMode.Decompress);
@@ -36,7 +37,8 @@ public static class CompressedJson
     }
 
     /// <summary>What <see cref="ToHandoverBytes"/> may come to. Program.cs caps the circuit's start message at 128 KB, and
-    /// the handed-over state reaches it encoded to about 1.8 times its size.</summary>
+    /// the handed-over state reaches it encoded to about 2.4 times its size (base64 three times over), so this comes to
+    /// about 97 KB.</summary>
     public const int HandoverBudgetBytes = 40 * 1024;
 
     /// <summary>A page's first screen for its [PersistentState] property, or null when it is over
@@ -52,7 +54,7 @@ public static class CompressedJson
         {
             return FromBytes<T>(bytes);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException)
         {
             logger.LogWarning(ex, "Ignoring an unreadable prerendered first screen; loading it instead.");
             return null;

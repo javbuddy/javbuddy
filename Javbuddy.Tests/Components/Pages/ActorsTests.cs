@@ -1215,7 +1215,7 @@ public class ActorsTests : InteractiveBunitContext
     public void AnUnreadableHandover_LoadsTheListInstead()
     {
         ServeCards([new(1, "Aoi", 1, true)]);
-        ComponentFactories.Add(() => new Actors { PrerenderedFirstScreen = [1, 2, 3] });
+        ComponentFactories.Add(() => new Actors { PrerenderedFirstScreen = "{\"not\":\"compressed\"}"u8.ToArray() });
 
         var cut = Render<Actors>();
 
