@@ -35,12 +35,12 @@
                 <input type="text"
                        class="form-control mb-2"
                        placeholder="Filter tags…"
-                       value="@searchQuery"
+                       value="@picker.Query"
                        @oninput="OnSearchInput"
                        disabled="@isMerging" />
 
-                <div class="tag-candidate-list @(CandidatesPending ? "is-loading" : null)">
-                    @if (CandidatesPending)
+                <div class="tag-candidate-list @(picker.Pending ? "is-loading" : null)">
+                    @if (picker.Pending)
                     {
                         @* Slots shaped like candidate rows while the list loads (on open or for a new filter), never
                            "No candidate tags found." (docs/ui-guidelines.md, "Loading states"). *@
@@ -54,15 +54,15 @@
                             }
                         </div>
                     }
-                    else if (candidates.Count == 0)
+                    else if (picker.Candidates.Count == 0)
                     {
                         <div class="p-3 text-center text-muted">No candidate tags found.</div>
                     }
                     else
                     {
-                        @foreach (var candidate in candidates)
+                        @foreach (var candidate in picker.Candidates)
                         {
-                            var isSelected = selectedTarget?.Id == candidate.Id;
+                            var isSelected = picker.Selected?.Id == candidate.Id;
                             <div class="tag-candidate-item @(isSelected ? "selected" : "")" @onclick="() => SelectTarget(candidate)">
                                 <div class="tag-candidate-name">
                                     @if (candidate.ParentTagName is not null)
@@ -82,18 +82,18 @@
                 </div>
             </div>
 
-            @if (selectedTarget is not null)
+            @if (picker.Selected is not null)
             {
                 <div class="form-check form-switch mt-2">
                     <input class="form-check-input" type="checkbox" id="createRuleCheckbox" @bind="createReplacementRule" disabled="@isMerging" />
                     <label class="form-check-label small" for="createRuleCheckbox">
                         @if (EffectiveSources.Count == 1)
                         {
-                            <text>Also create a replacement rule so future "@EffectiveSources[0].Name" values resolve to "@selectedTarget.Name" automatically</text>
+                            <text>Also create a replacement rule so future "@EffectiveSources[0].Name" values resolve to "@picker.Selected.Name" automatically</text>
                         }
                         else
                         {
-                            <text>Also create replacement rules so future values matching these @EffectiveSources.Count tags resolve to "@selectedTarget.Name" automatically</text>
+                            <text>Also create replacement rules so future values matching these @EffectiveSources.Count tags resolve to "@picker.Selected.Name" automatically</text>
                         }
                     </label>
                 </div>
@@ -104,8 +104,8 @@
             <button type="button"
                     class="btn btn-danger"
                     @onclick="ConfirmMergeAsync"
-                    disabled="@(selectedTarget is null || isMerging)">
-                @(isMerging ? "Merging…" : $"Merge into {selectedTarget?.Name ?? "Target"}")
+                    disabled="@(picker.Selected is null || isMerging)">
+                @(isMerging ? "Merging…" : $"Merge into {picker.Selected?.Name ?? "Target"}")
             </button>
         </FooterContent>
     </ModalShell>
@@ -130,24 +130,26 @@
     [Parameter]
     public EventCallback<Tag> OnMerged { get; set; }
 
-    private string searchQuery = "";
-    private IReadOnlyList<TagMergeCandidate> candidates = [];
-    private TagMergeCandidate? selectedTarget;
-    private bool isSearching;
-    private bool candidatesLoaded;
-    private int loadVersion;
-    private readonly Debouncer searchDebouncer = new();
+    private MergeCandidatePicker<TagMergeCandidate> picker = null!;
     private bool isMerging;
     private bool createReplacementRule;
     private string? errorMessage;
     private List<int>? loadedForIds;
 
-    private bool CandidatesPending => isSearching || !candidatesLoaded;
-
     private IReadOnlyList<Tag> EffectiveSources =>
         SourceTags is { Count: > 0 } ? SourceTags : SourceTag is not null ? [SourceTag] : [];
 
     private List<int> SourceIds => EffectiveSources.Select(t => t.Id).ToList();
+
+    protected override void OnInitialized() => picker = new(
+        () => SourceIds.Count > 0,
+        async (query, ct) =>
+        {
+            var sourceIds = SourceIds;
+            var loaded = await TagService.GetMergeCandidatesAsync(sourceIds[0], query, ct);
+            return loaded.Where(c => !sourceIds.Contains(c.Id)).ToList();
+        },
+        candidate => candidate.IsSuggested);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -155,17 +157,13 @@
         if (Show && sourceIds.Count > 0 && (loadedForIds is null || !loadedForIds.SequenceEqual(sourceIds)))
         {
             loadedForIds = sourceIds;
-            searchDebouncer.Cancel();
-            searchQuery = "";
-            selectedTarget = null;
+            picker.Reset();
             errorMessage = null;
             createReplacementRule = false;
-            candidates = [];
-            candidatesLoaded = false;
             // A failure is dropped when the dialog has moved on to other tags, or a search has started, meanwhile.
-            var version = loadVersion + 1;
-            await UiGuard.RunAsync(() => LoadCandidatesAsync(), Logger,
-                e => { if (ReferenceEquals(loadedForIds, sourceIds) && version == loadVersion) errorMessage = e; }, "Could not load the tags");
+            var version = picker.Version + 1;
+            await UiGuard.RunAsync(() => picker.LoadAsync(), Logger,
+                e => { if (ReferenceEquals(loadedForIds, sourceIds) && version == picker.Version) errorMessage = e; }, "Could not load the tags");
         }
         else if (!Show)
         {
@@ -173,62 +171,28 @@
         }
     }
 
-    private async Task LoadCandidatesAsync(CancellationToken ct = default)
-    {
-        var sourceIds = SourceIds;
-        if (sourceIds.Count == 0) return;
+    private Task OnSearchInput(ChangeEventArgs e) =>
+        picker.SearchAsync(e.Value?.ToString(), Logger, error => errorMessage = error, "Could not search the tags");
 
-        // A slower, older response must not overwrite a newer one: only the latest load applies its result.
-        var version = ++loadVersion;
-        isSearching = true;
-        try
-        {
-            var loaded = await TagService.GetMergeCandidatesAsync(sourceIds[0], searchQuery, ct);
-            if (version != loadVersion) return;
-            candidates = loaded.Where(c => !sourceIds.Contains(c.Id)).ToList();
-            if (selectedTarget is null && candidates.Count > 0 && candidates[0].IsSuggested)
-            {
-                selectedTarget = candidates[0];
-            }
-        }
-        finally
-        {
-            // Only the latest load owns the flags; a superseded one leaves them for its successor.
-            if (version == loadVersion)
-            {
-                isSearching = false;
-                candidatesLoaded = true;
-            }
-        }
-    }
-
-    private async Task OnSearchInput(ChangeEventArgs e)
-    {
-        searchQuery = e.Value?.ToString() ?? "";
-        // Debounced, so a lookup doesn't run per keystroke.
-        await searchDebouncer.RunAsync(ct => UiGuard.RunAsync(() => LoadCandidatesAsync(ct), Logger,
-            e => { if (!ct.IsCancellationRequested) errorMessage = e; }, "Could not search the tags"));
-    }
-
-    public void Dispose() => searchDebouncer.Dispose();
+    public void Dispose() => picker.Dispose();
 
     private void SelectTarget(TagMergeCandidate candidate)
     {
         if (isMerging) return;
-        selectedTarget = candidate;
+        picker.Selected = candidate;
     }
 
     private async Task ConfirmMergeAsync()
     {
         var sourceIds = SourceIds;
-        if (sourceIds.Count == 0 || selectedTarget is null || isMerging) return;
+        if (sourceIds.Count == 0 || picker.Selected is null || isMerging) return;
 
         isMerging = true;
 
         TagOperationResult? result = null;
         var completed = await UiGuard.RunAsync(async () => result = sourceIds.Count == 1
-                ? await TagService.MergeAsync(sourceIds[0], selectedTarget.Id, createReplacementRule)
-                : await TagService.MergeManyAsync(sourceIds, selectedTarget.Id, createReplacementRule),
+                ? await TagService.MergeAsync(sourceIds[0], picker.Selected.Id, createReplacementRule)
+                : await TagService.MergeManyAsync(sourceIds, picker.Selected.Id, createReplacementRule),
             Logger, e => errorMessage = e, "Could not merge the tag");
         isMerging = false;
         if (!completed) return;
