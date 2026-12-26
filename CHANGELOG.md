@@ -18,6 +18,7 @@ Conventions:
 ### Fixed
 
 - **Retry works after javinizer-go failed to organize a file.** It skipped every file that had failed before, so the same error came back even after you had fixed the cause.
+- **A movie plays right away after its scenes were removed or its video was repaired.** If you had already played it since opening the page, the browser kept using the old video from its memory, and the movie only played properly after a page reload. This also applies to writing scene chapters.
 
 ## [0.19.2] - 2026-12-26
 

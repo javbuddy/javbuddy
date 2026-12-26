@@ -389,7 +389,7 @@
             var path = fileId is { } id
                 ? await StreamService.GetFilePathAsync(movieId.Value, id)
                 : await StreamService.GetMainFilePathAsync(movieId.Value);
-            url = path is not null ? MovieStreamService.StreamUrl(movieId.Value, fileId) : null;
+            url = path is not null ? MovieStreamService.PlayerUrl(movieId.Value, path, fileId) : null;
             if (url is not null)
             {
                 loadedVrType = await StreamService.GetVrTypeAsync(movieId.Value, fileId);
@@ -540,7 +540,7 @@
         errorMessage = null;
         UseVrViewerFor(vrType);
         resumeAtSeconds = at ?? StartSeconds;
-        streamUrl = MovieStreamService.StreamUrl(movieId, fileId);
+        streamUrl = MovieStreamService.PlayerUrl(movieId, path, fileId);
         trickplay = null;
         generating = PlayingMainFile ? TrickplayGeneration.Get(new TrickplayTarget(movieId)) : null;
         _ = LoadTrickplayAsync(movieId);
