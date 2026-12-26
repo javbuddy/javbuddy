@@ -8,7 +8,8 @@ namespace Javbuddy.Services.Movies;
 /// "All releases (r18.dev)" browse, narrowed to that r18.dev series or label. <paramref name="ActorTagId"/> filters
 /// the library by an actor tag (Tag.IsActorTag), which the Genre filter doesn't list. <paramref name="ContentType"/>
 /// filters it by one content type; <paramref name="Library"/>, <paramref name="Resolution"/>, <paramref name="Codec"/>,
-/// <paramref name="Maker"/>, <paramref name="ActorAge"/> and <paramref name="ReleaseYear"/> are clicked on the Statistics page.</summary>
+/// <paramref name="Label"/>, <paramref name="Series"/>, <paramref name="Director"/>, <paramref name="ActorAge"/>,
+/// <paramref name="ReleaseYear"/>, <paramref name="Status"/>, <paramref name="Counts"/> and <paramref name="Feature"/> are clicked on the Statistics page.</summary>
 public sealed record MovieFilterNavigationTarget(
     string? Studio = null,
     string? Genre = null,
@@ -20,9 +21,14 @@ public sealed record MovieFilterNavigationTarget(
     string? Library = null,
     MovieResolutionFilterOption? Resolution = null,
     string? Codec = null,
-    MovieMaker? Maker = null,
+    string? Label = null,
+    string? Series = null,
+    string? Director = null,
     IntRange? ActorAge = null,
-    int? ReleaseYear = null)
+    int? ReleaseYear = null,
+    MovieStatus? Status = null,
+    MovieCountSelection? Counts = null,
+    MovieFeatureFilterOption? Feature = null)
 {
     public bool IsCatalogTarget => CatalogSeries is not null || CatalogLabel is not null;
 }

@@ -1,5 +1,7 @@
 @using Javbuddy.Services.Statistics
 @inject ILibraryStatisticsService StatisticsService
+@inject MovieFilterNavigationState FilterNavigationState
+@inject NavigationManager Navigation
 
 <StatisticsPanel TStats="OverviewStatistics" Load="StatisticsService.GetOverviewAsync">
     <Tiles Context="stats">
@@ -46,7 +48,8 @@
             }
         </StatCard>
         <StatCard Title="Scene coverage" Note="Share of the movies with a file.">
-            <ShareMeters Rows="@stats?.SceneCoverage" Total="@(stats?.LocalMovies ?? 0)" />
+            <ShareMeters Rows="@stats?.SceneCoverage" Total="@(stats?.LocalMovies ?? 0)"
+                         OnOpen="@(kind => Navigation.To(FilterNavigationState, MovieLinks.Coverage(kind)))" />
         </StatCard>
     </Cards>
 </StatisticsPanel>

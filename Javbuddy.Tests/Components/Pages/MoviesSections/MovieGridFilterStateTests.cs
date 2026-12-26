@@ -144,7 +144,8 @@ public class MovieGridFilterStateTests
         MovieFilterNavigationTarget[] targets =
         [
             new(Library: "/jav"), new(Resolution: MovieResolutionFilterOption.EightK), new(Codec: "AVC"),
-            new(Maker: new(MovieMakerKind.Label, "Label One")), new(ActorAge: new(20, 24)), new(ReleaseYear: 2020),
+            new(Label: "Label One"), new(Series: "Series One"), new(Director: "Director A"), new(ActorAge: new(20, 24)), new(Status: MovieStatus.Got, Counts: new() { Scenes = new(Min: 1) }),
+            new(Feature: MovieFeatureFilterOption.HasSubtitles), new(ReleaseYear: 2020),
         ];
         var state = new MovieGridFilterState();
         foreach (var target in targets)
@@ -159,7 +160,7 @@ public class MovieGridFilterStateTests
             Assert.True(restored.HasActiveFilters);
         }
         Assert.Equal(new IntRange(2020, 2020), state.ToFilter().Ranges!.ReleaseYear);
-        Assert.Null(state.ToFilter().Maker);
+        Assert.Empty(state.ToFilter().Directors!);
         state.Clear();
         Assert.False(state.HasActiveFilters);
     }

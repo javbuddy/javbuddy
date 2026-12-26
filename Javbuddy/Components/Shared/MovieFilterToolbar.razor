@@ -16,12 +16,6 @@
            value="@localTextFilter"
            @oninput="HandleTextInput" />
 
-    @if (!ReleasesBrowseMode && State.Maker is { } maker)
-    {
-        <button type="button" class="btn btn-sm btn-outline-primary text-truncate mw-100" title="Remove this filter" aria-label="Remove the filter @maker.Kind: @maker.Name"
-                @onclick="() => ChangeAsync(() => State.Maker = null)">@maker.Kind: @maker.Name ×</button>
-    }
-
     @* One backdrop for both menus, before their wrappers (see the dropdown convention in docs/ui-guidelines.md). *@
     @if (showFilterDropdown || showSortDropdown)
     {
@@ -68,6 +62,15 @@
             }
             else
             {
+                @foreach (var (label, names, selected) in CreditFilters)
+                {
+                    @if (names.Count > 0)
+                    {
+                        <MultiSelectFilterGroup @key="label" GroupLabel="@label" Options="@CreditOptions(names, selected)" Searchable="true"
+                                                 OnSelectAll="@((IReadOnlyList<string> visible) => ChangeAsync(() => selected.UnionWith(visible)))"
+                                                 OnSelectNone="@(() => ChangeAsync(selected.Clear))" />
+                    }
+                }
                 @if (Choices.Genres.Count > 0)
                 {
                     <MultiSelectFilterGroup GroupLabel="Genre" Options="@GenreFilterOptions" Searchable="true"
@@ -232,6 +235,9 @@
             + State.Codecs.Count
             + State.Studios.Count
             + State.ExcludedStudios.Count
+            + State.Labels.Count
+            + State.Series.Count
+            + State.Directors.Count
             + State.Genres.Count
             + State.ExcludedGenres.Count
             + State.Features.Count
@@ -399,6 +405,20 @@
                 State.Studios.Toggle(studio);
             })
             : FlipAsync(State.Studios, State.ExcludedStudios, studio, Excludable);
+
+    private (string Label, IReadOnlyList<string> Names, HashSet<string> Selected)[] CreditFilters =>
+    [
+        ("Label", Choices.Credits.Labels, State.Labels),
+        ("Series", Choices.Credits.Series, State.Series),
+        ("Director", Choices.Credits.Directors, State.Directors),
+    ];
+
+    private IReadOnlyList<MultiSelectOption> CreditOptions(IReadOnlyList<string> names, HashSet<string> selected) => names
+        .Select(name => new MultiSelectOption(
+            name,
+            selected.Contains(name),
+            EventCallback.Factory.Create(this, () => ChangeAsync(() => selected.Toggle(name)))))
+        .ToList();
 
     private IReadOnlyList<MultiSelectOption> GenreFilterOptions => Choices.Genres
         .Select(genre => new MultiSelectOption(

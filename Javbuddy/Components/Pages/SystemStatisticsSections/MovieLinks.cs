@@ -1,3 +1,4 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Statistics;
 using Microsoft.AspNetCore.Components;
@@ -23,4 +24,20 @@ internal static class MovieLinks
 
     public static MovieFilterNavigationTarget? Codec(string codec) =>
         codec == LibraryStatisticsService.UnknownGroup ? null : new(Codec: codec);
+
+    /// <summary>For a row of <see cref="OverviewStatistics.SceneCoverage"/>, which counts movies with a file.</summary>
+    public static MovieFilterNavigationTarget? Coverage(string kind) => kind switch
+    {
+        "Scenes" => WithFile(new() { Scenes = new(Min: 1) }),
+        "Highlights" => WithFile(new() { Highlights = new(Min: 1) }),
+        "Apexes" => WithFile(new() { Apexes = new(Min: 1) }),
+        "None of them" => WithFile(new() { Scenes = new(Max: 0), Highlights = new(Max: 0), Apexes = new(Max: 0) }),
+        _ => null,
+    };
+
+    /// <summary>For a row of <see cref="LibraryTabStatistics.Subtitles"/>.</summary>
+    public static MovieFilterNavigationTarget? Subtitles(string kind) =>
+        kind == "Subtitle file" ? new(Feature: MovieFeatureFilterOption.HasSubtitles) : null;
+
+    private static MovieFilterNavigationTarget WithFile(MovieCountSelection counts) => new(Status: MovieStatus.Got, Counts: counts);
 }

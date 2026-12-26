@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Statistics;
 using Microsoft.AspNetCore.Components;
@@ -186,6 +187,29 @@ public class SystemStatisticsTests : BunitContext
     private MovieFilterNavigationTarget? OpenedFilter => filters.PeekPendingFilter(Navigation.Uri.Split("?filter=")[^1]);
 
     [Fact]
+    public void Overview_SceneCoverageOpensItsMovies()
+    {
+        var cut = RenderAt("/system/statistics");
+        cut.WaitForElement("button.bar-list-label");
+
+        cut.FindAll("button.bar-list-label")[0].Click();
+        Assert.Equal(new(Status: MovieStatus.Got, Counts: new() { Scenes = new(Min: 1) }), OpenedFilter);
+        cut.FindAll("button.bar-list-label")[1].Click();
+        Assert.Equal(new(Status: MovieStatus.Got, Counts: new() { Scenes = new(Max: 0), Highlights = new(Max: 0), Apexes = new(Max: 0) }), OpenedFilter);
+    }
+
+    [Fact]
+    public void ALinkToAnotherPage_LeavesTheTabOpen()
+    {
+        var cut = RenderAt("/system/statistics?view=actors");
+        cut.WaitForElement("button.chart-hit").Click();
+
+        Assert.DoesNotContain("statistics", Navigation.Uri);
+        cut.Render();
+        Assert.Equal("Actors", OpenTab(cut));
+    }
+
+    [Fact]
     public void Library_EachBarOpensItsMovies()
     {
         var cut = RenderAt("/system/statistics?view=library");
@@ -200,13 +224,15 @@ public class SystemStatisticsTests : BunitContext
 
         Assert.Equal(new(Studio: "Studio North"), Open("Top makers"));
         Switch(1);
-        Assert.Equal(new(Maker: new(MovieMakerKind.Label, "Label One")), Open("Top makers"));
+        Assert.Equal(new(Label: "Label One"), Open("Top makers"));
         Switch(2);
         Assert.Contains("No data.", Card("Top makers").TextContent);
         Switch(3);
-        Assert.Equal(new(Maker: new(MovieMakerKind.Director, "Director A")), Open("Top makers"));
+        Assert.Equal(new(Director: "Director A"), Open("Top makers"));
         Assert.Equal(new(Resolution: MovieResolutionFilterOption.FourK), Open("Resolution"));
         Assert.Equal(new(Codec: "HEVC"), Open("Video codec"));
+        Assert.Equal(new(Feature: MovieFeatureFilterOption.HasSubtitles), Open("Subtitles"));
+        Assert.Single(Card("Subtitles").QuerySelectorAll("button"));
         Assert.Equal(new(ReleaseYear: 2009), Open("Release year", "button.chart-hit"));
         Assert.Empty(Card("Added per month").QuerySelectorAll("button"));
     }

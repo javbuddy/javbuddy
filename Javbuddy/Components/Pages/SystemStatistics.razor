@@ -54,16 +54,27 @@
     /// <summary>The open tab's name; none, or one that doesn't exist, is Overview.</summary>
     [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
 
-    private Tab Current => Tabs.FirstOrDefault(t => string.Equals(t.Name, View, StringComparison.OrdinalIgnoreCase)) ?? Tabs[0];
+    private Tab Current { get; set; } = Tabs[0];
 
-    protected override void OnParametersSet() => opened.Add(Current);
+    protected override void OnParametersSet()
+    {
+        // A link to another page changes the address, and with it View, before this page is gone; without this the first tab
+        // would flash up on the way out.
+        if (opened.Count > 0 && !Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("system/statistics", StringComparison.OrdinalIgnoreCase)) return;
+        Show(Tabs.FirstOrDefault(t => string.Equals(t.Name, View, StringComparison.OrdinalIgnoreCase)) ?? Tabs[0]);
+    }
+
+    private void Show(Tab tab)
+    {
+        Current = tab;
+        opened.Add(tab);
+    }
 
     private void Open(Tab tab)
     {
         if (tab == Current) return;
-        View = tab == Tabs[0] ? null : tab.Name;
-        opened.Add(tab);
-        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", View));
+        Show(tab);
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", tab == Tabs[0] ? null : tab.Name));
     }
 
     // The arrow keys move the focus along the tabs; Enter or Space opens the focused one, being a click on its button.

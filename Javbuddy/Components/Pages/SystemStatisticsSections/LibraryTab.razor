@@ -18,8 +18,9 @@
         <StatCard Title="Added per month">
             <ColumnChart Label="Added per month" Points="@stats?.AddedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Count, m.Count.ToString("N0"))).ToList()" />
         </StatCard>
-        <StatCard Title="Subtitles" Note="Share of the movies with a file. A movie can have both kinds.">
-            <ShareMeters Rows="@stats?.Subtitles" Total="@(stats?.LocalMovies ?? 0)" />
+        <StatCard Title="Subtitles" Note="Share of the movies with a file. A movie can have both kinds. Subtitle file opens the movies with either kind, which is one filter on the Movies page.">
+            <ShareMeters Rows="@stats?.Subtitles" Total="@(stats?.LocalMovies ?? 0)"
+                         OnOpen="@(kind => Open(MovieLinks.Subtitles(kind)))" />
         </StatCard>
         <StatCard Title="Movies with several versions">
             <div class="stats-versions">
@@ -55,9 +56,9 @@
     private List<ChartRow>? MakerRows(TopMakers? makers, string option) => option switch
     {
         Studio => Rows(makers?.Studios, name => new(Studio: name)),
-        "Label" => Rows(makers?.Labels, name => new(Maker: new(MovieMakerKind.Label, name))),
-        "Series" => Rows(makers?.Series, name => new(Maker: new(MovieMakerKind.Series, name))),
-        _ => Rows(makers?.Directors, name => new(Maker: new(MovieMakerKind.Director, name))),
+        "Label" => Rows(makers?.Labels, name => new(Label: name)),
+        "Series" => Rows(makers?.Series, name => new(Series: name)),
+        _ => Rows(makers?.Directors, name => new(Director: name)),
     };
 
     private List<ChartRow>? Rows(IReadOnlyList<StatRow>? names, Func<string, MovieFilterNavigationTarget> target) =>
