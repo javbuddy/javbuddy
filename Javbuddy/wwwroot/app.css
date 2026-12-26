@@ -644,25 +644,62 @@ h1:focus {
     gap: 0.35rem;
 }
 
-/* The Torrent Sort wizard's pieces used by several of its steps (Components/Pages/TorrentSortSections/Sort*Step): a
-   labelled path field with its hint, the scrolling file list, the progress bar and the status badges. What only one step
-   uses, or a step's variation (Review's .sort-quality-badge), stays in that step's .razor.css, which wins on
-   specificity. */
-.sort-label {
-    display: block;
+/* The sort page's pieces used by several of its sections (Components/Pages/TorrentSortSections): the card, the small icon
+   button, the scrolling file list, the progress bar and the status badges. What only one section uses, or a section's
+   variation (Match's .sort-quality-badge), stays in that section's .razor.css, which wins on specificity. */
+.sort-card {
+    border: 1px solid var(--jb-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+    overflow: hidden;
+}
+
+.sort-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.6rem 0.9rem;
+    border-bottom: 1px solid var(--jb-border);
+}
+
+.sort-card-title {
+    margin: 0;
+    font-size: 1rem;
     font-weight: 600;
-    margin-bottom: 0.3rem;
 }
 
-.sort-input {
-    margin-bottom: 0.4rem;
-    max-width: 640px;
+:root[data-theme="dark"] .sort-card {
+    background-color: var(--jb-dark-surface);
+    border-color: var(--jb-dark-border);
 }
 
-.sort-hint {
-    font-size: 0.85rem;
-    margin-bottom: 0.75rem;
-    max-width: 640px;
+:root[data-theme="dark"] .sort-card-head {
+    border-bottom-color: var(--jb-dark-border);
+}
+
+.sort-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    line-height: 1;
+}
+
+.sort-icon-btn:hover:not(:disabled),
+.sort-icon-btn[aria-pressed="true"] {
+    background-color: rgba(128, 138, 150, 0.22);
+}
+
+.sort-icon-btn:disabled {
+    opacity: 0.35;
 }
 
 .sort-file-list {
@@ -676,10 +713,6 @@ h1:focus {
 
 :root[data-theme="dark"] .sort-file-list {
     border-color: var(--jb-dark-border);
-}
-
-.sort-file-row-unselected {
-    opacity: 0.5;
 }
 
 .sort-progress {

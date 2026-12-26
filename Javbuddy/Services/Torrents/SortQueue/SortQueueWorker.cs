@@ -314,7 +314,6 @@ public sealed class SortQueueWorker(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             await db.QueuedSorts.Where(s => s.Id == sort.Id).ExecuteDeleteAsync(ct);
-            await db.TorrentMerges.Where(m => m.TorrentDownloadId == sort.TorrentDownloadId && m.MergedAt == null).ExecuteDeleteAsync(ct);
         }
 
         changeNotifier.NotifyChanged();

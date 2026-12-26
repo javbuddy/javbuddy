@@ -1,0 +1,23 @@
+.sort-files {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.sort-files-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.sort-files-actions > span {
+    flex: 1 1 14rem;
+}
+
+@media (max-width: 991.98px) {
+    .sort-files {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

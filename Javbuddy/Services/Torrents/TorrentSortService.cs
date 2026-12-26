@@ -35,13 +35,17 @@ public sealed record TorrentCleanupResult(bool Success, string? ErrorMessage = n
 
 public interface ITorrentSortService
 {
-    Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default);
+    /// <summary>The videos in a folder with the movie javinizer-go takes each for.</summary>
+    Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, bool recursive = true, CancellationToken ct = default);
+
+    /// <summary>What is directly in a folder, for the file browser.</summary>
+    Task<JavinizerBrowseResult> BrowseAsync(string path, CancellationToken ct = default);
 
     /// <summary>Lets javinizer-go open the folder of a <see cref="TorrentScanResult.AccessIssue"/>.</summary>
     Task<OperationResult> AllowScanFolderAsync(string folder, CancellationToken ct = default);
 
     /// <summary>Starts the scrape, with Javbuddy's layout profile when javinizer-go has it.</summary>
-    Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, CancellationToken ct = default);
+    Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, IReadOnlyDictionary<string, string>? codes = null, CancellationToken ct = default);
 
     /// <summary>The torrent's javinizer-go job. Also marks the torrent as sorted when the job turns out to be organized
     /// and that was missed, e.g. because Javbuddy restarted meanwhile.</summary>
@@ -123,7 +127,7 @@ public interface ITorrentSortService
     Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default);
 }
 
-/// <summary>Orchestrates the torrent sorting wizard (TorrentSort.razor) against javinizer-go's
+/// <summary>Orchestrates sorting a download (TorrentSort.razor, the sort queue) against javinizer-go's
 /// batch-job API: resolves a TorrentDownload row to its javinizer-go job id, calls the external
 /// API, and writes the row/Movie back — the same "resolve state → call external API → write DB"
 /// shape TorrentGrabService already uses for grabbing.</summary>
@@ -163,13 +167,16 @@ public sealed class TorrentSortService(
     private const int LibraryRefreshAttempts = 3;
     private static readonly TimeSpan LibraryRefreshRetryDelay = TimeSpan.FromSeconds(1);
 
-    /// <summary>Lets the wizard's wait, the qBittorrent sync and Retry mark a download one after the other, so only the
+    /// <summary>Lets a sort's wait, the qBittorrent sync and Retry mark a download one after the other, so only the
     /// first reads the library and changes the movie. Static: the service is scoped.</summary>
     private static readonly SemaphoreSlim MarkingSorted = new(1, 1);
 
-    public async Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default)
+    public Task<JavinizerBrowseResult> BrowseAsync(string path, CancellationToken ct = default) =>
+        javinizerClient.BrowseAsync(path, ct);
+
+    public async Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, bool recursive = true, CancellationToken ct = default)
     {
-        var result = await javinizerClient.ScanAsync(path, recursive: true, ct);
+        var result = await javinizerClient.ScanAsync(path, recursive, ct);
         if (result.Success) return new TorrentScanResult(true, result.Data?.Files, null);
 
         string? savePath;
@@ -186,7 +193,7 @@ public sealed class TorrentSortService(
     public Task<OperationResult> AllowScanFolderAsync(string folder, CancellationToken ct = default) =>
         destinationAccess.AllowDirectoryAsync(folder, ct);
 
-    public async Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, CancellationToken ct = default)
+    public async Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, IReadOnlyDictionary<string, string>? codes = null, CancellationToken ct = default)
     {
         var profile = await layoutProfile.GetStatusAsync(ct);
         if (profile.Error is not null)
@@ -200,7 +207,8 @@ public sealed class TorrentSortService(
             ProfileId = profile.IsSetUp ? JavinizerLayoutProfileService.Slug : null,
             Files = filePaths,
             Destination = destination,
-            Update = true
+            Update = true,
+            ManualInputs = codes is { Count: > 0 } ? new Dictionary<string, string>(codes) : null
         };
 
         var result = await javinizerClient.BatchScrapeAsync(request, ct);
@@ -419,7 +427,7 @@ public sealed class TorrentSortService(
         var conflicts = await actorConflicts.SettleAsync(job, ct);
         if (conflicts.Count > 0)
         {
-            return new OperationResult(false, $"It isn't clear who {string.Join(", ", conflicts.Select(c => $"\"{c.ScrapedName}\" in {c.MovieId}").Distinct())} is. Go back to Review and decide there.");
+            return new OperationResult(false, $"It isn't clear who {string.Join(", ", conflicts.Select(c => $"\"{c.ScrapedName}\" in {c.MovieId}").Distinct())} is. Open the download's sort page and decide there.");
         }
 
         var (retryPaths, error) = await GetRetryPathsAsync(jobId, job, ct);
@@ -518,7 +526,7 @@ public sealed class TorrentSortService(
     }
 
     /// <summary>Collects the per-file errors javinizer-go wrote back for an organize that ended
-    /// without reaching organized, for the wizard's error banner.</summary>
+    /// without reaching organized, for the sort's error.</summary>
     private async Task<string> DescribeOrganizeFailureAsync(string jobId, CancellationToken ct)
     {
         const string fallback = "javinizer-go could not organize one or more files.";
@@ -532,7 +540,7 @@ public sealed class TorrentSortService(
             .Where(r => r.Status == JavinizerJobStatus.Failed && r.Movie is not null && !string.IsNullOrWhiteSpace(r.Error)
                 && job.Data.Excluded?.GetValueOrDefault(r.ResultId) != true
                 && (r.FilePath is null || job.Data.Excluded?.GetValueOrDefault(r.FilePath) != true))
-            .Select(r => (r.FilePath, Error: r.ErrorCode == JavinizerFileErrorCode.ActorConflict ? "javinizer-go isn't sure who is in this movie. Go back to Review and decide there." : r.Error!))
+            .Select(r => (r.FilePath, Error: r.ErrorCode == JavinizerFileErrorCode.ActorConflict ? "javinizer-go isn't sure who is in this movie. Open the download's sort page and decide there." : r.Error!))
             .Select(r => r.FilePath is null ? r.Error : $"{Path.GetFileName(r.FilePath)}: {r.Error}")
             .Distinct()
             .ToList();

@@ -200,7 +200,8 @@ public sealed class SortQueueTests : IDisposable
         await run.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Null(await queue.FindAsync(id));
-        Assert.Empty(await MergesAsync());
+        // The plan stays, so that the sort can be added again.
+        Assert.Null(Assert.Single(await MergesAsync()).MergedAt);
         Assert.False(queue.CancelMerge(id).Success);
     }
 

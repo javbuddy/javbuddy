@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Http;
 
 namespace Javbuddy.E2ETests.Fixtures.FakeServices;
 
-/// <summary>Fake javinizer-go: scrape, connection checks, and arranged batch review/preview
-/// responses. Scanning and organizing real files are not implemented.</summary>
+/// <summary>Fake javinizer-go: scrape, connection checks, and sorting: arranged folders and jobs. Organizing only marks the job
+/// as organized; no file exists or is moved.</summary>
 public sealed class FakeJavinizerServer : FakeHttpServer
 {
     public const string ApiToken = "fake-javinizer-token";
@@ -19,6 +19,9 @@ public sealed class FakeJavinizerServer : FakeHttpServer
         new(StringComparer.OrdinalIgnoreCase);
 
     public ConcurrentDictionary<string, BatchJobResponseDto> BatchResponses { get; } = new();
+
+    /// <summary>What a folder holds, by its path. A file's movie is what a scan says about it.</summary>
+    public ConcurrentDictionary<string, List<FileInfoDto>> Folders { get; } = new();
 
     /// <summary>The open actor conflicts by the movie's content id; resolving one removes it and records the decision.</summary>
     public ConcurrentDictionary<string, List<ActressConflictDto>> ActressConflicts { get; } = new();
@@ -40,8 +43,46 @@ public sealed class FakeJavinizerServer : FakeHttpServer
         app.MapGet("/api/v1/batch/{jobId}", (string jobId) =>
             BatchResponses.TryGetValue(jobId, out var job) ? Results.Ok(job) : Results.NotFound());
 
+        app.MapPost("/api/v1/browse", (BrowseRequestDto request) => Folders.TryGetValue(request.Path, out var items)
+            ? Results.Ok(new BrowseResponseDto { CurrentPath = request.Path, ParentPath = request.Path[..request.Path.LastIndexOf('/')], Items = items })
+            : Results.NotFound(new ErrorResponseDto { Error = "Path does not exist" }));
+
+        app.MapPost("/api/v1/scan", (ScanRequestDto request) => Folders.ContainsKey(request.Path)
+            ? Results.Ok(new ScanResponseDto
+            {
+                Files = [.. Folders.Where(f => f.Key == request.Path || (request.Recursive && f.Key.StartsWith(request.Path + "/", StringComparison.Ordinal)))
+                    .SelectMany(f => f.Value).Where(i => i.Matched)]
+            })
+            : Results.NotFound(new ErrorResponseDto { Error = "Path does not exist" }));
+
+        app.MapPost("/api/v1/batch/scrape", (BatchScrapeRequestDto request) =>
+        {
+            var jobId = $"job-{Guid.NewGuid():N}";
+            BatchResponses[jobId] = new BatchJobResponseDto
+            {
+                Id = jobId,
+                Status = JavinizerJobStatus.Completed,
+                TotalFiles = request.Files.Count,
+                Completed = request.Files.Count,
+                Destination = request.Destination,
+                Results = request.Files.ToDictionary(f => f, f =>
+                {
+                    var code = Folders.Values.SelectMany(i => i).First(i => i.Path == f).MovieId!;
+                    return new BatchFileResultDto { ResultId = code, FilePath = f, MovieId = code, Status = JavinizerJobStatus.Completed, Movie = BuildDefaultMovie(code) };
+                }),
+            };
+            return Results.Ok(new BatchScrapeResponseDto { JobId = jobId });
+        });
+
+        app.MapPost("/api/v1/batch/{jobId}/organize", (string jobId) =>
+        {
+            if (!BatchResponses.TryGetValue(jobId, out var job)) return Results.NotFound();
+            job.Status = JavinizerJobStatus.Organized;
+            return Results.Ok(new { message = "Organization started" });
+        });
+
         app.MapPost("/api/v1/batch/{jobId}/results/{resultId}/preview", (string jobId, string resultId) =>
-            BatchResponses.TryGetValue(jobId, out var job) && job.Results?.ContainsKey(resultId) == true
+            BatchResponses.TryGetValue(jobId, out var job) && job.Results?.Values.Any(r => r.ResultId == resultId) == true
                 ? Results.Ok(new OrganizePreviewResponseDto { FolderName = resultId, FileName = $"{resultId}.mp4" })
                 : Results.NotFound());
 
@@ -109,6 +150,7 @@ public sealed class FakeJavinizerServer : FakeHttpServer
     {
         ScrapeResponses.Clear();
         BatchResponses.Clear();
+        Folders.Clear();
         ActressConflicts.Clear();
         ResolvedConflicts.Clear();
         ScrapeError = null;

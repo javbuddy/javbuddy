@@ -1,0 +1,261 @@
+using Bunit;
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
+using Javbuddy.Services.Torrents.SortWizard;
+using Javbuddy.Tests.TestSupport;
+using NSubstitute;
+
+namespace Javbuddy.Tests.Components.Pages;
+
+/// <summary>Covers the sort page's Result section: the folders and the layout warning, planned merges, open questions, and the
+/// sort queue's status.</summary>
+public sealed class TorrentSortResultTests : BunitContext
+{
+    private readonly SortPageFixture page = new();
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) page.Dispose();
+    }
+
+    private static MovieViewDto Movie => new() { Id = "ABCD-123", Code = "ABCD-123", Title = "A title" };
+
+    private void SetPreview(string resultId, params OrganizePreviewResponseDto[] previews) =>
+        page.SortService.PreviewAsync(page.TorrentId, resultId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result(previews[0]), [.. previews[1..].Select(Result)]);
+
+    private static JavinizerOrganizePreviewResult Result(OrganizePreviewResponseDto preview) => new(true, preview, null);
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<Javbuddy.Components.Pages.TorrentSort> cut, string text) =>
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == text);
+
+    [Fact]
+    public void MovieOfTwoFiles_IsShownOnce_AndSortedThroughTheQueue()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", Movie));
+        SetPreview("a", new OrganizePreviewResponseDto { FolderName = "ABCD-123", VideoFiles = ["/media/jav/ABCD-123/ABCD-123-pt1.mp4"] });
+        SetPreview("b", new OrganizePreviewResponseDto { FolderName = "ABCD-123", VideoFiles = ["/media/jav/ABCD-123/ABCD-123-pt2.mp4"] });
+        page.SortQueue.AddAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            page.SetQueued(SortStage.Waiting);
+            return OperationResult.Ok();
+        });
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sort-movie-card")));
+        Assert.Equal(["ABCD-123-pt1.mp4", "ABCD-123-pt2.mp4"], cut.FindAll(".sort-preview-tree-item").Select(i => i.TextContent.Trim()));
+        cut.Find(".sort-result-body > label input[type=checkbox]").Change(true);
+        Button(cut, "Sort into library").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Waiting in the sort queue", cut.Markup));
+        page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.TorrentDownloadId == page.TorrentId && r.Destination == "/media/jav" && r.DeleteAfterwards && r.Merges.Count == 0), Arg.Any<CancellationToken>());
+        Assert.Empty(cut.FindAll(".sort-movie-card"));
+        Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Trim() == "Change");
+    }
+
+    [Fact]
+    public void OpenQuestions_AreCountedNextToTheButton_WhichStaysDisabled()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", null));
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Equal("1 thing to settle before sorting", cut.Find(".sort-open-questions").TextContent));
+        Assert.True(Button(cut, "Sort into library").HasAttribute("disabled"));
+        Assert.Contains("No match", cut.FindAll(".sort-movie-card")[0].TextContent);
+    }
+
+    [Fact]
+    public void AnotherDestination_WorksOutTheFoldersAgain()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
+
+        cut.Find(".sort-destination select").Change("/media/vr");
+
+        cut.WaitForAssertion(() => page.SortService.Received(1).PreviewAsync(page.TorrentId, "a", "/media/vr", Arg.Any<CancellationToken>()));
+    }
+
+    [Fact]
+    public void PlannedMerge_CanBeRenamedAndReordered_BeforeSorting()
+    {
+        var result = SortPageFixture.Result("a", Movie, "/dl/ABCD-123/ABCD-123.mp4");
+        page.SetJob(JavinizerJobStatus.Completed, result);
+        page.PlanService.GetPlannedMergesAsync(page.TorrentId, Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<string, TorrentMerge>
+        {
+            [result.FilePath!] = new()
+            {
+                OutputPath = "/app/ABCD-123.mp4",
+                ChapterName = "ABCD-123",
+                Parts = [new() { Position = 0, Path = "/app/p1.mp4", Size = 10 }, new() { Position = 1, Path = "/app/p2.mp4", Size = 10 }]
+            }
+        });
+        page.PlanService.CheckMergeAsync(default!, default!, default!, default).ReturnsForAnyArgs(new SortMergeCheck([], ["The parts differ."]));
+        SortRequest? request = null;
+        page.SortQueue.AddAsync(Arg.Do<SortRequest>(r => request = r), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.Contains("The parts differ.", cut.Markup));
+        Assert.Contains("2 parts to merge", cut.Markup);
+
+        cut.Find(".sort-merge-name input").Input("");
+        Assert.True(Button(cut, "Merge and sort").HasAttribute("disabled"));
+        cut.Find(".sort-merge-name input").Input("DEMO-305");
+        cut.Find("button[aria-label='Move p2.mp4 up']").Click();
+        Assert.Equal(["DEMO-305-A", "DEMO-305-B"], cut.FindAll(".sort-merge-chapter").Select(c => c.TextContent));
+        Button(cut, "Merge and sort").Click();
+
+        var merge = Assert.Single(request!.Merges);
+        Assert.Equal(("/app/ABCD-123.mp4", "DEMO-305"), (merge.OutputPath, merge.ChapterName));
+        Assert.Equal(["/app/p2.mp4", "/app/p1.mp4"], merge.Parts.Select(p => p.Path));
+    }
+
+    [Theory]
+    [InlineData(SortStage.Waiting, "Take out of the queue")]
+    [InlineData(SortStage.Merging, "Cancel")]
+    [InlineData(SortStage.Organizing, null)]
+    public void QueuedSort_ShowsItsStage_AndCanBeTakenOutUntilItMovesFiles(SortStage stage, string? button)
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        page.SetQueued(stage);
+        page.SortQueue.RemoveAsync(page.TorrentId, Arg.Any<CancellationToken>()).Returns(_ => TakenOut());
+        page.SortQueue.CancelMerge(page.TorrentId).Returns(_ => TakenOut());
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[role=status] strong")));
+        var buttons = cut.FindAll(".sort-result-body button");
+        Assert.Equal(button is null ? [] : [button], buttons.Select(b => b.TextContent.Trim()));
+        if (button is null) return;
+
+        buttons[0].Click();
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
+
+        OperationResult TakenOut()
+        {
+            page.SetQueued(null);
+            return OperationResult.Ok();
+        }
+    }
+
+    [Fact]
+    public void FailedSort_SaysWhy_AndCanBeTriedAgain()
+    {
+        // javinizer-go calls the files it couldn't organize "failed", also with a movie.
+        var result = SortPageFixture.Result("a", Movie);
+        result.Status = JavinizerJobStatus.Failed;
+        page.SetJob(JavinizerJobStatus.Completed, result);
+        page.SetQueued(SortStage.Failed, s => s.Error = "disk full");
+        page.SortQueue.AddAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Try again").HasAttribute("disabled")));
+        Assert.Contains("disk full", cut.Find(".alert-danger").TextContent);
+        Button(cut, "Try again").Click();
+        page.SortQueue.ReceivedWithAnyArgs(1).AddAsync(default!, default);
+    }
+
+    [Fact]
+    public void UnreadableLayout_WarnsOnceWithTheSettingsAndDocs_AndCanStillBeSorted()
+    {
+        const string dir = "/media/jav/ABCD-123/ABCD-123";
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", Movie));
+        page.SortService.PreviewAsync(default, default!, default!, default).ReturnsForAnyArgs(Result(new OrganizePreviewResponseDto
+        {
+            SubfolderPath = "ABCD-123",
+            FolderName = "ABCD-123",
+            VideoFiles = [$"{dir}/ABCD-123-pt1.mp4", $"{dir}/ABCD-123-pt2.mp4"],
+            PosterPath = $"{dir}/ABCD-123-pt1-poster.jpg",
+            FanartPath = $"{dir}/fanart.jpg"
+        }));
+
+        var cut = page.Render(this);
+
+        var warning = cut.WaitForElement(".sort-layout-warning");
+        Assert.Equal(["subfolder_format: []", "poster_format: poster.jpg"], warning.QuerySelectorAll("li > code:first-child").Select(c => c.TextContent));
+        Assert.Contains("ABCD-123/ABCD-123/", warning.TextContent);
+        Assert.Equal(SortLayoutCheck.DocsUrl, warning.QuerySelector("a")!.GetAttribute("href"));
+        Assert.False(Button(cut, "Sort into library").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void ReadableLayout_HasNoWarning()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        SetPreview("a", new OrganizePreviewResponseDto
+        {
+            FolderName = "ABCD-123",
+            VideoFiles = ["/media/jav/ABCD-123/ABCD-123-pt1.mp4", "/media/jav/ABCD-123/ABCD-123-pt2.mp4"],
+            PosterPath = "/media/jav/ABCD-123/poster.jpg",
+            FanartPath = "/media/jav/ABCD-123/fanart.jpg"
+        });
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sort-preview-tree")));
+        Assert.Empty(cut.FindAll(".sort-layout-warning"));
+    }
+
+    [Fact]
+    public void FixThis_FixesTheReportedSettings_AndShowsTheNewFolder()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        SetPreview("a",
+            new OrganizePreviewResponseDto { FolderName = "ABCD-123", PosterPath = "/media/jav/ABCD-123/ABCD-123-poster.jpg" },
+            new OrganizePreviewResponseDto { FolderName = "ABCD-123", PosterPath = "/media/jav/ABCD-123/poster.jpg" });
+        page.SortService.FixLayoutAsync(page.TorrentId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("409"), OperationResult.Ok());
+        var cut = page.Render(this);
+
+        cut.WaitForElement("button:contains('Fix this')").Click();
+        cut.WaitForAssertion(() => Assert.Contains("409", cut.Find(".alert-danger").TextContent));
+
+        cut.Find("button:contains('Fix this')").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert")));
+        page.SortService.Received(2).FixLayoutAsync(page.TorrentId, Arg.Is<IReadOnlyCollection<string>>(s => s.SequenceEqual(new[] { "poster_format" })), Arg.Any<CancellationToken>());
+        Assert.Contains("poster.jpg", cut.Find(".sort-preview-tree").TextContent);
+    }
+
+    [Fact]
+    public void FoldersCantBeWorkedOutAfterTheFix_CannotBeSorted()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        page.SortService.PreviewAsync(default, default!, default!, default).ReturnsForAnyArgs(
+            Result(new OrganizePreviewResponseDto { FolderName = "ABCD-123", PosterPath = "/media/jav/ABCD-123/ABCD-123-poster.jpg" }),
+            new JavinizerOrganizePreviewResult(false, null, "gone"));
+        page.SortService.FixLayoutAsync(default, default!, default).ReturnsForAnyArgs(OperationResult.Ok());
+        var cut = page.Render(this);
+
+        cut.WaitForElement("button:contains('Fix this')").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("gone", cut.Find(".alert-danger").TextContent));
+        Assert.True(Button(cut, "Sort into library").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void DeletedProfile_IsShownEvenWhenTheLayoutFits()
+    {
+        page.SortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto
+        {
+            Id = "job-123",
+            Status = JavinizerJobStatus.Completed,
+            ProfileMissing = true,
+            Results = new() { ["/dl/a.mp4"] = SortPageFixture.Result("a", Movie) }
+        }, null));
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.TorrentDownloads.Single().JavinizerBatchJobId = "job-123";
+            db.SaveChanges();
+        }
+
+        var cut = page.Render(this);
+
+        Assert.Contains("has been deleted", cut.WaitForElement(".sort-layout-warning").TextContent);
+        Assert.Empty(cut.FindAll(".sort-layout-warning button"));
+    }
+}

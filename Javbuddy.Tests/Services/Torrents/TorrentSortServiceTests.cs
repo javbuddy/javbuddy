@@ -323,7 +323,7 @@ public sealed class TorrentSortServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task OrganizeAsync_JobNeverFinishes_TimesOutAfter45Minutes()
+    public async Task OrganizeAsync_JobNeverFinishes_TimesOutAfter12Hours()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
@@ -335,7 +335,7 @@ public sealed class TorrentSortServiceTests : IDisposable
         // The timeout and the poll interval.
         await time.WaitForTimerAsync();
         await time.WaitForTimerAsync();
-        time.Advance(TimeSpan.FromMinutes(45) - TimeSpan.FromSeconds(1));
+        time.Advance(TimeSpan.FromHours(12) - TimeSpan.FromSeconds(1));
         Assert.False(organizing.IsCompleted);
         time.Advance(TimeSpan.FromSeconds(1));
         var result = await organizing.WaitAsync(TimeSpan.FromSeconds(30));
@@ -1795,6 +1795,25 @@ public sealed class TorrentSortServiceTests : IDisposable
 
         Assert.True(result.Success);
         await client.Received(1).BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r => r.ProfileId == expectedProfile), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartBatchScrapeAsync_TellsJavinizerTheCodesItCantSee()
+    {
+        using var factory = new TestDbContextFactory();
+        var client = Substitute.For<IJavinizerClient>();
+        BatchScrapeRequestDto? request = null;
+        client.BatchScrapeAsync(Arg.Do<BatchScrapeRequestDto>(r => request = r), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerBatchScrapeResult(true, new BatchScrapeResponseDto { JobId = "job-1" }, null));
+        var profile = Substitute.For<IJavinizerLayoutProfileService>();
+        profile.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(false));
+        var service = CreateService(factory, client, layoutProfile: profile);
+
+        await service.StartBatchScrapeAsync(1, ["/dl/a.mp4"], "/media", new Dictionary<string, string> { ["/dl/a.mp4"] = "ABCD-123" });
+        Assert.Equal("ABCD-123", request!.ManualInputs!["/dl/a.mp4"]);
+
+        await service.StartBatchScrapeAsync(1, ["/dl/a.mp4"], "/media", new Dictionary<string, string>());
+        Assert.Null(request.ManualInputs);
     }
 
     [Fact]

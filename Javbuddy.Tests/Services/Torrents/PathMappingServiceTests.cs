@@ -57,6 +57,19 @@ public class PathMappingServiceTests
     }
 
     [Fact]
+    public async Task TranslateFromJavinizerAsync_LeadsToJavbuddysPath_ElseToQBittorrents()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
+        await service.AddAsync("/downloads/jav", "/scratch/jav", "/app/jav");
+        await service.AddAsync("/downloads/vr", "/scratch/vr", appPrefix: null);
+
+        Assert.Equal("/app/jav/x", await service.TranslateFromJavinizerAsync("/scratch/jav/x"));
+        Assert.Equal("/downloads/vr/x", await service.TranslateFromJavinizerAsync("/scratch/vr/x"));
+        Assert.Equal("/other/x", await service.TranslateFromJavinizerAsync("/other/x"));
+    }
+
+    [Fact]
     public async Task TranslateToAppPathAsync_UsesLongestMatchingPrefix()
     {
         using var factory = new TestDbContextFactory();

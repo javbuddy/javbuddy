@@ -1,0 +1,24 @@
+@* A checkbox that can also say "some of it", which a plain one only can through JavaScript. *@
+
+<button type="button" role="checkbox" class="sort-check" aria-checked="@(Value switch { true => "true", false => "false", null => "mixed" })"
+        aria-label="@Label" disabled="@Disabled" @onclick="OnToggle" @onclick:stopPropagation="true">
+    @if (Value == true)
+    {
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" /></svg>
+    }
+    else if (Value is null)
+    {
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+    }
+</button>
+
+@code {
+    /// <summary>Null for a folder of which only some is selected.</summary>
+    [Parameter, EditorRequired] public bool? Value { get; set; }
+
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public EventCallback OnToggle { get; set; }
+}

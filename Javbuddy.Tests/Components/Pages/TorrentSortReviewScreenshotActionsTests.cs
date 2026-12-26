@@ -1,21 +1,18 @@
 using Bunit;
 using Javbuddy.Components.Pages;
-using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
-using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
-using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-/// <summary>Covers TorrentSort.razor's Review step screenshot hover-icon actions
+/// <summary>Covers TorrentSort.razor's Match section's screenshot hover-icon actions
 /// The poster/fanart/delete buttons
 /// rendered via MovieGallery's ThumbOverlay/ThumbBadge parameters, wired to
 /// TorrentSortWizardState.SetPosterFromScreenshotAsync/SetCoverFromScreenshotAsync/
@@ -24,87 +21,30 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
 {
     public TorrentSortReviewScreenshotActionsTests() => JSInterop.AllowEscapeKeys();
 
-    private (TestDbContextFactory Factory, int TorrentDownloadId, ITorrentSortService TorrentSortService, TorrentSortWizardState State)
+    private (SortPageFixture Page, int TorrentDownloadId, ITorrentSortService TorrentSortService, TorrentSortWizardState State)
         SetUpServices(MovieViewDto movie)
     {
-        var factory = TestDbContextFactory.ForComponents();
-        int torrentDownloadId;
-        using (var db = factory.CreateDbContext())
-        {
-            var dbMovie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(dbMovie);
-            db.SaveChanges();
-
-            var torrent = new TorrentDownload { MovieId = dbMovie.Id, MovieCode = "ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            db.SaveChanges();
-            torrentDownloadId = torrent.Id;
-        }
-
-        var torrentSortService = Substitute.For<ITorrentSortService>();
-        torrentSortService.GetJavinizerBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
-        // RefreshJobDataAsync (called after a successful screenshot-action PATCH) re-polls with
-        // includeData: true — stub it to just echo back the same job so the action's success
-        // path completes without needing to model a whole re-scrape round trip.
-        torrentSortService.PollJobAsync(torrentDownloadId, true, Arg.Any<CancellationToken>())
-            .Returns(_ => new JavinizerBatchJobResult(true, new BatchJobResponseDto
-            {
-                Id = "job-123",
-                Results = new Dictionary<string, BatchFileResultDto>
-                {
-                    ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Status = JavinizerJobStatus.Completed, Movie = movie }
-                }
-            }, null));
-
-        torrentSortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(new JavinizerSourcesResult(true, [], null));
-        torrentSortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true, [], null));
-        torrentSortService.PreviewWithEditsAsync(default, default!, default!, default!, default)
+        var page = new SortPageFixture();
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("res-1", movie, "/path/1.mp4"));
+        page.SortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(new JavinizerSourcesResult(true, [], null));
+        page.SortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true, [], null));
+        page.SortService.PreviewWithEditsAsync(default, default!, default!, default!, default)
             .ReturnsForAnyArgs(new JavinizerOrganizePreviewResult(true, new OrganizePreviewResponseDto(), null));
 
-        var pathMappingService = Substitute.For<IPathMappingService>();
-        pathMappingService.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => callInfo.Arg<string>());
-
-        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
-        var vrMergeService = Substitute.For<IVrMergeService>();
-        var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
-        var ffmpegResolver = Substitute.For<IFfmpegBinaryResolver>();
-        ffmpegResolver.IsAvailable.Returns(false);
-
-        var lookup = Substitute.For<ISortEditorLookupService>();
-        lookup.MatchTrackedActorsAsync(Arg.Any<IReadOnlyList<ActressViewDto>>(), Arg.Any<CancellationToken>())
+        page.Lookup.MatchTrackedActorsAsync(Arg.Any<IReadOnlyList<ActressViewDto>>(), Arg.Any<CancellationToken>())
             .Returns(ci => ci.Arg<IReadOnlyList<ActressViewDto>>().Select(_ => (TrackedActorMatch?)null).ToList());
-        lookup.ResolveGenresAsync(Arg.Any<IEnumerable<string?>>(), Arg.Any<CancellationToken>()).Returns([]);
-        lookup.GetTopTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
-        Services.AddSingleton(lookup);
+        page.Lookup.ResolveGenresAsync(Arg.Any<IEnumerable<string?>>(), Arg.Any<CancellationToken>()).Returns([]);
+        page.Lookup.GetTopTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        Services.AddSingleton(page.Lookup);
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(Substitute.For<ITagService>());
+        page.Register(Services);
 
-        var state = TestServices.TorrentSortWizardState(
-            torrentSortService, pathMappingService, localLibraryClient, factory,
-            TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegResolver,
-            sortEditorLookup: lookup);
-
-        // Seed JobData/Step directly (mirrors TorrentSortWizardStateTests' reflection-based
-        // JobData seeding) rather than driving InitializeAsync's full job-status resolution,
-        // which isn't what this test is exercising.
-        state.Session.JobData = new BatchJobResponseDto
-        {
-            Id = "job-123",
-            Results = new Dictionary<string, BatchFileResultDto>
-            {
-                ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Status = JavinizerJobStatus.Completed, Movie = movie }
-            }
-        };
-        state.Step = WizardStep.Review;
-
-        Services.AddSingleton(state);
-
-        return (factory, torrentDownloadId, torrentSortService, state);
+        return (page, page.TorrentId, page.SortService, page.State);
     }
 
     [Fact]
-    public void ReviewStep_StepAndMovieHeadingsDoNotSkipLevels_AndTheFixInputIsNamed()
+    public void Page_HeadingsDoNotSkipLevels_AndTheFixInputIsNamed()
     {
         var movie = new MovieViewDto { Id = "ABC-123", Title = "A title" };
         var (factory, torrentDownloadId, _, _) = SetUpServices(movie);
@@ -112,35 +52,11 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
 
         var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
 
-        Assert.Equal("Review Matched Movies", cut.Find("h2").TextContent);
+        Assert.Equal(["Files", "Match", "Result"], cut.FindAll("h2").Select(h => h.TextContent));
         Assert.Equal("A title", cut.Find("h3.sort-movie-title").TextContent.Trim());
         Assert.Empty(cut.FindAll("h4, h5"));
-        Assert.Equal("Match code for 1.mp4", cut.Find(".sort-fix-input").GetAttribute("aria-label"));
-    }
-
-    [Fact]
-    public async Task ScanStep_EachFileCheckboxIsNamedAfterItsFile()
-    {
-        var (factory, torrentDownloadId, sortService, state) = SetUpServices(new MovieViewDto { Id = "ABC-123" });
-        using var f = factory;
-        sortService.ScanAsync(torrentDownloadId, "/scratch/abc-123", Arg.Any<CancellationToken>())
-            .Returns(new TorrentScanResult(true,
-            [
-                new FileInfoDto { Name = "one.mp4", Path = "/scratch/abc-123/one.mp4" },
-                new FileInfoDto { Name = "two.txt", Path = "/scratch/abc-123/two.txt" }
-            ], null));
-        var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
-
-        await cut.InvokeAsync(async () =>
-        {
-            state.Step = WizardStep.Scan;
-            state.Scan.ScanPath = "/scratch/abc-123";
-            await state.Scan.ScanAsync();
-        });
-
-        cut.WaitForAssertion(() => Assert.Equal(
-            ["Select one.mp4", "Select two.txt"],
-            cut.FindAll(".sort-file-row input[type=checkbox]").Select(c => c.GetAttribute("aria-label"))));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Wrong movie?").Click();
+        Assert.Equal("Correct code for 1.mp4", cut.Find(".sort-fix-input").GetAttribute("aria-label"));
     }
 
     [Theory]
@@ -150,7 +66,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(null, true)]
-    public void PosterPreview_RespectsImageSelectionInBothSteps(bool? shouldCrop, bool uncropped)
+    public void Poster_RespectsTheImageSelection(bool? shouldCrop, bool uncropped)
     {
         var movie = new MovieViewDto
         {
@@ -160,25 +76,17 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
             OriginalPosterUrl = uncropped ? "default.jpg" : "poster.jpg",
             CroppedPosterUrl = "cached-crop.jpg"
         };
-        var (factory, torrentDownloadId, _, state) = SetUpServices(movie);
+        var (factory, torrentDownloadId, _, _) = SetUpServices(movie);
         using var f = factory;
 
         var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
         var poster = cut.Find(".sort-movie-poster-img");
         Assert.Equal("poster.jpg", poster.GetAttribute("src"));
         Assert.Equal(uncropped, poster.ClassList.Contains("sort-poster-uncropped"));
-
-        state.Preview.Previews["res-1"] = new OrganizePreviewResponseDto { FolderName = "ABC-123" };
-        state.Step = WizardStep.Preview;
-        cut.Render();
-
-        var thumbnail = cut.Find(".sort-preview-thumb");
-        Assert.Equal("poster.jpg", thumbnail.GetAttribute("src"));
-        Assert.Equal(uncropped, thumbnail.ClassList.Contains("sort-poster-uncropped"));
     }
 
     [Fact]
-    public void ReviewStep_MatchedMovieWithScreenshots_RendersThreeActionButtonsPerThumbnail()
+    public void Match_MatchedMovieWithScreenshots_RendersThreeActionButtonsPerThumbnail()
     {
         var movie = new MovieViewDto { Id = "ABC-123", PosterUrl = "shot1.jpg", ScreenshotUrls = ["shot1.jpg", "shot2.jpg"] };
         var (factory, torrentDownloadId, _, _) = SetUpServices(movie);
@@ -197,7 +105,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_ScreenshotIsBothPosterAndCover_ShowsBothBadgeIcons()
+    public void Match_ScreenshotIsBothPosterAndCover_ShowsBothBadgeIcons()
     {
         var movie = new MovieViewDto
         {
@@ -282,13 +190,13 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
             Arg.Any<CancellationToken>());
     }
 
-    // The Review-step gallery also appends the movie's original (pre-edit) poster/cover
+    // The gallery also appends the movie's original (pre-edit) poster/cover
     // as pickable tiles, deduped against ScreenshotUrls and against each other, with the Delete
     // hover-icon shown only for real screenshot tiles. It also always displays whichever tile ends up
     // last in the built list first (display-order only — no data/PATCH change).
 
     [Fact]
-    public void ReviewStep_OriginalPosterAndCoverNotInScreenshots_AppendsTwoExtraTiles()
+    public void Match_OriginalPosterAndCoverNotInScreenshots_AppendsTwoExtraTiles()
     {
         var movie = new MovieViewDto
         {
@@ -306,7 +214,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_OriginalPosterAlreadyInScreenshots_IsNotDuplicated()
+    public void Match_OriginalPosterAlreadyInScreenshots_IsNotDuplicated()
     {
         var movie = new MovieViewDto
         {
@@ -325,7 +233,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_OriginalCoverAlreadyInScreenshots_IsNotDuplicated()
+    public void Match_OriginalCoverAlreadyInScreenshots_IsNotDuplicated()
     {
         var movie = new MovieViewDto
         {
@@ -344,7 +252,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_OriginalCoverEqualsOriginalPoster_OnlyOneExtraTileAppended()
+    public void Match_OriginalCoverEqualsOriginalPoster_OnlyOneExtraTileAppended()
     {
         var movie = new MovieViewDto
         {
@@ -362,7 +270,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_DeleteButton_AbsentOnAppendedOriginalTiles_PresentOnRealScreenshots()
+    public void Match_DeleteButton_AbsentOnAppendedOriginalTiles_PresentOnRealScreenshots()
     {
         var movie = new MovieViewDto
         {
@@ -381,7 +289,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_LastScreenshot_IsMovedToFirstPosition_ForDisplayOnly()
+    public void Match_LastScreenshot_IsMovedToFirstPosition_ForDisplayOnly()
     {
         var movie = new MovieViewDto
         {
@@ -408,7 +316,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_LastTileIsAnAppendedOriginal_IsMovedToFirstPosition_WithNoDeleteIcon()
+    public void Match_LastTileIsAnAppendedOriginal_IsMovedToFirstPosition_WithNoDeleteIcon()
     {
         var movie = new MovieViewDto
         {
@@ -435,7 +343,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     }
 
     [Fact]
-    public void ReviewStep_NoScreenshots_ButOriginalPosterAndCoverPresent_GalleryStillRenders()
+    public void Match_NoScreenshots_ButOriginalPosterAndCoverPresent_GalleryStillRenders()
     {
         var movie = new MovieViewDto
         {

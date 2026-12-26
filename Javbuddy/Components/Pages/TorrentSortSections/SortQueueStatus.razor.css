@@ -1,0 +1,15 @@
+.sort-progress-bar-indeterminate {
+    width: 40%;
+    animation: sort-indeterminate 1.4s ease-in-out infinite;
+}
+
+@keyframes sort-indeterminate {
+    0%,
+    100% {
+        margin-left: 0%;
+    }
+
+    50% {
+        margin-left: 60%;
+    }
+}

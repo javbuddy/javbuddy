@@ -1,0 +1,117 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Section 1: which of the download's files are sorted. One line once they are chosen. *@
+
+<SortSection Number="1" Title="Files" Done="!Session.ChoosingFiles && Session.Phase != SortPhase.Files" Active="Session.ChoosingFiles || Session.Phase == SortPhase.Files" Summary="@(Session.ChoosingFiles ? null : SummaryText)" Action="@(Session.ChoosingFiles ? null : ChangeButton)">
+    @if (Session.ChoosingFiles)
+    {
+        <div class="sort-card">
+            @if (Files.Error is not null)
+            {
+                <div class="alert alert-danger m-3 mb-0" role="alert">@Files.Error</div>
+            }
+            @if (Files.AccessIssue is { } issue)
+            {
+                <div class="alert alert-warning m-3 mb-0 sort-scan-access">
+                    @if (issue.Problem == DestinationAccessProblem.NotAllowed)
+                    {
+                        <p class="mb-2">javinizer-go isn't allowed to open this folder. Allow <code>@issue.Path.Path</code> and everything in it?</p>
+                        @if (!Files.PathMapped)
+                        {
+                            <p class="mb-2 small">This is the path qBittorrent reports. If javinizer-go sees your downloads under another path, allowing it won't help: add a <a href="/settings/connections">path mapping</a> instead.</p>
+                        }
+                        <button type="button" class="btn btn-warning btn-sm" disabled="@Files.AllowingFolder" @onclick="() => Files.AllowFolderAsync()">
+                            @(Files.AllowingFolder ? "Allowing…" : "Allow and try again")
+                        </button>
+                    }
+                    else
+                    {
+                        <span><code>@issue.Path.Path</code> is inside one of javinizer-go's denied directories. Remove it from <code>api.security.denied_directories</code> in javinizer-go to open it.</span>
+                    }
+                    @if (Files.AllowError is not null)
+                    {
+                        <div class="text-danger mt-2" role="alert">Couldn't update javinizer-go: @Files.AllowError</div>
+                    }
+                </div>
+            }
+            else if (Files.Error is not null && !Files.Scanned)
+            {
+                <p class="text-muted small mx-3 mt-2 mb-0">
+                    @if (Files.PathMapped)
+                    {
+                        <text>The folder comes from qBittorrent, translated with your <a href="/settings/connections">path mapping</a>. If javinizer-go sees it under another path, correct it below or fix the mapping.</text>
+                    }
+                    else
+                    {
+                        <text>The folder is the one qBittorrent reports. If javinizer-go sees your downloads under another path, enter it below, or add a <a href="/settings/connections">path mapping</a> so that it's right next time.</text>
+                    }
+                </p>
+            }
+            @if (unclear > 0)
+            {
+                <div class="alert alert-warning py-2 m-3 mb-0 sort-scan-unclear">
+                    @(unclear == 1 ? "1 video is" : $"{unclear} videos are") marked "Check" because it isn't clear whether @(unclear == 1 ? "it belongs" : "they belong") to the movie. Tick what you want to sort.
+                </div>
+            }
+            <div class="sort-files">
+                <SortFileBrowser Files="Files" />
+                <SortSelectedFiles Files="Files" />
+            </div>
+        </div>
+        @if (Files.LookupError is not null)
+        {
+            <div class="alert alert-danger mt-2 mb-0" role="alert">@Files.LookupError</div>
+        }
+        <div class="sort-files-actions">
+            <span class="text-muted small">Only these files are sorted. The rest stays in the download.</span>
+            @if (Session.JobData is not null)
+            {
+                <button type="button" class="btn btn-outline-secondary" disabled="@Files.StartingLookup" @onclick="Files.CancelChange">Cancel</button>
+            }
+            <button type="button" class="btn btn-primary" disabled="@(!Files.CanLookUp)" @onclick="() => Files.LookUpAsync()">
+                @(Files.StartingLookup ? "Starting…" : $"Use {Files.Selection.Count} file{(Files.Selection.Count == 1 ? "" : "s")}")
+            </button>
+        </div>
+    }
+</SortSection>
+
+@code {
+    [Parameter, EditorRequired] public FilesStep Files { get; set; } = null!;
+
+    [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
+
+    /// <summary>The planned merges, whose parts the job itself doesn't name.</summary>
+    [Parameter, EditorRequired] public ResultStep Result { get; set; } = null!;
+
+    private int unclear => Files.Selection.LeftOut.Count(f => Files.Selection.VerdictFor(f.Path!)?.Kind == ScanFileKind.Unclear);
+
+    private RenderFragment SummaryText => @<text>@Describe()@if (LeftOut is not null) { <span class="text-muted">. @LeftOut</span> }</text>;
+
+    private RenderFragment? ChangeButton => Session.IsLocked || Session.Phase is SortPhase.LookingUp or SortPhase.Organized ? null
+        : @<button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Files.Scanning" @onclick="() => Files.ChangeAsync()">Change</button>;
+
+    private string Describe()
+    {
+        if (Files.Scanning || (Files.Scanned && Session.JobData is null && Files.Selection.Count == 0)) return "Reading the download…";
+
+        var results = Session.Matches.SelectMany(m => m.Results).ToList();
+        if (results.Count == 0)
+        {
+            return Files.Selection.Count == 0 ? (Session.Phase == SortPhase.Files ? "Reading the download…" : "Chosen earlier") : $"{Videos(Files.Selection.Count)}, {ByteSizeFormatter.Format(Files.Selection.Size)}";
+        }
+
+        var merges = results.Select(Result.MergeFor).OfType<ResultMerge>().ToList();
+        var single = results.Count - merges.Count;
+        List<string> texts = [];
+        if (merges.Count > 0) texts.Add($"{merges.Sum(m => m.Parts.Count)} parts{(Session.Phase == SortPhase.Organized ? "" : " to merge")}, {ByteSizeFormatter.Format(merges.Sum(m => m.Parts.Sum(p => p.SizeBytes)))}");
+        if (single > 0) texts.Add(results.Count == 1 ? TorrentSortPreviewHelper.GetFileName(results[0].FilePath) : Videos(single));
+        return string.Join(" and ", texts);
+    }
+
+    private string? LeftOut => Files.Scanned && !Files.Scanning && Files.Selection.Count > 0 && Files.LeftOut is { Count: > 0 } left
+        ? $"Left out: {(left.Count == 1 ? left[0].Name : Videos(left.Count))}"
+        : null;
+
+    private static string Videos(int count) => $"{count} video{(count == 1 ? "" : "s")}";
+}

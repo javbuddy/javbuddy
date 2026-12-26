@@ -1,0 +1,36 @@
+@* One of the sort page's sections: its number, or a tick once it is done, on a line that connects them. *@
+
+<section class="sort-section @(Done ? "sort-section-done" : Active ? "sort-section-active" : null)" aria-label="@Title">
+    <span class="sort-section-mark" aria-hidden="true">@(Done ? "✓" : Number.ToString())</span>
+    @if (Summary is not null)
+    {
+        <div class="sort-section-summary">
+            <h2 class="sort-section-title">@Title</h2>
+            <div class="sort-section-text">@Summary</div>
+            @Action
+        </div>
+    }
+    else
+    {
+        <h2 class="visually-hidden">@Title</h2>
+    }
+    @ChildContent
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int Number { get; set; }
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    [Parameter] public bool Done { get; set; }
+
+    [Parameter] public bool Active { get; set; }
+
+    /// <summary>The section in one line, when there is nothing to do in it.</summary>
+    [Parameter] public RenderFragment? Summary { get; set; }
+
+    /// <summary>A button at the end of the summary.</summary>
+    [Parameter] public RenderFragment? Action { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

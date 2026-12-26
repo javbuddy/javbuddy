@@ -1,0 +1,210 @@
+@using System.Globalization
+@using Javbuddy.Models
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+@using Javbuddy.Services.VrMerge
+
+@* Section 3: where the movies go and what comes out of it, then how far the sort queue is with them. *@
+
+<SortSection Number="3" Title="Result" Done="@(Session.Phase == SortPhase.Organized && !Session.IsLocked)" Active="@(IsOpen || Session.IsLocked)" Summary="@(IsOpen || Session.IsLocked || Session.Phase == SortPhase.Organized ? null : WaitingText)">
+    @if (Session.IsLocked)
+    {
+        <div class="sort-card sort-result-body">
+            <SortQueueStatus Session="Session" Queued="Queued" />
+        </div>
+    }
+    else if (Session.Phase == SortPhase.Organized)
+    {
+        <div class="sort-card sort-result-body">
+            @ChildContent
+        </div>
+    }
+    else if (IsOpen)
+    {
+        <div class="sort-card">
+            <div class="sort-card-head">
+                <span class="sort-card-title" aria-hidden="true">Result</span>
+                @if (Result.Destinations.Count > 0)
+                {
+                    <label class="sort-destination">
+                        <span class="text-muted small">Sort into</span>
+                        <select class="form-select form-select-sm" value="@Session.Destination" title="@Session.Destination" @onchange="e => Result.SelectDestinationAsync(e.Value?.ToString() ?? string.Empty)">
+                            @if (Result.Destinations.All(d => d.Path != Session.Destination))
+                            {
+                                <option value="@Session.Destination">@(Session.Destination.Length > 0 ? Session.Destination : "Choose…")</option>
+                            }
+                            @foreach (var destination in Result.Destinations)
+                            {
+                                <option value="@destination.Path">@destination.Name</option>
+                            }
+                        </select>
+                    </label>
+                }
+            </div>
+            <div class="sort-result-body">
+                @if (Session.Queued is { Stage: SortStage.Failed } failed)
+                {
+                    <div class="alert alert-danger" role="alert"><strong>Sorting failed.</strong> @failed.Error</div>
+                }
+                @if (LocalRootHint is not null)
+                {
+                    <p class="text-muted small">This movie's library folder is in <code>@LocalRootHint</code>, as Javbuddy sees it. Choose the destination that is the same folder for javinizer-go.</p>
+                }
+                <JavinizerDestinationAccessWarning />
+
+                @foreach (var merge in Result.ActiveMerges)
+                {
+                    <div class="sort-merge" @key="merge.OutputPath">
+                        <h3 class="sort-result-heading">@(merge.IsMerged ? "Merged" : "Merge") @merge.Parts.Count parts into @Path.GetFileName(merge.OutputPath)</h3>
+                        @if (merge.IsMerged)
+                        {
+                            <p class="text-muted small mb-0">Already done. Sorting goes on with the merged video.</p>
+                        }
+                        else
+                        {
+                            <label class="sort-merge-name small">
+                                Merge name
+                                <input class="form-control form-control-sm" value="@merge.ChapterName" @oninput="e => Result.SetChapterName(merge, e.Value?.ToString() ?? string.Empty)" />
+                                <span class="text-muted">Names the chapters</span>
+                            </label>
+                            <ol class="sort-merge-parts">
+                                @for (var i = 0; i < merge.Parts.Count; i++)
+                                {
+                                    var part = merge.Parts[i];
+                                    var index = i;
+                                    <li @key="part.Path">
+                                        <span class="sort-merge-chapter">@(string.IsNullOrWhiteSpace(merge.ChapterName) ? "—" : VrPartDetector.ChapterTitle(merge.ChapterName.Trim(), i))</span>
+                                        <span class="sort-merge-file">@part.Name</span>
+                                        <span class="text-muted small text-nowrap">@(merge.DurationOf(part) is { } seconds ? TimeSpan.FromSeconds(seconds).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture) + ", " : "")@ByteSizeFormatter.Format(part.SizeBytes)</span>
+                                        <span class="text-nowrap">
+                                            <button type="button" class="sort-icon-btn" disabled="@(index == 0)" aria-label="Move @part.Name up" title="Move up" @onclick="() => Result.MovePart(merge, index, index - 1)">↑</button>
+                                            <button type="button" class="sort-icon-btn" disabled="@(index == merge.Parts.Count - 1)" aria-label="Move @part.Name down" title="Move down" @onclick="() => Result.MovePart(merge, index, index + 1)">↓</button>
+                                        </span>
+                                    </li>
+                                }
+                            </ol>
+                            @foreach (var warning in merge.Check?.Warnings ?? [])
+                            {
+                                <div class="alert alert-warning py-2 mb-2">@warning</div>
+                            }
+                        }
+                    </div>
+                }
+
+                @{
+                    var layoutProblems = SortLayoutCheck.Check(Session.Matches.SelectMany(m => m.Results)
+                        .Where(r => Result.Previews.ContainsKey(r.ResultId)).Select(r => (Result.Previews[r.ResultId], r.Movie?.Id)));
+                }
+                @if (layoutProblems.Count > 0 || Result.ProfileMissing)
+                {
+                    <div class="alert alert-warning sort-layout-warning">
+                        @if (Result.ProfileMissing)
+                        {
+                            <p class="mb-2">The profile this sort was started with has been deleted in javinizer-go, so javinizer-go's own settings apply.</p>
+                        }
+                        @if (layoutProblems.Count > 0)
+                        {
+                            <p class="mb-2">Javbuddy won't read everything in this layout. These javinizer-go settings need to change to:</p>
+                            <ul class="mb-2">
+                                @foreach (var problem in layoutProblems)
+                                {
+                                    <li @key="problem.Setting"><code>@problem.Setting: @problem.Value</code> – <code>@problem.Planned</code> @problem.Effect</li>
+                                }
+                            </ul>
+                            <p class="mb-2">Javbuddy can set them in its own javinizer-go profile, <code>@JavinizerLayoutProfileService.Slug</code>, which this and later sorts then use. Your edits stay, and so do javinizer-go's own settings. You can also sort it as it is.</p>
+                            <button type="button" class="btn btn-warning btn-sm me-2" disabled="@(Result.FixingLayout || Result.Loading || Result.Adding)" @onclick="() => Result.FixLayoutAsync(layoutProblems.Select(p => p.Setting).ToList())">
+                                @(Result.FixingLayout ? "Fixing…" : "Fix this")
+                            </button>
+                        }
+                        <a href="@SortLayoutCheck.DocsUrl" target="_blank" rel="noopener noreferrer">About the sorting layout</a>
+                    </div>
+                }
+                @if (Result.FixLayoutError is not null)
+                {
+                    <div class="alert alert-danger" role="alert">Couldn't fix the layout: @Result.FixLayoutError</div>
+                }
+
+                @if (Result.PreviewError is not null)
+                {
+                    <div class="alert alert-danger" role="alert">
+                        @Result.PreviewError
+                        <div class="mt-2"><button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => Result.ReloadAsync()">Try again</button></div>
+                    </div>
+                }
+                else if (Result.Previews.Count == 0)
+                {
+                    <p class="text-muted" role="status">@(Result.Loading ? "Working out the folders…" : Session.Matches.Count == 0 ? "There is nothing to sort." : "The folders show up here once everything above is settled.")</p>
+                }
+                @foreach (var match in Session.Matches)
+                {
+                    var previews = match.Results.Select(r => Result.Previews.GetValueOrDefault(r.ResultId)).OfType<OrganizePreviewResponseDto>().ToList();
+                    @if (previews.Count > 0)
+                    {
+                        <div class="sort-preview-tree small mb-3 @(Result.Loading ? "sort-preview-stale" : null)" @key="match.Id">
+                            <div class="sort-preview-tree-root"><code>@previews[0].FolderName</code>/</div>
+                            @{
+                                var entries = previews.SelectMany(TorrentSortPreviewHelper.BuildFileTree).Distinct().ToList();
+                                var screenshots = entries.Count(e => e.IsNested);
+                            }
+                            @foreach (var entry in entries.Where(e => !e.IsNested))
+                            {
+                                <div class="sort-preview-tree-item"><code>@entry.RelativePath</code></div>
+                            }
+                            @if (screenshots > 0)
+                            {
+                                <div class="sort-preview-tree-item"><code>extrafanart</code>/ <span class="text-muted">@screenshots image@(screenshots == 1 ? "" : "s")</span></div>
+                            }
+                        </div>
+                    }
+                }
+
+                <label class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" @bind="Result.DeleteAfterwards" />
+                    <span class="form-check-label">
+                        <strong>Delete the download afterwards</strong>
+                        <span class="d-block text-muted small">Removes the torrent and all its files from qBittorrent once the movie is in your library. The download stays if a file could be the only copy.</span>
+                        @if (Result.DeleteAfterwards && Session.Torrent?.AddedOutsideJavbuddy == true)
+                        {
+                            <span class="d-block text-danger small">This torrent was added to qBittorrent outside Javbuddy. You may still be seeding it.</span>
+                        }
+                    </span>
+                </label>
+                @if (Result.AddError is not null)
+                {
+                    <div class="alert alert-danger mt-3 mb-0" role="alert">@Result.AddError</div>
+                }
+            </div>
+            <div class="sort-result-foot">
+                <span class="text-muted small sort-open-questions" role="status">@Status</span>
+                <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
+                    @(Result.Adding ? "Adding…" : Session.Queued is { Stage: SortStage.Failed } ? "Try again" : Result.ActiveMerges.Any(m => !m.IsMerged) ? "Merge and sort" : "Sort into library")
+                </button>
+            </div>
+        </div>
+    }
+</SortSection>
+
+@code {
+    [Parameter, EditorRequired] public ResultStep Result { get; set; } = null!;
+
+    [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
+
+    [Parameter, EditorRequired] public QueuedSortStep Queued { get; set; } = null!;
+
+    /// <summary>The library root this movie's folder lives under, as Javbuddy sees it.</summary>
+    [Parameter] public string? LocalRootHint { get; set; }
+
+    /// <summary>What to show once the movies are in the library.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool IsOpen => Session is { Phase: SortPhase.Matched, IsLocked: false, ChoosingFiles: false };
+
+    private RenderFragment WaitingText => @<span class="text-muted">Shows the folders before anything moves</span>;
+
+    private string Status => Result.OpenQuestions switch
+    {
+        1 => "1 thing to settle before sorting",
+        > 1 and var count => $"{count} things to settle before sorting",
+        _ => Result.CanSort ? "Ready to sort. You can leave the page once it has started." : "",
+    };
+}

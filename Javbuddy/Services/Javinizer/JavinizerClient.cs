@@ -12,6 +12,7 @@ namespace Javbuddy.Services.Javinizer;
 public sealed record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage);
 
 public sealed record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerBrowseResult(bool Success, BrowseResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
 /// <summary><paramref name="NotFound"/>: javinizer-go answered, but no longer has the job (deleted or pruned).</summary>
 public sealed record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
@@ -66,6 +67,8 @@ public interface IJavinizerClient
     Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     Task<JavinizerScanResult> ScanAsync(string path, bool recursive, CancellationToken ct = default);
+    /// <summary>Lists one folder. Like a scan, only inside javinizer-go's allowed directories.</summary>
+    Task<JavinizerBrowseResult> BrowseAsync(string path, CancellationToken ct = default);
     Task<JavinizerBatchScrapeResult> BatchScrapeAsync(BatchScrapeRequestDto request, CancellationToken ct = default);
     Task<JavinizerBatchJobResult> GetBatchJobAsync(string jobId, bool includeData, CancellationToken ct = default);
     /// <summary>What a job did to each file, and whether that was reverted since. The batch endpoint doesn't tell: it
@@ -197,6 +200,13 @@ public sealed class JavinizerClient(IHttpClientFactory httpClientFactory, IDbCon
         var (success, body, error) = await SendAsync<ScanResponseDto>(
             HttpMethod.Post, "/api/v1/scan", new ScanRequestDto { Path = path, Recursive = recursive }, ct);
         return new JavinizerScanResult(success, body, error);
+    }
+
+    public async Task<JavinizerBrowseResult> BrowseAsync(string path, CancellationToken ct = default)
+    {
+        var (success, body, error) = await SendAsync<BrowseResponseDto>(
+            HttpMethod.Post, "/api/v1/browse", new BrowseRequestDto { Path = path }, ct);
+        return new JavinizerBrowseResult(success, body, error);
     }
 
     public async Task<JavinizerBatchScrapeResult> BatchScrapeAsync(BatchScrapeRequestDto request, CancellationToken ct = default)

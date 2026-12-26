@@ -55,7 +55,7 @@ public interface ILibraryFolderResolver
     /// lives under — the root half of <see cref="ResolveMovieFolderWithRootAsync"/>, so callers can
     /// show the user which Javbuddy-side root a code
     /// resolves to (e.g. as a hint next to a destination field whose value must be typed in a
-    /// different filesystem's terms — see the torrent sorting wizard). Null if no configured root
+    /// different filesystem's terms — see TorrentSort.razor). Null if no configured root
     /// contains a matching folder for code.</summary>
     Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default);
 

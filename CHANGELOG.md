@@ -11,6 +11,17 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Sorts run in a queue in the background.** Add several downloads and leave: they are merged and moved one after the other, also after a restart, and a sort that fails doesn't hold up the others. (#552)
+- **A download can be deleted by itself after sorting.** Tick **Delete the download afterwards** before sorting, and the torrent and its files are removed from qBittorrent once the movie is in your library. It stays if its files could be the only copy. (#552)
+- **Torrent Sort has a file browser.** Open other folders than the download's own, filter, switch between list and grid, tick whole folders and let **Auto-select** pick every movie. A video without a code in its name can be given one. (#553)
+
+### Changed
+
+- **Torrent Sort is one page instead of seven steps.** It looks up the movie by itself when nothing about the files is unclear, which moves nothing, and shows the files, the match and the resulting folder together. Questions appear where they belong, with a count next to the sort button, and a movie of several files is listed once. (#553)
+- **VR parts are merged after you have checked the movie, not before.** The merge runs in the queue, so you no longer wait for it before the lookup. The order and the merge name can be changed until then. (#553)
+
 ### Fixed
 
 - **Torrent Sort no longer picks an ad as the movie.** A small ad video in a folder named after the movie was shown as matched and selected along with it. It is now marked "Likely an ad" and left out; you can still select it. A video that could be either is marked "Check" and left for you to decide. (#551)

@@ -35,7 +35,7 @@ public sealed class QBittorrentTorrentDto
     /// <summary>Absolute path of the torrent's actual content — the root folder for a
     /// multi-file torrent, or the file itself for a single-file torrent. Unlike save_path
     /// (the download root), this already includes any per-torrent subfolder qBittorrent
-    /// created, so it's the right value to prefill the sorting wizard's scan path with.</summary>
+    /// created, so it's the right value to look for its files in when sorting.</summary>
     [JsonPropertyName("content_path")]
     public string? ContentPath { get; set; }
 

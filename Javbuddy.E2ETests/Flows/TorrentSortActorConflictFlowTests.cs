@@ -9,12 +9,12 @@ using static Microsoft.Playwright.Assertions;
 namespace Javbuddy.E2ETests.Flows;
 
 /// <summary>Opening a sort whose casts conflict with javinizer-go's actors, over the real HTTP client: a tracked actor's alias
-/// is settled without asking, an unknown name is decided in Review, and only then does the preview open.</summary>
+/// is settled without asking, an unknown name is decided on the page, and only then can the movie be sorted.</summary>
 [Collection(E2ECollection.Name)]
 public class TorrentSortActorConflictFlowTests(E2EFixture fixture)
 {
     [Fact]
-    public async Task KnownAliasIsSettled_UnknownNameIsDecidedInReview()
+    public async Task KnownAliasIsSettled_UnknownNameIsDecidedOnThePage()
     {
         fixture.ResetFakes();
         const string code = "E2E-SORT-CONFLICT-1";
@@ -40,7 +40,7 @@ public class TorrentSortActorConflictFlowTests(E2EFixture fixture)
                 {
                     ResultId = code,
                     FilePath = $"/synthetic-downloads/{code}.mp4",
-                    Status = JavinizerJobStatus.Failed,
+                    Status = JavinizerJobStatus.Completed,
                     ErrorCode = JavinizerFileErrorCode.ActorConflict,
                     Error = "apply blocked by an open credit collision",
                     Movie = metadata,
@@ -63,14 +63,14 @@ public class TorrentSortActorConflictFlowTests(E2EFixture fixture)
             await Expect(notice).ToContainTextAsync("Somebody New");
             Assert.Equal([(1L, JavinizerConflictResolution.AddAlias)], fixture.FakeJavinizer.ResolvedConflicts);
 
-            var next = page.GetByRole(AriaRole.Button, new() { Name = "Continue to Preview" });
-            await next.ClickAsync();
-            await Expect(page.Locator(".alert-danger")).ToContainTextAsync("Somebody New");
+            var sort = page.GetByRole(AriaRole.Button, new() { Name = "Sort into library" });
+            await Expect(page.Locator(".sort-open-questions")).ToContainTextAsync("1 thing to settle");
+            await Expect(sort).ToBeDisabledAsync();
 
             await notice.GetByRole(AriaRole.Button, new() { Name = "Same person, add as alias" }).ClickAsync();
             await Expect(notice).ToHaveCountAsync(0);
-            await next.ClickAsync();
-            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Organize Preview" })).ToBeVisibleAsync();
+            await Expect(sort).ToBeEnabledAsync();
+            await Expect(page.Locator(".sort-preview-tree")).ToContainTextAsync(code);
             await page.AssertNoBlazorErrorAsync();
         }
         finally

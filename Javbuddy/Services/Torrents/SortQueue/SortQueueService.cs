@@ -23,7 +23,8 @@ public interface ISortQueueService
 
     Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default);
 
-    /// <summary>Takes a sort that isn't running out of the queue. The download itself is left alone.</summary>
+    /// <summary>Takes a sort that isn't running out of the queue. The download, the looked-up movie and its planned merges are
+    /// left alone, so it can be added again.</summary>
     Task<OperationResult> RemoveAsync(int torrentDownloadId, CancellationToken ct = default);
 
     /// <summary>Moves a waiting sort up (negative) or down by this many places.</summary>
@@ -142,7 +143,6 @@ public sealed class SortQueueService(
         var removed = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && !RunningStages.Contains(s.Stage))
             .ExecuteDeleteAsync(ct);
-        if (removed > 0) await db.TorrentMerges.Where(m => m.TorrentDownloadId == torrentDownloadId && m.MergedAt == null).ExecuteDeleteAsync(ct);
         return await ResultAsync(db, torrentDownloadId, removed, "This download is being sorted right now.", ct);
     }
 

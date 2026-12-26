@@ -9,7 +9,7 @@ namespace Javbuddy.Services.Ffmpeg;
 /// without touching PATH.</summary>
 public interface IFfmpegBinaryResolver
 {
-    /// <summary>True once both ffmpeg and ffprobe have been located, so callers (the merge wizard
+    /// <summary>True once both ffmpeg and ffprobe have been located, so callers (the sort page
     /// step) can disable themselves with a clear message instead of throwing.</summary>
     bool IsAvailable { get; }
     string? FfmpegPath { get; }

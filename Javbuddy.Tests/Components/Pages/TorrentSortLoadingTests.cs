@@ -3,12 +3,10 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
-using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
-using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -20,15 +18,17 @@ namespace Javbuddy.Tests.Components.Pages;
 public class TorrentSortLoadingTests : BunitContext
 {
     private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
-    private readonly ITorrentSortService torrentSortService = Substitute.For<ITorrentSortService>();
+    private readonly ITorrentSortService torrentSortService = SortPageFixture.CreateSortService();
 
     public TorrentSortLoadingTests()
     {
-        var state = TestServices.TorrentSortWizardState(
-            torrentSortService, Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(), factory,
-            TestConfig.Empty, Substitute.For<IVrMergeService>(), TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics()),
-            Substitute.For<IFfmpegBinaryResolver>());
+        var state = TestServices.TorrentSortWizardState(torrentSortService, factory);
         Services.AddSingleton(state);
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(TestServices.TorrentChangeNotifier());
+        var destinationAccess = Substitute.For<IJavinizerDestinationAccessService>();
+        destinationAccess.CheckAsync(default).ReturnsForAnyArgs(DestinationAccessReport.None);
+        Services.AddSingleton(destinationAccess);
 
         // For the metadata editor.
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -48,7 +48,7 @@ public class TorrentSortLoadingTests : BunitContext
     }
 
     [Fact]
-    public void UntilTheDownloadLoads_ShowsTheWizardsFrame()
+    public void UntilTheDownloadLoads_ShowsThePagesFrame()
     {
         int id;
         using (var db = factory.CreateDbContext())
@@ -68,7 +68,7 @@ public class TorrentSortLoadingTests : BunitContext
 
         Assert.Equal("/activity/queue", cut.Find(".page-toolbar a").GetAttribute("href"));
         Assert.NotNull(cut.Find("[aria-busy] h1.sort-title .skeleton"));
-        Assert.Equal(7, cut.FindAll("[aria-busy] .sort-steps li").Count);
+        Assert.Equal(3, cut.FindAll("[aria-busy] .sort-section").Count);
         Assert.DoesNotContain("Loading…", cut.Markup);
         Assert.DoesNotContain("Download not found.", cut.Markup);
 

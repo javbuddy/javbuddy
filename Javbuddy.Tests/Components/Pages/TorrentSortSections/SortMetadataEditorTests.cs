@@ -263,7 +263,7 @@ public class SortMetadataEditorTests : BunitContext
         session.JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } };
         var state = Open(new MovieViewDto { Id = "A" }, session);
         sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(false, "javinizer-go returned 500: disk full"));
-        var review = new ReviewStep(session, sortService);
+        var review = new ReviewStep(session, sortService, _ => Task.CompletedTask);
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
         Assert.Empty(cut.FindAll(".sme-media-error"));
 
@@ -368,7 +368,7 @@ public class SortMetadataEditorTests : BunitContext
     public void MediaSection_RendersGalleryActionsForTheResult()
     {
         var state = Open(new MovieViewDto { Id = "A" });
-        var review = new ReviewStep(TestServices.WizardSession(), sortService);
+        var review = new ReviewStep(TestServices.WizardSession(), sortService, _ => Task.CompletedTask);
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", ScreenshotUrls = ["s1.jpg", "s2.jpg"] } };
 
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
@@ -386,7 +386,7 @@ public class SortMetadataEditorTests : BunitContext
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", CoverUrl = "cover.jpg" } };
         var session = new WizardSession(TestServices.TaskActivityTracker()) { JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } } };
-        var review = new ReviewStep(session, sortService);
+        var review = new ReviewStep(session, sortService, _ => Task.CompletedTask);
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
 
         await cut.InvokeAsync(() => cut.Find(".sme-full-cover-btn").Click());

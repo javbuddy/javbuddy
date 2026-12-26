@@ -1,0 +1,288 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Section 2: the movies javinizer-go found, each once, with what still has to be settled. One line while there is nothing
+   to do. *@
+
+<SortSection Number="2" Title="Match" Done="@(Settled)" Active="@(Session.Phase == SortPhase.LookingUp || (IsOpen && !Settled))" Summary="@(IsOpen ? null : SummaryText)">
+    @if (IsOpen)
+    {
+        var matches = Session.Matches;
+        var excludedResults = Session.JobData?.Results?.Values.Where(r => Session.IsExcluded(r)).ToList() ?? [];
+        var failedCount = matches.Count(m => !m.IsMatched);
+
+        @if (failedCount > 1)
+        {
+            <div class="alert alert-warning mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>@failedCount files have no match. Enter their codes, or leave them out.</span>
+                <button type="button" class="btn btn-outline-dark btn-sm" @onclick="() => Review.ExcludeAllFailedAsync()" disabled="@Review.BulkExcluding">
+                    @(Review.BulkExcluding ? "Leaving out…" : $"Leave out all {failedCount}")
+                </button>
+            </div>
+        }
+
+        @if (matches.Count == 0)
+        {
+            <div class="alert alert-info">@(excludedResults.Count > 0 ? "Every movie is left out, so there is nothing to sort." : "javinizer-go returned no result. Choose the files again.")</div>
+        }
+
+        @foreach (var match in matches)
+        {
+            var movie = match.Movie;
+            var showCode = !match.IsMatched || correcting.Contains(match.Id);
+
+            <div class="sort-movie-card mb-3" @key="match.Id">
+                <div class="sort-movie-header">
+                    <div class="sort-movie-header-info">
+                        @if (match.IsMatched)
+                        {
+                            <strong>@movie?.Id</strong>
+                            @if (Session.ActorConflicts.Any(c => c.ContentId == movie?.Code))
+                            {
+                                <span class="sort-badge sort-quality-badge">Actor to settle</span>
+                            }
+                            @if (movie is not null && SortMetadataQuality.Check(movie) is { Count: > 0 } cardIssues)
+                            {
+                                <span class="sort-badge sort-quality-badge" title="@string.Join("\n", cardIssues.Select(SortMetadataQuality.Describe))">⚠ @cardIssues.Count to check</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="sort-badge sort-badge-unmatched">No match</span>
+                        }
+                        <span class="text-muted small text-break" title="@string.Join("\n", match.Results.Select(r => r.FilePath))">@FilesText(match)</span>
+                    </div>
+                    <div class="sort-movie-header-actions">
+                        @if (showCode)
+                        {
+                            <form class="d-inline-flex align-items-center gap-1" @onsubmit="() => FixAsync(match)">
+                                <input class="form-control form-control-sm sort-fix-input"
+                                       placeholder="e.g. ABCD-123"
+                                       aria-label="Correct code for @FilesText(match)"
+                                       value="@Review.GetFixMatchInput(match.Id)"
+                                       @oninput="e => Review.SetFixMatchInput(match.Id, e.Value?.ToString() ?? string.Empty)" />
+                                <button type="submit" class="btn btn-primary btn-sm" disabled="@(Review.Rescraping.Contains(match.Id) || string.IsNullOrWhiteSpace(Review.GetFixMatchInput(match.Id)))">
+                                    @(Review.Rescraping.Contains(match.Id) ? "Looking up…" : "Look up")
+                                </button>
+                            </form>
+                        }
+                        @if (match.IsMatched)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-secondary" aria-expanded="@(showCode ? "true" : "false")" @onclick="() => correcting.Toggle(match.Id)">Wrong movie?</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => Editor.OpenEditModal(match.Id, movie)">
+                                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" class="me-1" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" /></svg>
+                                Edit metadata
+                            </button>
+                        }
+                        <button type="button" class="btn btn-outline-danger btn-sm" title="Its files stay in the download" @onclick="() => Review.ExcludeAsync(match)" disabled="@Review.Excluding.Contains(match.Id)">
+                            @(Review.Excluding.Contains(match.Id) ? "Leaving out…" : "Leave out")
+                        </button>
+                    </div>
+                </div>
+
+                @if (match.IsMatched && movie is not null)
+                {
+                    @foreach (var conflict in Session.ActorConflicts.Where(c => c.ContentId == movie.Code))
+                    {
+                        <SortActorConflictNotice @key="conflict.Id" Conflict="conflict" Review="Review" />
+                    }
+                    <div class="sort-movie-body">
+                        <div class="sort-movie-poster-col">
+                            @if (!string.IsNullOrWhiteSpace(movie.PosterUrl))
+                            {
+                                <img class="sort-movie-poster-img @(TorrentSortEditingHelper.HasCustomPoster(movie) ? "sort-poster-uncropped" : null)" src="@movie.PosterUrl" alt="Poster" />
+                            }
+                            else
+                            {
+                                <div class="sort-movie-poster-placeholder">@(movie.Id ?? "No Art")</div>
+                            }
+                        </div>
+
+                        <div class="sort-movie-info-col">
+                            <h3 class="sort-movie-title" title="@(movie.DisplayTitle ?? movie.Title)">
+                                @(movie.DisplayTitle ?? movie.Title ?? movie.Id)
+                            </h3>
+                            @if (!string.IsNullOrWhiteSpace(movie.OriginalTitle) && movie.OriginalTitle != movie.Title)
+                            {
+                                <p class="text-muted small mb-2">@movie.OriginalTitle</p>
+                            }
+
+                            <div class="sort-movie-meta-row">
+                                @if (movie.ReleaseDate is not null)
+                                {
+                                    <span>@movie.ReleaseDate.Value.ToString("yyyy-MM-dd")</span>
+                                }
+                                else if (movie.ReleaseYear is not null)
+                                {
+                                    <span>@movie.ReleaseYear</span>
+                                }
+                                @if (movie.Runtime is not null and > 0)
+                                {
+                                    <span>@(movie.Runtime) min</span>
+                                }
+                                @if (movie.RatingScore is not null and > 0)
+                                {
+                                    <span class="text-warning">★ @movie.RatingScore.Value.ToString("0.0")</span>
+                                }
+                            </div>
+
+                            <div class="sort-movie-badges-row">
+                                @if (!string.IsNullOrWhiteSpace(movie.Id))
+                                {
+                                    <span class="sort-badge-pill sort-badge-pill-code">@movie.Id</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Maker))
+                                {
+                                    <span class="sort-badge-pill">@movie.Maker</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Label) && movie.Label != movie.Maker)
+                                {
+                                    <span class="sort-badge-pill">@movie.Label</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Series))
+                                {
+                                    <span class="sort-badge-pill">@movie.Series</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Director))
+                                {
+                                    <span class="sort-badge-pill">Director: @movie.Director</span>
+                                }
+                            </div>
+
+                            @if (movie.Actresses is { Count: > 0 })
+                            {
+                                <div class="sort-movie-cast-row">
+                                    <strong>Cast:</strong>
+                                    <span class="ms-1">
+                                        @string.Join(", ", movie.Actresses.Select(TorrentSortEditingHelper.FormatActressName).Where(s => !string.IsNullOrWhiteSpace(s)))
+                                    </span>
+                                </div>
+                            }
+
+                            @if (movie.Genres is { Count: > 0 })
+                            {
+                                <div class="sort-movie-genres-row">
+                                    @foreach (var g in movie.Genres.Where(g => !string.IsNullOrWhiteSpace(g.Name)))
+                                    {
+                                        <span class="sort-genre-tag">@g.Name</span>
+                                    }
+                                </div>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(movie.Description))
+                            {
+                                <p class="sort-movie-description">@movie.Description</p>
+                            }
+                        </div>
+                    </div>
+
+                    <SortMediaGallery ResultId="@match.Id" Movie="@movie" Review="@Review" />
+                }
+                else
+                {
+                    <div class="sort-movie-body d-block">
+                        <div class="text-danger">@(match.First.Error ?? "No matching movie found.")</div>
+                        <div class="text-muted small text-break mt-1">@match.First.FilePath</div>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (excludedResults.Count > 0)
+        {
+            <div class="sort-excluded-section mt-4 mb-3">
+                <button type="button" class="btn btn-sm btn-link text-muted p-0 text-decoration-none" @onclick="() => Review.ShowExcludedList = !Review.ShowExcludedList">
+                    @(Review.ShowExcludedList ? "▼" : "▶") Left out (@excludedResults.Count)
+                </button>
+                @if (Review.ShowExcludedList)
+                {
+                    <div class="sort-excluded-list mt-2">
+                        @foreach (var ex in excludedResults)
+                        {
+                            <div class="sort-excluded-row" @key="ex">
+                                <span class="text-muted small text-break">@ex.FilePath</span>
+                                <span class="sort-badge sort-badge-unmatched">Left out</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        @if (Session.ReviewError is not null)
+        {
+            <div class="alert alert-danger" role="alert">@Session.ReviewError</div>
+        }
+    }
+</SortSection>
+
+@code {
+    [Parameter, EditorRequired] public ReviewStep Review { get; set; } = null!;
+
+    /// <summary>The job's movies, which of them are left out, and the section's error.</summary>
+    [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
+
+    [Parameter, EditorRequired] public LookupStep Lookup { get; set; } = null!;
+
+    /// <summary>The planned merges, whose parts the job itself doesn't name.</summary>
+    [Parameter, EditorRequired] public ResultStep Result { get; set; } = null!;
+
+    /// <summary>The metadata editor the page shows in its drawer; "Edit metadata" opens it.</summary>
+    [Parameter, EditorRequired] public MovieEditModalState Editor { get; set; } = null!;
+
+    private readonly HashSet<string> correcting = [];
+
+    /// <summary>The cards are shown while something about them can be changed.</summary>
+    private bool IsOpen => Session is { Phase: SortPhase.Matched, IsLocked: false, ChoosingFiles: false };
+
+    private bool Settled => Session.Phase == SortPhase.Organized || (Session is { Phase: SortPhase.Matched, ChoosingFiles: false }
+        && Session.Matches is { Count: > 0 } matches && matches.All(m => m.IsMatched) && Session.ActorConflicts.Count == 0);
+
+    private RenderFragment SummaryText => __builder =>
+    {
+        if (Session.ChoosingFiles)
+        {
+            <span class="text-muted">Looks up the movies of the files you choose</span>
+        }
+        else if (Session.Phase == SortPhase.LookingUp)
+        {
+            @if (Lookup.Error is not null)
+            {
+                <span class="text-danger" role="alert">@Lookup.Error</span>
+                <button type="button" class="btn btn-outline-danger btn-sm ms-2" @onclick="() => Lookup.RetryAsync()">Try again</button>
+            }
+            else
+            {
+                <span role="status">Looking up @(Session.JobData?.TotalFiles is > 1 and var total ? $"{Session.JobData.Completed + Session.JobData.Failed + 1} of {total}" : "the movie")…</span>
+                <div class="sort-progress mb-0">
+                    <div class="sort-progress-bar" style="width: @((Session.JobData?.Progress ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                </div>
+            }
+        }
+        else if (Session.Matches is { Count: > 0 } matches)
+        {
+            @string.Join(", ", matches.Take(3).Select(Name))
+            @if (matches.Count > 3)
+            {
+                <span class="text-muted"> and @(matches.Count - 3) more</span>
+            }
+        }
+        else
+        {
+            <span class="text-muted">Starts once the files are chosen</span>
+        }
+    };
+
+    private static string Name(SortMatch match) => match.Movie is { } movie ? $"{movie.Id} {movie.Title ?? movie.DisplayTitle}".Trim() : TorrentSortPreviewHelper.GetFileName(match.First.FilePath);
+
+    private string FilesText(SortMatch match) =>
+        match.Results.Count > 1 ? $"{match.Results.Count} files"
+        : Result.MergeFor(match.First) is { } merge ? $"{merge.Parts.Count} parts"
+        : TorrentSortPreviewHelper.GetFileName(match.First.FilePath);
+
+    private async Task FixAsync(SortMatch match)
+    {
+        await Review.FixMatchAsync(match);
+        if (Session.ReviewError is null) correcting.Remove(match.Id);
+    }
+}

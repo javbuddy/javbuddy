@@ -1,0 +1,138 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* The folders javinizer-go can open, modelled on its own file browser. Ticking a folder selects its videos. *@
+
+<div class="sort-browser">
+    <div class="sort-browser-bar">
+        <button type="button" class="sort-icon-btn" aria-label="Back" title="Back" disabled="@(!Files.CanGoBack || Files.Browsing)" @onclick="() => Files.GoBackAsync()">←</button>
+        <button type="button" class="sort-icon-btn" aria-label="Up one folder" title="Up one folder" disabled="@(string.IsNullOrEmpty(Files.ParentFolder) || Files.Browsing)" @onclick="() => Files.GoUpAsync()">↑</button>
+        <button type="button" class="sort-icon-btn" aria-label="Read this folder again" title="Read this folder again" disabled="@(Files.Browsing || Files.Scanning)" @onclick="() => Files.RefreshAsync()">↻</button>
+        <form class="sort-browser-path" @onsubmit="() => Files.OpenPathAsync(path)">
+            <input class="form-control form-control-sm" aria-label="Folder, as javinizer-go sees it" title="Folder, as javinizer-go sees it. Press Enter to open another one." @bind="path" @bind:event="oninput" spellcheck="false" autocomplete="off" />
+        </form>
+        <button type="button" class="sort-icon-btn" aria-pressed="@Pressed(!Files.GridView)" aria-label="List view" title="List" @onclick="() => Files.GridView = false">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+        </button>
+        <button type="button" class="sort-icon-btn" aria-pressed="@Pressed(Files.GridView)" aria-label="Grid view" title="Grid" @onclick="() => Files.GridView = true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" /></svg>
+        </button>
+    </div>
+    <div class="sort-browser-bar sort-browser-actions">
+        <button type="button" class="btn btn-primary btn-sm" title="Selects every movie in this folder and the ones below it" disabled="@(Files.Browsing || Files.Scanning || Files.CurrentFolder.Length == 0)" @onclick="() => Files.AutoSelectAsync()">Auto-select</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(Files.Selection.Count == 0)" @onclick="Files.ClearSelection">Clear</button>
+        <input class="form-control form-control-sm sort-browser-filter" placeholder="Filter files…" aria-label="Filter files" @bind="Files.Filter" @bind:event="oninput" />
+    </div>
+
+    @{
+        var items = Files.VisibleItems.ToList();
+    }
+    <div class="sort-browser-list" aria-busy="@(Files.Browsing ? "true" : null)">
+        @if (items.Count == 0)
+        {
+            <p class="text-muted sort-browser-empty">
+                @(Files.Browsing || Files.Scanning ? "Reading the folder…" : Files.Filter.Trim().Length > 0 ? "Nothing here matches the filter." : Files.CurrentFolder.Length == 0 ? "No folder is open." : "This folder is empty.")
+            </p>
+        }
+        else if (Files.GridView)
+        {
+            <div class="sort-browser-grid">
+                @foreach (var item in items)
+                {
+                    var entry = Describe(item);
+                    <div class="sort-tile @RowClass(entry)" @key="item.Path">
+                        @if (entry.CanSelect)
+                        {
+                            <SortCheck Value="entry.Selected" Label="@($"Select {item.Name}")" Disabled="Files.Scanning" OnToggle="() => ToggleAsync(item)" />
+                        }
+                        <button type="button" class="sort-tile-open" title="@item.Name" disabled="@(!item.IsDir && !entry.CanSelect)" @onclick="() => OpenAsync(item)">
+                            <span class="sort-tile-icon">@Icon(item, 30)</span>
+                            <span class="sort-tile-name">@item.Name</span>
+                            <span class="text-muted small">@(item.IsDir ? "Folder" : ByteSizeFormatter.Format(item.Size))</span>
+                        </button>
+                        @Badge(entry)
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            @foreach (var item in items)
+            {
+                var entry = Describe(item);
+                <div class="sort-row @RowClass(entry)" @key="item.Path">
+                    <span class="sort-row-check">
+                        @if (entry.CanSelect)
+                        {
+                            <SortCheck Value="entry.Selected" Label="@($"Select {item.Name}")" Disabled="Files.Scanning" OnToggle="() => ToggleAsync(item)" />
+                        }
+                    </span>
+                    <button type="button" class="sort-row-name" disabled="@(!item.IsDir && !entry.CanSelect)" @onclick="() => OpenAsync(item)">
+                        @Icon(item, 16)
+                        <span class="sort-row-text" title="@item.Name">@item.Name</span>
+                    </button>
+                    @Badge(entry)
+                    <span class="sort-row-size text-muted">@(item.IsDir ? "Folder" : ByteSizeFormatter.Format(item.Size))</span>
+                    @if (entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason })
+                    {
+                        <span class="sort-row-reason text-muted">@reason</span>
+                    }
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public FilesStep Files { get; set; } = null!;
+
+    private string path = "";
+    private string? shownFolder;
+
+    private sealed record Entry(bool CanSelect, bool? Selected, ScanFileVerdict? Verdict, string? Code);
+
+    protected override void OnParametersSet()
+    {
+        // Not on every render, which would overwrite what is being typed.
+        var folder = Files.CurrentFolder.Length > 0 ? Files.CurrentFolder : Files.DownloadPath;
+        if (folder == shownFolder) return;
+        shownFolder = path = folder;
+    }
+
+    private Entry Describe(FileInfoDto item)
+    {
+        if (item.Path is null) return new Entry(false, false, null, null);
+        if (item.IsDir) return new Entry(true, Files.FolderSelected(item.Path), null, null);
+        return Files.Selection.Find(item.Path) is { } video
+            ? new Entry(true, Files.Selection.IsSelected(item.Path), Files.Selection.VerdictFor(item.Path), Files.Selection.CodeOf(video))
+            : new Entry(false, false, null, null);
+    }
+
+    private static string? RowClass(Entry entry) =>
+        entry.Selected != false ? "is-selected" : !entry.CanSelect || entry.Verdict?.Kind == ScanFileKind.LikelyAd ? "is-dimmed" : null;
+
+    private Task ToggleAsync(FileInfoDto item)
+    {
+        if (item.IsDir) return Files.ToggleFolderAsync(item.Path!);
+        Files.ToggleFile(item.Path!);
+        return Task.CompletedTask;
+    }
+
+    private Task OpenAsync(FileInfoDto item) => item.IsDir ? Files.OpenFolderAsync(item.Path!) : ToggleAsync(item);
+
+    private static string Pressed(bool value) => value ? "true" : "false";
+
+    private static RenderFragment? Badge(Entry entry) => entry.Verdict?.Kind switch
+    {
+        ScanFileKind.LikelyAd when entry.Selected == false => @<span class="sort-badge sort-badge-ad" title="@entry.Verdict.Reason">Likely an ad</span>,
+        ScanFileKind.Unclear when entry.Selected == false => @<span class="sort-badge sort-badge-check" title="@entry.Verdict.Reason">Check</span>,
+        not null when entry.Code is not null => @<span class="sort-badge sort-badge-matched">@entry.Code</span>,
+        not null => @<span class="sort-badge">No code</span>,
+        _ => null,
+    };
+
+    private static RenderFragment Icon(FileInfoDto item, int size) =>
+        item.IsDir ? @<svg viewBox="0 0 16 16" width="@size" height="@size" fill="#d9a22b" aria-hidden="true"><path d="M1 3.5C1 2.7 1.7 2 2.5 2h3L7 3.5h6.5c.8 0 1.5.7 1.5 1.5v7.5c0 .8-.7 1.5-1.5 1.5h-11C1.7 14 1 13.3 1 12.5z" /></svg>
+        : MediaFileTypes.IsReleaseVideo(item.Name) ? @<svg viewBox="0 0 16 16" width="@size" height="@size" fill="none" stroke="var(--jb-accent)" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M6.5 5.5v5l4-2.5z" fill="var(--jb-accent)" stroke="none" /></svg>
+        : @<svg viewBox="0 0 16 16" width="@size" height="@size" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9z" /></svg>;
+}

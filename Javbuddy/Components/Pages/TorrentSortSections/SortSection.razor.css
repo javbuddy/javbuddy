@@ -1,0 +1,107 @@
+.sort-section {
+    position: relative;
+    padding: 0 0 1rem 2.75rem;
+}
+
+.sort-section:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    top: 30px;
+    bottom: -7px;
+    width: 2px;
+    background-color: var(--jb-border);
+}
+
+.sort-section-mark {
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background-color: #e9ecef;
+    color: #495057;
+}
+
+.sort-section-active > .sort-section-mark {
+    background-color: var(--jb-info);
+    color: #ffffff;
+}
+
+.sort-section-done > .sort-section-mark {
+    background-color: var(--jb-status-got);
+    color: #ffffff;
+}
+
+.sort-section-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    min-height: 45px;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--jb-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+}
+
+.sort-section-title {
+    width: 4.5rem;
+    flex: none;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.sort-section-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+:root[data-theme="dark"] .sort-section:not(:last-child)::before {
+    background-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .sort-section:not(.sort-section-active, .sort-section-done) > .sort-section-mark {
+    background-color: var(--jb-dark-border);
+    color: var(--jb-dark-text-dim);
+}
+
+:root[data-theme="dark"] .sort-section-summary {
+    background-color: var(--jb-dark-surface);
+    border-color: var(--jb-dark-border);
+}
+
+/* Phones: the number moves onto the section's own line, so the section gets the full width. */
+@media (max-width: 640.98px) {
+    .sort-section {
+        padding-left: 0;
+    }
+
+    .sort-section::before {
+        display: none;
+    }
+
+    .sort-section-mark {
+        display: none;
+    }
+
+    .sort-section-summary {
+        flex-wrap: wrap;
+    }
+
+    .sort-section-text {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    .sort-section-title {
+        flex: 1;
+    }
+}

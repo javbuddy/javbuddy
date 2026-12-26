@@ -2,7 +2,7 @@ using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
 
-/// <summary>Step 7 (Done) of the TorrentSort wizard: previewing and confirming deletion of the
+/// <summary>The Result section once the movie is sorted: previewing and confirming deletion of the
 /// source download folder after a successful organize.</summary>
 public sealed class CleanupStep(WizardSession session, ITorrentSortService torrentSortService)
 {

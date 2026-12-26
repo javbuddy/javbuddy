@@ -44,9 +44,13 @@ public interface IPathMappingService
 
     /// <summary>Rewrites path using the longest matching configured prefix (qBittorrent-side →
     /// Javbuddy's own process view), for callers that need to open the file directly (see the VR
-    /// part-merge step), with the same category-parent fallback as TranslateAsync. Returns path
+    /// VR merge), with the same category-parent fallback as TranslateAsync. Returns path
     /// unchanged if no configured mapping has an AppPrefix.</summary>
     Task<string> TranslateToAppPathAsync(string path, CancellationToken ct = default);
+
+    /// <summary>The way back: a path as javinizer-go sees it, rewritten to Javbuddy's own view. A mapping without an
+    /// AppPrefix leads to the qBittorrent side, which is the same place where Javbuddy shares qBittorrent's paths.</summary>
+    Task<string> TranslateFromJavinizerAsync(string path, CancellationToken ct = default);
 }
 
 /// <summary>Manages user-configured path-prefix rewrite rules bridging qBittorrent's filesystem
@@ -115,6 +119,9 @@ public sealed class PathMappingService(IDbContextFactory<AppDbContext> dbFactory
 
     public async Task<string> TranslateToAppPathAsync(string path, CancellationToken ct = default) =>
         await TranslateAsync(path, m => m.QBittorrentPrefix, m => m.AppPrefix, ct);
+
+    public async Task<string> TranslateFromJavinizerAsync(string path, CancellationToken ct = default) =>
+        await TranslateAsync(path, m => m.JavinizerPrefix, m => string.IsNullOrEmpty(m.AppPrefix) ? m.QBittorrentPrefix : m.AppPrefix, ct);
 
     private async Task<string> TranslateAsync(
         string path,

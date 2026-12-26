@@ -220,6 +220,7 @@ public static class ServiceRegistration
         services.AddScoped<ISortActorConflictService, SortActorConflictService>();
         services.AddScoped<ISortEditorLookupService, SortEditorLookupService>();
         services.AddTransient<TorrentSortWizardState>();
+        services.AddScoped<ISortPlanService, SortPlanService>();
         services.AddScoped<IPathMappingService, PathMappingService>();
         services.AddSingleton<IFfmpegBinaryResolver, FfmpegBinaryResolver>();
         services.AddScoped<IFfmpegClient, FfmpegClient>();
