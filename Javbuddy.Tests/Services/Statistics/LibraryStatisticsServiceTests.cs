@@ -67,7 +67,7 @@ public class LibraryStatisticsServiceTests
         var library = await service.GetLibraryAsync();
         Assert.Equal(new[] { "4K", "1080p" }, library.ByResolution.Select(r => r.Label));
         Assert.Equal(new[] { "AVC", "HEVC" }, library.ByCodec.Select(r => r.Label).Order());
-        Assert.Equal(new TagStat("Drama", "Drama", 1), Assert.Single((await service.GetScenesAsync()).TopTags));
+        Assert.Equal(new TagStat("Drama", "Drama", 1), Assert.Single((await service.GetScenesAsync()).TopTags.OnMovies));
         Assert.Equal("Yumeno Aika", Assert.Single((await service.GetActorsAsync()).Top.ByMovies).Name);
         Assert.Equal([("/vr", 3000), ("/jav", 1000)], (await service.GetStorageAsync()).ByRoot.Select(r => (r.Label, r.Bytes)));
     }
@@ -99,6 +99,12 @@ public class LibraryStatisticsServiceTests
         var actors = await service.GetActorsAsync();
         Assert.All([actors.Top.ByMovies, actors.Top.ByRuntime, actors.Top.BySize, actors.Top.ByApexes, actors.Top.ByHighlights], Assert.Empty);
         Assert.All([.. actors.AgeAtRelease, .. actors.Height, .. actors.CupSize, .. actors.ByMovieCount], r => Assert.Equal(0, r.Count));
+        var scenes = await service.GetScenesAsync();
+        Assert.All([scenes.AverageSceneSeconds, scenes.ScenesPerMovie, scenes.AverageHighlightSeconds, scenes.ApexesPerHour], Assert.Null);
+        Assert.Equal(new int[20], scenes.ApexPositions);
+        Assert.Empty(scenes.ApexMovies.Total.Concat(scenes.ApexMovies.PerHour));
+        Assert.Empty(scenes.TopTags.OnMovies.Concat(scenes.TopTags.OnScenes).Concat(scenes.TopTags.OnHighlights));
+        Assert.Empty(scenes.TagPairs);
     }
 
     [Fact]
@@ -134,7 +140,7 @@ public class LibraryStatisticsServiceTests
 
         var stats = await Service(factory).GetScenesAsync();
 
-        Assert.Equal([new("Long hair", "Hair › Long hair", 3), new("Long skirt", "Skirt › Long skirt", 2), new("Hair", "Hair", 1)], stats.TopTags);
+        Assert.Equal([new("Long hair", "Hair › Long hair", 3), new("Long skirt", "Skirt › Long skirt", 2), new("Hair", "Hair", 1)], stats.TopTags.OnMovies);
     }
 
     [Fact]
@@ -187,7 +193,7 @@ public class LibraryStatisticsServiceTests
 
         var tied = Enumerable.Range(0, 9).Select(i => 11 - i).ToList();
         Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], (await service.GetActorsAsync()).Top.ByMovies.Select(r => r.Name));
-        Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], (await service.GetScenesAsync()).TopTags.Select(r => r.Label));
+        Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], (await service.GetScenesAsync()).TopTags.OnMovies.Select(r => r.Label));
     }
 
     [Fact]
@@ -630,6 +636,141 @@ public class LibraryStatisticsServiceTests
 
         Assert.Equal(["HOG-002", "HOG-003", "HOG-000", "HOG-001", "HOG-004", "HOG-005"], hogs.Biggest.Select(r => r.Label));
         Assert.Equal([("HOG-001", 2_000_000_000_000), ("HOG-000", 1_500_000_000_000), ("HOG-004", 10_800)], hogs.PerHour.Select(r => (r.Label, r.Bytes)));
+    }
+
+    [Fact]
+    public async Task Get_SceneAverages_LeaveOutWhatHasNoLengthOrNoScenes()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var timed = new Movie { Code = "AVG-001", MediaDurationSeconds = 3600 };
+            foreach (var (start, end) in new (double, double?)[] { (0, 100), (200, null), (500, 500), (3000, null) })
+                timed.Scenes.Add(new Scene { StartSeconds = start, EndSeconds = end });
+            var unknown = new Movie { Code = "AVG-002" };
+            // The last one has no known end.
+            unknown.Scenes.Add(new Scene { StartSeconds = 0 });
+            unknown.Scenes.Add(new Scene { StartSeconds = 1000 });
+            timed.Highlights.Add(new MovieHighlight { StartSeconds = 10, EndSeconds = 40 });
+            timed.Highlights.Add(new MovieHighlight { StartSeconds = 20, EndSeconds = 70 });
+            timed.Highlights.Add(new MovieHighlight { StartSeconds = 90, EndSeconds = 90 });
+            db.AddRange(timed, unknown, new Movie { Code = "AVG-003", MediaDurationSeconds = 3600 });
+            await db.SaveChangesAsync();
+            await using var check = await factory.CreateDbContextAsync();
+            var ranges = SceneRanges.ResolveEffectiveRanges(await check.Scenes.Where(s => s.MovieId == timed.Id).ToListAsync(), 3600);
+            Assert.Equal([100, 300, 0, 600], ranges.Select(r => r.EffectiveEndSeconds!.Value - r.Scene.StartSeconds));
+        }
+
+        var stats = await Service(factory).GetScenesAsync();
+
+        Assert.Equal((100 + 300 + 600 + 1000) / 4.0, stats.AverageSceneSeconds);
+        Assert.Equal(3, stats.ScenesPerMovie);
+        Assert.Equal(40, stats.AverageHighlightSeconds);
+        Assert.Null(stats.ApexesPerHour);
+    }
+
+    [Fact]
+    public async Task Get_Apexes_RankMovies_AndFallWhereTheyAreInThem()
+    {
+        using var factory = new TestDbContextFactory();
+        (double? Length, double[] Apexes)[] movies =
+        [
+            (7200, [0, 359.9, 360, 7199, 7200, 8000]), // the last one is past the end
+            (1800, [900, 900]),
+            (null, [10, 20, 30]),
+            (299.9, [10, 20, 30, 40]),
+            (300, [299]),
+            (3600, []),
+        ];
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // Saved one at a time, so the ids follow the list.
+            foreach (var (movie, i) in movies.Select((m, i) => (m, i)))
+            {
+                var row = new Movie { Code = $"APX-{i:D3}", MediaDurationSeconds = movie.Length };
+                foreach (var seconds in movie.Apexes) row.Apexes.Add(new MovieApex { Seconds = seconds });
+                db.Add(row);
+                await db.SaveChangesAsync();
+            }
+            // Grouped apexes play as one clip, and still count one by one.
+            var grouped = await db.MovieApexes.Where(a => a.Movie.Code == "APX-001").OrderBy(a => a.Id).ToListAsync();
+            (grouped[1].GroupWithPrevious, grouped[1].GroupLeaderId) = (true, grouped[0].Id);
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetScenesAsync();
+
+        Assert.Equal([("APX-000", 6), ("APX-003", 4), ("APX-002", 3), ("APX-001", 2), ("APX-004", 1)], stats.ApexMovies.Total.Select(m => (m.Code, m.Apexes)));
+        Assert.Equal([("APX-004", 12), ("APX-001", 4), ("APX-000", 3)], stats.ApexMovies.PerHour.Select(m => (m.Code, Math.Round(m.Apexes, 6))));
+        Assert.Equal(9 / (2 + 0.5 + 300 / 3600.0), stats.ApexesPerHour!.Value, 6);
+        Assert.Equal([2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 4], stats.ApexPositions);
+    }
+
+    [Fact]
+    public async Task Get_TopTags_OfClips_AgreeWithTheScenesPagesFilter()
+    {
+        using var factory = new TestDbContextFactory();
+        int down, own, inside;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Tag[] tags = [new() { Name = "Passed down" }, new() { Name = "Own" }, new() { Name = "Of the apex" }];
+            var movie = new Movie { Code = "TAG-001", MediaDurationSeconds = 3600 };
+            movie.MovieTags.Add(new MovieTag { Tag = tags[0], PropagatesDown = true });
+            var scene = new Scene { StartSeconds = 0 };
+            scene.SceneTags.Add(new SceneTag { Tag = tags[0] }); // its own too: once
+            scene.SceneTags.Add(new SceneTag { Tag = tags[1] });
+            movie.Scenes.Add(scene);
+            movie.Scenes.Add(new Scene { StartSeconds = 1800, IsHiddenFromOverview = true });
+            movie.Highlights.Add(new MovieHighlight { StartSeconds = 100, EndSeconds = 200 });
+            foreach (var seconds in new double[] { 150, 160 })
+            {
+                var apex = new MovieApex { Seconds = seconds };
+                apex.ApexTags.Add(new ApexTag { Tag = tags[2] });
+                movie.Apexes.Add(apex);
+            }
+            db.Add(movie);
+            await db.SaveChangesAsync();
+            await ClipActorSync.RefreshStaleAsync(db, NullLogger.Instance);
+            (down, own, inside) = (tags[0].Id, tags[1].Id, tags[2].Id);
+        }
+
+        var top = (await Service(factory).GetScenesAsync()).TopTags;
+
+        Assert.Equal(("Passed down", 2), (top.OnScenes[0].Name, top.OnScenes[0].Count));
+        Assert.Equal([("Of the apex", 1), ("Own", 1), ("Passed down", 2)], top.OnScenes.Select(t => (t.Name, t.Count)).OrderBy(t => t.Name, StringComparer.Ordinal));
+        Assert.Equal([("Of the apex", 1), ("Passed down", 1)], top.OnHighlights.Select(t => (t.Name, t.Count)).OrderBy(t => t.Name, StringComparer.Ordinal));
+        await using var check = await factory.CreateDbContextAsync();
+        foreach (var (tagId, scenes) in new[] { (down, 2), (own, 1), (inside, 1) })
+            Assert.Equal(scenes, await ClipRollupQueries.SceneTags(check).Where(t => t.TagId == tagId).Select(t => t.OwnerId).Distinct().CountAsync());
+    }
+
+    [Fact]
+    public async Task Get_TagPairs_CountMoviesWithBoth_WithoutATagAndItsOwnSubtag()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var office = new Tag { Name = "Office" };
+            var hair = new Tag { Name = "Hair" };
+            var longHair = new Tag { Name = "Long", ParentTag = hair };
+            var drama = new Tag { Name = "Drama" };
+            // Saved one after the other, so the ids follow the list.
+            foreach (var tag in new[] { office, hair, longHair, drama })
+            {
+                db.Add(tag);
+                await db.SaveChangesAsync();
+            }
+            var movies = Movies(4);
+            db.AddRange(movies);
+            db.AddRange(Link(movies[..3], drama).Concat(Link(movies[..4], office)).Concat(Link(movies[..2], longHair)).Concat(Link(movies[..2], hair)));
+            await db.SaveChangesAsync();
+        }
+
+        var pairs = (await Service(factory).GetScenesAsync()).TagPairs;
+
+        Assert.Equal(
+            [("Drama + Office", 3), ("Hair + Office", 2), ("Hair › Long + Office", 2), ("Drama + Hair", 2), ("Drama + Hair › Long", 2)],
+            pairs.Select(p => (p.Label, p.Count)));
     }
 
     [Fact]

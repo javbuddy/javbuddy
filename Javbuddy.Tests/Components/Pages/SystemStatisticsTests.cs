@@ -44,8 +44,15 @@ public class SystemStatisticsTests : BunitContext
                 [new ActorStat(2, "Sample Actor2", 77, 131.2 * 3600)], [new ActorStat(1, "Sample Actor1", null, 910 * Gb)], [], [new ActorStat(3, "Sample Actor3", null, 9)]),
             [new StatRow("20–24", 4)], [new StatRow("150–154", 3)], [new StatRow("H+", 2)],
             [new StatRow("One movie", 1), new StatRow("Two to four", 2), new StatRow("Five or more", 1)]));
-        service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(new SceneStatistics([new TagStat("Long hair", "Hair › Long hair", 6)]));
+        service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(Scenes);
     }
+
+    private static readonly SceneStatistics Scenes = new(
+        AverageSceneSeconds: 738, ScenesPerMovie: 5.29, AverageHighlightSeconds: 34.4, ApexesPerHour: 1.86,
+        ApexPositions: [.. Enumerable.Range(1, 20)],
+        new ApexMovies([new ApexMovie("APX-001", 14)], [new ApexMovie("APX-002", 7.14)]),
+        new TopTags([new TagStat("Long hair", "Hair › Long hair", 6)], [new TagStat("Night", "Night", 5)], []),
+        [new StatRow("Drama + Office", 88)]);
 
     private static readonly OverviewStatistics Overview = new(
         Movies: 7, MoviesGot: 5, MoviesMissing: 2, MoviesVr: 0, MoviesFavorite: 0, TotalBytes: 3 * Gb, TotalRuntimeHours: 0,
@@ -333,6 +340,52 @@ public class SystemStatisticsTests : BunitContext
 
         var id = Navigation.Uri.Split("?filter=")[1];
         Assert.Equal("Long hair", filters.PeekPendingFilter(id)?.Genre);
+    }
+
+    [Fact]
+    public void Scenes_ShowTheirAverages_AndWhereApexesFall()
+    {
+        var cut = RenderAt("/system/statistics?view=scenes");
+
+        cut.WaitForAssertion(() => Assert.Equal(["12.3\u00a0min", "5.3", "34\u00a0s", "1.9"], cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim(' ', '\n', '\r'))));
+        var tips = cut.FindAll(".chart-hit").Select(h => h.GetAttribute("data-tip")).ToList();
+        Assert.Equal(20, tips.Count);
+        Assert.Equal(("0–5%: 1", "95–100%: 20"), (tips[0], tips[^1]));
+        Assert.Equal(["0%", "20%", "40%", "60%", "80%"], cut.FindAll(".column-chart-axis span").Select(l => l.TextContent).Where(l => l != ""));
+        Assert.Contains("Drama + Office", cut.FindAll("span.bar-list-label").Select(l => l.TextContent));
+    }
+
+    [Fact]
+    public void Scenes_WithoutAny_HaveNoAverages()
+    {
+        service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(new SceneStatistics(null, null, null, null, new int[20], new ApexMovies([], []), new TopTags([], [], []), []));
+
+        var cut = RenderAt("/system/statistics?view=scenes");
+
+        cut.WaitForAssertion(() => Assert.Equal(["—", "—", "—", "—"], cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim())));
+        Assert.Empty(cut.FindAll(".chart-hit, .bar-list"));
+    }
+
+    [Fact]
+    public void Scenes_SwitchTheApexMoviesAndTheTags_OnlyMovieTagsOpenAPage()
+    {
+        var cut = RenderAt("/system/statistics?view=scenes");
+        cut.WaitForElement(".bar-list-label");
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+        string Row(string title) => $"{Card(title).QuerySelector(".bar-list-label")!.TextContent} {Card(title).QuerySelector(".bar-list-value")!.TextContent}";
+        void Switch(string title, int option) => Card(title).QuerySelectorAll(".stat-card-switch button")[option].Click();
+
+        Assert.Equal("APX-001 14", Row("Movies with the most apexes"));
+        Switch("Movies with the most apexes", 1);
+        Assert.Equal("APX-002 7.1/h", Row("Movies with the most apexes"));
+        Assert.Equal("/movies/APX-002", Card("Movies with the most apexes").QuerySelector("a")!.GetAttribute("href"));
+
+        Assert.Equal("Hair › Long hair 6", Row("Top tags"));
+        Switch("Top tags", 1);
+        Assert.Equal("Night 5", Row("Top tags"));
+        Assert.NotNull(Card("Top tags").QuerySelector("span.bar-list-label"));
+        Switch("Top tags", 2);
+        Assert.Contains("No data.", Card("Top tags").TextContent);
     }
 
     [Fact]

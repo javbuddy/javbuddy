@@ -4,13 +4,67 @@
 @inject NavigationManager Navigation
 
 <StatisticsPanel TStats="SceneStatistics" Load="StatisticsService.GetScenesAsync">
+    <Tiles Context="stats">
+        <StatTile Value="@(stats is null ? null : Length(stats.AverageSceneSeconds))">Average scene</StatTile>
+        <StatTile Value="@(stats is null ? null : Number(stats.ScenesPerMovie))">Scenes per movie that has any</StatTile>
+        <StatTile Value="@(stats is null ? null : Length(stats.AverageHighlightSeconds))">Average highlight</StatTile>
+        <StatTile Value="@(stats is null ? null : Number(stats.ApexesPerHour))">Apexes per hour, in movies that have any</StatTile>
+    </Tiles>
     <Cards Context="stats">
-        <StatCard Title="Top tags (movies)">
-            <BarList LoadingRows="10" Rows="@stats?.TopTags.Select(t => new ChartRow(t.Label, t.Count, t.Count.ToString("N0"), OnOpen: () => ShowMovies(t.Name))).ToList()" />
+        <StatCard Title="Where apexes fall in a movie" Wide="true"
+                  Note="@($"From the start of the movie (0%) to its end. Leaves out {WithoutUsableLength}.")">
+            <ColumnChart Label="Where apexes fall in a movie" LabelEvery="4" Points="@PositionPoints(stats?.ApexPositions)" />
+        </StatCard>
+        <StatCard Title="Movies with the most apexes" Options="ApexOptions" Context="option" Note="@($"{PerHour} leaves out {WithoutUsableLength}.")">
+            <BarList LoadingRows="10" Rows="@ApexRows(stats?.ApexMovies, option)" />
+        </StatCard>
+        <StatCard Title="Top tags" Options="TagOptions" Context="option"
+                  Note="Movies includes wanted ones. Scenes and highlights also count tags passed down to them and tags of the clips inside them.">
+            <BarList LoadingRows="10" Rows="@TagRows(stats?.TopTags, option)" />
+        </StatCard>
+        <StatCard Title="Tags that appear together" Note="Movies that have both tags, wanted ones included. A tag and its own subtag don't count as a pair.">
+            <BarList LoadingRows="10" Rows="@stats?.TagPairs.Select(ChartRow.Count).ToList()" />
         </StatCard>
     </Cards>
 </StatisticsPanel>
 
 @code {
+    private const string PerHour = "Per hour";
+    private const string Movies = "Movies";
+    private const string Scenes = "Scenes";
+    private static readonly string[] ApexOptions = ["Total", PerHour];
+    private static readonly string[] TagOptions = [Movies, Scenes, "Highlights"];
+    private static readonly string WithoutUsableLength = $"movies shorter than {SpaceHogs.MinMinutes} minutes or of unknown length";
+
+    private static string Length(double? seconds) => seconds switch
+    {
+        null => "—",
+        < 120 => $"{seconds:0}\u00a0s",
+        _ => $"{seconds / 60:0.#}\u00a0min",
+    };
+
+    private static string Number(double? value) => value is null ? "—" : $"{value:0.#}";
+
+    private static List<ChartPoint>? PositionPoints(IReadOnlyList<int>? positions) =>
+        positions?.Select((count, i) => new ChartPoint($"{i * 100 / positions.Count}–{(i + 1) * 100 / positions.Count}%", count, count.ToString("N0"), $"{i * 100 / positions.Count}%")).ToList();
+
+    private static List<ChartRow>? ApexRows(ApexMovies? movies, string option)
+    {
+        var perHour = option == PerHour;
+        return (perHour ? movies?.PerHour : movies?.Total)?
+            .Select(m => new ChartRow(m.Code, m.Apexes, perHour ? $"{m.Apexes:0.#}/h" : m.Apexes.ToString("N0"), $"/movies/{Uri.EscapeDataString(m.Code)}"))
+            .ToList();
+    }
+
+    // The Scenes page has no address that opens it filtered.
+    private List<ChartRow>? TagRows(TopTags? tags, string option) => option switch
+    {
+        Movies => tags?.OnMovies.Select(t => TagRow(t) with { OnOpen = () => ShowMovies(t.Name) }).ToList(),
+        Scenes => tags?.OnScenes.Select(TagRow).ToList(),
+        _ => tags?.OnHighlights.Select(TagRow).ToList(),
+    };
+
+    private static ChartRow TagRow(TagStat tag) => new(tag.Label, tag.Count, tag.Count.ToString("N0"));
+
     private void ShowMovies(string tagName) => Navigation.NavigateTo(FilterNavigationState.SetPendingFilter(genre: tagName));
 }
