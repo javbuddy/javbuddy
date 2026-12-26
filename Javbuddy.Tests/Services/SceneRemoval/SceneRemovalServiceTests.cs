@@ -82,7 +82,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
     private SceneRemovalFinisher CreateFinisher() => new(
         factory, localLibrary, StandIns.DefaultApexWindow(), sceneMedia, StandIns.HighlightMedia(), Substitute.For<IApexMediaService>(),
         Substitute.For<IClipTagSyncService>(), new ClipActorRefreshSignal(), localLibrary, nfoSync, TestServices.MovieChangeNotifier(),
-        NullLogger<SceneRemovalFinisher>.Instance);
+        TimeProvider.System, NullLogger<SceneRemovalFinisher>.Instance);
 
     private SceneRemovalService CreateService() => new(
         factory, localLibrary, ffmpeg, tracker, finisherOverride ?? CreateFinisher(), TestServices.LibraryStagingJournal(), NullLogger<SceneRemovalService>.Instance);
@@ -224,6 +224,21 @@ public sealed class SceneRemovalServiceTests : IDisposable
         Assert.Equal([subtitle, videoPath], Directory.GetFiles(folder).Order());
         await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>());
         await sceneMedia.Received(1).DeleteForSceneAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Remove_RecordsWhatItSaved()
+    {
+        var movieId = await SeedAsync();
+
+        // From the start of Four to the end of the file: 300 s of scene and 100 s outside any.
+        Assert.True((await RemoveAsync(movieId, "Two", "Four", "No scene")).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var saved = await db.CompletedSceneRemovals.SingleAsync();
+        Assert.Equal((movieId, "the original video".Length, "shorter".Length), (saved.MovieId, saved.OriginalBytes, saved.NewBytes));
+        Assert.Equal((1000, 500, 400), (saved.OriginalDurationSeconds, saved.NewDurationSeconds, saved.RemovedSceneSeconds));
+        Assert.Equal((2, 1, 1), (saved.RemovedScenes, saved.RemovedHighlights, saved.RemovedApexes));
     }
 
     [Fact]
@@ -448,6 +463,8 @@ public sealed class SceneRemovalServiceTests : IDisposable
         Assert.Equal(["One 0-100", "Three 105-", "Four 500-800"], state.Scenes);
         Assert.Equal(0, state.Pending);
         Assert.Equal("new", File.ReadAllText(subtitle));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.CompletedSceneRemovals.CountAsync());
     }
 
     [Fact]
@@ -472,6 +489,10 @@ public sealed class SceneRemovalServiceTests : IDisposable
         await CreateFinisher().FinishAllAsync();
 
         await AssertNothingChangedAsync(movieId);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.False(await db.CompletedSceneRemovals.AnyAsync());
+        }
         Assert.Equal("old", File.ReadAllText(subtitle));
         Assert.False(File.Exists(subtitle + ".tmp"));
     }

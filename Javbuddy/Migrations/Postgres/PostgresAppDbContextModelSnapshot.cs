@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224224444_AddPendingSceneRemoval";
+    public override string LastMigrationId => "20261226181731_AddCompletedSceneRemoval";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -554,6 +554,51 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("CachedImages");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.CompletedSceneRemoval", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<long>("NewBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<double>("NewDurationSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<long>("OriginalBytes")
+                    .HasColumnType("bigint");
+
+                b.Property<double>("OriginalDurationSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<int>("RemovedApexes")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("RemovedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("RemovedHighlights")
+                    .HasColumnType("integer");
+
+                b.Property<double>("RemovedSceneSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<int>("RemovedScenes")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.ToTable("CompletedSceneRemovals");
             });
 
         modelBuilder.Entity("Javbuddy.Models.DeletedMovie", b =>
@@ -2719,6 +2764,17 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Apex");
 
                 b.Navigation("Tag");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.CompletedSceneRemoval", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
             });
 
         modelBuilder.Entity("Javbuddy.Models.HighlightActor", b =>

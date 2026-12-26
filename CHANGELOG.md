@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Statistics shows what removing scenes has saved.** (#559) The new section has the disk space, movies, scenes and length, the average per movie, how much larger the library would be otherwise, the movies that saved the most, and the space saved per month. Only movies that are still trimmed count: one that was deleted, lost its file or was replaced by a full-length file saves nothing. Counting starts with this version; scenes removed earlier weren't recorded.
+
 ## [0.19.3] - 2026-12-26
 
 **Updating from 0.19.2** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first.

@@ -73,6 +73,7 @@ public sealed class SceneRemovalFinisher(
     IMovieLocalRefreshService localRefresh,
     INfoSyncService nfoSync,
     MovieChangeNotifier movieChangeNotifier,
+    TimeProvider timeProvider,
     ILogger<SceneRemovalFinisher> logger) : ISceneRemovalFinisher
 {
     public async Task<int> FinishAllAsync(CancellationToken ct = default)
@@ -190,6 +191,8 @@ public sealed class SceneRemovalFinisher(
             var scenes = SceneRanges.ResolveEffectiveRanges(
                 await db.Scenes.Where(s => s.MovieId == movieId).ToListAsync(),
                 work.OriginalDurationSeconds);
+            // Before the scenes move.
+            var removedSceneSeconds = SceneRemovalPlan.SceneSeconds(cuts, SceneRemovalPlan.Parts(scenes, work.OriginalDurationSeconds));
             foreach (var (scene, _, effectiveEnd) in scenes)
             {
                 var end = effectiveEnd ?? work.OriginalDurationSeconds;
@@ -227,6 +230,19 @@ public sealed class SceneRemovalFinisher(
                 }
                 apex.Seconds = SceneRemovalPlan.Shift(cuts, apex.Seconds);
             }
+            db.CompletedSceneRemovals.Add(new CompletedSceneRemoval
+            {
+                MovieId = movieId,
+                OriginalBytes = pending.OriginalLength,
+                NewBytes = pending.NewLength,
+                OriginalDurationSeconds = work.OriginalDurationSeconds,
+                NewDurationSeconds = work.NewDurationSeconds,
+                RemovedSceneSeconds = removedSceneSeconds,
+                RemovedScenes = removedScenes.Count,
+                RemovedHighlights = removedHighlights.Count,
+                RemovedApexes = removedApexes.Count,
+                RemovedAt = timeProvider.GetUtcNow().UtcDateTime,
+            });
             await db.SaveChangesAsync();
             await ApexGroupMaintenance.RecomputeMovieAsync(db, movieId, work.NewDurationSeconds, defaultWindow, CancellationToken.None);
             work = work with { Removed = new RemovedClips(removedScenes, removedHighlights, removedApexes) };

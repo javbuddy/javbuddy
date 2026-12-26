@@ -29,7 +29,8 @@ public sealed record LibraryStatistics(
     IReadOnlyList<StatRow> ByCodec,
     IReadOnlyList<StatRow> TopTags,
     IReadOnlyList<StatRow> TopActors,
-    IReadOnlyList<StatRow> AddedPerMonth);
+    IReadOnlyList<StatRow> AddedPerMonth,
+    SceneRemovalSavings SceneRemovals);
 
 public interface ILibraryStatisticsService
 {
@@ -143,6 +144,16 @@ public sealed class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbF
             .Select(r => new StatRow(new DateTime(r.Year, r.Month, 1).ToString("yyyy-MM"), r.Count))
             .ToList();
 
+        // A movie without a file saves nothing, like a deleted one (whose rows went with it).
+        var removals = await db.CompletedSceneRemovals.AsNoTracking()
+            .Where(r => r.Movie.LocalFileSizeBytes != null)
+            .Select(r => new { r.Movie.Code, r.Movie.MediaDurationSeconds, Removal = r })
+            .ToListAsync(ct);
+        var sceneRemovals = SceneRemovalSavings.Compute(
+            removals.GroupBy(r => r.Removal.MovieId).Select(g => new TrimmedMovie(g.First().Code, g.First().MediaDurationSeconds, [.. g.Select(r => r.Removal)])),
+            since,
+            TopCount);
+
         return new LibraryStatistics(
             Movies: await movies.CountAsync(ct),
             MoviesGot: await movies.CountAsync(m => m.Status == MovieStatus.Got, ct),
@@ -166,7 +177,8 @@ public sealed class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbF
             TopActors: topActors
                 .Select(a => new StatRow(Actors.ActorDisplayName.Format(a.FirstName, a.LastName), a.Count))
                 .ToList(),
-            AddedPerMonth: addedPerMonth);
+            AddedPerMonth: addedPerMonth,
+            SceneRemovals: sceneRemovals);
     }
 
     private const int TopCount = 10;

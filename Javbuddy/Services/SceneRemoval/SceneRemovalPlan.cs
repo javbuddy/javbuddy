@@ -141,6 +141,11 @@ public static class SceneRemovalPlan
         return kept;
     }
 
+    /// <summary>How much of what the cuts take out is in the movie's scenes, not in the footage around them.</summary>
+    public static double SceneSeconds(IReadOnlyList<SceneCut> cuts, IReadOnlyList<SceneRemovalPart> parts) =>
+        cuts.Sum(c => parts.Where(p => !p.IsGap).Sum(p =>
+            Math.Max(Math.Min(p.EndSeconds, c.CutEndSeconds) - Math.Max(p.StartSeconds, c.CutStartSeconds), 0)));
+
     /// <summary>Where the kept stretches meet, in the new file's time.</summary>
     public static IReadOnlyList<double> Joins(IReadOnlyList<RemovalRange> kept)
     {

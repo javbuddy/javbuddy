@@ -27,6 +27,17 @@ public class BarListTests : BunitContext
     }
 
     [Fact]
+    public void Render_ByBytes_ComparesAndShowsTheSizes()
+    {
+        var cut = Render<BarList>(p => p
+            .Add(x => x.Rows, new[] { new StatRow("A", 1, 4096), new StatRow("B", 9, 1024) })
+            .Add(x => x.ByBytes, true));
+
+        Assert.Equal(["4 KB", "1 KB"], cut.FindAll(".bar-list-value").Select(v => v.TextContent));
+        Assert.Contains("width:25%", cut.FindAll(".bar-list-fill")[1].GetAttribute("style"));
+    }
+
+    [Fact]
     public void Render_WithNoRows_ShowsEmptyMessage()
     {
         var cut = Render<BarList>(p => p.Add(x => x.Rows, Array.Empty<StatRow>()));

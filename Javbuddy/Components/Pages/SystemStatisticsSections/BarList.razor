@@ -6,14 +6,14 @@
 }
 else
 {
-    var max = Math.Max(1, Rows.Max(r => r.Count));
+    var max = Math.Max(1, Rows.Max(Size));
     <ul class="bar-list">
         @foreach (var row in Rows)
         {
             <li class="bar-list-row">
                 <span class="bar-list-label" title="@row.Label">@row.Label</span>
-                <span class="bar-list-track"><span class="bar-list-fill" style="width:@((row.Count * 100.0 / max).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span></span>
-                <span class="bar-list-value">@row.Count@(ShowBytes ? " · " + ByteSizeFormatter.Format(row.Bytes) : "")</span>
+                <span class="bar-list-track"><span class="bar-list-fill" style="width:@((Size(row) * 100.0 / max).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span></span>
+                <span class="bar-list-value">@Text(row)</span>
             </li>
         }
     </ul>
@@ -25,4 +25,14 @@ else
 
     /// <summary>Append each row's byte total next to its count.</summary>
     [Parameter] public bool ShowBytes { get; set; }
+
+    /// <summary>Compare the rows by their byte totals, and show those in place of the counts.</summary>
+    [Parameter] public bool ByBytes { get; set; }
+
+    private long Size(StatRow row) => ByBytes ? row.Bytes : row.Count;
+
+    private string Text(StatRow row) =>
+        ByBytes ? ByteSizeFormatter.Format(row.Bytes)
+        : ShowBytes ? $"{row.Count} · {ByteSizeFormatter.Format(row.Bytes)}"
+        : row.Count.ToString();
 }
