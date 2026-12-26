@@ -1,10 +1,12 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -129,5 +131,68 @@ public class ActorPhotoUploadModalTests : BunitContext
         photoService.Received(1).UploadAsync(1,
             Arg.Is<IReadOnlyList<ActorPhotoUploadItem>>(items => items.Select(i => i.FileName).SequenceEqual(new[] { "10.jpg", "2.jpg" })),
             null, Arg.Any<IProgress<int>>());
+    }
+
+    [Fact]
+    public async Task UploadThatThrows_ShowsTheError_AndKeepsTheFilesForAnotherTry()
+    {
+        var photoService = Substitute.For<IActorPhotoService>();
+        photoService.UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), Arg.Any<int?>(), Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(photoService);
+        var cut = Render<ActorPhotoUploadModal>(p => p.Add(m => m.Show, true).Add(m => m.ActorId, 1));
+        cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(InputFileContent.CreateFromText("abc", "photo1.jpg"));
+
+        await cut.Find(".modal-shell-footer .btn-primary").ClickAsync();
+
+        Assert.Equal("Could not upload the photos: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".modal-shell-footer .btn-primary").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task HostThatFailsToReload_ShowsThatError_NotThatTheUploadFailed_AndClearsTheFiles()
+    {
+        var photoService = Substitute.For<IActorPhotoService>();
+        photoService.UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), Arg.Any<int?>(), Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(ActorPhotoUploadResult.Ok([1]));
+        Services.AddSingleton(photoService);
+        var cut = Render<ActorPhotoUploadModal>(p => p.Add(m => m.Show, true).Add(m => m.ActorId, 1)
+            .Add(m => m.OnUploaded, () => throw new InvalidOperationException("database is locked")));
+        cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(InputFileContent.CreateFromText("abc", "photo1.jpg"));
+
+        await cut.Find(".modal-shell-footer .btn-primary").ClickAsync();
+
+        Assert.Equal("The photos were saved, but the gallery could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("Uploaded 1 photo.", cut.Find(".alert-success").TextContent);
+        Assert.DoesNotContain("selected.", cut.Markup);
+        Assert.True(cut.Find(".modal-shell-footer .btn-primary").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task UploadThatThrowsAfterCreatingAnAlbum_SelectsTheAlbum_SoAnotherTryUploadsIntoIt()
+    {
+        var photoService = Substitute.For<IActorPhotoService>();
+        photoService.CreateAlbumAsync(1, "Beach", Arg.Any<CancellationToken>())
+            .Returns((OperationResult.Ok(), new ActorPhotoAlbumSummary(9, "Beach", 0)), (OperationResult.Fail("An album with this name already exists."), null));
+        photoService.UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), Arg.Any<int?>(), Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ActorPhotoUploadResult>(new InvalidOperationException("database is locked")), Task.FromResult(ActorPhotoUploadResult.Ok([1])));
+        Services.AddSingleton(photoService);
+        var cut = Render<ActorPhotoUploadModal>(p => p.Add(m => m.Show, true).Add(m => m.ActorId, 1));
+        cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(InputFileContent.CreateFromText("abc", "photo1.jpg"));
+        cut.Find("input[placeholder='Album name']").Change("Beach");
+
+        await cut.Find(".modal-shell-footer .btn-primary").ClickAsync();
+
+        Assert.Equal("Could not upload the photos: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("", cut.Find("input[placeholder='Album name']").GetAttribute("value"));
+        Assert.Equal("9", cut.Find("#actor-photo-album").GetAttribute("value"));
+        Assert.Equal("Beach", cut.Find("#actor-photo-album option[value='9']").TextContent);
+
+        await cut.Find(".modal-shell-footer .btn-primary").ClickAsync();
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Equal("Uploaded 1 photo.", cut.Find(".alert-success").TextContent);
+        await photoService.Received(1).CreateAlbumAsync(1, "Beach", Arg.Any<CancellationToken>());
+        await photoService.Received(2).UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), 9, Arg.Any<IProgress<int>?>(), Arg.Any<CancellationToken>());
     }
 }

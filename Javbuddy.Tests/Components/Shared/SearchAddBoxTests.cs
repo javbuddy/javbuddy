@@ -112,4 +112,23 @@ public class SearchAddBoxTests : BunitContext
         plain.Find("input").KeyDown(new KeyboardEventArgs { Key = "Enter" });
         plain.WaitForAssertion(() => Assert.Equal("Brand New", plain.Find("input").GetAttribute("value")));
     }
+
+    [Fact]
+    public async Task SearchThatThrows_ShowsTheError_UntilTheNextSearchOrAnEmptyBox()
+    {
+        var cut = RenderBox((term, _) => term == "bad" ? throw new InvalidOperationException("database is locked") : Results("a"));
+
+        await cut.Find("input").InputAsync("bad");
+        Assert.Equal("Could not search: database is locked", cut.Find(".search-add-error").TextContent);
+
+        await cut.Find("input").InputAsync("good");
+        Assert.Empty(cut.FindAll(".search-add-error"));
+        Assert.Single(cut.FindAll(".thing-search-candidate"));
+
+        // The results of the earlier text can't be added under the error.
+        await cut.Find("input").InputAsync("bad");
+        Assert.Empty(cut.FindAll(".thing-search-candidate"));
+        await cut.Find("input").InputAsync("");
+        Assert.Empty(cut.FindAll(".search-add-error"));
+    }
 }

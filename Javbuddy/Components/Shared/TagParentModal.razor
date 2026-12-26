@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject ITagService TagService
+@inject ILogger<TagParentModal> Logger
 
 @if (Show && Tag is not null)
 {
@@ -75,14 +76,18 @@
         if (Show && !wasShown && Tag is not null)
         {
             selectedParentId = Tag.ParentTagId;
-            errorMessage = null;
             isSaving = false;
 
-            var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
-            eligibleParents = all
-                .Where(t => t.Id != Tag.Id && t.ParentTagId == null && !t.NeedsReview)
-                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var loaded = await UiGuard.RunAsync(async () =>
+            {
+                var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
+                eligibleParents = all
+                    .Where(t => t.Id != Tag.Id && t.ParentTagId == null && !t.NeedsReview)
+                    .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }, Logger, e => errorMessage = e, "Could not load the tags");
+            // The list of the tag the dialog was last open for could offer this tag itself.
+            if (!loaded) eligibleParents = [];
         }
         wasShown = Show;
     }
@@ -99,19 +104,14 @@
         if (Tag is null) return;
 
         isSaving = true;
-        errorMessage = null;
 
-        TagOperationResult result;
-        try
-        {
-            result = await TagService.SetParentAsync(Tag.Id, selectedParentId);
-        }
-        finally
-        {
-            isSaving = false;
-        }
+        TagOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = await TagService.SetParentAsync(Tag.Id, selectedParentId),
+            Logger, e => errorMessage = e, "Could not update the parent");
+        isSaving = false;
+        if (!completed) return;
 
-        if (result.Success)
+        if (result!.Success)
         {
             await OnUpdated.InvokeAsync();
         }

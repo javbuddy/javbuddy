@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Metrics;
 using Microsoft.EntityFrameworkCore;
@@ -190,7 +191,7 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
         {
             addedBytes = thumbBytes.Length;
             // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
-            File.Delete(destFullPath);
+            BestEffortFile.TryDeleteFile(destFullPath);
             await db.CachedImages.Where(image =>
                 image.Code == code && image.Role == role && image.Index == index && image.Variant == VariantFull)
                 .ExecuteDeleteAsync(ct);

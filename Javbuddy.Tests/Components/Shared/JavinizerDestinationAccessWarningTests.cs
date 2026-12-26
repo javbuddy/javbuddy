@@ -4,6 +4,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -86,6 +87,44 @@ public class JavinizerDestinationAccessWarningTests : BunitContext
         Register(new DestinationAccessReport([], "boom"), new DestinationAccessReport([], "boom"));
 
         Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
-        Assert.Contains("boom", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+        Assert.Equal("Couldn't check javinizer-go's allowed directories: boom", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+    }
+
+    [Fact]
+    public async Task AllowThatThrows_ShowsTheError_AndLeavesTheButtonUsable()
+    {
+        var service = Register(new DestinationAccessReport([new DestinationAccessIssue(Vr, DestinationAccessProblem.NotAllowed)], null));
+        service.AllowDirectoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("connection reset"));
+        var cut = Render<JavinizerDestinationAccessWarning>();
+
+        await cut.Find(".alert-warning button").ClickAsync();
+
+        Assert.Equal("Couldn't update javinizer-go: connection reset", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".alert-warning button").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void CheckThatThrows_ShowsTheError_OnlyWhereAFailedCheckIsShown()
+    {
+        var service = Substitute.For<IJavinizerDestinationAccessService>();
+        service.CheckAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(service);
+
+        Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
+        Assert.Equal("Couldn't check javinizer-go's allowed directories: database is locked", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+    }
+
+    [Fact]
+    public async Task CheckThatFailsAfterAllowing_ShowsThatError_NotThatTheUpdateFailed()
+    {
+        var service = Register(new DestinationAccessReport([new DestinationAccessIssue(Vr, DestinationAccessProblem.NotAllowed)], null));
+        service.AllowDirectoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var cut = Render<JavinizerDestinationAccessWarning>();
+        service.CheckAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("connection reset"));
+
+        await cut.Find(".alert-warning button").ClickAsync();
+
+        Assert.Equal("The folder was added, but javinizer-go's allowed directories could not be checked again: connection reset", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".alert-warning button").HasAttribute("disabled"));
     }
 }

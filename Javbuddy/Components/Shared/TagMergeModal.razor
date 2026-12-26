@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @implements IDisposable
 @inject ITagService TagService
+@inject ILogger<TagMergeModal> Logger
 
 @if (Show && EffectiveSources.Count > 0)
 {
@@ -161,7 +162,10 @@
             createReplacementRule = false;
             candidates = [];
             candidatesLoaded = false;
-            await LoadCandidatesAsync();
+            // A failure is dropped when the dialog has moved on to other tags, or a search has started, meanwhile.
+            var version = loadVersion + 1;
+            await UiGuard.RunAsync(() => LoadCandidatesAsync(), Logger,
+                e => { if (ReferenceEquals(loadedForIds, sourceIds) && version == loadVersion) errorMessage = e; }, "Could not load the tags");
         }
         else if (!Show)
         {
@@ -202,7 +206,8 @@
     {
         searchQuery = e.Value?.ToString() ?? "";
         // Debounced, so a lookup doesn't run per keystroke.
-        await searchDebouncer.RunAsync(LoadCandidatesAsync);
+        await searchDebouncer.RunAsync(ct => UiGuard.RunAsync(() => LoadCandidatesAsync(ct), Logger,
+            e => { if (!ct.IsCancellationRequested) errorMessage = e; }, "Could not search the tags"));
     }
 
     public void Dispose() => searchDebouncer.Dispose();
@@ -219,21 +224,16 @@
         if (sourceIds.Count == 0 || selectedTarget is null || isMerging) return;
 
         isMerging = true;
-        errorMessage = null;
 
-        TagOperationResult result;
-        try
-        {
-            result = sourceIds.Count == 1
+        TagOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = sourceIds.Count == 1
                 ? await TagService.MergeAsync(sourceIds[0], selectedTarget.Id, createReplacementRule)
-                : await TagService.MergeManyAsync(sourceIds, selectedTarget.Id, createReplacementRule);
-        }
-        finally
-        {
-            isMerging = false;
-        }
+                : await TagService.MergeManyAsync(sourceIds, selectedTarget.Id, createReplacementRule),
+            Logger, e => errorMessage = e, "Could not merge the tag");
+        isMerging = false;
+        if (!completed) return;
 
-        if (!result.Success || result.Tag is null)
+        if (!result!.Success || result.Tag is null)
         {
             errorMessage = result.ErrorMessage ?? "Failed to merge tag.";
             return;

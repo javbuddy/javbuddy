@@ -3,6 +3,7 @@
    sees exactly what goes before confirming. The folder is looked up when the dialog opens, and the
    option stays hidden when the movie has no files on disk (e.g. a wanted movie). *@
 @inject IMovieService MovieService
+@inject ILogger<MovieDeleteFilesOption> Logger
 
 @if (hasFolder)
 {
@@ -11,7 +12,7 @@
     <span>Delete files from disk</span>
 </label>
 
-@if (Checked)
+@if (Checked || lookupFailed)
 {
     <MovieDeleteFileList Preview="preview" />
 }
@@ -32,19 +33,45 @@
     // there are no files to delete. A folder that can't be listed, or is refused, still shows the option
     // so the user sees why.
     private bool hasFolder;
+    // The lookup when the dialog opened threw: the reason is shown, unchecked too, until the option is changed.
+    private bool lookupFailed;
 
-    protected override async Task OnInitializedAsync()
+    private const string ListFailure = "Could not list the movie's files";
+
+    protected override Task OnInitializedAsync() => UiGuard.RunAsync(async () =>
     {
         var initial = await MovieService.GetFolderDeletePreviewAsync(MovieId);
         hasFolder = initial.ErrorMessage is not null || initial.Files.Count > 0;
-    }
+    }, Logger, error =>
+    {
+        if (error is null) return;
+        hasFolder = lookupFailed = true;
+        ShowFailure(error);
+    }, ListFailure);
+
+    private void ShowFailure(string error) => preview = new MovieFolderDeletePreview(null, [], 0, error);
 
     private async Task OnToggledAsync(ChangeEventArgs e)
     {
         var isChecked = e.Value is true;
         preview = null;
+        lookupFailed = false;
         await CheckedChanged.InvokeAsync(isChecked);
         // Re-listed on every check rather than cached, so the list reflects the folder as it is now.
-        if (isChecked) preview = await MovieService.GetFolderDeletePreviewAsync(MovieId);
+        if (isChecked) await ListFilesAsync();
+    }
+
+    /// <summary>Lists the folder as it is now: when the option is checked, and by the dialog after a failed delete. Never
+    /// throws; a folder that can't be listed shows why in place of the files.</summary>
+    public async Task ListFilesAsync()
+    {
+        preview = null;
+        StateHasChanged();
+        await UiGuard.RunAsync(
+            async () => preview = await MovieService.GetFolderDeletePreviewAsync(MovieId),
+            Logger,
+            error => { if (error is not null) ShowFailure(error); },
+            ListFailure);
+        StateHasChanged();
     }
 }

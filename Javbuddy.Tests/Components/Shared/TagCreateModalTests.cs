@@ -6,6 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -268,5 +269,55 @@ public class TagCreateModalTests : BunitContext
             Assert.Contains("Cosplay", items[0].TextContent);
             Assert.DoesNotContain("Costume", cut.Markup);
         });
+    }
+
+    [Fact]
+    public async Task CreateThatThrows_ShowsTheError_AndKeepsTheNameForAnotherTry()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.CreateTagAsync("Cosplay", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(tagService);
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true));
+        cut.Find("#new-tag-name").Input("Cosplay");
+
+        await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
+
+        Assert.Equal("Could not create the tag: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("Cosplay", cut.Find("#new-tag-name").GetAttribute("value"));
+        Assert.False(cut.Find(".btn-primary").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task OpeningThatThrows_ShowsTheError_AndATagCanStillBeCreated()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync().ThrowsAsync(new InvalidOperationException("database is locked"));
+        tagService.CreateTagAsync("Cosplay", Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 3, Name = "Cosplay" }));
+        Services.AddSingleton(tagService);
+        Tag? created = null;
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true).Add(x => x.OnCreated, (Tag tag) => created = tag));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+
+        cut.Find("#new-tag-name").Input("Cosplay");
+        await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
+        Assert.Equal(3, created?.Id);
+    }
+
+    [Fact]
+    public void ReopeningThatThrows_DoesNotOfferTheParentsOfTheLastOpening()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync().Returns([new TagListItem(1, "Costume", 0, false, DateTime.UtcNow)]);
+        Services.AddSingleton(tagService);
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true).Add(x => x.DefaultParentTagId, 1));
+        Assert.Contains("Costume", cut.Markup);
+        cut.Render(p => p.Add(x => x.Show, false));
+        tagService.GetTagsAsync().ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.DoesNotContain("Costume", cut.Markup);
     }
 }

@@ -7,6 +7,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -99,5 +100,64 @@ public class MovieDeleteDialogTests : BunitContext
         cut.Render(p => p.Add(x => x.Show, true));
 
         Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Fact]
+    public async Task ADeleteThatThrows_KeepsTheDialogOpenWithTheError()
+    {
+        movieService.DeleteAsync(7, false, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var closed = 0;
+        var cut = RenderDialog(onClose: () => { closed++; return Task.CompletedTask; });
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("Could not delete the movie: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".delete-confirm-confirm-btn").HasAttribute("disabled"));
+        Assert.Equal(0, closed);
+    }
+
+    private static readonly MovieFolderDeletePreview OneFile = new("/media/ABC-123", [new MovieFolderFile("ABC-123.mp4", 10)], 10);
+
+    private async Task<IRenderedComponent<MovieDeleteDialog>> RenderWithFilesTickedAsync()
+    {
+        movieService.GetFolderDeletePreviewAsync(7, Arg.Any<CancellationToken>()).Returns(OneFile);
+        var cut = RenderDialog();
+        await cut.Find(".movie-delete-files-toggle input").ChangeAsync(true);
+        Assert.Contains("ABC-123.mp4", cut.Find(".movie-delete-files-list").TextContent);
+        return cut;
+    }
+
+    [Fact]
+    public async Task ADeleteWithFilesThatThrows_SaysTheFilesMayBeGone_ListsThemAgain_AndCanBeRetried()
+    {
+        var cut = await RenderWithFilesTickedAsync();
+        // The folder was deleted, then saving failed.
+        movieService.GetFolderDeletePreviewAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieFolderDeletePreview(null, [], 0));
+        movieService.DeleteAsync(7, true, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<OperationResult>(new InvalidOperationException("database is locked")), Task.FromResult(OperationResult.Ok()));
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("The movie is still listed, but its files may already have been deleted: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".movie-delete-files-list"));
+        Assert.Equal("There are no files on disk.", cut.Find(".movie-delete-files-note").TextContent);
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+        Assert.EndsWith("/", Services.GetRequiredService<NavigationManager>().Uri);
+        await movieService.Received(2).DeleteAsync(7, true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AFailedDeleteWithFiles_WhenListingThemAgainThrowsToo_ShowsBothErrors()
+    {
+        var cut = await RenderWithFilesTickedAsync();
+        movieService.GetFolderDeletePreviewAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        movieService.DeleteAsync(7, true, Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("Could not delete the movie's folder: in use"));
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("Could not delete the movie's folder: in use", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("Could not list the movie's files: database is locked", cut.Find(".movie-delete-files-error").TextContent);
+        Assert.False(cut.Find(".delete-confirm-confirm-btn").HasAttribute("disabled"));
     }
 }

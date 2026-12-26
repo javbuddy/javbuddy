@@ -42,9 +42,6 @@ public interface IR18DevSettingsService
 /// The form and the import each write only their own fields.</summary>
 public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
 {
-    // So that two saves can't both find the table empty and each insert a row.
-    private static readonly SemaphoreSlim SaveLock = new(1, 1);
-
     private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory, db => db.R18DevSettings, x => x.Id,
         (existing, form) =>
         {
@@ -62,7 +59,7 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
     public Task<R18DevSettings> GetStoredAsync(CancellationToken ct = default) => repository.GetAsync(() => new R18DevSettings(), ct);
 
     public Task SaveAsync(R18DevSettings settings, CancellationToken ct = default) =>
-        LockedAsync(() => repository.SaveAsync(settings, ct), ct);
+        repository.SaveAsync(settings, ct);
 
     public Task RecordImportAsync(R18DevImportResult result, CancellationToken ct = default) =>
         UpdateAsync(s =>
@@ -84,20 +81,7 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
         UpdateAsync(s => s.ClearImportBookkeeping(), ct);
 
     private Task UpdateAsync(Action<R18DevSettings> apply, CancellationToken ct) =>
-        LockedAsync(() => repository.UpdateAsync(() => new R18DevSettings(), apply, ct), ct);
-
-    private static async Task LockedAsync(Func<Task> write, CancellationToken ct)
-    {
-        await SaveLock.WaitAsync(ct);
-        try
-        {
-            await write();
-        }
-        finally
-        {
-            SaveLock.Release();
-        }
-    }
+        repository.UpdateAsync(() => new R18DevSettings(), apply, ct);
 
     public bool IsEnabledSetByEnvironment => R18DevEnvConfig.GetEnabled(configuration) is not null;
 }

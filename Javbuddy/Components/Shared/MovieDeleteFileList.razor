@@ -9,6 +9,10 @@ else if (Preview.ErrorMessage is not null)
 {
     <p class="movie-delete-files-error" role="alert">@Preview.ErrorMessage</p>
 }
+else if (Preview.FolderPath is null)
+{
+    <p class="movie-delete-files-note">There are no files on disk.</p>
+}
 else
 {
     <p class="movie-delete-files-warning" role="alert">This permanently deletes the folder below and everything in it from disk. It can't be undone.</p>

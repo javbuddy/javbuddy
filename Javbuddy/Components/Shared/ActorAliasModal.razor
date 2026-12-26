@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject IActorService ActorService
+@inject ILogger<ActorAliasModal> Logger
 
 @if (Show && Actor is not null)
 {
@@ -113,21 +114,16 @@
 
         isAdding = true;
         isProcessing = true;
-        errorMessage = null;
         successMessage = null;
 
-        ActorOperationResult result;
-        try
-        {
-            result = await ActorService.AddAliasAsync(Actor.Id, newAliasName);
-        }
-        finally
-        {
-            isAdding = false;
-            isProcessing = false;
-        }
+        ActorOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = await ActorService.AddAliasAsync(Actor.Id, newAliasName),
+            Logger, e => errorMessage = e, "Could not add the alias");
+        isAdding = false;
+        isProcessing = false;
+        if (!completed) return;
 
-        if (!result.Success)
+        if (!result!.Success)
         {
             errorMessage = result.ErrorMessage ?? "Failed to add alias.";
             return;
@@ -136,7 +132,7 @@
         var addedName = newAliasName.Trim();
         newAliasName = "";
         successMessage = $"Added alias \"{addedName}\".";
-        await OnAliasesChanged.InvokeAsync();
+        await NotifyChangedAsync();
     }
 
     private async Task RemoveAliasAsync(int aliasId)
@@ -144,28 +140,27 @@
         if (Actor is null || isProcessing) return;
 
         isProcessing = true;
-        errorMessage = null;
         successMessage = null;
 
-        ActorOperationResult result;
-        try
-        {
-            result = await ActorService.RemoveAliasAsync(Actor.Id, aliasId);
-        }
-        finally
-        {
-            isProcessing = false;
-        }
+        ActorOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = await ActorService.RemoveAliasAsync(Actor.Id, aliasId),
+            Logger, e => errorMessage = e, "Could not remove the alias");
+        isProcessing = false;
+        if (!completed) return;
 
-        if (!result.Success)
+        if (!result!.Success)
         {
             errorMessage = result.ErrorMessage ?? "Failed to remove alias.";
             return;
         }
 
         successMessage = "Alias removed.";
-        await OnAliasesChanged.InvokeAsync();
+        await NotifyChangedAsync();
     }
+
+    // The change is saved by now, so a host that fails to re-read the actor gets a message of its own.
+    private Task NotifyChangedAsync() => UiGuard.RunAsync(() => OnAliasesChanged.InvokeAsync(),
+        Logger, e => errorMessage = e, "Could not reload the aliases");
 
     private async Task CloseAsync()
     {

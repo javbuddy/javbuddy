@@ -8,6 +8,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -203,5 +204,62 @@ public class MovieActorsEditorTests : BunitContext
         var rows = cut.FindAll(".actor-tags-row");
         Assert.Equal(yuaId.ToString(), Assert.Single(rows).GetAttribute("data-actor-id"));
         Assert.Contains("blonde", cut.Find(".actor-tags-row").TextContent);
+    }
+
+    [Fact]
+    public async Task ServiceThatThrows_ShowsTheError_WhenExpandingAddingOrRemoving()
+    {
+        var movieService = Substitute.For<IMovieService>();
+        movieService.AddActorToMovieAsync(movieId, remuId, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        movieService.RemoveActorFromMovieAsync(movieId, yuaId, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var query = Substitute.For<IMovieDetailQueryService>();
+        query.GetCastAsync(movieId, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(movieService);
+        Services.AddSingleton(query);
+        actorService.SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([new ActorSearchItem(remuId, "Suzumori Remu", false)]);
+        var cut = RenderEditor();
+
+        await cut.Find(".movie-actors-toggle").ClickAsync();
+        Assert.Equal("Could not load the cast: database is locked", cut.Find(".movie-actors-error").TextContent);
+
+        // Collapsing and expanding tries again.
+        var cast = await TestServices.MovieDetailQueryService(factory).GetCastAsync(movieId);
+        query.GetCastAsync(movieId, Arg.Any<CancellationToken>()).Returns(cast);
+        await cut.Find(".movie-actors-toggle").ClickAsync();
+        await cut.Find(".movie-actors-toggle").ClickAsync();
+        Assert.Empty(cut.FindAll(".movie-actors-error"));
+
+        await cut.Find("[aria-label='Remove Mikami Yua']").ClickAsync();
+        Assert.Equal("Could not remove the actor: database is locked", cut.Find(".movie-actors-error").TextContent);
+
+        await cut.Find(".cast-search-input").InputAsync("u");
+        await cut.Find(".cast-search-candidate").ClickAsync();
+        Assert.Equal("Could not add the actor: database is locked", cut.Find(".movie-actors-error").TextContent);
+        Assert.Equal(0, changedCount);
+        Assert.Contains("Mikami Yua", cut.FindAll(".movie-actors-item").Select(ItemName));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CastThatFailsToReload_ShowsThatError_NotThatTheChangeFailed(bool hostFails)
+    {
+        var cast = await TestServices.MovieDetailQueryService(factory).GetCastAsync(movieId);
+        var query = Substitute.For<IMovieDetailQueryService>();
+        query.GetCastAsync(movieId, Arg.Any<CancellationToken>()).Returns(cast);
+        Services.AddSingleton(query);
+        actorService.SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([new ActorSearchItem(remuId, "Suzumori Remu", false)]);
+        var cut = Render<MovieActorsEditor>(p => p.Add(x => x.MovieId, movieId)
+            .Add(x => x.OnChanged, () => { if (hostFails) throw new InvalidOperationException("database is locked"); }));
+        await cut.Find(".movie-actors-toggle").ClickAsync();
+        if (!hostFails) query.GetCastAsync(movieId, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        await cut.Find("[aria-label='Remove Mikami Yua']").ClickAsync();
+        Assert.Equal("The cast was changed, but it could not be reloaded: database is locked", cut.Find(".movie-actors-error").TextContent);
+        Assert.Equal("Unknown Person", await MetaActressesAsync());
+
+        await cut.Find(".cast-search-input").InputAsync("u");
+        await cut.Find(".cast-search-candidate").ClickAsync();
+        Assert.Equal("The cast was changed, but it could not be reloaded: database is locked", cut.Find(".movie-actors-error").TextContent);
     }
 }

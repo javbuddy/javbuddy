@@ -336,6 +336,36 @@ public class LocalImageCacheServiceTests : IDisposable
         Assert.Equal(LocalImageCacheService.VariantThumb, Assert.Single(await db.CachedImages.ToListAsync()).Variant);
     }
 
+    [Fact]
+    public async Task GetOrCreateBothAsync_ThumbnailsMode_SucceedsWhenTheOldFullSizeFileCannotBeDeleted()
+    {
+        using var factory = new TestDbContextFactory();
+        cache.Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Thumbnails };
+        var sourcePath = await WriteSourceAsync("fanart.jpg");
+        var fullStorageId = Guid.NewGuid();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.CachedImages.Add(new CachedImage
+            {
+                Code = "ABC-123",
+                Role = LocalImageCacheService.RoleFanart,
+                Variant = LocalImageCacheService.VariantFull,
+                StorageId = fullStorageId,
+            });
+            await db.SaveChangesAsync();
+        }
+        // File.Delete refuses a directory on every platform, also for root.
+        Directory.CreateDirectory(cache.GetStoragePath(fullStorageId));
+
+        var (thumbPath, fullPath) = await CreateService(factory, cache, LibraryWith(sourcePath))
+            .GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0);
+
+        Assert.True(File.Exists(thumbPath));
+        Assert.Equal(sourcePath, fullPath);
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(LocalImageCacheService.VariantThumb, Assert.Single(await check.CachedImages.ToListAsync()).Variant);
+    }
+
     // A JPEG only decodes at eighths of its size: the nearest one to a 400 px thumbnail is 275 px here.
     [Theory]
     [InlineData(LocalImageCacheService.RolePoster)]

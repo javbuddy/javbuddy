@@ -273,10 +273,11 @@ public sealed class MovieEditRaceTests : IDisposable
         Assert.True(before.Ran);
         Assert.Equal((false, existing.Id), (plain.Success, plain.DuplicateOfId));
 
-        before.Do(() => SeedAsync(new Tag { Name = "Tall" }));
+        var tall = new Tag { Name = "Tall" };
+        before.Do(() => SeedAsync(tall));
         var result = await TestServices.ActorTagService(factory).CreateActorTagAsync("Tall");
         Assert.True(before.Ran);
-        Assert.Equal((false, "A tag named \"Tall\" already exists."), (result.Success, result.ErrorMessage));
+        Assert.Equal((false, tall.Id, "A tag named \"Tall\" already exists."), (result.Success, result.DuplicateOfId, result.ErrorMessage));
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject ITagService TagService
+@inject ILogger<TagCreateModal> Logger
 
 @if (Show)
 {
@@ -129,14 +130,19 @@
         if (Show && !wasShown)
         {
             tagName = "";
-            errorMessage = null;
             isCreating = false;
 
-            var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
-            rootTags = all
-                .Where(t => t.ParentTagId == null && !t.NeedsReview)
-                .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            // Without the list, a tag can still be created without a parent.
+            var loaded = await UiGuard.RunAsync(async () =>
+            {
+                var all = LoadTags is not null ? await LoadTags() : await TagService.GetTagsAsync();
+                rootTags = all
+                    .Where(t => t.ParentTagId == null && !t.NeedsReview)
+                    .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }, Logger, e => errorMessage = e, "Could not load the tags");
+            // The list of the last opening may be out of date.
+            if (!loaded) rootTags = [];
 
             selectedParent = DefaultParentTagId.HasValue
                 ? rootTags.FirstOrDefault(t => t.Id == DefaultParentTagId.Value)
@@ -210,23 +216,18 @@
         }
 
         isCreating = true;
-        errorMessage = null;
 
-        TagOperationResult result;
-        try
-        {
-            result = CreateTag is not null
+        TagOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = CreateTag is not null
                 ? await CreateTag(tagName, selectedParentId)
                 : selectedParentId.HasValue
                     ? await TagService.CreateTagAsync(tagName, selectedParentId.Value)
-                    : await TagService.CreateTagAsync(tagName);
-        }
-        finally
-        {
-            isCreating = false;
-        }
+                    : await TagService.CreateTagAsync(tagName),
+            Logger, e => errorMessage = e, "Could not create the tag");
+        isCreating = false;
+        if (!completed) return;
 
-        if (result.Success && result.Tag is not null)
+        if (result!.Success && result.Tag is not null)
         {
             var createdTag = result.Tag;
             tagName = "";

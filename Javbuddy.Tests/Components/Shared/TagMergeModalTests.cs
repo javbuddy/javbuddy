@@ -6,6 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -250,7 +251,7 @@ public class TagMergeModalTests : BunitContext
     }
 
     [Fact]
-    public async Task SearchThatThrows_ClearsTheSearchingSpinner()
+    public async Task SearchThatThrows_ClearsTheSearchingSpinner_AndShowsTheError()
     {
         var tagService = Substitute.For<ITagService>();
         tagService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
@@ -262,9 +263,10 @@ public class TagMergeModalTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
 
-        await Record.ExceptionAsync(() => cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "solo" }));
+        await cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "solo" });
 
         Assert.DoesNotContain("Loading", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Equal("Could not search the tags: search failed", cut.Find(".alert-danger").TextContent);
         Assert.Contains("No candidate tags found.", cut.Find(".tag-candidate-list").TextContent);
     }
 
@@ -290,5 +292,61 @@ public class TagMergeModalTests : BunitContext
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".tag-candidate-item")));
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task MergeThatThrows_ShowsTheError_AndLeavesTheMergeButtonUsable()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([new TagMergeCandidate(2, "Solo", 5, true)]);
+        tagService.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(tagService);
+        var merged = false;
+        var cut = Render<TagMergeModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" })
+            .Add(x => x.OnMerged, (Tag _) => merged = true));
+
+        await cut.Find(".btn-danger").ClickAsync();
+
+        Assert.Equal("Could not merge the tag: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+        Assert.False(merged);
+    }
+
+    [Fact]
+    public async Task OpeningThatThrows_ShowsTheError_AndASearchLoadsTheList()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        tagService.GetMergeCandidatesAsync(1, "solo", Arg.Any<CancellationToken>()).Returns([new TagMergeCandidate(2, "Solo", 5, false)]);
+        Services.AddSingleton(tagService);
+
+        var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
+
+        Assert.Equal("Could not load the tags: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+
+        await cut.Find("input[type=text]").InputAsync("solo");
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Solo", cut.Find(".tag-candidate-list").TextContent);
+    }
+
+    [Fact]
+    public async Task OpeningLoadThatFailsAfterASearchAnswered_LeavesItsResultsWithoutAnError()
+    {
+        var opening = new TaskCompletionSource<IReadOnlyList<TagMergeCandidate>>();
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).Returns(opening.Task);
+        tagService.GetMergeCandidatesAsync(1, "vr", Arg.Any<CancellationToken>()).Returns([new TagMergeCandidate(2, "Virtual Reality", 5, false)]);
+        Services.AddSingleton(tagService);
+        var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
+        await cut.Find("input[type=text]").InputAsync("vr");
+        Assert.Contains("Virtual Reality", cut.Find(".tag-candidate-list").TextContent);
+
+        await cut.InvokeAsync(() => opening.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Virtual Reality", cut.Find(".tag-candidate-list").TextContent);
     }
 }

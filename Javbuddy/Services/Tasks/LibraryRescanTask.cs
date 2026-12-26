@@ -270,10 +270,11 @@ public class LibraryRescanTask(
         if (promoted.Count == 0) return;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var ids = promoted.Select(p => p.Id).ToList();
+        var movies = await db.Movies.Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
         foreach (var item in promoted)
         {
-            var movie = await db.Movies.FindAsync([item.Id], ct);
-            if (movie is null) continue;
+            if (!movies.TryGetValue(item.Id, out var movie)) continue;
             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, new LocalMovieMetadata { IsGenerated = item.NfoIsGenerated, NfoReadError = item.NfoReadError });
         }
         // Only a runtime somebody just set conflicts, and theirs stays.

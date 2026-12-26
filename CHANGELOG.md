@@ -11,6 +11,15 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, adding photos, images or stills, deleting a movie, starting a scene removal or an .nfo write, editing metadata in the sorting wizard, and the search boxes (the one in the header too) now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading. The same goes for dialogs that can't load what they show when they open: merging, creating and parenting tags, merging actors, deleting a movie, writing .nfo files, and the sorting wizard's metadata editor. When a change was saved but the page couldn't be refreshed afterwards, the message says that, so you don't make the change twice. A movie delete that included its files and then failed says that the files may already be gone, and lists what is left.
+- **Sorting the Missing page no longer breaks it when the list can't be loaded.** The movies already shown stay in the order they had, with the reason above them, and clicking Release Date again retries the order you asked for.
+- **With `ImageCache:Mode` set to `Thumbnails`, an old full-size file that can't be deleted no longer breaks images.** The new thumbnail was already saved, but the image still failed to load the first time, and the Image Cache task counted it as failed. The leftover file is now skipped, and the Image Cache task removes it once it can be deleted.
+- **Importing an actor from minnano-av.com finds the one you already have when their Japanese name has full-width capital letters.** With SQLite, a name such as "ＲＩＯ" never matched, not even itself, so the import could add the same actor a second time under another reading of the name.
+- **Settings saved for the first time from two places at once are no longer lost.** When two tabs, or a tab and a background task, first saved the same settings at the same moment, one of the two was silently ignored. Now both are applied, one after the other.
+- **Changing a movie's status through the API or an MCP assistant, one at a time or in a bulk edit, now makes Jellyfin Link Sync look for it at its next run.** In the app, the button on Movie Detail already did that. A movie set to Got through the API or MCP could wait up to 7 days for its **Open in Jellyfin** link if an earlier lookup had found nothing.
+
 ## [0.19.1] - 2026-12-25
 
 **Updating from 0.19.0** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. If you removed scenes from a movie on 0.19.0, its runtime is still the old one; see below for how to correct it.

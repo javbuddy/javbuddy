@@ -98,8 +98,8 @@ else
     <SlideOverDrawer Show="true" Wide="true"
                      Title="@($"Edit Metadata · {State.EditModal.EditingMovie.Id ?? State.EditModal.EditingMovie.Code ?? "Movie"}")"
                      OnClose="State.EditModal.RequestClose"
-                     OnCtrlEnter="() => State.EditModal.SaveEditedMovieAsync()">
-        <SortMetadataEditor Editor="State.EditModal" Review="State.Review" TorrentDownloadId="State.TorrentDownloadId" Result="@State.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == State.EditModal.EditingResultId)" />
+                     OnCtrlEnter="() => metadataEditor?.SaveAsync() ?? Task.CompletedTask">
+        <SortMetadataEditor @ref="metadataEditor" Editor="State.EditModal" Review="State.Review" TorrentDownloadId="State.TorrentDownloadId" Result="@State.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == State.EditModal.EditingResultId)" />
     </SlideOverDrawer>
 }
 
@@ -124,6 +124,7 @@ else
 
     // Tells a download that isn't there apart from one still loading.
     private bool initialized;
+    private SortMetadataEditor? metadataEditor;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

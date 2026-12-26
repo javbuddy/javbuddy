@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -157,6 +158,69 @@ public class MissingTests : BunitContext
             Assert.Equal("MIS-001", codes[0]);
             Assert.Equal("0", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
         });
+    }
+
+    private static string SortLabel(IRenderedComponent<Missing> cut) => cut.Find(".missing-sortable").GetAttribute("aria-label")!;
+
+    private int SavedCookies => JSInterop.Invocations.Count(i => i.Identifier == "lsJsonCookie.set");
+
+    [Fact]
+    public async Task TogglingSort_WhenTheLoadThrows_ShowsTheError_AndKeepsTheOldOrder_UntilAnotherTryWorks()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetMissingPageAsync(true, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new MissingMoviesPage([new Movie { Id = 1, Code = "NEW-001", Status = MovieStatus.Missing }], 200));
+        query.GetMissingPageAsync(false, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(query);
+        var cut = Render<Missing>();
+
+        await cut.Find(".missing-sortable").ClickAsync();
+
+        Assert.Equal("Could not sort the movies: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal(["NEW-001"], Codes(cut));
+        Assert.Equal("Release Date, newest first", SortLabel(cut));
+        Assert.Equal("▼", cut.Find(".missing-sort-arrow").TextContent);
+        Assert.Equal(0, SavedCookies);
+
+        // Scrolling still loads the order the header shows.
+        query.ClearReceivedCalls();
+        await cut.InvokeAsync(() => cut.FindComponent<VirtualizedGrid>().Instance.SetVisibleRange(100, 40, 1));
+        await query.Received(1).GetMissingPageAsync(true, Arg.Is(100), Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+        // The second click asks for the order that failed again.
+        query.GetMissingPageAsync(false, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new MissingMoviesPage([new Movie { Id = 2, Code = "OLD-001", Status = MovieStatus.Missing }], 200));
+        await cut.Find(".missing-sortable").ClickAsync();
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Equal(["OLD-001"], Codes(cut));
+        Assert.Equal("Release Date, oldest first", SortLabel(cut));
+        Assert.Equal("▲", cut.Find(".missing-sort-arrow").TextContent);
+        Assert.Equal(1, SavedCookies);
+    }
+
+    [Fact]
+    public async Task WindowStillLoadingWhenTheSortChanges_IsDropped()
+    {
+        using var factory = SetUpServices();
+        var scrolled = new TaskCompletionSource<MissingMoviesPage>();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetMissingPageAsync(true, Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new MissingMoviesPage([new Movie { Id = 1, Code = "NEW-001", Status = MovieStatus.Missing }], 200));
+        query.GetMissingPageAsync(true, Arg.Is(100), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(scrolled.Task);
+        query.GetMissingPageAsync(false, Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new MissingMoviesPage([new Movie { Id = 2, Code = "OLD-001", Status = MovieStatus.Missing }], 200));
+        Services.AddSingleton(query);
+        var cut = Render<Missing>();
+        var scroll = cut.InvokeAsync(() => cut.FindComponent<VirtualizedGrid>().Instance.SetVisibleRange(100, 40, 1));
+
+        await cut.Find(".missing-sortable").ClickAsync();
+        scrolled.SetResult(new MissingMoviesPage([new Movie { Id = 3, Code = "NEW-101", Status = MovieStatus.Missing }], 200));
+        await scroll;
+
+        Assert.Equal(["OLD-001"], Codes(cut));
     }
 
     [Fact]

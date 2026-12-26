@@ -351,7 +351,7 @@ public class ActorImageCacheService(
         {
             addedBytes = thumbBytes.Length;
             // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
-            File.Delete(destFullPath);
+            BestEffortFile.TryDeleteFile(destFullPath);
             await db.ActorImages.Where(image => image.ActorId == actorId && image.Variant == VariantFull)
                 .ExecuteDeleteAsync(ct);
             resultFullPath = srcPath;
@@ -759,7 +759,7 @@ public class ActorImageCacheService(
         {
             addedBytes = thumbBytes.Length;
             // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
-            File.Delete(destFullPath);
+            BestEffortFile.TryDeleteFile(destFullPath);
             await db.ActorImages
                 .Where(image => image.ActorId == actorId && image.Variant == VariantFull)
                 .ExecuteDeleteAsync(ct);

@@ -122,6 +122,37 @@ public class LibraryRescanTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_FillingTheRuntimesOfMorePromotedMovies_TakesNoMoreQueries()
+    {
+        Assert.Equal(await CountSelectsAsync(2), await CountSelectsAsync(12));
+
+        // The queries between the MediaInfo pass and the folder state pass, which is where the runtimes are filled in.
+        static async Task<int> CountSelectsAsync(int movies)
+        {
+            var selects = new SelectCommandCounter();
+            using var factory = TestDbContextFactory.WithConnectionPerContext(selects);
+            var codes = Enumerable.Range(1, movies).Select(i => $"ABC-{i:000}").ToList();
+            await using (var db = await factory.CreateDbContextAsync())
+            {
+                db.Movies.AddRange(codes.Select(c => new Movie { Code = c, Status = MovieStatus.Missing, MediaDurationSeconds = 5400 }));
+                await db.SaveChangesAsync();
+            }
+            var client = CreateLocalLibraryClient(folderCodes: codes, metadataLookup: code => new LocalLookupResult(true, null,
+                new LocalMovieMetadata { Title = code, VideoFiles = [new LocalVideoFileMetadata { FileName = code + ".mp4" }] }, null));
+            var count = 0;
+            client.When(c => c.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())).Do(_ => selects.Reset());
+            client.When(c => c.RefreshFolderStateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())).Do(_ => count = selects.Count);
+
+            await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance)
+                .RunAsync(CancellationToken.None, NoopProgress);
+
+            await using var verifyDb = await factory.CreateDbContextAsync();
+            Assert.Equal(movies, await verifyDb.Movies.CountAsync(m => m.Status == MovieStatus.Got && m.MetaRuntimeMinutes == 90));
+            return count;
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_MovieEditedWhileItsBatchIsSaved_IsRedone_AndTheOthersAreKept()
     {
         var before = new BeforeNextSave();

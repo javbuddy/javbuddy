@@ -4,6 +4,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -101,5 +102,57 @@ public class MovieAddTests : BunitContext
         cut.Find("form").Submit();
 
         cut.WaitForAssertion(() => Assert.Contains("the .nfo in its folder couldn't be read (it isn't valid XML)", cut.Find(".alert").TextContent));
+    }
+
+    [Fact]
+    public async Task SuggestionsThatThrow_ShowTheError_UntilTheNextLookupWorks()
+    {
+        catalog.SuggestAsync("ssis", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        catalog.SuggestAsync("ssis-0", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new[] { Row("SSIS-001") });
+        var cut = Render<MovieAdd>();
+
+        await cut.Find("input.form-control").InputAsync("ssis");
+        Assert.Equal("Could not look up suggestions: database is locked", cut.Find(".alert").TextContent);
+
+        await cut.Find("input.form-control").InputAsync("ssis-0");
+        Assert.Empty(cut.FindAll(".alert"));
+        Assert.Single(cut.FindAll("button.add-suggestion"));
+    }
+
+    [Fact]
+    public async Task SuggestionError_GoesWhenTheBoxIsEmptied_AndWhenAMovieIsAdded()
+    {
+        catalog.SuggestAsync("ssis", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new MovieAddResult(new Javbuddy.Models.Movie { Code = "SSIS-001" }, false, "not found"));
+        var cut = Render<MovieAdd>();
+
+        await cut.Find("input.form-control").InputAsync("ssis");
+        Assert.Single(cut.FindAll(".alert"));
+        await cut.Find("input.form-control").InputAsync("");
+        Assert.Empty(cut.FindAll(".alert"));
+
+        await cut.Find("input.form-control").InputAsync("ssis");
+        cut.Find("input.form-control").Change("SSIS-001");
+        await cut.Find("form").SubmitAsync();
+        Assert.StartsWith("Movie added, but no metadata found", cut.Find(".alert").TextContent);
+    }
+
+    [Fact]
+    public async Task TypingTheNextCode_KeepsWhatBecameOfTheLastMovie_WhetherOrNotTheSuggestionsLoad()
+    {
+        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new MovieAddResult(new Javbuddy.Models.Movie { Code = "ABC-123" }, false, "not found"));
+        catalog.SuggestAsync("bad", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<MovieAdd>();
+        cut.Find("input.form-control").Change("ABC-123");
+        await cut.Find("form").SubmitAsync();
+
+        await cut.Find("input.form-control").InputAsync("ssis");
+        Assert.StartsWith("Movie added, but no metadata found", cut.Find(".alert").TextContent);
+
+        await cut.Find("input.form-control").InputAsync("bad");
+        Assert.Equal("Could not look up suggestions: database is locked", cut.Find(".add-suggestions-error").TextContent);
+        Assert.Contains("Movie added, but no metadata found", cut.Markup);
     }
 }

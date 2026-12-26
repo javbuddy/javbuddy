@@ -131,6 +131,23 @@ public sealed class MoviePosterGenerationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Does_not_collide_with_another_write_of_the_same_images()
+    {
+        var id = await AddMovieAsync();
+        string[] others = [Path.Combine(folder, "poster.webp.tmp"), Path.Combine(folder, "fanart.webp.tmp")];
+        // Held open the way a write in progress holds its temp file.
+        using var otherPoster = new FileStream(others[0], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var otherFanart = new FileStream(others[1], FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+        var result = await CreateService().GenerateAsync(id);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(folder, "poster.webp")));
+        Assert.True(File.Exists(Path.Combine(folder, "fanart.webp")));
+        Assert.Equal(others.Order(), Directory.GetFiles(folder, "*.tmp").Order());
+    }
+
+    [Fact]
     public async Task Fails_and_leaves_no_images_when_no_frame_can_be_extracted()
     {
         var id = await AddMovieAsync();

@@ -2,6 +2,7 @@
 @using Javbuddy.Services.Javinizer
 @using Javbuddy.Services.Torrents.SortWizard
 @inject ISortEditorLookupService Lookup
+@inject ILogger<SortMetadataEditor> Logger
 
 @* TorrentSort's metadata editor, hosted in a wide SlideOverDrawer. Edits the
    structured MovieViewDto buffer in MovieEditModalState directly: cast and genres are chips,
@@ -14,6 +15,11 @@
     @if (Editor.EditModalError is not null)
     {
         <div class="alert alert-danger mb-3">@Editor.EditModalError</div>
+    }
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger mb-3 sme-error" role="alert">@error</div>
     }
 
     <div class="sme-toolbar">
@@ -267,7 +273,7 @@
             <span class="sme-hint">Ctrl+Enter to save · Esc to cancel</span>
         }
         <button type="button" class="btn btn-secondary sme-cancel" @onclick="Editor.RequestClose" disabled="@Editor.SavingMovie">Cancel</button>
-        <button type="button" class="btn btn-primary sme-save" @onclick="() => Editor.SaveEditedMovieAsync()" disabled="@(Editor.SavingMovie || Editor.SourcesBusy)">
+        <button type="button" class="btn btn-primary sme-save" @onclick="SaveAsync" disabled="@(Editor.SavingMovie || Editor.SourcesBusy)">
             @(Editor.SavingMovie ? "Saving…" : "Save Changes")
         </button>
     </div>
@@ -296,6 +302,9 @@
     private readonly HashSet<string> rescrapeChoice = new(StringComparer.OrdinalIgnoreCase);
     private bool confirmRescrape;
     private bool showCrop;
+    private string? error;
+
+    private const string LookupFailure = "Could not look up the cast and genres";
 
     /// <summary>Tracked actors already in the cast, hidden from the search results.</summary>
     private IReadOnlyCollection<int> TrackedActorIds => actorMatches.OfType<TrackedActorMatch>().Select(m => m.ActorId).ToHashSet();
@@ -305,8 +314,14 @@
         // Not awaited: javinizer-go can be slow or hung, and the local lookups (headshots, genre
         // markers, the first preview) mustn't wait on it. The badges fill in when it answers.
         _ = Editor.LoadSourcesAsync(Result);
-        palette = await Lookup.GetTopTagsAsync(15);
-        await RefreshLookupsAsync();
+        // Without them the metadata can still be edited: only the headshots, genre markers and suggested tags are missing.
+        if (await UiGuard.RunAsync(async () =>
+        {
+            palette = await Lookup.GetTopTagsAsync(15);
+            await RefreshLookupsAsync();
+        }, Logger, e => error = e, LookupFailure)) return;
+        // The preview needs none of them.
+        _ = Editor.SchedulePreviewAsync();
     }
 
     private void OnFieldChanged()
@@ -330,28 +345,39 @@
         _ = Editor.SchedulePreviewAsync();
     }
 
+    /// <summary>RefreshLookupsAsync after a change to the chips, which stays when the lookups fail.</summary>
+    private async Task RefreshLookupsAfterEditAsync()
+    {
+        if (await UiGuard.RunAsync(RefreshLookupsAsync, Logger, e => error = e, LookupFailure)) return;
+        // They go by position in the cast, which may have changed: better no headshot than someone else's.
+        actorMatches = [];
+    }
+
+    /// <summary>Saves the edits: the Save button, and Ctrl+Enter through the drawer that hosts this.</summary>
+    public Task SaveAsync() => UiGuard.RunAsync(() => Editor.SaveEditedMovieAsync(), Logger, e => error = e, "Could not save the metadata");
+
     private async Task RemoveActressAsync(int index)
     {
         Editor.RemoveActressAt(index);
-        await RefreshLookupsAsync();
+        await RefreshLookupsAfterEditAsync();
     }
 
     private async Task AddTrackedAsync(int actorId)
     {
-        await Editor.AddTrackedActorAsync(actorId);
-        await RefreshLookupsAsync();
+        if (!await UiGuard.RunAsync(() => Editor.AddTrackedActorAsync(actorId), Logger, e => error = e, "Could not add the actor")) return;
+        await RefreshLookupsAfterEditAsync();
     }
 
     private async Task RemoveGenreAsync(string name)
     {
         Editor.RemoveGenre(name);
-        await RefreshLookupsAsync();
+        await RefreshLookupsAfterEditAsync();
     }
 
     private async Task AddGenreTextAsync(string text)
     {
         Editor.AddGenre(text);
-        await RefreshLookupsAsync();
+        await RefreshLookupsAfterEditAsync();
     }
 
     private Task AddTagAsync(TagListItem tag) =>
@@ -368,7 +394,7 @@
         });
         untrackedFirst = untrackedLast = untrackedJapanese = null;
         showUntracked = false;
-        await RefreshLookupsAsync();
+        await RefreshLookupsAfterEditAsync();
     }
 
     /// <summary>A quality warning shown next to the field it concerns.</summary>
@@ -410,10 +436,13 @@
 
     private async Task ApplyOverrideAsync(string field, string source)
     {
-        if (await Editor.ApplyFieldOverrideAsync(field, source))
+        var applied = false;
+        await UiGuard.RunAsync(async () => applied = await Editor.ApplyFieldOverrideAsync(field, source),
+            Logger, e => error = e, "Could not use that source's value");
+        if (applied)
         {
             openSourceField = null;
-            await RefreshLookupsAsync();
+            await RefreshLookupsAfterEditAsync();
         }
     }
 
@@ -432,10 +461,13 @@
         }
 
         confirmRescrape = false;
-        if (await Editor.RescrapeWithAsync(rescrapeChoice.ToList()))
+        var rescraped = false;
+        await UiGuard.RunAsync(async () => rescraped = await Editor.RescrapeWithAsync(rescrapeChoice.ToList()),
+            Logger, e => error = e, "Could not re-scrape");
+        if (rescraped)
         {
             rescrapeChoice.Clear();
-            await RefreshLookupsAsync();
+            await RefreshLookupsAfterEditAsync();
         }
     }
 

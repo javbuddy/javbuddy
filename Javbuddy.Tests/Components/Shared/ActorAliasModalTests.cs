@@ -5,6 +5,7 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -150,5 +151,57 @@ public class ActorAliasModalTests : BunitContext
         // Escape key
         await cut.PressEscapeInModalAsync();
         Assert.Equal(2, closeCount);
+    }
+
+    private IRenderedComponent<ActorAliasModal> RenderWithAlias(IActorService actorService, Action? onAliasesChanged = null)
+    {
+        Services.AddSingleton(actorService);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        actor.Aliases.Add(new ActorAlias { Id = 42, Name = "Test Alias" });
+        return Render<ActorAliasModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Actor, actor)
+            .Add(x => x.OnAliasesChanged, () => onAliasesChanged?.Invoke()));
+    }
+
+    [Fact]
+    public async Task AddingThatThrows_ShowsTheError_AndKeepsTheFormUsable()
+    {
+        var actorService = Substitute.For<IActorService>();
+        actorService.AddAliasAsync(1, "New Name", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderWithAlias(actorService);
+        cut.Find("#new-alias-input").Change("New Name");
+
+        await cut.Find("form").SubmitAsync();
+
+        Assert.Equal("Could not add the alias: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("New Name", cut.Find("#new-alias-input").GetAttribute("value"));
+        Assert.False(cut.Find("button[type=submit]").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task RemovingThatThrows_ShowsTheError_AndKeepsTheListUsable()
+    {
+        var actorService = Substitute.For<IActorService>();
+        actorService.RemoveAliasAsync(1, 42, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderWithAlias(actorService);
+
+        await cut.Find(".alias-remove-btn").ClickAsync();
+
+        Assert.Equal("Could not remove the alias: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".alias-remove-btn").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task HostThatFailsToReload_ShowsThatError_AndStillSaysTheAliasWasRemoved()
+    {
+        var actorService = Substitute.For<IActorService>();
+        actorService.RemoveAliasAsync(1, 42, Arg.Any<CancellationToken>()).Returns(ActorOperationResult.Ok(new Actor { Id = 1 }));
+        var cut = RenderWithAlias(actorService, () => throw new InvalidOperationException("database is locked"));
+
+        await cut.Find(".alias-remove-btn").ClickAsync();
+
+        Assert.Equal("Could not reload the aliases: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Contains("Alias removed.", cut.Find(".alert-success").TextContent);
     }
 }

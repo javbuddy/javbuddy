@@ -211,12 +211,15 @@ public sealed class ActorTagServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Create_RefusesADuplicateName()
+    public async Task Create_RefusesADuplicateName_NamingTheTagThatHasIt()
     {
         await SeedAsync();
 
-        Assert.False((await service.CreateActorTagAsync("blonde")).Success);
-        Assert.False((await service.CreateActorTagAsync("Cosplay")).Success);
+        var otherCase = await service.CreateActorTagAsync(" blonde ");
+        Assert.Equal((false, blondeId, "A tag named \"blonde\" already exists."), (otherCase.Success, otherCase.DuplicateOfId, otherCase.ErrorMessage));
+        var plain = await service.CreateActorTagAsync("Cosplay");
+        Assert.Equal((false, plainId), (plain.Success, plain.DuplicateOfId));
+        Assert.Null((await service.CreateActorTagAsync("Under missing parent", 999_999)).DuplicateOfId);
         Assert.Equal(["Blonde"], (await service.GetActorTagsAsync()).Select(t => t.Name));
     }
 

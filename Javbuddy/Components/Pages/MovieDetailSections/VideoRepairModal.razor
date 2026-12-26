@@ -5,6 +5,7 @@
 @inject IVideoRepairJobTracker JobTracker
 @inject IFfmpegBinaryResolver FfmpegResolver
 @inject IMovieCleanupService CleanupService
+@inject ILogger<VideoRepairModal> Logger
 @implements IDisposable
 
 @if (Show && ready)
@@ -303,24 +304,23 @@
     private async Task UnmarkBrokenBFrameAsync()
     {
         unmarking = true;
-        errorMessage = null;
-        try
+        OperationResult? result = null;
+        await UiGuard.RunAsync(async () => result = await CleanupService.UnmarkBrokenBFrameAsync(Movie.Id),
+            Logger, e => errorMessage = e, "Could not unmark the movie");
+        if (result is { Success: true })
         {
-            var result = await CleanupService.UnmarkBrokenBFrameAsync(Movie.Id);
-            if (!result.Success)
-            {
-                errorMessage = result.ErrorMessage;
-                return;
-            }
-
             Movie.HasBrokenBFrames = false;
-            await OnRepaired.InvokeAsync();
-            await Close();
+            // The flag is cleared by now, so a page that fails to reload gets a message of its own, and the dialog stays open for it.
+            if (await UiGuard.RunAsync(() => OnRepaired.InvokeAsync(), Logger, e => errorMessage = e, "The movie was unmarked, but the page could not be reloaded"))
+            {
+                await Close();
+            }
         }
-        finally
+        else if (result is not null)
         {
-            unmarking = false;
+            errorMessage = result.ErrorMessage;
         }
+        unmarking = false;
     }
 
     private Task Close()

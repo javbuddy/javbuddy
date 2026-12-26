@@ -1,5 +1,6 @@
 @using Javbuddy.Services.Javinizer
 @inject IJavinizerLayoutProfileService LayoutProfileService
+@inject ILogger<JavinizerLayoutSetup> Logger
 
 @* Says whether javinizer-go has Javbuddy's layout profile, and offers to create it. *@
 @if (status is { Error: { } statusError })
@@ -19,12 +20,14 @@ else if (status is not null)
         </button>
         @if (setUpError is not null)
         {
-            <div class="text-danger mt-2" role="alert">Couldn't set it up: @setUpError</div>
+            <div class="text-danger mt-2" role="alert">@setUpError</div>
         }
     </div>
 }
 
 @code {
+    private const string SetUpFailure = "Couldn't set it up";
+
     private LayoutProfileStatus? status;
     private bool settingUp;
     private string? setUpError;
@@ -34,20 +37,18 @@ else if (status is not null)
     private async Task SetUpAsync()
     {
         settingUp = true;
-        setUpError = null;
-        try
+        OperationResult? result = null;
+        await UiGuard.RunAsync(async () => result = await LayoutProfileService.SetUpAsync(), Logger, e => setUpError = e, SetUpFailure);
+        if (result is { Success: true })
         {
-            var result = await LayoutProfileService.SetUpAsync();
-            if (!result.Success)
-            {
-                setUpError = result.ErrorMessage;
-                return;
-            }
-            status = await LayoutProfileService.GetStatusAsync();
+            // It is set up by now, so a failed check is shown as one, in place of the offer to set it up.
+            await UiGuard.RunAsync(async () => status = await LayoutProfileService.GetStatusAsync(),
+                Logger, e => { if (e is not null) status = new LayoutProfileStatus(false, e); }, "it was set up, but reading it back failed");
         }
-        finally
+        else if (result is not null)
         {
-            settingUp = false;
+            setUpError = $"{SetUpFailure}: {result.ErrorMessage}";
         }
+        settingUp = false;
     }
 }

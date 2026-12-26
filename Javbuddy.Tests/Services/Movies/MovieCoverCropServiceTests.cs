@@ -323,11 +323,26 @@ public class MovieCoverCropServiceTests
         Assert.False(result.Success);
         Assert.StartsWith("Could not write poster.jpg to the movie folder:", result.ErrorMessage);
         Assert.True(File.Exists(Path.Combine(fx.MovieDir, "folder.jpg")));
-        Assert.False(File.Exists(Path.Combine(fx.MovieDir, "poster.jpg.tmp")));
+        Assert.Empty(Directory.GetFiles(fx.MovieDir, "*.tmp"));
         Assert.Empty(Directory.GetFiles(fx.CacheDir));
         await using var db = await fx.Factory.CreateDbContextAsync();
         Assert.Empty(await db.CachedImages.ToListAsync());
         await fx.Client.DidNotReceive().SyncImagesSignatureAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SaveCroppedCoverAsync_DoesNotCollideWithAnotherWriteOfTheSamePoster()
+    {
+        using var fx = new LocalSaveFixture();
+        var other = Path.Combine(fx.MovieDir, "poster.jpg.tmp");
+        // Held open the way a save in progress holds its temp file.
+        await using var otherWrite = new FileStream(other, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+        var result = await fx.SaveAsync();
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(fx.MovieDir, "poster.jpg")));
+        Assert.Equal([other], Directory.GetFiles(fx.MovieDir, "*.tmp"));
     }
 
     [Fact]

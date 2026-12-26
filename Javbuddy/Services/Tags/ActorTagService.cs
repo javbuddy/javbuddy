@@ -102,9 +102,9 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
 
         using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (await db.Tags.AnyAsync(t => t.Name == trimmed, ct))
+        if (await TagService.FindNamedAsync(db, trimmed, exceptTagId: null, ct) is { } duplicateId)
         {
-            return TagOperationResult.Fail($"A tag named \"{trimmed}\" already exists.");
+            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
         }
 
         if (parentTagId is { } parentId)
@@ -123,7 +123,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
         }
         catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
-            return TagOperationResult.Fail($"A tag named \"{trimmed}\" already exists.");
+            return await TagService.DuplicateNameAsync(db, trimmed, exceptTagId: null, ct);
         }
         return TagOperationResult.Ok(tag);
     }

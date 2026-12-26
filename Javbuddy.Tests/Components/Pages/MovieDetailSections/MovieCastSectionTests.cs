@@ -7,6 +7,7 @@ using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -290,5 +291,68 @@ public class MovieCastSectionTests : InteractiveBunitContext
         Assert.Equal("Actor tags of Mei", pills.GetAttribute("aria-label"));
         Assert.Equal(["Tall", "+1"], pills.QuerySelectorAll(".actor-pills-row .actor-pill").Select(p => p.TextContent));
         Assert.Equal("Blonde", pills.QuerySelector(".actor-pill-clip")!.TextContent);
+    }
+
+    private static string CastError(IRenderedComponent<MovieCastSection> cut) => cut.Find(".movie-detail-cast-error").TextContent;
+
+    [Fact]
+    public async Task ServiceThatThrows_ShowsTheError_WhenAddingRemovingOrTracking()
+    {
+        var movies = Services.GetRequiredService<IMovieService>();
+        movies.AddActorToMovieAsync(5, 3, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        movies.RemoveActorFromMovieAsync(5, 1, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        movies.RemoveActorFromMovieAsync(5, "Araki Noa", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        discovery.ImportCastMemberAsync(5, "Araki Noa", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        actorService.SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([new Javbuddy.Services.Actors.ActorSearchItem(3, "Rio", false)]);
+        var reloads = 0;
+        var cut = RenderWithUntracked(() => reloads++);
+        EditCast(cut);
+
+        await cut.Find("[aria-label='Remove Mei']").ClickAsync();
+        Assert.Equal("Could not remove the actor: database is locked", CastError(cut));
+
+        await cut.Find(".movie-detail-cast-track-btn").ClickAsync();
+        Assert.Equal("Could not add the actor: database is locked", CastError(cut));
+        Assert.False(cut.Find(".movie-detail-cast-track-btn").HasAttribute("disabled"));
+
+        await cut.Find("[aria-label='Remove Araki Noa']").ClickAsync();
+        Assert.Equal("Could not remove the actor: database is locked", CastError(cut));
+
+        await cut.Find(".cast-search-input").InputAsync("rio");
+        await cut.Find(".cast-search-candidate").ClickAsync();
+        Assert.Equal("Could not add the actor: database is locked", CastError(cut));
+        Assert.Equal(0, reloads);
+    }
+
+    [Fact]
+    public async Task ServiceThatThrows_ShowsTheError_ForAnUnidentifiedPerformer()
+    {
+        actorService.CreatePlaceholderAsync(5, Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        actorService.DeleteAsync(9, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderWithPlaceholder();
+        EditCast(cut);
+
+        cut.Find("input.movie-detail-cast-unidentified-label").Change("Blonde");
+        await cut.Find("form.movie-detail-cast-unidentified-add").SubmitAsync();
+        Assert.Equal("Could not add the performer: database is locked", CastError(cut));
+        Assert.Equal("Blonde", cut.Find("input.movie-detail-cast-unidentified-label").GetAttribute("value"));
+        Assert.False(cut.Find(".movie-detail-cast-unidentified-btn").HasAttribute("disabled"));
+
+        await cut.Find("button[aria-label='Remove Unidentified 1 (ABC-123)']").ClickAsync();
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+        Assert.Equal("Could not delete the performer: database is locked", CastError(cut));
+        Assert.Empty(cut.FindAll(".delete-confirm-confirm-btn"));
+    }
+
+    [Fact]
+    public async Task PageThatFailsToReload_ShowsThatError_NotThatTheChangeFailed()
+    {
+        Services.GetRequiredService<IMovieService>().RemoveActorFromMovieAsync(5, 1, Arg.Any<CancellationToken>()).Returns(Javbuddy.Services.Common.OperationResult.Ok());
+        var cut = RenderWithUntracked(() => throw new InvalidOperationException("database is locked"));
+        EditCast(cut);
+
+        await cut.Find("[aria-label='Remove Mei']").ClickAsync();
+
+        Assert.Equal("Could not reload the movie: database is locked", CastError(cut));
     }
 }

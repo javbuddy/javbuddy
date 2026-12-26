@@ -5,6 +5,7 @@
    inherits again. Tags are picked from the actor-tag library with the same search box the movie's tags use; new ones
    are created on the Tags page. Changes apply at once, through IActorTagService. *@
 @inject IActorTagService ActorTagService
+@inject ILogger<ActorTagsEditor> Logger
 
 <div class="actor-tags" role="group" aria-label="Actor tags">
     @if (Actors.Count == 0)
@@ -86,17 +87,18 @@
     private async Task SetAsync(int actorId, IEnumerable<int> tagIds)
     {
         busy = true;
-        error = null;
-        try
+        ActorTagResult? result = null;
+        if (await UiGuard.RunAsync(async () => result = await ActorTagService.SetAsync(Level, OwnerId, actorId, [.. tagIds.Distinct()]),
+            Logger, e => error = e, "Could not change the actor's tags"))
         {
-            var result = await ActorTagService.SetAsync(Level, OwnerId, actorId, [.. tagIds.Distinct()]);
-            if (!result.Success) error = result.ErrorMessage;
-            library = await ActorTagService.GetActorTagsAsync();
-            await OnChanged.InvokeAsync(result);
+            if (!result!.Success) error = result.ErrorMessage;
+            // The change is saved by now, so a failed reload gets a message of its own; the reason of a refused one stays.
+            await UiGuard.RunAsync(async () =>
+            {
+                library = await ActorTagService.GetActorTagsAsync();
+                await OnChanged.InvokeAsync(result);
+            }, Logger, e => { if (result.Success) error = e; }, "The actor's tags were changed, but they could not be reloaded");
         }
-        finally
-        {
-            busy = false;
-        }
+        busy = false;
     }
 }

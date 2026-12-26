@@ -6,9 +6,14 @@
    (dark by default) by setting them on a wrapping element. *@
 @typeparam TItem
 @implements IDisposable
+@inject ILogger<SearchAddBox<TItem>> Logger
 
 <div class="search-add @(Compact ? "search-add-compact" : null) @ClassPrefix">
     <input type="text" class="search-add-input @(ClassPrefix)-input" placeholder="@Placeholder" value="@query" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" />
+    @if (error is not null)
+    {
+        <div class="search-add-error" role="alert">@error</div>
+    }
     @if (results.Count > 0)
     {
         <div class="search-add-results @(ClassPrefix)-results">
@@ -45,6 +50,7 @@
 
     private string query = "";
     private IReadOnlyList<TItem> results = [];
+    private string? error;
 
     private readonly Debouncer debouncer = new();
 
@@ -55,16 +61,23 @@
         {
             debouncer.Cancel();
             results = [];
+            error = null;
             return;
         }
 
         var term = query;
-        await debouncer.RunAsync(async ct =>
+        await debouncer.RunAsync(ct => UiGuard.RunAsync(async () =>
         {
             var matches = await Search(term, ct);
             if (ct.IsCancellationRequested) return;
             results = matches;
-        });
+        }, Logger, e =>
+        {
+            if (ct.IsCancellationRequested) return;
+            error = e;
+            // Those still listed match an earlier text.
+            if (e is not null) results = [];
+        }, "Could not search"));
     }
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)
@@ -86,6 +99,7 @@
         debouncer.Cancel();
         query = "";
         results = [];
+        error = null;
     }
 
     public void Dispose() => debouncer.Dispose();

@@ -6,6 +6,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -791,5 +792,22 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 
         Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.All(cut.FindAll(".actor-photo-tile-img"), img => Assert.Null(img.GetAttribute("src")));
+    }
+
+    [Fact]
+    public async Task SetPortraitThatThrows_ShowsTheError()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [new ActorPhotoSummary(1, null, DateTime.UtcNow)]));
+        service.GetPhotoBytesAsync(7, 1, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(service);
+        var requested = false;
+        var cut = Render<ActorPhotoGallery>(p => p.Add(x => x.ActorId, 7).Add(x => x.OnPortraitEditorRequested, (byte[] _) => requested = true));
+        await cut.Find(".actor-photo-tile").ClickAsync();
+
+        await cut.FindAll("button").First(b => b.TextContent == "Set portrait").ClickAsync();
+
+        Assert.Contains("Could not open the photo: database is locked", cut.FindAll(".alert-danger").Select(a => a.TextContent));
+        Assert.False(requested);
     }
 }
