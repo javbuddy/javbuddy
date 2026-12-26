@@ -1,5 +1,4 @@
 using Javbuddy.Models;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.Statistics;
 
 namespace Javbuddy.Tests.Services.Statistics;
@@ -12,7 +11,7 @@ public class DeletionSavingsTests
         new() { Code = code, FreedBytes = bytes, DeletedAt = at ?? Since };
 
     private static DeletionSavings Compute(MovieFileDeletion[] deletions, params string[] codesWithFile) =>
-        DeletionSavings.Compute(deletions, codesWithFile.Select((code, i) => new TrackedMovieRef(i, code, MovieStatus.Got)), Since, 2);
+        DeletionSavings.Compute(deletions, codesWithFile, Since, 2);
 
     [Theory]
     [InlineData("ABC-123")]
@@ -25,6 +24,17 @@ public class DeletionSavingsTests
         Assert.Equal((300, 1), (saved.Bytes, saved.Movies));
         Assert.Equal("ABC-124", Assert.Single(saved.TopMovies).Label);
         Assert.Equal(new MonthStat(Since, 1, 300), saved.PerMonth[0]);
+    }
+
+    [Theory]
+    [InlineData("HEYDOUGA-4017-123", "HEYDOUGA-4017-456", "HEYDOUGA-4017-789")]
+    [InlineData("CARIB-010120-001", "CARIB-010120-002", "CARIB-010120-003")]
+    [InlineData("TOKYO-HOT-N1234", "TOKYO-HOT-K1234", "TOKYO-HOT-N1235")]
+    public void MoviesWhoseCodesShareANumber_CountSeparately(string deleted, string alsoDeleted, string withFile)
+    {
+        var saved = Compute([Deletion(deleted, 500), Deletion(alsoDeleted, 300)], withFile);
+
+        Assert.Equal((800, 2), (saved.Bytes, saved.Movies));
     }
 
     [Fact]

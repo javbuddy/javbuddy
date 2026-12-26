@@ -424,18 +424,22 @@ public class MovieServiceTests
     }
 
     [Fact]
-    public async Task DeleteAsync_WhoseSaveLosesARace_StillRecordsTheFreedSpace()
+    public async Task DeleteAsync_WhoseSaveLosesARace_StillRecordsTheFreedSpace_AndDeletesNoOtherFolder()
     {
         var race = new BeforeNextSave();
         using var factory = new TestDbContextFactory(race);
         using var root = new TempDirectory();
         File.WriteAllText(Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.mp4"), "video");
+        // The one the lookup finds once the movie's own is gone.
+        var similar = root.AddMovieFolder("ABC-0123");
+        File.WriteAllText(Path.Combine(similar, "ABC-0123.mp4"), "other video");
         var movieId = await AddMovieAsync(factory, "ABC-123");
         race.Do(() => throw new MovieConflictException([movieId]));
 
         Assert.True((await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles: true)).Success);
 
         Assert.True(race.Ran);
+        Assert.True(Directory.Exists(similar));
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal(5, (await readDb.MovieFileDeletions.SingleAsync()).FreedBytes);
     }

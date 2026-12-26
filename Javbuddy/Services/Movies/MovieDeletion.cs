@@ -32,8 +32,9 @@ public static class MovieDeletion
         TimeProvider timeProvider,
         CancellationToken ct = default)
     {
-        // Kept across the attempts: when the save loses to another one, the next attempt finds the folder already gone.
-        long freedBytes = 0;
+        // Kept across the attempts: when the save loses to another one, the next attempt must not look for the folder again.
+        // It is gone, and the search could settle on another folder with a similar name.
+        long? freedBytes = null;
         return MovieConcurrency.RunAsync(async () =>
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -42,16 +43,16 @@ public static class MovieDeletion
 
             // Refused before the folder goes when its record couldn't be deleted after it.
             using var access = deleteFiles ? maintenanceGate.EnterSharedOrThrow() : null;
-            if (deleteFiles)
+            if (deleteFiles && freedBytes is null)
             {
                 var (freed, error) = await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct);
                 if (error is not null) return OperationResult.Fail(error);
-                freedBytes += freed;
+                freedBytes = freed;
             }
 
             var now = timeProvider.GetUtcNow().UtcDateTime;
             await DeletedMovieHistory.RecordAsync(db, movie, now, ct);
-            if (freedBytes > 0) db.MovieFileDeletions.Add(new MovieFileDeletion { Code = movie.Code, FreedBytes = freedBytes, DeletedAt = now });
+            if (freedBytes is > 0 and var bytes) db.MovieFileDeletions.Add(new MovieFileDeletion { Code = movie.Code, FreedBytes = bytes, DeletedAt = now });
             await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
             db.Movies.Remove(movie);
             await db.SaveChangesAsync(ct);

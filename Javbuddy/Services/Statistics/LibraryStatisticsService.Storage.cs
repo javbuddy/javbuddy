@@ -1,6 +1,5 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
-using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Statistics;
@@ -83,11 +82,11 @@ public sealed partial class LibraryStatisticsService
     private static async Task<DeletionSavings> ComputeDeletionsAsync(AppDbContext db, DateTime since, CancellationToken ct)
     {
         var deletions = await db.MovieFileDeletions.AsNoTracking().ToListAsync(ct);
-        var moviesWithFile = deletions.Count == 0 ? [] : await db.Movies.AsNoTracking()
+        var codesWithFile = deletions.Count == 0 ? [] : await db.Movies.AsNoTracking()
             .Where(m => m.LocalFileSizeBytes != null)
-            .Select(m => new TrackedMovieRef(m.Id, m.Code, m.Status))
+            .Select(m => m.Code)
             .ToListAsync(ct);
-        return DeletionSavings.Compute(deletions, moviesWithFile, since, TopCount);
+        return DeletionSavings.Compute(deletions, codesWithFile, since, TopCount);
     }
 
     private static async Task<SpaceHogs> ComputeSpaceHogsAsync(AppDbContext db, CancellationToken ct)
