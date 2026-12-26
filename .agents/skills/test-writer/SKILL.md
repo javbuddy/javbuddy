@@ -32,6 +32,19 @@ Load the relevant project skills before writing tests:
 
 DB-backed tests reuse `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs`, which uses an in-memory SQLite connection and the real provider behavior. E2E tests reuse `Javbuddy.E2ETests/Fixtures/E2EFixture.cs` and its isolated throwaway database.
 
+Look in `Javbuddy.Tests/TestSupport/` before writing a helper or a fake of your own. The general ones:
+
+- `DbSeedingExtensions`: saves a test's starting rows (`factory.AddAsync(entity)`, `AddRangeAsync(...)`).
+- `ApiTestHelpers`: an `/api/v1` client with the API key, and the JSON and problem details checks.
+- `TestConfig`: an `IConfiguration` from key/value pairs, or an empty one.
+- `TempDirectory`: a temp folder deleted at the end of the test.
+- `TestLocalLibrary.Over(...)`: the real local library services over a folder.
+- `TempImageCache`: an image cache in a temp folder.
+- `TestImages`: small real PNG and JPEG bytes.
+- `ListLogger<T>`: keeps every log entry for the test to check.
+- `Poll.UntilAsync`: waits for background work that gives the test nothing to await.
+- `PostgresFactory`: contexts on a PostgreSQL database the test made itself; every other test uses `TestDbContextFactory`.
+
 ## Procedure
 
 1. Inspect the implementation diff and neighboring tests.

@@ -1,14 +1,11 @@
 using System.Globalization;
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Configuration;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 
 public class EnvConfigTests
 {
-    private static IConfiguration Config(params (string Key, string? Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
-
     [Theory]
     [InlineData("true", true)]
     [InlineData("False", false)]
@@ -23,13 +20,13 @@ public class EnvConfigTests
     [InlineData("", null)]
     public void GetBool_ParsesOrFallsBackToNull(string raw, bool? expected)
     {
-        Assert.Equal(expected, EnvConfig.GetBool(Config(("X:Flag", raw)), "X:Flag"));
+        Assert.Equal(expected, EnvConfig.GetBool(TestConfig.Of(("X:Flag", raw)), "X:Flag"));
     }
 
     [Fact]
     public void GetBool_IsNullWhenUnset()
     {
-        Assert.Null(EnvConfig.GetBool(Config(), "X:Flag"));
+        Assert.Null(EnvConfig.GetBool(TestConfig.Empty, "X:Flag"));
     }
 
     [Fact]
@@ -43,7 +40,7 @@ public class EnvConfigTests
     [Fact]
     public void GetList_PrefersArrayEntries_TrimmedAndNonBlank()
     {
-        var config = Config(("X:Names:0", " One "), ("X:Names:1", ""), ("X:Names:2", "Two"));
+        var config = TestConfig.Of(("X:Names:0", " One "), ("X:Names:1", ""), ("X:Names:2", "Two"));
 
         Assert.Equal(["One", "Two"], EnvConfig.GetList(config, "X:Names", _ => ["unused"]));
     }
@@ -51,7 +48,7 @@ public class EnvConfigTests
     [Fact]
     public void GetList_FallsBackToTheScalarParser()
     {
-        var config = Config(("X:Names", "a,b"));
+        var config = TestConfig.Of(("X:Names", "a,b"));
 
         Assert.Equal(["a", "b"], EnvConfig.GetList(config, "X:Names", raw => [.. raw.Split(',')]));
     }
@@ -59,7 +56,7 @@ public class EnvConfigTests
     [Fact]
     public void GetList_IsEmptyWhenUnset()
     {
-        Assert.Empty(EnvConfig.GetList(Config(), "X:Names", _ => ["unused"]));
+        Assert.Empty(EnvConfig.GetList(TestConfig.Empty, "X:Names", _ => ["unused"]));
     }
 
     private static readonly TimeSpan Default = TimeSpan.FromSeconds(30);
@@ -68,14 +65,14 @@ public class EnvConfigTests
     [Fact]
     public void GetInterval_ConvertsThePositiveValueInTheGivenUnit()
     {
-        Assert.Equal(TimeSpan.FromMinutes(2), EnvConfig.GetInterval(Config(("X:Every", "120")), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
-        Assert.Equal(TimeSpan.FromHours(2), EnvConfig.GetInterval(Config(("X:Every", "2")), "X:Every", TimeSpan.FromHours, Default, Minimum));
+        Assert.Equal(TimeSpan.FromMinutes(2), EnvConfig.GetInterval(TestConfig.Of(("X:Every", "120")), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
+        Assert.Equal(TimeSpan.FromHours(2), EnvConfig.GetInterval(TestConfig.Of(("X:Every", "2")), "X:Every", TimeSpan.FromHours, Default, Minimum));
     }
 
     [Fact]
     public void GetInterval_RaisesAValueBelowTheMinimum()
     {
-        Assert.Equal(Minimum, EnvConfig.GetInterval(Config(("X:Every", "1")), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
+        Assert.Equal(Minimum, EnvConfig.GetInterval(TestConfig.Of(("X:Every", "1")), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
     }
 
     [Theory]
@@ -86,7 +83,7 @@ public class EnvConfigTests
     [InlineData("-5")]
     public void GetInterval_FallsBackToTheDefaultWhenUnsetMalformedOrNotPositive(string? raw)
     {
-        Assert.Equal(Default, EnvConfig.GetInterval(Config(("X:Every", raw)), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
+        Assert.Equal(Default, EnvConfig.GetInterval(TestConfig.Of(("X:Every", raw)), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
     }
 
     [Theory]
@@ -97,7 +94,7 @@ public class EnvConfigTests
     [InlineData("abc", null)]
     [InlineData("0", null)]
     public void GetInt_ReadsAWholeNumberAtOrAboveTheMinimum(string raw, int? expected) =>
-        Assert.Equal(expected, EnvConfig.GetInt(Config(("X:N", raw)), "X:N", minimum: 1));
+        Assert.Equal(expected, EnvConfig.GetInt(TestConfig.Of(("X:N", raw)), "X:N", minimum: 1));
 
     [Theory]
     [InlineData("1.5", 1.5)]
@@ -108,7 +105,7 @@ public class EnvConfigTests
     [InlineData("NaN", null)]
     [InlineData("Infinity", null)]
     public void GetDouble_ReadsAPositiveNumber(string raw, double? expected) =>
-        Assert.Equal(expected, EnvConfig.GetDouble(Config(("X:N", raw)), "X:N", positive: true));
+        Assert.Equal(expected, EnvConfig.GetDouble(TestConfig.Of(("X:N", raw)), "X:N", positive: true));
 
     [Fact]
     public void Numbers_AreReadWithTheInvariantCulture_WhateverTheCurrentOne()
@@ -117,7 +114,7 @@ public class EnvConfigTests
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
         try
         {
-            var config = Config(("X:Hours", "1.5"), ("X:Count", "1.000"));
+            var config = TestConfig.Of(("X:Hours", "1.5"), ("X:Count", "1.000"));
 
             Assert.Equal(1.5, EnvConfig.GetDouble(config, "X:Hours"));
             Assert.Equal(TimeSpan.FromHours(1.5), EnvConfig.GetInterval(config, "X:Hours", TimeSpan.FromHours, Default, Minimum));
@@ -140,9 +137,9 @@ public class EnvConfigTests
     [InlineData("7", null)]
     [InlineData("", null)]
     public void GetEnum_ReadsADefinedMemberCaseInsensitively(string raw, Mode? expected) =>
-        Assert.Equal(expected, EnvConfig.GetEnum<Mode>(Config(("X:Mode", raw)), "X:Mode"));
+        Assert.Equal(expected, EnvConfig.GetEnum<Mode>(TestConfig.Of(("X:Mode", raw)), "X:Mode"));
 
     [Fact]
     public void GetInterval_FallsBackToTheDefaultWhenTheValueOverflows() =>
-        Assert.Equal(Default, EnvConfig.GetInterval(Config(("X:Every", "1e300")), "X:Every", TimeSpan.FromHours, Default, Minimum));
+        Assert.Equal(Default, EnvConfig.GetInterval(TestConfig.Of(("X:Every", "1e300")), "X:Every", TimeSpan.FromHours, Default, Minimum));
 }

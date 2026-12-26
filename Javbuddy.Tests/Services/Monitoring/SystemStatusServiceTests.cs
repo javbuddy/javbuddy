@@ -10,12 +10,11 @@ using Javbuddy.Services.Settings;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Monitoring;
 
-public class SystemStatusServiceTests
+public sealed class SystemStatusServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
     private readonly IJavinizerClient javinizer = Substitute.For<IJavinizerClient>();
@@ -24,11 +23,13 @@ public class SystemStatusServiceTests
     private readonly IJellyfinClient jellyfin = Substitute.For<IJellyfinClient>();
     private readonly IChallengeSolverClient challengeSolver = Substitute.For<IChallengeSolverClient>();
 
+    public void Dispose() => factory.Dispose();
+
     private SystemStatusService CreateService()
     {
         var pathMappings = Substitute.For<IPathMappingService>();
         pathMappings.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var connectionStatus = new ConnectionStatusService(factory, new ConfigurationBuilder().Build(), pathMappings);
+        var connectionStatus = new ConnectionStatusService(factory, TestConfig.Empty, pathMappings);
         return new SystemStatusService(factory, connectionStatus, javinizer, prowlarr, qbittorrent, jellyfin, challengeSolver);
     }
 
@@ -43,13 +44,10 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetConfiguredAsync_ReadsEachIntegrationsSavedSettings()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://j", ApiToken = "t" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://q", ApiKey = "qbt_key" });
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://p" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new JavinizerSettings { BaseUrl = "http://j", ApiToken = "t" },
+            new QBittorrentSettings { BaseUrl = "http://q", ApiKey = "qbt_key" },
+            new ProwlarrSettings { BaseUrl = "http://p" });
 
         var configured = await CreateService().GetConfiguredAsync();
 
@@ -101,11 +99,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetHealthReportAsync_ProwlarrWithDisabledIndexers_WarnsPerIndexer()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://p", ApiKey = "k" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://p", ApiKey = "k" });
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([
             new ProwlarrDisabledIndexer(1, "Beta"),
             new ProwlarrDisabledIndexer(2, "Gamma", DateTime.UtcNow.AddHours(1))]);
@@ -176,11 +170,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetConfiguredAsync_ReadsTheSavedChallengeSolverAddress()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.FlareSolverrSettings.Add(new FlareSolverrSettings { BaseUrl = "http://solver:8191" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new FlareSolverrSettings { BaseUrl = "http://solver:8191" });
 
         var configured = await CreateService().GetConfiguredAsync();
 

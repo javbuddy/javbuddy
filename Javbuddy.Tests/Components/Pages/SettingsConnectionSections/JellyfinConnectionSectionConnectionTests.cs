@@ -16,15 +16,22 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 
 public class JellyfinConnectionSectionConnectionTests : BunitContext
 {
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) dbFactory.Dispose();
+        base.Dispose(disposing);
+    }
+
     private IJellyfinClient SetUpServices(IConfiguration? configuration = null)
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         var trickplaySettings = Substitute.For<ITrickplaySettingsService>();
         trickplaySettings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new TrickplaySettings());
         Services.AddSingleton(trickplaySettings);
-        Services.AddSingleton(configuration ?? new ConfigurationBuilder().Build());
+        Services.AddSingleton(configuration ?? TestConfig.Empty);
 
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         Services.AddSingleton(jellyfinClient);
@@ -107,11 +114,9 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
     public void WhenTheConnectionComesFromEnvironment_OnlyThoseFieldsAreLocked()
     {
         // Each environment variable locks its own field; Enabled and the external URL stay editable and saveable.
-        SetUpServices(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jellyfin:BaseUrl"] = "http://jellyfin:8096",
-            ["Jellyfin:ApiKey"] = "key",
-        }).Build());
+        SetUpServices(TestConfig.Of(
+            ("Jellyfin:BaseUrl", "http://jellyfin:8096"),
+            ("Jellyfin:ApiKey", "key")));
 
         var cut = Render<JellyfinConnectionSection>();
 
@@ -129,10 +134,7 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
     [Fact]
     public void EnableCheckbox_WhenSetByEnvironment_IsReadOnly()
     {
-        SetUpServices(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jellyfin:Enabled"] = "off",
-        }).Build());
+        SetUpServices(TestConfig.Of(("Jellyfin:Enabled", "off")));
 
         var cut = Render<JellyfinConnectionSection>();
 

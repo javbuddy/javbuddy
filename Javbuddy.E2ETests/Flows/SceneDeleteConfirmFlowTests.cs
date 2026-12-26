@@ -61,7 +61,7 @@ public class SceneDeleteConfirmFlowTests
         await Expect(dialog).ToHaveCountAsync(0);
         await Expect(panel.Locator(".scene-editor-empty")).ToBeVisibleAsync();
         await Expect(player).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -111,6 +111,6 @@ public class SceneDeleteConfirmFlowTests
 
         await page.Keyboard.PressAsync("Escape");
         await Expect(page.Locator(".delete-confirm-backdrop")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

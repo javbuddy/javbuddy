@@ -16,23 +16,9 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
     private const string Identity = "0123456789abcdef";
     private const string OtherIdentity = "fedcba9876543210";
 
-    private sealed class FakeImageCache(string root) : ILocalImageCache
-    {
-        public string RootPath { get; } = root;
-        public int QualityFull => 90;
-        public int QualityThumb => 80;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId)
-        {
-            var name = storageId.ToString("N");
-            return Path.Combine(RootPath, name[..2], name + ".webp");
-        }
-    }
-
     private readonly TestDbContextFactory dbFactory = new();
     private readonly InMemoryObjectStoreProvider stores = new();
-    private readonly FakeImageCache imageCache = new(Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N")));
+    private readonly TempImageCache imageCache = new(Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N")));
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
     public void Dispose()
@@ -205,14 +191,10 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
     /// the main file's identity, which is returned.</summary>
     private async Task<string> SeedWithFilesAsync(bool withSet = true)
     {
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123-alt.mp4", DurationSeconds = 40, Width = 1280, Height = 720 });
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true, DurationSeconds = 40, Width = 1920, Height = 1080 });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var movie = new Movie { Code = "ABC-123" };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123-alt.mp4", DurationSeconds = 40, Width = 1280, Height = 720 });
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true, DurationSeconds = 40, Width = 1920, Height = 1080 });
+        await dbFactory.AddAsync(movie);
 
         var identity = TrickplayIdentity.For("ABC-123.mp4", 40, 1920, 1080)!;
         if (withSet)

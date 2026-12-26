@@ -14,23 +14,9 @@ namespace Javbuddy.Tests.Services.SceneMedia;
 
 public sealed class SceneMediaServiceTests : IDisposable
 {
-    private sealed class FakeImageCache(string root) : ILocalImageCache
-    {
-        public string RootPath { get; } = root;
-        public int QualityFull => 90;
-        public int QualityThumb => 80;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId)
-        {
-            var name = storageId.ToString("N");
-            return Path.Combine(RootPath, name[..2], name + ".webp");
-        }
-    }
-
     private readonly TestDbContextFactory factory = new();
     private readonly string root = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeImageCache imageCache;
+    private readonly TempImageCache imageCache;
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -44,7 +30,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         Directory.CreateDirectory(folder);
         videoPath = Path.Combine(folder, "ABC-123.mp4");
         File.WriteAllText(videoPath, "");
-        imageCache = new FakeImageCache(Path.Combine(root, "cache"));
+        imageCache = new TempImageCache(Path.Combine(root, "cache"));
         localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         ProbeReturns(1920, 1080);
 
@@ -135,12 +121,9 @@ public sealed class SceneMediaServiceTests : IDisposable
     public async Task GetFilePathAsync_AfterAnotherDefaultVersion_NoLongerServesTheOldFilesMedia()
     {
         var (movieId, sceneId) = await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieFiles.Add(new MovieFile { MovieId = movieId, FileName = "ABC-123.mp4", IsPrimary = true });
-            db.MovieFiles.Add(new MovieFile { MovieId = movieId, FileName = "ABC-123-RIFE.mp4" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new MovieFile { MovieId = movieId, FileName = "ABC-123.mp4", IsPrimary = true },
+            new MovieFile { MovieId = movieId, FileName = "ABC-123-RIFE.mp4" });
         var service = CreateService();
         await service.GenerateAsync(sceneId);
         Assert.NotNull(await service.GetFilePathAsync(sceneId, SceneMediaService.VariantThumb));
@@ -525,19 +508,14 @@ public sealed class SceneMediaServiceTests : IDisposable
     {
         var selects = new SelectCommandCounter();
         using var counted = new TestDbContextFactory(selects);
-        int sceneId;
-        await using (var db = await counted.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaDurationSeconds = 3600 };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
-            var scene = new Scene { StartSeconds = 600 };
-            movie.Scenes.Add(scene);
-            movie.Scenes.Add(new Scene { StartSeconds = 0 });
-            movie.Scenes.Add(new Scene { StartSeconds = 1200 });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            sceneId = scene.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", MediaDurationSeconds = 3600 };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
+        var scene = new Scene { StartSeconds = 600 };
+        movie.Scenes.Add(scene);
+        movie.Scenes.Add(new Scene { StartSeconds = 0 });
+        movie.Scenes.Add(new Scene { StartSeconds = 1200 });
+        await counted.AddAsync(movie);
+        var sceneId = scene.Id;
         var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue);
         await service.GenerateAsync(sceneId);
 

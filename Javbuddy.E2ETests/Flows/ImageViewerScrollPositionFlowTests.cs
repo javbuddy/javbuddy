@@ -46,7 +46,7 @@ public class ImageViewerScrollPositionFlowTests(E2EFixture fixture)
             var closed = await MeasureAsync(page, card.Code);
             Assert.Equal(before.ClientWidth, closed.ClientWidth);
             AssertSamePlace(before, closed);
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

@@ -10,15 +10,11 @@ public class SearchServiceTests
     public async Task SearchAsync_MatchesMovieByCodeTitleOrMetaTitle()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "SIVR-505" },
-                new Movie { Code = "ABC-001", MetaTitle = "A Movie With SIVR In The Title" },
-                new Movie { Code = "XYZ-002", Title = "Manual title mentions SIVR too" },
-                new Movie { Code = "NOMATCH-1" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "SIVR-505" },
+            new Movie { Code = "ABC-001", MetaTitle = "A Movie With SIVR In The Title" },
+            new Movie { Code = "XYZ-002", Title = "Manual title mentions SIVR too" },
+            new Movie { Code = "NOMATCH-1" });
 
         var service = new SearchService(factory);
         var result = await service.SearchAsync("SIVR");
@@ -31,15 +27,11 @@ public class SearchServiceTests
     public async Task SearchAsync_TreatsPercentAndUnderscoreAsLiterals()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "AAA-001", Title = "100% Real" },
-                new Movie { Code = "AAA-002", Title = "100 Percent" },
-                new Movie { Code = "AAA-003", Title = "a_b" },
-                new Movie { Code = "AAA-004", Title = "axb" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "AAA-001", Title = "100% Real" },
+            new Movie { Code = "AAA-002", Title = "100 Percent" },
+            new Movie { Code = "AAA-003", Title = "a_b" },
+            new Movie { Code = "AAA-004", Title = "axb" });
         var service = new SearchService(factory);
 
         Assert.Equal("AAA-001", Assert.Single((await service.SearchAsync("0% R")).Movies).Code);
@@ -52,12 +44,9 @@ public class SearchServiceTests
     public async Task SearchAsync_PosterVersionFollowsCachedPosterAndMatchesGrid()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "SIVR-505", MetaCoverUrl = "https://example.com/a.jpg" });
-            db.CachedImages.Add(new CachedImage { Code = "SIVR-505", Role = "poster", Variant = "thumb", UpdatedAt = new DateTime(2026, 1, 1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "SIVR-505", MetaCoverUrl = "https://example.com/a.jpg" },
+            new CachedImage { Code = "SIVR-505", Role = "poster", Variant = "thumb", UpdatedAt = new DateTime(2026, 1, 1) });
         var service = new SearchService(factory);
 
         var before = Assert.Single((await service.SearchAsync("SIVR")).Movies).PosterVersion;
@@ -79,15 +68,13 @@ public class SearchServiceTests
     public async Task SearchAsync_AndGrid_PosterBlurHashIsTheThumbnailRowsOnly()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(new Movie { Code = "COL-001" }, new Movie { Code = "COL-002" }, new Movie { Code = "COL-003" });
-            db.CachedImages.AddRange(
-                new CachedImage { Code = "COL-001", Role = "poster", Variant = "thumb", BlurHash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj" },
-                new CachedImage { Code = "COL-001", Role = "poster", Variant = "full", BlurHash = "LFFFFFFFFFFFFFFFFFFFFFFFFFFF" },
-                new CachedImage { Code = "COL-002", Role = "poster", Variant = "full", BlurHash = "L000000000000000000000000000" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "COL-001" },
+            new Movie { Code = "COL-002" },
+            new Movie { Code = "COL-003" },
+            new CachedImage { Code = "COL-001", Role = "poster", Variant = "thumb", BlurHash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj" },
+            new CachedImage { Code = "COL-001", Role = "poster", Variant = "full", BlurHash = "LFFFFFFFFFFFFFFFFFFFFFFFFFFF" },
+            new CachedImage { Code = "COL-002", Role = "poster", Variant = "full", BlurHash = "L000000000000000000000000000" });
 
         var search = (await new SearchService(factory).SearchAsync("COL-")).Movies.ToDictionary(m => m.Code!, m => m.PosterBlurHash);
         var grid = (await TestServices.MovieGridQueryService(factory).GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 1), 0, 10))
@@ -105,13 +92,9 @@ public class SearchServiceTests
     public async Task SearchAsync_RanksPrefixMatchesBeforeSubstringMatches()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "XSIVR-001" }, // SIVR appears mid-string
-                new Movie { Code = "SIVR-002" });  // SIVR is a prefix
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "XSIVR-001" }, // SIVR appears mid-string
+            new Movie { Code = "SIVR-002" });  // SIVR is a prefix
 
         var service = new SearchService(factory);
         var result = await service.SearchAsync("SIVR");
@@ -143,13 +126,9 @@ public class SearchServiceTests
     public async Task SearchAsync_MatchesActorsByName()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.AddRange(
-                new Actor { FirstName = "Hatano", LastName = "Yui" },
-                new Actor { FirstName = "Match", LastName = "No" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { FirstName = "Hatano", LastName = "Yui" },
+            new Actor { FirstName = "Match", LastName = "No" });
 
         var service = new SearchService(factory);
         var result = await service.SearchAsync("Hatano");

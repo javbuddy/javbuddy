@@ -2,7 +2,6 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Prowlarr;
 
@@ -12,11 +11,7 @@ public class ProwlarrClientTests
     public async Task TestConnectionAsync_ReturnsSuccess_WithVersion()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
 
         var handler = new FakeHttpMessageHandler((req, _) =>
         {
@@ -28,7 +23,7 @@ public class ProwlarrClientTests
             });
         });
 
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -36,18 +31,16 @@ public class ProwlarrClientTests
         Assert.Equal("1.24.3.4754", result.Version);
     }
 
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionMissingOrWrongShape()
+    [Theory]
+    [InlineData("[1,2]")]
+    [InlineData("{}")]
+    public async Task TestConnectionAsync_ReturnsSuccess_WhenThePayloadHasNoVersion(string body)
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
 
-        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "[1,2]");
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, body);
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -59,17 +52,13 @@ public class ProwlarrClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenBodyIsNotJson()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
 
         var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("<html>login</html>", System.Text.Encoding.UTF8, "text/html")
         }));
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -77,36 +66,13 @@ public class ProwlarrClientTests
     }
 
     [Fact]
-    public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionIsNullInPayload()
-    {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
-
-        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var result = await client.TestConnectionAsync();
-
-        Assert.True(result.Success);
-        Assert.Equal("Connected successfully.", result.Message);
-        Assert.Null(result.Version);
-    }
-
-    [Fact]
     public async Task TestConnectionAsync_ReturnsFailure_WhenUnauthorized()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "badkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "badkey" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.Unauthorized);
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -118,7 +84,7 @@ public class ProwlarrClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenNotConfigured()
     {
         using var factory = new TestDbContextFactory();
-        var client = new ProwlarrClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -130,14 +96,10 @@ public class ProwlarrClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenServerReturns500()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.InternalServerError, "{\"message\":\"Crash\"}");
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -148,14 +110,10 @@ public class ProwlarrClientTests
     private static async Task<(ProwlarrClient Client, TestDbContextFactory Factory)> CreateClientAsync(Func<HttpRequestMessage, HttpResponseMessage> respond)
     {
         var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
 
         var handler = new FakeHttpMessageHandler((req, _) => Task.FromResult(respond(req)));
-        return (new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build()), factory);
+        return (new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty), factory);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -211,7 +169,7 @@ public class ProwlarrClientTests
     public async Task GetDisabledIndexersAsync_NotConfigured_ReturnsEmpty()
     {
         using var factory = new TestDbContextFactory();
-        var client = new ProwlarrClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, TestConfig.Empty);
 
         Assert.Empty(await client.GetDisabledIndexersAsync());
     }
@@ -222,14 +180,10 @@ public class ProwlarrClientTests
     public async Task TestConnectionAsync_ReportsAnInvalidBaseUrl_InsteadOfThrowing(string baseUrl)
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = baseUrl, ApiKey = "testkey" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = baseUrl, ApiKey = "testkey" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
-        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.TestConnectionAsync();
 

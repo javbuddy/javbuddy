@@ -13,7 +13,6 @@ using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -31,10 +30,9 @@ public sealed class UnreadableNfoTests : IDisposable
 
     public UnreadableNfoTests()
     {
-        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
-        library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), prober);
+        library = TestLocalLibrary.Over(factory, root, prober);
         nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         javinizer.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://javinizer");
         javinizer.ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())

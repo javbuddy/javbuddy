@@ -58,14 +58,7 @@ public class ActorSearchTests
     public async Task GetMergeCandidatesAsync_UsesTheSameFullNameSearch()
     {
         using var factory = await SeedAsync();
-        int sourceId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var source = new Actor { FirstName = "Someone", LastName = "Else" };
-            db.Actors.Add(source);
-            await db.SaveChangesAsync();
-            sourceId = source.Id;
-        }
+        var sourceId = (await factory.AddAsync(new Actor { FirstName = "Someone", LastName = "Else" })).Id;
 
         var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(sourceId, "Hatano Yui");
 

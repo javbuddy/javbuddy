@@ -100,9 +100,6 @@ public interface IMovieCleanupSessionTracker
     /// <summary>Gets the current active cleanup session, if one exists.</summary>
     MovieCleanupSession? ActiveSession { get; }
 
-    /// <summary>Whether an active session is currently tracked.</summary>
-    bool HasActiveSession { get; }
-
     /// <summary>Starts a new session with the specified queue, order, optional
     /// actor scope, and mode.</summary>
     MovieCleanupSession StartSession(List<int> queue, CleanupOrder order, int? actorId = null, CleanupMode mode = CleanupMode.Cleanup, bool unreviewedOnly = false);
@@ -137,17 +134,6 @@ public sealed class MovieCleanupSessionTracker(TimeProvider timeProvider) : IMov
             lock (gate)
             {
                 return activeSession;
-            }
-        }
-    }
-
-    public bool HasActiveSession
-    {
-        get
-        {
-            lock (gate)
-            {
-                return activeSession is not null;
             }
         }
     }

@@ -1,5 +1,6 @@
 using Javbuddy.Services.ClipExport;
 using Javbuddy.Services.Images;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -24,12 +25,6 @@ public sealed class ClipExportSweeperTests : IDisposable
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        for (var i = 0; i < 400 && !condition(); i++) await Task.Delay(25);
-        Assert.True(condition());
-    }
-
     [Fact]
     public async Task SweepsAtStartup_ThenOnEveryInterval_WithoutAnyExport()
     {
@@ -44,11 +39,11 @@ public sealed class ClipExportSweeperTests : IDisposable
         using var sweeper = new ClipExportSweeper(downloads, NullLogger<ClipExportSweeper>.Instance, time);
         await sweeper.StartAsync(CancellationToken.None);
 
-        await WaitUntilAsync(() => !File.Exists(leftover));
+        await Poll.UntilAsync(() => !File.Exists(leftover), intervalMs: 25);
         Assert.True(File.Exists(unclaimed));
 
         time.Advance(ClipExportDownloads.Lifetime + ClipExportSweeper.Interval);
-        await WaitUntilAsync(() => !File.Exists(unclaimed));
+        await Poll.UntilAsync(() => !File.Exists(unclaimed), intervalMs: 25);
 
         await sweeper.StopAsync(CancellationToken.None);
     }

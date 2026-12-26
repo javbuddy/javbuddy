@@ -61,8 +61,7 @@ public sealed class OpenApiNumberTests(ApiAppFactory factory) : IClassFixture<Ap
     public async Task ANumberInABoundBody_MayBeAString_AsTheDocumentSays()
     {
         var document = await DocumentAsync();
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        var client = factory.CreateApiClient();
 
         var answer = await client.PostAsJsonAsync("/api/v1/movies/query", new { take = "5" });
 

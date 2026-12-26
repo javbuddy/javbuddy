@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -69,7 +70,7 @@ public class ClipEditorApexTests : ClipEditorTestBase
     [Fact]
     public async Task ApexWithoutPreview_QueuesItsMedia_SoTheHostsCardsGetItWithoutARefresh()
     {
-        apexMedia.ServesPreview.Returns(true);
+        apexMedia.ServesVariant("preview").Returns(true);
         await apexService.AddApexAsync(movieId, 125, [tagId]);
 
         RenderEditor();
@@ -570,11 +571,7 @@ public class ClipEditorApexTests : ClipEditorTestBase
     [Fact]
     public async Task SavingAnApexThatChangesTheMovieTags_RaisesOnMovieTagsMayHaveChanged_OnlyThen()
     {
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Scenes.Add(new Scene { MovieId = movieId, StartSeconds = 0, EndSeconds = 600 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Scene { MovieId = movieId, StartSeconds = 0, EndSeconds = 600 });
         module.Setup<double?>("currentTime", Selector).SetResult(100);
         var propagated = 0;
         var cut = RenderClipEditor(onMovieTags: () => propagated++);

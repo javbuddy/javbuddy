@@ -25,7 +25,7 @@ public class TorrentSortWizardStateTests
         var vrMergeService = Substitute.For<IVrMergeService>();
         var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
         var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
-        config ??= new ConfigurationBuilder().Build();
+        config ??= TestConfig.Empty;
 
         var state = TestServices.TorrentSortWizardState(torrentSortService, pathMappingService, localLibraryClient, factory, config, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver, activities,
             timeProvider, lookup ?? Substitute.For<ISortEditorLookupService>());
@@ -44,7 +44,7 @@ public class TorrentSortWizardStateTests
 
         var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
-            new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
+            TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
         return (state, pathMappingService, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
     }
 
@@ -65,13 +65,11 @@ public class TorrentSortWizardStateTests
             downloadId = torrent.Id;
         }
 
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Javinizer:DestinationAliases:0:Name"] = "jav",
-            ["Javinizer:DestinationAliases:0:Path"] = "/media/jav",
-            ["Javinizer:DestinationAliases:1:Name"] = "vr",
-            ["Javinizer:DestinationAliases:1:Path"] = "/media/vr"
-        }).Build();
+        var config = TestConfig.Of(
+            ("Javinizer:DestinationAliases:0:Name", "jav"),
+            ("Javinizer:DestinationAliases:0:Path", "/media/jav"),
+            ("Javinizer:DestinationAliases:1:Name", "vr"),
+            ("Javinizer:DestinationAliases:1:Path", "/media/vr"));
 
         var (state, sortService, pathMapping, localLib) = CreateState(factory, config);
         pathMapping.TranslateAsync("/downloads/ABC-123", Arg.Any<CancellationToken>())
@@ -129,13 +127,11 @@ public class TorrentSortWizardStateTests
     public async Task SelectDestinationAlias_UpdatesDestinationFromMatchingAlias()
     {
         using var factory = new TestDbContextFactory();
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Javinizer:DestinationAliases:0:Name"] = "jav",
-            ["Javinizer:DestinationAliases:0:Path"] = "/media/jav",
-            ["Javinizer:DestinationAliases:1:Name"] = "vr",
-            ["Javinizer:DestinationAliases:1:Path"] = "/media/vr"
-        }).Build();
+        var config = TestConfig.Of(
+            ("Javinizer:DestinationAliases:0:Name", "jav"),
+            ("Javinizer:DestinationAliases:0:Path", "/media/jav"),
+            ("Javinizer:DestinationAliases:1:Name", "vr"),
+            ("Javinizer:DestinationAliases:1:Path", "/media/vr"));
         var (state, _, _, _) = CreateState(factory, config);
         int downloadId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -1457,7 +1453,7 @@ public class TorrentSortWizardStateTests
 
         var state = TestServices.TorrentSortWizardState(
             Substitute.For<ITorrentSortService>(), Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(),
-            factory, new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), vrMergeJobTracker, ffmpegBinaryResolver);
+            factory, TestConfig.Empty, Substitute.For<IVrMergeService>(), vrMergeJobTracker, ffmpegBinaryResolver);
 
         await state.InitializeAsync(downloadId);
 

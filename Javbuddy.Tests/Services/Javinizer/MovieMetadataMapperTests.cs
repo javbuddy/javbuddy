@@ -105,13 +105,17 @@ public class MovieMetadataMapperTests
         Assert.Equal("Drama, Solowork", movie.MetaGenres);
     }
 
-    [Fact]
-    public void ResolveTitle_WhenCleanTitleWithoutCode_PrependsDvdId()
+    [Theory]
+    [InlineData("Special Training with Beautiful Maid", "IPX-535", "IPX-535 Special Training with Beautiful Maid")] // no code yet: prepended
+    [InlineData("IPX-535 Special Training with Beautiful Maid", "IPX-535", "IPX-535 Special Training with Beautiful Maid")] // already there: not doubled
+    [InlineData("ipx-535 Special Training with Beautiful Maid", "IPX-535", "ipx-535 Special Training with Beautiful Maid")] // in another case: not doubled
+    [InlineData("ABC-12345 The Sequel", "ABC-12", "ABC-12 ABC-12345 The Sequel")] // part of a longer code
+    public void ResolveTitle_StartsWithTheCodeExactlyOnce(string scrapedTitle, string code, string expected)
     {
-        var meta = new MovieViewDto { Title = "Special Training with Beautiful Maid" };
-        var title = MovieMetadataMapper.ResolveTitle(meta, "IPX-535");
+        var meta = new MovieViewDto { Title = scrapedTitle };
+        var title = MovieMetadataMapper.ResolveTitle(meta, code);
 
-        Assert.Equal("IPX-535 Special Training with Beautiful Maid", title);
+        Assert.Equal(expected, title);
     }
 
     [Fact]
@@ -124,39 +128,12 @@ public class MovieMetadataMapperTests
     }
 
     [Fact]
-    public void ResolveTitle_WhenTitleAlreadyStartsWithCode_DoesNotDuplicate()
-    {
-        var meta = new MovieViewDto { Title = "IPX-535 Special Training with Beautiful Maid" };
-        var title = MovieMetadataMapper.ResolveTitle(meta, "IPX-535");
-
-        Assert.Equal("IPX-535 Special Training with Beautiful Maid", title);
-    }
-
-    [Fact]
-    public void ResolveTitle_WhenTitleStartsWithCodeCaseInsensitive_DoesNotDuplicate()
-    {
-        var meta = new MovieViewDto { Title = "ipx-535 Special Training with Beautiful Maid" };
-        var title = MovieMetadataMapper.ResolveTitle(meta, "IPX-535");
-
-        Assert.Equal("ipx-535 Special Training with Beautiful Maid", title);
-    }
-
-    [Fact]
     public void ResolveTitle_WhenTitleStartsWithScrapedId_DoesNotDuplicate()
     {
         var meta = new MovieViewDto { Id = "IPX-00535", Title = "IPX-00535 Special Training" };
         var title = MovieMetadataMapper.ResolveTitle(meta, "IPX-535");
 
         Assert.Equal("IPX-00535 Special Training", title);
-    }
-
-    [Fact]
-    public void ResolveTitle_WhenTitleCodePrefixIsPartOfLongerCode_DoesNotTreatAsMatch()
-    {
-        var meta = new MovieViewDto { Title = "ABC-12345 The Sequel" };
-        var title = MovieMetadataMapper.ResolveTitle(meta, "ABC-12");
-
-        Assert.Equal("ABC-12 ABC-12345 The Sequel", title);
     }
 
     [Fact]

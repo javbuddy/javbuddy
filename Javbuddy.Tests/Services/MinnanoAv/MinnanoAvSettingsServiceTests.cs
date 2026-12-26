@@ -33,11 +33,7 @@ public class MinnanoAvSettingsServiceTests
     public async Task SaveAsync_UpdatesExistingRowRatherThanInsertingASecondOne()
     {
         using var factory = new TestDbContextFactory();
-        await using (var seedDb = await factory.CreateDbContextAsync())
-        {
-            seedDb.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = false, RequestDelayMs = 750 });
-            await seedDb.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MinnanoAvSettings { Enabled = false, RequestDelayMs = 750 });
 
         var service = new MinnanoAvSettingsService(factory);
         await service.SaveAsync(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 250, OverwriteExisting = true });
@@ -53,11 +49,7 @@ public class MinnanoAvSettingsServiceTests
     public async Task SaveEnrichmentOutcomeAsync_UpdatesOnlyTheOutcomeColumns()
     {
         using var factory = new TestDbContextFactory();
-        await using (var seedDb = await factory.CreateDbContextAsync())
-        {
-            seedDb.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, BaseUrl = "https://kept.test", RequestDelayMs = 250, OverwriteExisting = true });
-            await seedDb.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MinnanoAvSettings { Enabled = true, BaseUrl = "https://kept.test", RequestDelayMs = 250, OverwriteExisting = true });
 
         var enrichedAt = new DateTime(2026, 9, 22, 12, 0, 0, DateTimeKind.Utc);
         await new MinnanoAvSettingsService(factory).SaveEnrichmentOutcomeAsync(enrichedAt, "Enriched 1 of 1 actors (2 fields updated).");

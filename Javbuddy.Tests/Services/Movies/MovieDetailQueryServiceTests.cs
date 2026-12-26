@@ -12,16 +12,12 @@ public class MovieDetailQueryServiceTests
     public async Task GetByCodeAsync_MatchesCaseInsensitively_WithFilesAndTagsAndParentTags()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var parent = new Tag { Name = "Genre" };
-            var child = new Tag { Name = "Drama", ParentTag = parent };
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
-            movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
-            movie.MovieTags.Add(new MovieTag { Tag = child });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var parent = new Tag { Name = "Genre" };
+        var child = new Tag { Name = "Drama", ParentTag = parent };
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
+        movie.MovieTags.Add(new MovieTag { Tag = child });
+        await factory.AddAsync(movie);
 
         var found = await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("abc-123");
 
@@ -44,20 +40,15 @@ public class MovieDetailQueryServiceTests
     public async Task GetMovieTagsAsync_ReturnsOnlyThatMoviesTagsWithParents()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var parent = new Tag { Name = "Genre" };
-            var mine = new Tag { Name = "Mine", ParentTag = parent };
-            var other = new Tag { Name = "Other" };
-            var movie = new Movie { Code = "AAA-1", Status = MovieStatus.Got };
-            movie.MovieTags.Add(new MovieTag { Tag = mine });
-            var otherMovie = new Movie { Code = "BBB-1", Status = MovieStatus.Got };
-            otherMovie.MovieTags.Add(new MovieTag { Tag = other });
-            db.Movies.AddRange(movie, otherMovie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var parent = new Tag { Name = "Genre" };
+        var mine = new Tag { Name = "Mine", ParentTag = parent };
+        var other = new Tag { Name = "Other" };
+        var movie = new Movie { Code = "AAA-1", Status = MovieStatus.Got };
+        movie.MovieTags.Add(new MovieTag { Tag = mine });
+        var otherMovie = new Movie { Code = "BBB-1", Status = MovieStatus.Got };
+        otherMovie.MovieTags.Add(new MovieTag { Tag = other });
+        await factory.AddRangeAsync(movie, otherMovie);
+        var movieId = movie.Id;
 
         var tags = await TestServices.MovieDetailQueryService(factory).GetMovieTagsAsync(movieId);
 
@@ -169,17 +160,11 @@ public class MovieDetailQueryServiceTests
     public async Task GetByIdAsync_WithFilesAndTagsAndParentTags()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
-            movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
-            movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Drama", ParentTag = new Tag { Name = "Genre" } } });
-            db.Movies.Add(movie);
-            db.Movies.Add(new Movie { Code = "OTHER-1" });
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
+        movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Drama", ParentTag = new Tag { Name = "Genre" } } });
+        await factory.AddRangeAsync(movie, new Movie { Code = "OTHER-1" });
+        var movieId = movie.Id;
 
         var found = await TestServices.MovieDetailQueryService(factory).GetByIdAsync(movieId);
 
@@ -219,11 +204,7 @@ public class MovieDetailQueryServiceTests
         movie.MovieFiles.Add(new MovieFile { FileName = "a.mp4", VersionTag = "Original" });
         movie.MovieFiles.Add(new MovieFile { FileName = "b.mp4", VersionTag = "4K" });
         var without = new Movie { Code = "ABC-201" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(movie, without);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(movie, without);
         var service = TestServices.MovieDetailQueryService(factory);
 
         Assert.True(await service.ExistsAsync(movie.Id));

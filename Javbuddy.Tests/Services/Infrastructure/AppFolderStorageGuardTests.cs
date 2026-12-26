@@ -1,5 +1,5 @@
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Configuration;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 
@@ -23,7 +23,7 @@ public class AppFolderStorageGuardTests
             ["ObjectStore:Path"] = Path.Combine(Volume, "objects"),
         };
         foreach (var (key, value) in overrides) values[key] = value;
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var configuration = TestConfig.Of(values);
         return AppFolderStorageGuard.FindProblems(AppFolderStorageGuard.Locations(configuration, AppFolder), AppFolder, whyNotWritable);
     }
 
@@ -55,10 +55,7 @@ public class AppFolderStorageGuardTests
     [Fact]
     public void TheError_ListsTheLocationsInAFixedOrder()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["DataProtection:KeysPath"] = Path.Combine(AppFolder, "keys"),
-        }).Build();
+        var configuration = TestConfig.Of(("DataProtection:KeysPath", Path.Combine(AppFolder, "keys")));
 
         Assert.Equal(["object store", "data directory", "backup folder", "image cache", "key ring"],
             AppFolderStorageGuard.Locations(configuration, AppFolder).Select(location => location.Name));

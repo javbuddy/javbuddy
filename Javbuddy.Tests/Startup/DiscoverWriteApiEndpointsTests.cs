@@ -14,30 +14,10 @@ namespace Javbuddy.Tests.Startup;
 /// shares one app and database.</summary>
 public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(body);
-        return problem.RootElement.Clone();
-    }
-
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }
@@ -63,7 +43,7 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
     {
         var candidate = await SeedAsync(Candidate("DISCADD-101"));
 
-        var response = await Client().PostAsync($"/api/v1/discover/{candidate.Id}/add", null);
+        var response = await factory.CreateApiClient().PostAsync($"/api/v1/discover/{candidate.Id}/add", null);
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Created, body);
@@ -82,7 +62,7 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
         var movie = await SeedAsync(new Movie { Code = "DISCDUP-7", Status = MovieStatus.Got });
         var candidate = await SeedAsync(Candidate("DISCDUP-007"));
 
-        var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/discover/{candidate.Id}/add", null), HttpStatusCode.Conflict);
+        var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/discover/{candidate.Id}/add", null)).ProblemAsync(HttpStatusCode.Conflict);
 
         Assert.Equal(movie.Id, problem.GetProperty("movieId").GetInt32());
         Assert.Equal("DISCDUP-7", problem.GetProperty("matchedCode").GetString());
@@ -93,7 +73,7 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
     public async Task Dismiss_Is204_AndDismissingAgainIsTheSame()
     {
         var candidate = await SeedAsync(Candidate("DISCDISMISS-1"));
-        var client = Client();
+        var client = factory.CreateApiClient();
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/discover/{candidate.Id}/dismiss", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/discover/{candidate.Id}/dismiss", null)).StatusCode);
@@ -105,7 +85,7 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
     {
         var candidate = await SeedAsync(Candidate("DISCADDED-1", DiscoveredMovieStatus.Added));
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/discover/{candidate.Id}/dismiss", null), HttpStatusCode.Conflict);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/discover/{candidate.Id}/dismiss", null)).ProblemAsync(HttpStatusCode.Conflict);
         Assert.Equal(DiscoveredMovieStatus.Added, await StatusOfAsync(candidate.Id));
     }
 
@@ -114,6 +94,6 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
     [InlineData("dismiss")]
     public async Task UnknownCandidate_Is404(string action)
     {
-        await ProblemAsync(await Client().PostAsync($"/api/v1/discover/999999/{action}", null), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/discover/999999/{action}", null)).ProblemAsync(HttpStatusCode.NotFound);
     }
 }

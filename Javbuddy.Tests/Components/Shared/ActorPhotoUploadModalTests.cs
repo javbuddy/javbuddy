@@ -32,8 +32,10 @@ public class ActorPhotoUploadModalTests : BunitContext
         Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
     }
 
-    [Fact]
-    public void ActorPhotoUploadModal_RendersDefaultMaxSize_WhenNotConfigured()
+    [Theory]
+    [InlineData("up to 20 MB per image")]
+    [InlineData("up to 500 photos per batch")]
+    public void ActorPhotoUploadModal_RendersTheDefaultLimit_WhenNotConfigured(string limit)
     {
         var photoService = Substitute.For<IActorPhotoService>();
         Services.AddSingleton(photoService);
@@ -43,7 +45,7 @@ public class ActorPhotoUploadModalTests : BunitContext
             .Add(m => m.ActorId, 1)
             .Add(m => m.ActorName, "Yua Mikami"));
 
-        Assert.Contains("up to 20 MB per image", cut.Markup);
+        Assert.Contains(limit, cut.Markup);
     }
 
     [Fact]
@@ -59,20 +61,6 @@ public class ActorPhotoUploadModalTests : BunitContext
             .Add(m => m.ActorName, "Yua Mikami"));
 
         Assert.Contains("up to 35 MB per image", cut.Markup);
-    }
-
-    [Fact]
-    public void ActorPhotoUploadModal_RendersDefaultMaxBatchFiles_WhenNotConfigured()
-    {
-        var photoService = Substitute.For<IActorPhotoService>();
-        Services.AddSingleton(photoService);
-
-        var cut = Render<ActorPhotoUploadModal>(p => p
-            .Add(m => m.Show, true)
-            .Add(m => m.ActorId, 1)
-            .Add(m => m.ActorName, "Yua Mikami"));
-
-        Assert.Contains("up to 500 photos per batch", cut.Markup);
     }
 
     [Fact]

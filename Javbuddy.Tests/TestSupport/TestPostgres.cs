@@ -39,6 +39,14 @@ public static class TestPostgres
     /// <summary>A new, empty database (for the app's own startup migration to fill); drop it with <see cref="Drop"/>.</summary>
     public static string CreateEmptyDatabase() => Create(template: null);
 
+    /// <summary>A context on this database, configured as the app configures its own.</summary>
+    public static PostgresAppDbContext Open(string connectionString)
+    {
+        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
+        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
+        return new PostgresAppDbContext(options.Options);
+    }
+
     public static void Drop(string connectionString)
     {
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
@@ -74,9 +82,7 @@ public static class TestPostgres
         var name = $"jbtest_{RunKey}_template";
         Execute($"CREATE DATABASE \"{name}\"");
         var connectionString = ConnectionStringFor(name);
-        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
-        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
-        using (var context = new PostgresAppDbContext(options.Options))
+        using (var context = Open(connectionString))
         {
             context.Database.Migrate();
         }

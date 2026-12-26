@@ -40,11 +40,7 @@ public class ConnectionSettingsServiceTests
     public async Task SaveJellyfinConnectionAsync_PersistsBaseUrlExternalUrlAndApiKey()
     {
         using var factory = new TestDbContextFactory();
-        await using (var seedDb = await factory.CreateDbContextAsync())
-        {
-            seedDb.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://old.test" });
-            await seedDb.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://old.test" });
 
         var service = TestServices.ConnectionSettingsSaveService(factory);
         await service.SaveJellyfinConnectionAsync(new JellyfinSettings { BaseUrl = "http://jf.test", ExternalUrl = "http://jf-ext.test", ApiKey = "key" });

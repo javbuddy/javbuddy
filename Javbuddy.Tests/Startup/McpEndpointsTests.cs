@@ -201,11 +201,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }
@@ -268,8 +264,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         // Its own app, so the library holds only these movies.
         using var app = new ApiAppFactory();
-        var http = app.CreateClient();
-        http.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        var http = app.CreateApiClient();
         await using (var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
         {
             static DateTime Day(int day) => new(2024, 1, day, 0, 0, 0, DateTimeKind.Utc);
@@ -898,7 +893,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         await using var scope = factory.Services.CreateAsyncScope();
         var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
         var before = (await photos.GetGalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
-        var upload = await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], null);
+        var upload = await photos.UploadAsync(actorId, [TestImages.Png()], null);
         Assert.True(upload.Success, upload.ErrorMessage);
         return (await photos.GetGalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
     }
@@ -1253,8 +1248,7 @@ public sealed class McpDisabledEndpointsTests
         using var app = new McpDisabledAppFactory();
 
         await AssertNotFoundAsync(app);
-        var client = app.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        var client = app.CreateApiClient();
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/system/tasks")).StatusCode);
     }
 
@@ -1307,11 +1301,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }
@@ -1517,8 +1507,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         try
         {
             var movie = await SeedAsync(new Movie { Code = "MCPDEL-1", MetaTitle = "Mcp Delete" });
-            var http = factory.CreateClient();
-            http.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+            var http = factory.CreateApiClient();
             // The folder resolves: it's what deleting with files (REST-only) would remove.
             var preview = JsonDocument.Parse(await http.GetStringAsync($"/api/v1/movies/{movie.Id}/delete-preview")).RootElement;
             Assert.Equal(["MCPDEL-1.mp4"], preview.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("path").GetString()));
@@ -1675,7 +1664,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await using var scope = factory.Services.CreateAsyncScope();
         var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
         var before = (await photos.GetGalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
-        var upload = await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], albumId);
+        var upload = await photos.UploadAsync(actorId, [TestImages.Png()], albumId);
         Assert.True(upload.Success, upload.ErrorMessage);
         return (await photos.GetGalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
     }
@@ -1709,7 +1698,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpresetportrait" });
         await using (var scope = factory.Services.CreateAsyncScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IActorImageCacheService>().SaveCustomImageAsync(actor.Id, ActorPhotoApiEndpointsTests.Png());
+            await scope.ServiceProvider.GetRequiredService<IActorImageCacheService>().SaveCustomImageAsync(actor.Id, TestImages.Png());
         }
         await using var client = await ConnectAsync();
 

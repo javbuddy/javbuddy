@@ -4,7 +4,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
-using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -16,48 +15,8 @@ namespace Javbuddy.Tests.Services.Nfo;
 
 public class NfoSyncServiceTests
 {
-    private sealed class TempRoot : IDisposable
-    {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-
-        public TempRoot() => Directory.CreateDirectory(Path);
-
-        public string AddMovieFolder(string folderName)
-        {
-            var folder = System.IO.Path.Combine(Path, folderName);
-            Directory.CreateDirectory(folder);
-            return folder;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
-    }
-
-    private static TestLocalLibrary CreateClientFor(TestDbContextFactory factory, TempRoot root)
-    {
-        var inMemory = new Dictionary<string, string?>
-        {
-            ["LocalLibrary:RootPaths:0"] = root.Path
-        };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var mediaInfo = Substitute.For<IMediaInfoProber>();
-        return new TestLocalLibrary(
-            factory,
-            config,
-            TestServices.LibraryFolderIndexCache(),
-            mediaInfo);
-    }
+    private static TestLocalLibrary CreateClientFor(TestDbContextFactory factory, TempDirectory root) =>
+        TestLocalLibrary.Over(factory, root.Path);
 
     /// <summary>Resolves the given genre names onto the real canonical Tags/MovieTags relation for
     /// an already-saved movie — NfoSyncService's genre conflict-detection/write now reads that
@@ -82,7 +41,7 @@ public class NfoSyncServiceTests
     public async Task PreviewSyncActorAsync_ReturnsCorrectStatuses()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -165,7 +124,7 @@ public class NfoSyncServiceTests
     public async Task PreviewSyncActorAsync_FirstNameOnlyActor_IsPreviewed_AndLastNameOnlyActorIsSkipped()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -204,7 +163,7 @@ public class NfoSyncServiceTests
     public async Task PreviewSyncActorAsync_ReadOnlyFile_ReturnsReadOnlyStatus()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -251,7 +210,7 @@ public class NfoSyncServiceTests
     public async Task SyncActorAsync_PreservesWhitespaceAndDeclaration_UpdatesActorName()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -335,8 +294,8 @@ public class NfoSyncServiceTests
             Assert.Equal(File.GetLastWriteTimeUtc(nfoPath), dbMovie.MediaNfoLastWriteUtc.Value);
         }
 
-        // Verify RefreshLocalMetadataIfNfoChangedAsync sees no external conflict
-        var refreshResult = await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        // Verify RefreshFolderStateAsync sees no external conflict
+        var refreshResult = await client.RefreshFolderStateAsync(movieId);
         Assert.True(refreshResult.Success);
     }
 
@@ -344,7 +303,7 @@ public class NfoSyncServiceTests
     public async Task SyncActorAsync_ConsolidatesDuplicateActorElements_MergingThumbAndRole()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -409,7 +368,7 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_DetectsNameDivergence()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -461,21 +420,16 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoDriftAsync_RecordsTheDriftOnlyWhenAsked(bool record)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var nfoPath = Path.Combine(root.AddMovieFolder("SNIS-125"), "SNIS-125.nfo");
         const string nfo = "<movie><title>SNIS-125</title><actor><name>Someone Else</name></actor></movie>";
         await File.WriteAllTextAsync(nfoPath, nfo);
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var movie = new Movie { Code = "SNIS-125", Status = MovieStatus.Got };
-            movie.MovieActors.Add(new MovieActor { Actor = actor });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var movie = new Movie { Code = "SNIS-125", Status = MovieStatus.Got };
+        movie.MovieActors.Add(new MovieActor { Actor = actor });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var drift = await service.CheckMovieNfoDriftAsync(movieId, record);
 
@@ -495,7 +449,7 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_ClearsConflictWhenUpToDate()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -542,7 +496,7 @@ public class NfoSyncServiceTests
     public async Task SyncActorAsync_UpdatesNfoAndClearsConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -597,7 +551,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_ReturnsUpdatedXml_WithoutModifyingDiskOrClearingConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -653,7 +607,7 @@ public class NfoSyncServiceTests
     public async Task ResolveMovieNfoConflictAsync_WritesToDisk_AndClearsConflictInDb()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -722,7 +676,7 @@ public class NfoSyncServiceTests
     public async Task ImportMovieNfoAsync_AdoptsOnDiskNfo_LeavesFileUntouched_AndClearsDrift()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -739,22 +693,17 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "SNIS-128",
-                Status = MovieStatus.Got,
-                MetaTitle = "Old Title",
-                MetaDirector = "Old Director",
-                NfoDriftKind = NfoDriftKind.ExternalEdit,
-                NfoConflictDetails = "Conflict",
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "SNIS-128",
+            Status = MovieStatus.Got,
+            MetaTitle = "Old Title",
+            MetaDirector = "Old Director",
+            NfoDriftKind = NfoDriftKind.ExternalEdit,
+            NfoConflictDetails = "Conflict",
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var stale = await service.ImportMovieNfoAsync(movieId, nfo + "<!-- stale -->");
         Assert.False(stale.Success);
@@ -781,7 +730,7 @@ public class NfoSyncServiceTests
     public async Task ImportMovieNfoAsync_KeepsRatingAndCover_AndMovesSourceToLocal()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -790,23 +739,18 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "SNIS-129.nfo");
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "SNIS-129",
-                Status = MovieStatus.Got,
-                MetaTitle = "Scraped",
-                MetaSourceName = "javinizer",
-                MetaRatingScore = 7.5,
-                MetaRatingVotes = 12,
-                MetaCoverUrl = "https://example.test/cover.jpg",
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "SNIS-129",
+            Status = MovieStatus.Got,
+            MetaTitle = "Scraped",
+            MetaSourceName = "javinizer",
+            MetaRatingScore = 7.5,
+            MetaRatingVotes = 12,
+            MetaCoverUrl = "https://example.test/cover.jpg",
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -826,7 +770,7 @@ public class NfoSyncServiceTests
     public async Task ImportMovieNfoAsync_SyncsActorLinks_AndAliasNormalizationDoesNotLeaveAnExternalEdit()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -840,19 +784,13 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-130.nfo"), nfo);
 
-        int movieId, actorId;
-        using (var db = factory.CreateDbContext())
-        {
-            var actor = new Actor { FirstName = "Julia", LastName = "Main" };
-            actor.Aliases.Add(new ActorAlias { Name = "Julia Main" });
-            actor.Aliases.Add(new ActorAlias { Name = "Kyoko Alias" });
-            db.Actors.Add(actor);
-            var movie = new Movie { Code = "SNIS-130", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-            actorId = actor.Id;
-        }
+        var actor = new Actor { FirstName = "Julia", LastName = "Main" };
+        actor.Aliases.Add(new ActorAlias { Name = "Julia Main" });
+        actor.Aliases.Add(new ActorAlias { Name = "Kyoko Alias" });
+        var movie = new Movie { Code = "SNIS-130", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
+        await factory.AddRangeAsync(actor, movie);
+        var movieId = movie.Id;
+        var actorId = actor.Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -871,7 +809,7 @@ public class NfoSyncServiceTests
     public async Task ImportMovieNfoAsync_IgnoredGenre_ReadsAsJavbuddyChange_NotAnExternalEdit()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -886,15 +824,9 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-132.nfo"), nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            db.IgnoredTags.Add(new IgnoredTag { Value = "Banned Genre" });
-            var movie = new Movie { Code = "SNIS-132", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "SNIS-132", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
+        await factory.AddRangeAsync(new IgnoredTag { Value = "Banned Genre" }, movie);
+        var movieId = movie.Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -910,7 +842,7 @@ public class NfoSyncServiceTests
     public async Task ImportMovieNfoAsync_WithNoRuntimeInNfo_FillsItFromTheProbedDuration()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -918,14 +850,7 @@ public class NfoSyncServiceTests
         var nfo = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>SNIS-133</title></movie>";
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-133.nfo"), nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SNIS-133", Status = MovieStatus.Got, MediaDurationSeconds = 5400 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SNIS-133", Status = MovieStatus.Got, MediaDurationSeconds = 5400 })).Id;
 
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
@@ -937,21 +862,14 @@ public class NfoSyncServiceTests
     public async Task ImportMovieNfoAsync_WithMissingNfoInvalidXmlOrUnknownMovie_FailsWithoutChanges()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         Assert.False((await service.ImportMovieNfoAsync(9999, "<movie/>")).Success);
 
         var folder = root.AddMovieFolder("SNIS-131");
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SNIS-131", Status = MovieStatus.Got, MetaTitle = "Keep" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SNIS-131", Status = MovieStatus.Got, MetaTitle = "Keep" })).Id;
 
         Assert.False((await service.ImportMovieNfoAsync(movieId, "<movie/>")).Success);
 
@@ -968,7 +886,7 @@ public class NfoSyncServiceTests
     public async Task ResolveMovieNfoConflictAsync_WithInvalidXml_ReturnsFalseAndDoesNotModifyDiskOrDb()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -977,14 +895,9 @@ public class NfoSyncServiceTests
         var nfo = "<movie><name>Yua Mikami</name>";
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SNIS-128", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "SNIS-128", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Conflict" };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var result = await service.ResolveMovieNfoConflictAsync(movieId, nfo, "<<<invalid xml>>>");
         Assert.False(result.Success);
@@ -1009,7 +922,7 @@ public class NfoSyncServiceTests
     public async Task DetectAllMovieConflictsAsync_FlagsConflictingGotMovies()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1054,7 +967,7 @@ public class NfoSyncServiceTests
     public async Task Rescan_WhenActorRenamedInJavbuddy_PreservesAuthoritativeJavbuddyCastAndFlagsConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var actorService = TestServices.ActorService(factory);
@@ -1123,8 +1036,8 @@ public class NfoSyncServiceTests
         await Task.Delay(10);
         File.SetLastWriteTimeUtc(nfoPath, DateTime.UtcNow);
 
-        // 2. Rescan: RefreshLocalMetadataIfNfoChangedAsync must NOT overwrite Javbuddy's MetaActresses
-        var refreshResult = await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        // 2. Rescan: RefreshFolderStateAsync must NOT overwrite Javbuddy's MetaActresses
+        var refreshResult = await client.RefreshFolderStateAsync(movieId);
         Assert.True(refreshResult.Success);
 
         using (var db = factory.CreateDbContext())
@@ -1166,7 +1079,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_ReplacesDisambiguatedActorName_RatherThanAppendingDuplicate()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1244,7 +1157,7 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_DetectsFieldLevelDrift_ForEveryNonActorField()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1316,7 +1229,7 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_MatchingFields_NoConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1356,7 +1269,7 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_FieldEmptyOnOneSide_NoConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1372,18 +1285,13 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(Path.Combine(folder, "FLD-003.nfo"), nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "FLD-003",
-                Status = MovieStatus.Got
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "FLD-003",
+            Status = MovieStatus.Got
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1395,7 +1303,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_ReconcilesScalarFieldAndGenres()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1452,7 +1360,7 @@ public class NfoSyncServiceTests
         // as one genre against a single matching <genre> element, not get split into "Nasty" and
         // "hardcore" pieces the way re-parsing MetaGenres's own comma-joined text would.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1486,7 +1394,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_TagNameContainingComma_WritesAsOneGenreElement()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1524,7 +1432,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_HierarchicalTag_OutputsDualGenreElements()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1569,7 +1477,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_ReconcilesReleaseDateAndRuntime()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1584,20 +1492,15 @@ public class NfoSyncServiceTests
             """;
         await File.WriteAllTextAsync(nfoPath, nfo);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "FLD-005",
-                Status = MovieStatus.Got,
-                MetaReleaseDate = new DateTime(2024, 6, 15),
-                MetaRuntimeMinutes = 118,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "FLD-005",
+            Status = MovieStatus.Got,
+            MetaReleaseDate = new DateTime(2024, 6, 15),
+            MetaRuntimeMinutes = 118,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var proposed = await service.GenerateProposedNfoAsync(movieId);
 
@@ -1615,7 +1518,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_CreatesMissingReleaseDateAndRuntimeElements()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1623,20 +1526,15 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "FLD-006.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "FLD-006",
-                Status = MovieStatus.Got,
-                MetaReleaseDate = new DateTime(2024, 6, 15),
-                MetaRuntimeMinutes = 118,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "FLD-006",
+            Status = MovieStatus.Got,
+            MetaReleaseDate = new DateTime(2024, 6, 15),
+            MetaRuntimeMinutes = 118,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var proposed = await service.GenerateProposedNfoAsync(movieId);
 
@@ -1650,7 +1548,7 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_ScalarFieldDiffers_FlagsConflict_WithoutWritingToDisk()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1662,14 +1560,7 @@ public class NfoSyncServiceTests
         await File.WriteAllTextAsync(nfoPath, "<movie><studio>Old Studio</studio></movie>");
         var originalXml = await File.ReadAllTextAsync(nfoPath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-001", Status = MovieStatus.Got, MetaStudio = "New Studio" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-001", Status = MovieStatus.Got, MetaStudio = "New Studio" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1687,21 +1578,14 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_ElementPresentButBlank_FlagsConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         var folder = root.AddMovieFolder("STR-002");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-002.nfo"), "<movie><director></director></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-002", Status = MovieStatus.Got, MetaDirector = "New Director" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-002", Status = MovieStatus.Got, MetaDirector = "New Director" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1713,21 +1597,14 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_NoElementAtAll_FlagsConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         var folder = root.AddMovieFolder("STR-003");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-003.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-003", Status = MovieStatus.Got, MetaLabel = "New Label" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-003", Status = MovieStatus.Got, MetaLabel = "New Label" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1739,27 +1616,22 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_ReleaseDateAndRuntimeMissingFromNfo_FlagConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         var folder = root.AddMovieFolder("STR-004");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-004.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "STR-004",
-                Status = MovieStatus.Got,
-                MetaReleaseDate = new DateTime(2024, 6, 1),
-                MetaRuntimeMinutes = 105,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "STR-004",
+            Status = MovieStatus.Got,
+            MetaReleaseDate = new DateTime(2024, 6, 1),
+            MetaRuntimeMinutes = 105,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1772,21 +1644,14 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_ValuesAlreadyMatch_NoConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         var folder = root.AddMovieFolder("STR-005");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-005.nfo"), "<movie><label>Matching</label></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-005", Status = MovieStatus.Got, MetaLabel = "Matching" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-005", Status = MovieStatus.Got, MetaLabel = "Matching" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1803,21 +1668,14 @@ public class NfoSyncServiceTests
         // writes them, so a missing <rating> must not be drift — otherwise every movie whose .nfo
         // simply doesn't carry one would show a conflict nothing can resolve.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         var folder = root.AddMovieFolder("STR-006");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-006.nfo"), "<movie><title>T</title></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-006", Status = MovieStatus.Got, MetaRatingScore = 4.5, MetaRatingVotes = 20 };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-006", Status = MovieStatus.Got, MetaRatingScore = 4.5, MetaRatingVotes = 20 })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1828,21 +1686,14 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_MissingMovieStatus_NoOp()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
         var folder = root.AddMovieFolder("STR-007");
         await File.WriteAllTextAsync(Path.Combine(folder, "STR-007.nfo"), "<movie><label></label></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-007", Status = MovieStatus.Missing, MetaLabel = "New Label" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-007", Status = MovieStatus.Missing, MetaLabel = "New Label" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1853,18 +1704,11 @@ public class NfoSyncServiceTests
     public async Task CheckMovieNfoConflictAsync_NoLocalNfo_NoOp()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "STR-008", Status = MovieStatus.Got, MetaLabel = "New Label" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "STR-008", Status = MovieStatus.Got, MetaLabel = "New Label" })).Id;
 
         var result = await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -1875,7 +1719,7 @@ public class NfoSyncServiceTests
     public async Task SyncMovieMetadataToNfoAsync_UpdatesExistingElementFromMovie()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1883,14 +1727,7 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "SYN-001.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Old Title</title><director></director></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-001", Status = MovieStatus.Got, MetaTitle = "New Title", MetaDirector = "New Director" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-001", Status = MovieStatus.Got, MetaTitle = "New Title", MetaDirector = "New Director" })).Id;
 
         var wrote = await service.SyncMovieMetadataToNfoAsync(movieId);
 
@@ -1910,7 +1747,7 @@ public class NfoSyncServiceTests
     public async Task SyncRuntimeToNfoAsync_WritesOnlyTheRuntime()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var nfoPath = Path.Combine(root.AddMovieFolder("SYN-009"), "SYN-009.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Edited by hand</title><runtime>120</runtime></movie>");
@@ -1936,7 +1773,7 @@ public class NfoSyncServiceTests
     public async Task SyncRuntimeToNfoAsync_MovieWithoutARuntime_ReplacesOnlyOneTheFileHas(string before, string? expected)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var nfoPath = Path.Combine(root.AddMovieFolder("SYN-010"), "SYN-010.nfo");
         await File.WriteAllTextAsync(nfoPath, before);
@@ -1956,7 +1793,7 @@ public class NfoSyncServiceTests
     public async Task SyncMovieMetadataToNfoAsync_TitleLessNfo_GetsTheTitleWritten()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -1964,14 +1801,7 @@ public class NfoSyncServiceTests
         var nfoPath = Path.Combine(folder, "SYN-002.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie><id>SYN-002</id><plot>P</plot></movie>");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-002", Status = MovieStatus.Got, MetaTitle = "Added Title" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-002", Status = MovieStatus.Got, MetaTitle = "Added Title" })).Id;
 
         Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
         Assert.Contains("<title>Added Title</title>", await File.ReadAllTextAsync(nfoPath));
@@ -1984,18 +1814,11 @@ public class NfoSyncServiceTests
     public async Task SyncMovieMetadataToNfoAsync_NoLocalNfo_ReturnsFalse()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-002", Status = MovieStatus.Missing, MetaTitle = "New Title" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-002", Status = MovieStatus.Missing, MetaTitle = "New Title" })).Id;
 
         var wrote = await service.SyncMovieMetadataToNfoAsync(movieId);
 
@@ -2006,7 +1829,7 @@ public class NfoSyncServiceTests
     public async Task SyncMovieMetadataToNfoAsync_NothingChanged_ReturnsFalseAndLeavesFileUntouched()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -2015,14 +1838,7 @@ public class NfoSyncServiceTests
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Same Title</title></movie>");
         var originalXml = await File.ReadAllTextAsync(nfoPath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SYN-003", Status = MovieStatus.Got, MetaTitle = "Same Title" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SYN-003", Status = MovieStatus.Got, MetaTitle = "Same Title" })).Id;
 
         var wrote = await service.SyncMovieMetadataToNfoAsync(movieId);
 
@@ -2035,7 +1851,7 @@ public class NfoSyncServiceTests
     public async Task SyncMovieMetadataToNfoAsync_PreservesUnrelatedActorConflict()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
 
@@ -2073,7 +1889,7 @@ public class NfoSyncServiceTests
     // ---- Baseline, direction and fast skip, through the real service + filesystem ----
 
     private static async Task<(NfoSyncService Service, TestLocalLibrary Client, int MovieId, string NfoPath)> SeedDriftMovieAsync(
-        TestDbContextFactory factory, TempRoot root, string title = "Title A", string nfoTitle = "Title A")
+        TestDbContextFactory factory, TempDirectory root, string title = "Title A", string nfoTitle = "Title A")
     {
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
@@ -2123,7 +1939,7 @@ public class NfoSyncServiceTests
     {
         if (OperatingSystem.IsWindows()) return;
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
 
         Assert.False((await service.CheckMovieNfoConflictAsync(movieId)).HasConflict);
@@ -2156,7 +1972,7 @@ public class NfoSyncServiceTests
     public async Task DriftCheck_NfoEditedAfterAgreement_IsReParsedAndExternalEdit()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, client, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -2174,7 +1990,7 @@ public class NfoSyncServiceTests
     public async Task DetectAllMovieConflictsAsync_FirstCheckOfAnAlreadyDifferingMovie_IsExternalEdit()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, _) = await SeedDriftMovieAsync(factory, root, title: "Title B", nfoTitle: "Title A");
 
         var result = await service.DetectAllMovieConflictsAsync();
@@ -2187,7 +2003,7 @@ public class NfoSyncServiceTests
     public async Task DriftCheck_InvalidXml_IsUnreadable_AndKeepsTheBaseline()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
         var baselineJson = Reload(factory, movieId).NfoBaselineJson;
@@ -2205,7 +2021,7 @@ public class NfoSyncServiceTests
     public async Task SyncActorAsync_ReportsDriftThePartialWriteLeftBehind_AsJavbuddyChanged()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -2237,7 +2053,7 @@ public class NfoSyncServiceTests
     public async Task PushNfoDriftAsync_WritesJavbuddyChangedMovies_KeepingFormattingAndHistory()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await File.WriteAllTextAsync(nfoPath, "<movie>\n  <title>Title A</title>\n  <plot>Plot A</plot>\n  <actor><name>Mikami Yua</name></actor>\n</movie>");
         await service.CheckMovieNfoConflictAsync(movieId);
@@ -2261,7 +2077,7 @@ public class NfoSyncServiceTests
     public async Task PushNfoDriftAsync_ReconcilesEveryLinkedActor_InTheFileAndTheCastText()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         using (var db = factory.CreateDbContext())
         {
@@ -2294,7 +2110,7 @@ public class NfoSyncServiceTests
     public async Task TagsAddedToAMovieWhoseNfoHadNoGenres_AreDetectedAsDrift_AndPushedIntoTheFile()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await File.WriteAllTextAsync(nfoPath, "<movie>\n  <title>Title A</title>\n  <plot>Plot A</plot>\n  <actor><name>Mikami Yua</name></actor>\n</movie>");
         await service.CheckMovieNfoConflictAsync(movieId);
@@ -2324,7 +2140,7 @@ public class NfoSyncServiceTests
     public async Task GenerateProposedNfoAsync_AddsGenresToAnNfoThatHasNone()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await File.WriteAllTextAsync(nfoPath, "<movie>\n  <title>Title A</title>\n</movie>");
         using (var db = factory.CreateDbContext())
@@ -2343,7 +2159,7 @@ public class NfoSyncServiceTests
     public async Task PushNfoDriftAsync_LeavesOutsideEditsAlone_UnlessIncluded()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, client, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
         const string edited = "<movie><title>Title C</title><plot>Plot A</plot><actor><name>Mikami Yua</name></actor></movie>";
@@ -2369,7 +2185,7 @@ public class NfoSyncServiceTests
     public async Task PushNfoDriftAsync_DriftItCannotWrite_IsReportedAsStillDrifting_WithoutTouchingTheFile()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         // The rating is only drift-checked, never written to the .nfo, so there's nothing a push can write.
         await File.WriteAllTextAsync(nfoPath, "<movie><title>Title A</title><plot>Plot A</plot><rating>5</rating><actor><name>Mikami Yua</name></actor></movie>");
@@ -2392,7 +2208,7 @@ public class NfoSyncServiceTests
     public async Task PushNfoDriftAsync_IgnoresMoviesWithoutWritableDrift_AndCountsReadOnlyAsFailed()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
 
@@ -2419,7 +2235,7 @@ public class NfoSyncServiceTests
     public async Task SyncActorAsync_LeavesAnUnidentifiedPerformersNameOutOfTheNfo()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         var folder = root.AddMovieFolder("MOV-009");

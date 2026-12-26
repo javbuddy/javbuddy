@@ -57,7 +57,7 @@ public class SystemTasksDismissStuckTaskFlowTests
             await Expect(sidebarIndicator).ToBeHiddenAsync();
 
             // No Blazor unhandled circuit errors
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
 
             // In the database, verify the run record is marked as failed
             await using var db = await fixture.DbFactory.CreateDbContextAsync();

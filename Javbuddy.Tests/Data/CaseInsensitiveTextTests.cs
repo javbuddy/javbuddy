@@ -14,11 +14,7 @@ public class CaseInsensitiveTextTests
     public async Task CaseInsensitiveColumn_EqualityIgnoresCase()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         await using var read = factory.CreateDbContext();
         var code = "abc-123";
@@ -55,11 +51,7 @@ public class CaseInsensitiveTextTests
     public async Task NoCase_MatchesAConcatenationRegardlessOfCase()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Actors.Add(new Actor { FirstName = "Mei", LastName = "Ito" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Mei", LastName = "Ito" });
 
         await using var read = factory.CreateDbContext();
         var name = "ito mei";
@@ -84,11 +76,7 @@ public class CaseInsensitiveTextTests
     public async Task NoCase_WorksWithAListOfValues()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = factory.CreateDbContext())
-        {
-            db.IgnoredTags.Add(new IgnoredTag { Value = "Sample Video" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new IgnoredTag { Value = "Sample Video" });
 
         await using var read = factory.CreateDbContext();
         var values = new List<string> { "sample video", "other" };
@@ -99,14 +87,10 @@ public class CaseInsensitiveTextTests
     public async Task Like_IgnoresCaseOnAPlainColumn_AndTakesTheEscapedWildcardsLiterally()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "AAA-001", Title = "Summer Story" },
-                new Movie { Code = "AAA-002", Title = "100% Summer_Fun" },
-                new Movie { Code = "AAA-003", Title = "Winter" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "AAA-001", Title = "Summer Story" },
+            new Movie { Code = "AAA-002", Title = "100% Summer_Fun" },
+            new Movie { Code = "AAA-003", Title = "Winter" });
 
         await using var read = factory.CreateDbContext();
         Assert.Equal(["AAA-001", "AAA-002"], await Codes(read, SqlLike.Contains("SUMMER")));
@@ -125,11 +109,7 @@ public class CaseInsensitiveTextTests
     public async Task Like_PrefixOnACaseInsensitiveColumn()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(new Movie { Code = "SSIS-001" }, new Movie { Code = "SSNI-001" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(new Movie { Code = "SSIS-001" }, new Movie { Code = "SSNI-001" });
 
         await using var read = factory.CreateDbContext();
         var pattern = SqlLike.StartsWith("ssis");

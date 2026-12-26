@@ -14,7 +14,7 @@ public class ConnectionStatusServiceTests
         List<PathMapping>? pathMappings = null)
     {
         var db = new TestDbContextFactory();
-        var config = new ConfigurationBuilder().AddInMemoryCollection(envOverrides ?? []).Build();
+        var config = TestConfig.Of(envOverrides ?? []);
         var pathMappingService = Substitute.For<IPathMappingService>();
         pathMappingService.GetAllAsync(Arg.Any<CancellationToken>()).Returns(pathMappings ?? []);
         return (db, config, pathMappingService);
@@ -52,11 +52,7 @@ public class ConnectionStatusServiceTests
         var (db2, config2, pathMappings2) = SetUp();
         using (db2)
         {
-            await using (var ctx = await db2.CreateDbContextAsync())
-            {
-                ctx.FlareSolverrSettings.Add(new FlareSolverrSettings { BaseUrl = "http://trawl:8191" });
-                await ctx.SaveChangesAsync();
-            }
+            await db2.AddAsync(new FlareSolverrSettings { BaseUrl = "http://trawl:8191" });
 
             var status = (await new ConnectionStatusService(db2, config2, pathMappings2).GetStatusesAsync()).Single(s => s.Key == "flaresolverr");
 
@@ -102,11 +98,7 @@ public class ConnectionStatusServiceTests
         var (db, config, pathMappings) = SetUp();
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
-            {
-                ctx.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "tok" });
-                await ctx.SaveChangesAsync();
-            }
+            await db.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "tok" });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
             var statuses = await service.GetStatusesAsync();
@@ -143,11 +135,7 @@ public class ConnectionStatusServiceTests
         var (db, config, pathMappings) = SetUp();
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
-            {
-                ctx.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "key" });
-                await ctx.SaveChangesAsync();
-            }
+            await db.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "key" });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
             var statuses = await service.GetStatusesAsync();
@@ -164,11 +152,7 @@ public class ConnectionStatusServiceTests
         var (db, config, pathMappings) = SetUp();
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
-            {
-                ctx.LocalLibrarySettings.Add(new LocalLibrarySettings { RootPaths = "D:\\media\\jav\nD:\\media\\vr" });
-                await ctx.SaveChangesAsync();
-            }
+            await db.AddAsync(new LocalLibrarySettings { RootPaths = "D:\\media\\jav\nD:\\media\\vr" });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
 
@@ -184,11 +168,7 @@ public class ConnectionStatusServiceTests
         var (db, config, pathMappings) = SetUp();
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
-            {
-                ctx.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://localhost:8080", ApiKey = "qbt_key" });
-                await ctx.SaveChangesAsync();
-            }
+            await db.AddAsync(new QBittorrentSettings { BaseUrl = "http://localhost:8080", ApiKey = "qbt_key" });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
             var statuses = await service.GetStatusesAsync();
@@ -224,11 +204,7 @@ public class ConnectionStatusServiceTests
         var (db, config, pathMappings) = SetUp();
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
-            {
-                ctx.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://localhost:8080" });
-                await ctx.SaveChangesAsync();
-            }
+            await db.AddAsync(new QBittorrentSettings { BaseUrl = "http://localhost:8080" });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
             var statuses = await service.GetStatusesAsync();
@@ -263,16 +239,12 @@ public class ConnectionStatusServiceTests
         var (db, config, pathMappings) = SetUp();
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
+            await db.AddAsync(new JellyfinSettings
             {
-                ctx.JellyfinSettings.Add(new JellyfinSettings
-                {
-                    Enabled = false,
-                    BaseUrl = "http://localhost:8096",
-                    ApiKey = "key"
-                });
-                await ctx.SaveChangesAsync();
-            }
+                Enabled = false,
+                BaseUrl = "http://localhost:8096",
+                ApiKey = "key"
+            });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
             var statuses = await service.GetStatusesAsync();
@@ -292,16 +264,12 @@ public class ConnectionStatusServiceTests
         });
         using (db)
         {
-            await using (var ctx = await db.CreateDbContextAsync())
+            await db.AddAsync(new JellyfinSettings
             {
-                ctx.JellyfinSettings.Add(new JellyfinSettings
-                {
-                    Enabled = true,
-                    BaseUrl = "http://localhost:8096",
-                    ApiKey = "key"
-                });
-                await ctx.SaveChangesAsync();
-            }
+                Enabled = true,
+                BaseUrl = "http://localhost:8096",
+                ApiKey = "key"
+            });
 
             var service = new ConnectionStatusService(db, config, pathMappings);
             var statuses = await service.GetStatusesAsync();

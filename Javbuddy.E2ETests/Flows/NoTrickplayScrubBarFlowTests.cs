@@ -76,7 +76,7 @@ public class NoTrickplayScrubBarFlowTests
             var box = (await track.BoundingBoxAsync())!;
             await page.Mouse.ClickAsync(box.X + (box.Width * 0.8f), box.Y + (box.Height / 2));
             await page.WaitForFunctionAsync("() => document.querySelector('video.video-player-video').currentTime >= 2");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {
@@ -117,7 +117,7 @@ public class NoTrickplayScrubBarFlowTests
             var box = (await track.BoundingBoxAsync())!;
             await page.Mouse.ClickAsync(box.X + (box.Width * 0.8f), box.Y + (box.Height / 2));
             await page.WaitForFunctionAsync("() => document.querySelector('video.cleanup-video').currentTime >= 2");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

@@ -19,11 +19,7 @@ public sealed class TagServiceCultureTests : IDisposable
     public async Task GetTagTree_SearchIgnoresCase_WhateverTheServersLanguage()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Tags.Add(new Tag { Name = "bikini" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Tag { Name = "bikini" });
 
         var tree = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).GetTagTreeAsync("BIKINI");
 
@@ -35,11 +31,7 @@ public sealed class TagServiceCultureTests : IDisposable
     {
         using var factory = new TestDbContextFactory();
         var source = new Tag { Name = "bikini" };
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Tags.AddRange(source, new Tag { Name = "Ägypten" }, new Tag { Name = "Zoom" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(source, new Tag { Name = "Ägypten" }, new Tag { Name = "Zoom" });
 
         var candidates = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).GetMergeCandidatesAsync(source.Id);
 

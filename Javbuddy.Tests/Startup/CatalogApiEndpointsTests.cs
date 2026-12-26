@@ -13,30 +13,6 @@ namespace Javbuddy.Tests.Startup;
 
 internal static class CatalogApiTestHelpers
 {
-    public static HttpClient Client(ApiAppFactory factory)
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
-    public static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    public static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
-    }
-
     public static async Task SeedAsync(ApiAppFactory factory, Action<AppDbContext> seed)
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
@@ -63,8 +39,6 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         factory.Browse.GetStateAsync(default).ReturnsForAnyArgs(new R18DevCatalogState(true, R18DevCatalogAvailability.Ready));
     }
 
-    private HttpClient Client() => CatalogApiTestHelpers.Client(factory);
-
     private static R18DevReleaseRow Row(string code, string statusClass, string link, DateOnly? released = null, bool compilation = false) =>
         new(new R18DevFilmographyEntry(code, $"Title {code}", $"タイトル {code}", released, $"https://pics.example/{code}.jpg", "Prestige", 2, compilation, IsVr: true),
             statusClass, statusClass, link, code.Replace("-", "", StringComparison.Ordinal))
@@ -90,8 +64,8 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
             true, R18DevCatalogAvailability.Ready,
             [Row("CATB-001", "got", "/movies/CATB-1", new DateOnly(2021, 1, 2)), Row("CATB-002", "missing", "/movies/CATB-002")]));
 
-        var page = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync(
-            "/api/v1/catalog/releases?q=catb&codePrefix=CATB&studio=Prestige&genre=Genre&yearFrom=2020&yearTo=2021&status=untracked&vr=exclude&compilation=only&includeDeleted=true&skip=10&take=2"));
+        var page = await (await factory.CreateApiClient().GetAsync(
+            "/api/v1/catalog/releases?q=catb&codePrefix=CATB&studio=Prestige&genre=Genre&yearFrom=2020&yearTo=2021&status=untracked&vr=exclude&compilation=only&includeDeleted=true&skip=10&take=2")).JsonAsync();
 
         Assert.Equal(100, page.GetProperty("total").GetInt32());
         Assert.Equal(10, page.GetProperty("skip").GetInt32());
@@ -121,7 +95,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         factory.Browse.CountAsync(default!, default).ReturnsForAnyArgs(new R18DevCatalogCounts(5, 3, 1, 1));
         factory.Browse.BrowseRangeAsync(default!, default, default, default).ReturnsForAnyArgs(new R18DevReleaseBrowseResult(true, R18DevCatalogAvailability.Ready, []));
 
-        var page = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/releases"));
+        var page = await (await factory.CreateApiClient().GetAsync("/api/v1/catalog/releases")).JsonAsync();
 
         Assert.Equal(5, page.GetProperty("total").GetInt32());
         await factory.Browse.Received(1).BrowseRangeAsync(
@@ -141,7 +115,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     [InlineData("/api/v1/catalog/suggest?q=abc&take=51")]
     public async Task BadParameters_Are400ValidationProblem(string url)
     {
-        await CatalogApiTestHelpers.AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -150,7 +124,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         await CatalogApiTestHelpers.SeedAsync(factory, db => db.Movies.Add(new Movie { Code = "CATR-1", Status = MovieStatus.Got }));
         factory.Browse.GetPreviewAsync("CATR-001", Arg.Any<CancellationToken>()).Returns(Detail("CATR-001"));
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/releases/CATR-001"));
+        var json = await (await factory.CreateApiClient().GetAsync("/api/v1/catalog/releases/CATR-001")).JsonAsync();
 
         Assert.Equal("CATR-001", json.GetProperty("code").GetString());
         Assert.Equal("English title", json.GetProperty("title").GetString());
@@ -168,7 +142,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     {
         factory.Browse.GetPreviewAsync("CATU-001", Arg.Any<CancellationToken>()).Returns(Detail("CATU-001"));
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/releases/CATU-001"));
+        var json = await (await factory.CreateApiClient().GetAsync("/api/v1/catalog/releases/CATU-001")).JsonAsync();
 
         Assert.Equal("untracked", json.GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.Null, json.GetProperty("movieId").ValueKind);
@@ -182,7 +156,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     {
         factory.Browse.GetPreviewAsync("CATX-404", Arg.Any<CancellationToken>()).Returns((R18DevMovieDetail?)null);
 
-        await CatalogApiTestHelpers.AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -192,7 +166,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         factory.Browse.GetRelatedAsync("CATS-001", 5, Arg.Any<CancellationToken>()).Returns(new R18DevRelatedReleases(
             new R18DevCatalogRef(7, "Series A"), null, [Row("CATS-002", "wanted", "/movies/CATS-002")], 12));
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/releases/CATS-001/related?take=5"));
+        var json = await (await factory.CreateApiClient().GetAsync("/api/v1/catalog/releases/CATS-001/related?take=5")).JsonAsync();
 
         Assert.Equal("Series A", json.GetProperty("series").GetProperty("name").GetString());
         Assert.Equal(7, json.GetProperty("series").GetProperty("id").GetInt64());
@@ -206,7 +180,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     {
         factory.Browse.SuggestAsync("CATG", 3, Arg.Any<CancellationToken>()).Returns([Row("CATG-001", "deleted", "/movies/CATG-001")]);
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/suggest?q=CATG&take=3"));
+        var json = await (await factory.CreateApiClient().GetAsync("/api/v1/catalog/suggest?q=CATG&take=3")).JsonAsync();
 
         var item = Assert.Single(json.EnumerateArray());
         Assert.Equal("CATG-001", item.GetProperty("code").GetString());
@@ -233,8 +207,8 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
             Row("CATM-005", "deleted", "/movies/CATM-005", new DateOnly(2025, 1, 1)),
         ]));
 
-        var all = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync($"/api/v1/actors/{actorId}/missing-releases"));
-        var second = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync($"/api/v1/actors/{actorId}/missing-releases?skip=1&take=1"));
+        var all = await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{actorId}/missing-releases")).JsonAsync();
+        var second = await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{actorId}/missing-releases?skip=1&take=1")).JsonAsync();
 
         Assert.Equal(2, all.GetProperty("total").GetInt32());
         Assert.Equal(["CATM-003", "CATM-002"], all.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
@@ -254,7 +228,7 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
     [InlineData("/api/v1/catalog/suggest?q=ABP")]
     public async Task CatalogRoutes_WithoutTheDump_Are503(string url)
     {
-        await CatalogApiTestHelpers.AssertProblemAsync(await CatalogApiTestHelpers.Client(factory).GetAsync(url), HttpStatusCode.ServiceUnavailable);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.ServiceUnavailable);
     }
 
     [Fact]
@@ -300,11 +274,11 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
             newId = fresh.Id;
             dismissedId = dismissed.Id;
         });
-        var client = CatalogApiTestHelpers.Client(factory);
+        var client = factory.CreateApiClient();
 
-        var byStudio = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync("/api/v1/discover?studio=discstudio%20one"));
-        var bySource = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync("/api/v1/discover?studio=DISCONE&skip=1&take=1"));
-        var all = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync("/api/v1/discover"));
+        var byStudio = await (await client.GetAsync("/api/v1/discover?studio=discstudio%20one")).JsonAsync();
+        var bySource = await (await client.GetAsync("/api/v1/discover?studio=DISCONE&skip=1&take=1")).JsonAsync();
+        var all = await (await client.GetAsync("/api/v1/discover")).JsonAsync();
 
         Assert.Equal(2, byStudio.GetProperty("total").GetInt32());
         Assert.Equal(["DISC-001", "DISC-003"], byStudio.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
@@ -327,7 +301,7 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
     [Fact]
     public async Task Discover_BadPaging_Is400()
     {
-        await CatalogApiTestHelpers.AssertProblemAsync(await CatalogApiTestHelpers.Client(factory).GetAsync("/api/v1/discover?take=501"), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/discover?take=501")).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -354,9 +328,9 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
             actorId = actor.Id;
             candidateId = candidate.Id;
         });
-        var client = CatalogApiTestHelpers.Client(factory);
+        var client = factory.CreateApiClient();
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync($"/api/v1/discover/{candidateId}"));
+        var json = await (await client.GetAsync($"/api/v1/discover/{candidateId}")).JsonAsync();
 
         Assert.Equal("DISCREAD-1", json.GetProperty("code").GetString());
         Assert.Equal("dismissed", json.GetProperty("status").GetString());
@@ -365,6 +339,6 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
         var actress = Assert.Single(json.GetProperty("actresses").EnumerateArray());
         Assert.Equal(actorId, actress.GetProperty("actorId").GetInt32());
         Assert.Equal("/actors/Discread%20Mei", actress.GetProperty("actorWebUrl").GetString());
-        await CatalogApiTestHelpers.AssertProblemAsync(await client.GetAsync("/api/v1/discover/987654"), HttpStatusCode.NotFound);
+        await (await client.GetAsync("/api/v1/discover/987654")).ProblemAsync(HttpStatusCode.NotFound);
     }
 }

@@ -52,7 +52,7 @@ public class SceneEditorPreviewFlowTests
             // Decoded and playing, muted so Chrome allows the autoplay.
             await page.WaitForFunctionAsync(
                 "() => { const v = document.querySelector('.scene-editor-thumb video'); return v && !v.error && v.readyState >= 2 && v.muted && !v.paused; }");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

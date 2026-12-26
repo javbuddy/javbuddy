@@ -18,29 +18,6 @@ namespace Javbuddy.Tests.Startup;
 /// app anonymous, each route's JSON shape, and the OpenAPI document.</summary>
 public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client(string? key = ApiAppFactory.Key)
-    {
-        var client = factory.CreateClient();
-        if (key is not null) client.DefaultRequestHeaders.Add("X-Api-Key", key);
-        return client;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
-    {
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.Clone();
-    }
-
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
-    }
-
     private static void AssertUtc(JsonElement value) => Assert.EndsWith("Z", value.GetString());
 
     private async Task SeedAsync(Action<AppDbContext> seed)
@@ -54,24 +31,24 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task NoKey_Is401ProblemDetails()
     {
-        var response = await Client(key: null).GetAsync("/api/v1/system/status");
+        var response = await factory.CreateApiClient(key: null).GetAsync("/api/v1/system/status");
 
-        await AssertProblemAsync(response, HttpStatusCode.Unauthorized);
+        await response.ProblemAsync(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
     public async Task WrongKey_Is401_HoweverItIsSent()
     {
-        var client = Client(key: null);
+        var client = factory.CreateApiClient(key: null);
 
-        await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", "wrong" } } }), HttpStatusCode.Unauthorized);
-        await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", "wrong") } }), HttpStatusCode.Unauthorized);
+        await (await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", "wrong" } } })).ProblemAsync(HttpStatusCode.Unauthorized);
+        await (await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", "wrong") } })).ProblemAsync(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
     public async Task CorrectKey_IsAcceptedAsHeaderOrBearer()
     {
-        var client = Client(key: null);
+        var client = factory.CreateApiClient(key: null);
 
         var header = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", ApiAppFactory.Key } } });
         var bearer = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", ApiAppFactory.Key) } });
@@ -91,7 +68,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task EveryApiRoute_RequiresTheApiPolicy_AndAnswers401WithoutAKey()
     {
-        var client = Client(key: null);
+        var client = factory.CreateApiClient(key: null);
         var routes = ApiRoutes();
         Assert.NotEmpty(routes);
 
@@ -114,9 +91,9 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task KeyInTheQueryString_IsNotAccepted()
     {
-        var response = await Client(key: null).GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
+        var response = await factory.CreateApiClient(key: null).GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
 
-        await AssertProblemAsync(response, HttpStatusCode.Unauthorized);
+        await response.ProblemAsync(HttpStatusCode.Unauthorized);
         Assert.DoesNotContain("apikey", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -135,9 +112,9 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var request = new HttpRequestMessage(new HttpMethod(method), url);
         if (json.Length > 0) request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
 
-        var response = await Client().SendAsync(request);
+        var response = await factory.CreateApiClient().SendAsync(request);
 
-        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        await response.ProblemAsync(HttpStatusCode.BadRequest);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var errors = problem.RootElement.GetProperty("errors");
         Assert.True(errors.TryGetProperty(field, out var messages), errors.GetRawText());
@@ -147,15 +124,15 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task ABodyThatIsntJson_Is415ProblemDetails()
     {
-        var response = await Client().PutAsync("/api/v1/movies/1/status", new StringContent("status=got", System.Text.Encoding.UTF8, "text/plain"));
+        var response = await factory.CreateApiClient().PutAsync("/api/v1/movies/1/status", new StringContent("status=got", System.Text.Encoding.UTF8, "text/plain"));
 
-        await AssertProblemAsync(response, HttpStatusCode.UnsupportedMediaType);
+        await response.ProblemAsync(HttpStatusCode.UnsupportedMediaType);
     }
 
     [Fact]
     public async Task Docs_LoadWithoutAKey()
     {
-        var client = Client(key: null);
+        var client = factory.CreateApiClient(key: null);
 
         var document = await client.GetAsync("/api/v1/openapi.json");
         var scalar = await client.GetAsync("/api/docs");
@@ -183,7 +160,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task MediaRoutesAndPages_StayAnonymous()
     {
-        var client = Client(key: null);
+        var client = factory.CreateApiClient(key: null);
 
         var stream = await client.GetAsync("/stream/movies/1");
         var page = await client.GetAsync("/system/tasks");
@@ -196,22 +173,22 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task UnknownApiRoute_Is404ProblemDetails()
     {
-        await AssertProblemAsync(await Client().GetAsync("/api/v1/no-such-route"), HttpStatusCode.NotFound);
-        await AssertProblemAsync(await Client().GetAsync("/api/no-such-version/system/status"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/no-such-route")).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/no-such-version/system/status")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
     public async Task WrongMethod_Is405ProblemDetails()
     {
-        var response = await Client().PostAsync("/api/v1/system/status", content: null);
+        var response = await factory.CreateApiClient().PostAsync("/api/v1/system/status", content: null);
 
-        await AssertProblemAsync(response, HttpStatusCode.MethodNotAllowed);
+        await response.ProblemAsync(HttpStatusCode.MethodNotAllowed);
     }
 
     [Fact]
     public async Task UnknownPage_StillGetsTheHtmlNotFoundPage()
     {
-        var response = await Client(key: null).GetAsync("/no-such-page");
+        var response = await factory.CreateApiClient(key: null).GetAsync("/no-such-page");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
@@ -220,7 +197,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task SystemStatus_ReportsVersionMigrationsAndIntegrations()
     {
-        var status = await JsonAsync(await Client().GetAsync("/api/v1/system/status"));
+        var status = await (await factory.CreateApiClient().GetAsync("/api/v1/system/status")).JsonAsync();
 
         Assert.Matches(@"^\d+\.\d+\.\d+", status.GetProperty("version").GetString());
         AssertUtc(status.GetProperty("startedAt"));
@@ -246,7 +223,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ResultSummary = "found 3",
         }));
 
-        var tasks = await JsonAsync(await Client().GetAsync("/api/v1/system/tasks"));
+        var tasks = await (await factory.CreateApiClient().GetAsync("/api/v1/system/tasks")).JsonAsync();
 
         var discovery = tasks.GetProperty("tasks").EnumerateArray().Single(t => t.GetProperty("slug").GetString() == "movie-discovery-scan");
         Assert.Equal("Movie Discovery Scan", discovery.GetProperty("name").GetString());
@@ -270,7 +247,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Trickplay Backfill", QueuedAt = queued.AddHours(1), StartedAt = queued.AddHours(1), ProgressCurrent = 2, ProgressTotal = 5 });
         });
 
-        var task = await JsonAsync(await Client().GetAsync("/api/v1/system/tasks/trickplay-backfill"));
+        var task = await (await factory.CreateApiClient().GetAsync("/api/v1/system/tasks/trickplay-backfill")).JsonAsync();
 
         Assert.Equal("trickplay-backfill", task.GetProperty("slug").GetString());
         Assert.Equal("Trickplay Backfill", task.GetProperty("name").GetString());
@@ -283,7 +260,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task SystemTask_UnknownSlug_Is404ProblemDetails()
     {
-        await AssertProblemAsync(await Client().GetAsync("/api/v1/system/tasks/no-such-task"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/system/tasks/no-such-task")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -291,7 +268,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         var tracker = factory.Services.GetRequiredService<ScheduledTaskRunTracker>();
 
-        var response = await Client().PostAsync("/api/v1/system/tasks/jellyfin-link-sync/run", content: null);
+        var response = await factory.CreateApiClient().PostAsync("/api/v1/system/tasks/jellyfin-link-sync/run", content: null);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Equal("/api/v1/system/tasks/jellyfin-link-sync", response.Headers.Location?.OriginalString);
@@ -308,20 +285,20 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.True(tracker.TryBegin("Library Maintenance"));
         try
         {
-            await AssertProblemAsync(await Client().PostAsync("/api/v1/system/tasks/library-maintenance/run", content: null), HttpStatusCode.Conflict);
+            await (await factory.CreateApiClient().PostAsync("/api/v1/system/tasks/library-maintenance/run", content: null)).ProblemAsync(HttpStatusCode.Conflict);
         }
         finally
         {
             tracker.Release("Library Maintenance");
         }
 
-        await AssertProblemAsync(await Client().PostAsync("/api/v1/system/tasks/no-such-task/run", content: null), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/system/tasks/no-such-task/run", content: null)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
     public async Task SystemDiskSpace_ListsLocationsWithTheirSpace()
     {
-        var locations = await JsonAsync(await Client().GetAsync("/api/v1/system/diskspace"));
+        var locations = await (await factory.CreateApiClient().GetAsync("/api/v1/system/diskspace")).JsonAsync();
 
         Assert.True(locations.GetArrayLength() > 0);
         var data = locations[0];
@@ -342,8 +319,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             db.Actors.Add(new Actor { FirstName = "Apisearch", LastName = "Actor" });
         });
 
-        var results = await JsonAsync(await Client().GetAsync("/api/v1/search?q=apisrch"));
-        var actors = await JsonAsync(await Client().GetAsync("/api/v1/search?q=Apisearch&take=1"));
+        var results = await (await factory.CreateApiClient().GetAsync("/api/v1/search?q=apisrch")).JsonAsync();
+        var actors = await (await factory.CreateApiClient().GetAsync("/api/v1/search?q=Apisearch&take=1")).JsonAsync();
 
         var movie = Assert.Single(results.GetProperty("movies").EnumerateArray());
         Assert.Equal("APISRCH-001", movie.GetProperty("code").GetString());
@@ -365,7 +342,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/search?q=abc&take=51")]
     public async Task Search_BadParameters_Is400ValidationProblem(string url)
     {
-        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     /// <summary>A route pattern as the OpenAPI document writes it: without route constraints ("{id:int}" → "{id}") or a
@@ -376,8 +353,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task OpenApi_GivesTheVersionSystemStatusReports()
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
-        var status = await JsonAsync(await Client().GetAsync("/api/v1/system/status"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
+        var status = await (await factory.CreateApiClient().GetAsync("/api/v1/system/status")).JsonAsync();
 
         Assert.Equal(status.GetProperty("version").GetString(), document.GetProperty("info").GetProperty("version").GetString());
     }
@@ -385,7 +362,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task OpenApiDocument_ListsEveryApiRouteWithTheKeyRequirement()
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var mapped = ApiRoutes()
             .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => (Path: DocumentedPath(e.RoutePattern.RawText!), Method: m.ToLowerInvariant())))
@@ -449,7 +426,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/torrents", "get")]
     public async Task OpenApiDocument_ListsTheReadRoutes(string path, string method)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var operation = document.GetProperty("paths").GetProperty(path).GetProperty(method);
 
@@ -514,7 +491,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/torrents/{hash}/takeover", "post", "200")]
     public async Task OpenApiDocument_ListsTheWriteRoutes_WithTheirSuccessCode(string path, string method, string success)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var operation = document.GetProperty("paths").GetProperty(path).GetProperty(method);
 
@@ -530,7 +507,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/queue/remove", "post", "502")]
     public async Task OpenApiDocument_ListsTheError(string path, string method, string status)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var response = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("responses").GetProperty(status);
 
@@ -540,7 +517,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task OpenApiDocument_DocumentsWhatAQueueRemovals502Lists()
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var properties = document.GetProperty("components").GetProperty("schemas").GetProperty("QueueRemovalProblem").GetProperty("properties");
 
@@ -556,7 +533,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}/photos/{photoId}", "ActorPhotoMoveRequest")]
     public async Task OpenApiDocument_DocumentsThePatchBodies(string path, string schema)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var body = document.GetProperty("paths").GetProperty(path).GetProperty("patch").GetProperty("requestBody").GetProperty("content");
 
@@ -568,7 +545,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}/portrait", "put", "ActorPortraitRequest", "file")]
     public async Task OpenApiDocument_DocumentsTheUploadRoutes_AsJsonOrMultipartFiles(string path, string method, string jsonSchema, string fileField)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var body = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("requestBody").GetProperty("content");
 
@@ -582,7 +559,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task OpenApiDocument_DocumentsTheBulkQueueRemovalBody()
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var body = document.GetProperty("paths").GetProperty("/api/v1/queue/remove").GetProperty("post").GetProperty("requestBody").GetProperty("content");
 
@@ -596,7 +573,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}", "MovieDetail")]
     public async Task OpenApiDocument_DocumentsTheReadResponses(string path, string schema)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var content = document.GetProperty("paths").GetProperty(path).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content");
 
@@ -606,7 +583,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task OpenApiDocument_ShowsTheMoviesReviewState_AndASlimDiscoverListEntry()
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
         var schemas = document.GetProperty("components").GetProperty("schemas");
 
         Assert.Equal("#/components/schemas/MovieReviewState", schemas.GetProperty("MovieDetail").GetProperty("properties").GetProperty("review").GetProperty("$ref").GetString());
@@ -620,7 +597,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task OpenApiDocument_ShowsCodeStatusesLowercase()
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         var values = document.GetProperty("components").GetProperty("schemas").GetProperty("CodeLibraryStatus")
             .GetProperty("enum").EnumerateArray().Select(v => v.GetString());
@@ -644,7 +621,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("FeatureFilter", new[] { "hasSubtitles", "hasTrailers", "multipleVersions", "unmatchedActors", "missingCast", "brokenBFrames", "favorites", "hasFavoriteScene", "vr", "hasFavoriteActor", "hasRetiredActor", "metadataIncomplete", "hasUnidentifiedActor", "hasTrickplay" })]
     public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
     {
-        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();
 
         // A nullable property's enum (actorsFrom) also lists null.
         var values = document.GetProperty("components").GetProperty("schemas").GetProperty(schema)
@@ -660,7 +637,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("JavinizerApplyRequest", "fields", "JavinizerField")]
     public async Task OpenApiDocument_ListsOfEnums_KeepTheirItemSchema(string schema, string property, string itemSchema)
     {
-        var schemas = (await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"))).GetProperty("components").GetProperty("schemas");
+        var schemas = (await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync()).GetProperty("components").GetProperty("schemas");
 
         var items = schemas.GetProperty(schema).GetProperty("properties").GetProperty(property).GetProperty("items");
         var resolved = items.TryGetProperty("$ref", out var reference) ? schemas.GetProperty(reference.GetString()!.Split('/')[^1]) : items;
@@ -682,8 +659,7 @@ public sealed class ApiDisabledTests(NoApiKeyAppFactory factory) : IClassFixture
     [InlineData("/api/docs/")]
     public async Task EveryApiRoute_Is404(string url)
     {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        var client = factory.CreateApiClient();
 
         var response = await client.GetAsync(url);
 

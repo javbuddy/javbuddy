@@ -106,19 +106,14 @@ public sealed class SplitQueryConsistencyTests : IDisposable
     [PostgresFact]
     public async Task ActorByAlias_WhileTheMatchIsDeleted()
     {
-        int first;
-        await using (var db = await factory.CreateDbContextAsync())
+        Actor[] actors = [.. new[] { "Aoi", "Rin" }.Select(name => new Actor
         {
-            Actor[] actors = [.. new[] { "Aoi", "Rin" }.Select(name => new Actor
-            {
-                FirstName = name,
-                Aliases = { new ActorAlias { Name = "Shared" } },
-                CupSizePeriods = { new ActorCupSizePeriod { CupSize = "D" } },
-            })];
-            db.Actors.AddRange(actors);
-            await db.SaveChangesAsync();
-            first = actors.Min(a => a.Id);
-        }
+            FirstName = name,
+            Aliases = { new ActorAlias { Name = "Shared" } },
+            CupSizePeriods = { new ActorCupSizePeriod { CupSize = "D" } },
+        })];
+        await factory.AddRangeAsync(actors);
+        var first = actors.Min(a => a.Id);
         between.Arm("ActorCupSizePeriods", async () =>
         {
             await using var db = await factory.CreateDbContextAsync();

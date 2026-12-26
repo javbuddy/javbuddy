@@ -154,7 +154,7 @@ public class VideoRepairJobTrackerTests
     }
 
     [Fact]
-    public async Task GetActiveJobs_IncludesQueuedJobsUntilTheyFinish()
+    public async Task IsRunning_IncludesQueuedJobsUntilTheyFinish()
     {
         var tracker = TestServices.VideoRepairJobTracker();
         var started = new TaskCompletionSource();
@@ -171,12 +171,14 @@ public class VideoRepairJobTrackerTests
         var queuedJob = tracker.GetOrStart(2, null, "QUEUE-02", "QUEUE-02.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/queued.mp4")));
 
-        Assert.Equal([1, 2], tracker.GetActiveJobs().Select(j => j.MovieId).Order());
+        Assert.True(tracker.IsRunning(1));
+        Assert.True(tracker.IsRunning(2));
 
         gate.SetResult();
         await runningJob.Task!;
         await queuedJob.Task!;
-        Assert.Empty(tracker.GetActiveJobs());
+        Assert.False(tracker.IsRunning(1));
+        Assert.False(tracker.IsRunning(2));
     }
 
     [Fact]
@@ -282,7 +284,6 @@ public class VideoRepairJobTrackerTests
         }
 
         Assert.All(jobs, j => Assert.Null(tracker.Get(j.MovieId)));
-        Assert.Empty(tracker.GetActiveJobs());
     }
 
     [Fact]
@@ -388,7 +389,7 @@ public class VideoRepairJobTrackerTests
     [InlineData(VideoFileJobKind.Detection, "scene detection")]
     public async Task GetOrStart_LogsTheJobsOwnKind(VideoFileJobKind kind, string jobName)
     {
-        var logger = Substitute.For<ILogger<VideoRepairJobTracker>>();
+        var logger = new ListLogger<VideoRepairJobTracker>();
         var tracker = TestServices.VideoRepairJobTracker(logger: logger);
 
         var job = tracker.GetOrStart(1, null, "FGAN-188", "FGAN-188.mp4", (_, _) =>
@@ -399,13 +400,8 @@ public class VideoRepairJobTrackerTests
         AssertLogged(logger, $"Completed {jobName} for movie FGAN-188");
     }
 
-    private static void AssertLogged(ILogger logger, string message) =>
-        logger.Received(1).Log(
-            LogLevel.Information,
-            Arg.Any<EventId>(),
-            Arg.Is<object>(state => state.ToString() == message),
-            Arg.Any<Exception?>(),
-            Arg.Any<Func<object, Exception?, string>>());
+    private static void AssertLogged(ListLogger<VideoRepairJobTracker> logger, string message) =>
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Information && e.Message == message);
 
     private static async Task WaitForRetirementAsync(VideoRepairJobTracker tracker, VideoRepairJob job)
     {
@@ -414,24 +410,19 @@ public class VideoRepairJobTrackerTests
     }
 
     // Retirement runs as a continuation after the job's Task completes, so it can trail the await.
-    private static async Task WaitForCtsDisposedAsync(VideoRepairJob job)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (true)
+    private static Task WaitForCtsDisposedAsync(VideoRepairJob job) =>
+        Poll.UntilAsync(() =>
         {
             try
             {
                 _ = job.Cts.Token;
+                return false;
             }
             catch (ObjectDisposedException)
             {
-                return;
+                return true;
             }
-
-            Assert.True(DateTime.UtcNow < deadline, $"Job for movie #{job.MovieId} was never retired.");
-            await Task.Delay(10);
-        }
-    }
+        }, description: $"job for movie #{job.MovieId} to be retired");
 
     private sealed class ScopedThing;
 

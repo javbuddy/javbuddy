@@ -59,7 +59,7 @@ public sealed class ClipBatchLoadingTests : IDisposable
         // Movie 0: a scene with its own actor and tag, two overlapping highlights, apexes inside them.
         var s0 = await scenes.AddSceneAsync(ids[0], 0, 1200, "Opening");
         await scenes.AddSceneAsync(ids[0], 1200, null, null);
-        await scenes.AddSceneActorAsync(s0.SceneId!.Value, yua.Id);
+        await scenes.SetSceneActorsAsync(s0.SceneId!.Value, [yua.Id]);
         await scenes.AddSceneTagAsync(s0.SceneId!.Value, tagA.Id);
         await highlights.AddHighlightAsync(ids[0], 100, 400, "Peak", [tagB.Id], [aika.Id]);
         await highlights.AddHighlightAsync(ids[0], 300, 500, null);

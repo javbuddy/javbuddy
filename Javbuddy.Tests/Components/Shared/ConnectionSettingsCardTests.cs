@@ -148,30 +148,19 @@ public class ConnectionSettingsCardTests : BunitContext
         Assert.Contains(buttons, b => b.TextContent.Contains("Testing…"));
     }
 
-    [Fact]
-    public void TestResultSuccess_RendersSuccessAlert()
+    [Theory]
+    [InlineData(true, "Connected successfully.", ".alert-success")]
+    [InlineData(false, "Could not reach server.", ".alert-danger")]
+    public void TestResult_RendersItsAlert(bool success, string message, string alertClass)
     {
         var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
         {
             AddDefaults(p);
-            p.Add(x => x.TestResult, (true, "Connected successfully."));
+            p.Add(x => x.TestResult, (success, message));
         });
 
-        var alert = cut.Find(".alert-success");
-        Assert.Contains("Connected successfully.", alert.TextContent);
-    }
-
-    [Fact]
-    public void TestResultFailure_RendersDangerAlert()
-    {
-        var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
-        {
-            AddDefaults(p);
-            p.Add(x => x.TestResult, (false, "Could not reach server."));
-        });
-
-        var alert = cut.Find(".alert-danger");
-        Assert.Contains("Could not reach server.", alert.TextContent);
+        var alert = cut.Find(alertClass);
+        Assert.Contains(message, alert.TextContent);
     }
 
     [Fact]

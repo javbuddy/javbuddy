@@ -62,6 +62,6 @@ public class VrPlayerControlsFlowTests
         await Expect(page.Locator(".scrub-bar-fs-icon-exit")).ToBeVisibleAsync();
         await page.Mouse.DblClickAsync(x, y);
         await page.WaitForFunctionAsync("() => document.fullscreenElement === null");
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

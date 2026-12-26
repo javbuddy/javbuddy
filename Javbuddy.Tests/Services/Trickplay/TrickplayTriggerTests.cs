@@ -4,7 +4,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -31,9 +30,7 @@ public class TrickplayTriggerTests : IDisposable
     // The queue isn't started, so whatever is enqueued just stays counted.
     private TrickplayTrigger Trigger(Dictionary<string, string?>? env = null, TrickplayQueue? queue = null)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(env ?? [])
-            .Build();
+        var configuration = TestConfig.Of(env ?? []);
         return new TrickplayTrigger(dbFactory, new TrickplaySettingsService(dbFactory, configuration),
             new TrickplayStore(dbFactory, stores), queue ?? this.queue);
     }
@@ -113,8 +110,7 @@ public class TrickplayTriggerTests : IDisposable
         new DatabaseMaintenanceGate());
         await failing.StartAsync(CancellationToken.None);
         await Trigger(queue: failing).OnVideoFilesChangedAsync(movieId);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!(failing.HasFailed(movieId, identity) && failing.Count == 0) && DateTime.UtcNow < deadline) await Task.Delay(10);
+        await Poll.UntilAsync(() => failing.HasFailed(movieId, identity) && failing.Count == 0);
         await failing.StopAsync(CancellationToken.None);
         Assert.True(failing.HasFailed(movieId, identity));
 

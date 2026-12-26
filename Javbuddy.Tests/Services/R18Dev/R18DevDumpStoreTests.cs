@@ -23,12 +23,7 @@ public class R18DevDumpStoreTests : IDisposable
         var mainDbPath = Path.Combine(tempDir, "Test.db");
         var sidecarDbPath = Path.Combine(tempDir, "Test.r18dev.db");
 
-        configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Default"] = $"Data Source={mainDbPath}"
-            })
-            .Build();
+        configuration = TestConfig.Of(("ConnectionStrings:Default", $"Data Source={mainDbPath}"));
 
         Assert.Equal(sidecarDbPath, R18DevDumpPaths.GetDbPath(configuration));
     }

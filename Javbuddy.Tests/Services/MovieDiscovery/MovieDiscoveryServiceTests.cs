@@ -93,11 +93,7 @@ public class MovieDiscoveryServiceTests
     {
         using var factory = new TestDbContextFactory();
         await EnableSourcesAsync(factory, "S1");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "SIVR-501" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "SIVR-501" });
 
         var source = Substitute.For<IStudioDiscoverySource>();
         source.SourceName.Returns("S1");
@@ -123,11 +119,7 @@ public class MovieDiscoveryServiceTests
     {
         using var factory = new TestDbContextFactory();
         await EnableSourcesAsync(factory, "SOD");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = libraryCode });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = libraryCode });
         var source = Substitute.For<IStudioDiscoverySource>();
         source.SourceName.Returns("SOD");
         source.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("3DSVR-2035"), Item("3DSVR-2036")]);
@@ -145,20 +137,16 @@ public class MovieDiscoveryServiceTests
     {
         using var factory = new TestDbContextFactory();
         await EnableSourcesAsync(factory, "S1");
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new DiscoveredMovieCandidate
         {
-            db.DiscoveredMovieCandidates.Add(new DiscoveredMovieCandidate
-            {
-                Code = "SIVR-501",
-                Title = "Old title",
-                Studio = "S1 NO.1 STYLE",
-                SourceName = "S1",
-                FirstSeenAt = DateTime.UtcNow.AddDays(-7),
-                LastSeenAt = DateTime.UtcNow.AddDays(-7),
-                Status = DiscoveredMovieStatus.Dismissed,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "SIVR-501",
+            Title = "Old title",
+            Studio = "S1 NO.1 STYLE",
+            SourceName = "S1",
+            FirstSeenAt = DateTime.UtcNow.AddDays(-7),
+            LastSeenAt = DateTime.UtcNow.AddDays(-7),
+            Status = DiscoveredMovieStatus.Dismissed,
+        });
 
         var source = Substitute.For<IStudioDiscoverySource>();
         source.SourceName.Returns("S1");
@@ -224,16 +212,12 @@ public class MovieDiscoveryServiceTests
     public async Task GetCandidateSectionsAsync_OnlyReturnsNewOrderedByMostRecentReleaseDateFirstWithinSection()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.DiscoveredMovieCandidates.AddRange(
-                new DiscoveredMovieCandidate { Code = "A", Title = "A", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 12, 1) },
-                new DiscoveredMovieCandidate { Code = "B", Title = "B", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 9, 1) },
-                new DiscoveredMovieCandidate { Code = "C", Title = "C", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = null },
-                new DiscoveredMovieCandidate { Code = "D", Title = "D", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Dismissed, ReleaseDate = new DateTime(2026, 1, 1) },
-                new DiscoveredMovieCandidate { Code = "E", Title = "E", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Added, ReleaseDate = new DateTime(2026, 1, 1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new DiscoveredMovieCandidate { Code = "A", Title = "A", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 12, 1) },
+            new DiscoveredMovieCandidate { Code = "B", Title = "B", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 9, 1) },
+            new DiscoveredMovieCandidate { Code = "C", Title = "C", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = null },
+            new DiscoveredMovieCandidate { Code = "D", Title = "D", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Dismissed, ReleaseDate = new DateTime(2026, 1, 1) },
+            new DiscoveredMovieCandidate { Code = "E", Title = "E", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Added, ReleaseDate = new DateTime(2026, 1, 1) });
 
         var movieAddService = Substitute.For<IMovieAddService>();
         var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
@@ -249,14 +233,10 @@ public class MovieDiscoveryServiceTests
     public async Task GetCandidateSectionsAsync_GroupsByStudioAndOrdersSectionsByFreshestReleaseFirst()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.DiscoveredMovieCandidates.AddRange(
-                new DiscoveredMovieCandidate { Code = "OLD-1", Title = "T", Studio = "Moodyz", SourceName = "Moodyz", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 1, 1) },
-                new DiscoveredMovieCandidate { Code = "NEW-1", Title = "T", Studio = "S1 NO.1 STYLE", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 9, 1) },
-                new DiscoveredMovieCandidate { Code = "UPCOMING-1", Title = "T", Studio = "Undated Studio", SourceName = "Undated", Status = DiscoveredMovieStatus.New, ReleaseDate = null });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new DiscoveredMovieCandidate { Code = "OLD-1", Title = "T", Studio = "Moodyz", SourceName = "Moodyz", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 1, 1) },
+            new DiscoveredMovieCandidate { Code = "NEW-1", Title = "T", Studio = "S1 NO.1 STYLE", SourceName = "S1", Status = DiscoveredMovieStatus.New, ReleaseDate = new DateTime(2026, 9, 1) },
+            new DiscoveredMovieCandidate { Code = "UPCOMING-1", Title = "T", Studio = "Undated Studio", SourceName = "Undated", Status = DiscoveredMovieStatus.New, ReleaseDate = null });
 
         var s1Source = Substitute.For<IStudioDiscoverySource>();
         s1Source.SourceName.Returns("S1");
@@ -284,10 +264,9 @@ public class MovieDiscoveryServiceTests
     public async Task GetCandidateSectionsAsync_ResolvesActressNamesAgainstTrackedActors()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Tou", LastName = "Shiraishi", JapaneseNameKanji = "白石透羽" });
-            db.DiscoveredMovieCandidates.Add(new DiscoveredMovieCandidate
+        await factory.AddRangeAsync(
+            new Actor { FirstName = "Tou", LastName = "Shiraishi", JapaneseNameKanji = "白石透羽" },
+            new DiscoveredMovieCandidate
             {
                 Code = "SIVR-501",
                 Title = "T",
@@ -296,8 +275,6 @@ public class MovieDiscoveryServiceTests
                 Status = DiscoveredMovieStatus.New,
                 ActressNames = ["白石透羽", "Someone Untracked"],
             });
-            await db.SaveChangesAsync();
-        }
 
         var movieAddService = Substitute.For<IMovieAddService>();
         var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
@@ -320,14 +297,9 @@ public class MovieDiscoveryServiceTests
     public async Task AddCandidateAsync_CallsMovieAddServiceAndMarksCandidateAdded()
     {
         using var factory = new TestDbContextFactory();
-        int candidateId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var candidate = new DiscoveredMovieCandidate { Code = "SIVR-501", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
-            db.DiscoveredMovieCandidates.Add(candidate);
-            await db.SaveChangesAsync();
-            candidateId = candidate.Id;
-        }
+        var candidate = new DiscoveredMovieCandidate { Code = "SIVR-501", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
+        await factory.AddAsync(candidate);
+        var candidateId = candidate.Id;
 
         var movieAddService = Substitute.For<IMovieAddService>();
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
@@ -348,32 +320,25 @@ public class MovieDiscoveryServiceTests
     public async Task AddCandidateAsync_MetadataNotFound_BackfillsMovieFromCandidateData()
     {
         using var factory = new TestDbContextFactory();
-        int candidateId;
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var candidate = new DiscoveredMovieCandidate
         {
-            var candidate = new DiscoveredMovieCandidate
-            {
-                Code = "SIVR-501",
-                Title = "Candidate Title",
-                Studio = "S1 NO.1 STYLE",
-                SourceName = "S1",
-                CoverImageUrl = "https://example.com/cover.jpg",
-                ReleaseDate = new DateTime(2026, 12, 1),
-                ActressNames = ["Actress One", "Actress Two"],
-                Status = DiscoveredMovieStatus.New,
-            };
-            db.DiscoveredMovieCandidates.Add(candidate);
+            Code = "SIVR-501",
+            Title = "Candidate Title",
+            Studio = "S1 NO.1 STYLE",
+            SourceName = "S1",
+            CoverImageUrl = "https://example.com/cover.jpg",
+            ReleaseDate = new DateTime(2026, 12, 1),
+            ActressNames = ["Actress One", "Actress Two"],
+            Status = DiscoveredMovieStatus.New,
+        };
 
-            // Simulates what the real IMovieAddService.AddIfNotTrackedAsync already persisted before
-            // returning MetadataFound: false — a bare Movie row with no metadata yet.
-            var movie = new Movie { Code = "SIVR-501" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
+        // Simulates what the real IMovieAddService.AddIfNotTrackedAsync already persisted before
+        // returning MetadataFound: false — a bare Movie row with no metadata yet.
+        var movie = new Movie { Code = "SIVR-501" };
+        await factory.AddRangeAsync(candidate, movie);
 
-            candidateId = candidate.Id;
-            movieId = movie.Id;
-        }
+        var candidateId = candidate.Id;
+        var movieId = movie.Id;
 
         var movieAddService = Substitute.For<IMovieAddService>();
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
@@ -456,27 +421,20 @@ public class MovieDiscoveryServiceTests
     public async Task AddCandidateAsync_MetadataFound_DoesNotOverwriteRealMetadataWithCandidateData()
     {
         using var factory = new TestDbContextFactory();
-        int candidateId;
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var candidate = new DiscoveredMovieCandidate
         {
-            var candidate = new DiscoveredMovieCandidate
-            {
-                Code = "SIVR-501",
-                Title = "Candidate Title",
-                Studio = "S1",
-                SourceName = "S1",
-                Status = DiscoveredMovieStatus.New,
-            };
-            db.DiscoveredMovieCandidates.Add(candidate);
+            Code = "SIVR-501",
+            Title = "Candidate Title",
+            Studio = "S1",
+            SourceName = "S1",
+            Status = DiscoveredMovieStatus.New,
+        };
 
-            var movie = new Movie { Code = "SIVR-501", MetaTitle = "Real javinizer-go Title" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
+        var movie = new Movie { Code = "SIVR-501", MetaTitle = "Real javinizer-go Title" };
+        await factory.AddRangeAsync(candidate, movie);
 
-            candidateId = candidate.Id;
-            movieId = movie.Id;
-        }
+        var candidateId = candidate.Id;
+        var movieId = movie.Id;
 
         var movieAddService = Substitute.For<IMovieAddService>();
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
@@ -495,14 +453,9 @@ public class MovieDiscoveryServiceTests
     public async Task DismissCandidateAsync_MarksCandidateDismissed()
     {
         using var factory = new TestDbContextFactory();
-        int candidateId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var candidate = new DiscoveredMovieCandidate { Code = "SIVR-501", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
-            db.DiscoveredMovieCandidates.Add(candidate);
-            await db.SaveChangesAsync();
-            candidateId = candidate.Id;
-        }
+        var candidate = new DiscoveredMovieCandidate { Code = "SIVR-501", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
+        await factory.AddAsync(candidate);
+        var candidateId = candidate.Id;
 
         var movieAddService = Substitute.For<IMovieAddService>();
         var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
@@ -521,14 +474,9 @@ public class MovieDiscoveryServiceTests
     public async Task AddCandidateAsync_CodeAlreadyTracked_AddsNothing_MarksItAdded_AndNamesTheMovie()
     {
         using var factory = new TestDbContextFactory();
-        int candidateId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var candidate = new DiscoveredMovieCandidate { Code = "SIVR-777", Title = "Studio title", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
-            db.DiscoveredMovieCandidates.Add(candidate);
-            await db.SaveChangesAsync();
-            candidateId = candidate.Id;
-        }
+        var candidate = new DiscoveredMovieCandidate { Code = "SIVR-777", Title = "Studio title", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
+        await factory.AddAsync(candidate);
+        var candidateId = candidate.Id;
 
         var existing = new Movie { Id = 42, Code = "SIVR-777", Status = MovieStatus.Got };
         var movieAddService = Substitute.For<IMovieAddService>();
@@ -576,23 +524,17 @@ public class MovieDiscoveryServiceTests
     public async Task GetCandidateViewAsync_ResolvesActresses_WhateverTheStatus_OrNull()
     {
         using var factory = new TestDbContextFactory();
-        int dismissedId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var dismissed = new DiscoveredMovieCandidate
         {
-            db.Actors.Add(new Actor { FirstName = "Tou", LastName = "Shiraishi" });
-            var dismissed = new DiscoveredMovieCandidate
-            {
-                Code = "SIVR-889",
-                Title = "T",
-                Studio = "S1",
-                SourceName = "S1",
-                Status = DiscoveredMovieStatus.Dismissed,
-                ActressNames = ["Shiraishi Tou", "Nobody Known"],
-            };
-            db.DiscoveredMovieCandidates.Add(dismissed);
-            await db.SaveChangesAsync();
-            dismissedId = dismissed.Id;
-        }
+            Code = "SIVR-889",
+            Title = "T",
+            Studio = "S1",
+            SourceName = "S1",
+            Status = DiscoveredMovieStatus.Dismissed,
+            ActressNames = ["Shiraishi Tou", "Nobody Known"],
+        };
+        await factory.AddRangeAsync(new Actor { FirstName = "Tou", LastName = "Shiraishi" }, dismissed);
+        var dismissedId = dismissed.Id;
         var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         var view = await service.GetCandidateViewAsync(dismissedId);
@@ -608,14 +550,9 @@ public class MovieDiscoveryServiceTests
     public async Task GetCandidateAsync_ReturnsTheCandidateWhateverItsStatus_OrNull()
     {
         using var factory = new TestDbContextFactory();
-        int dismissedId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var dismissed = new DiscoveredMovieCandidate { Code = "SIVR-888", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Dismissed };
-            db.DiscoveredMovieCandidates.Add(dismissed);
-            await db.SaveChangesAsync();
-            dismissedId = dismissed.Id;
-        }
+        var dismissed = new DiscoveredMovieCandidate { Code = "SIVR-888", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Dismissed };
+        await factory.AddAsync(dismissed);
+        var dismissedId = dismissed.Id;
         var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         var found = await service.GetCandidateAsync(dismissedId);

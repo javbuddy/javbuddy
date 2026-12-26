@@ -26,13 +26,7 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
     {
         Directory.CreateDirectory(movieDir);
         Directory.CreateDirectory(cacheDir);
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "IPX-535", Title = "T", Status = MovieStatus.Got };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        movieId = factory.Add(new Movie { Code = "IPX-535", Title = "T", Status = MovieStatus.Got }).Id;
         client.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(movieDir);
         client.ListExtraFanartFileNamesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(_ => ListExtra());
         cache.GetStoragePath(Arg.Any<Guid>()).Returns(c => Path.Combine(cacheDir, c.Arg<Guid>() + ".webp"));
@@ -195,11 +189,7 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         // Each service gets its own database (the shared in-memory SQLite connection isn't
         // thread-safe); both resolve the same movie folder, which is what the race is about.
         using var otherFactory = new TestDbContextFactory();
-        using (var db = otherFactory.CreateDbContext())
-        {
-            db.Movies.Add(new Movie { Id = movieId, Code = "IPX-535", Title = "T", Status = MovieStatus.Got });
-            db.SaveChanges();
-        }
+        await otherFactory.AddAsync(new Movie { Id = movieId, Code = "IPX-535", Title = "T", Status = MovieStatus.Got });
         var first = CreateService();
         var second = TestServices.MovieExtraFanartService(otherFactory, client, client, client, cache, Substitute.For<IHttpClientFactory>());
 

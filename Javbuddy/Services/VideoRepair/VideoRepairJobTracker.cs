@@ -11,8 +11,6 @@ public interface IVideoRepairJobTracker
 
     bool IsRunning(int movieId);
 
-    IReadOnlyList<VideoRepairJob> GetActiveJobs();
-
     /// <summary>Returns the movie's running job, or starts <paramref name="runRepair"/> as a new one
     /// on the app's BackgroundJobRunner: it gets services from a fresh DI scope of its own (not the
     /// circuit that asked, which may be gone long before a multi-GB rewrite ends) and a token that
@@ -63,16 +61,6 @@ public class VideoRepairJobTracker(
         lock (gate)
         {
             return jobs.TryGetValue(movieId, out var job) && job.Task is { IsCompleted: false };
-        }
-    }
-
-    public IReadOnlyList<VideoRepairJob> GetActiveJobs()
-    {
-        lock (gate)
-        {
-            return jobs.Values
-                .Where(j => j.Task is { IsCompleted: false })
-                .ToList();
         }
     }
 

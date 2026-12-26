@@ -27,10 +27,18 @@ public class SystemTasksTests : InteractiveBunitContext
 
     private readonly ScheduledTaskCancellationRegistry registry = new();
 
-    private (TestDbContextFactory Factory, ScheduledTaskChangeNotifier Notifier) SetUpServices(params IScheduledTask[] tasks)
+    // "Run now" starts a real job that writes its run while the page reloads the tables.
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
+
+    protected override void Dispose(bool disposing)
     {
-        // "Run now" starts a real job that writes its run while the page reloads the tables.
-        var factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
+        // After the services, so a job that "Run now" started isn't cut off from its database mid-write.
+        base.Dispose(disposing);
+        if (disposing) factory.Dispose();
+    }
+
+    private ScheduledTaskChangeNotifier SetUpServices(params IScheduledTask[] tasks)
+    {
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         var notifier = TestServices.ScheduledTaskChangeNotifier();
@@ -62,7 +70,7 @@ public class SystemTasksTests : InteractiveBunitContext
             }
         }
 
-        return (factory, notifier);
+        return notifier;
     }
 
     [Fact]
@@ -93,23 +101,19 @@ public class SystemTasksTests : InteractiveBunitContext
     public async Task ThePrerender_HandsOverTheTables_WithoutTheRunsResultAndErrorText()
     {
         Interactive = false;
-        var (factory, _) = SetUpServices();
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
-                StartedAt = DateTime.UtcNow.AddMinutes(-4),
-                EndedAt = DateTime.UtcNow.AddMinutes(-3),
-                Success = false,
-                ResultSummary = "Did things",
-                ErrorMessage = "boom",
-                ProgressCurrent = 3,
-                ProgressTotal = 9,
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = DateTime.UtcNow.AddMinutes(-4),
+            EndedAt = DateTime.UtcNow.AddMinutes(-3),
+            Success = false,
+            ResultSummary = "Did things",
+            ErrorMessage = "boom",
+            ProgressCurrent = 3,
+            ProgressTotal = 9,
+        });
 
         var cut = Render<SystemTasks>();
 
@@ -125,18 +129,14 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_RunningTask_RendersDismissButton()
     {
-        var (factory, _) = SetUpServices();
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
-                StartedAt = DateTime.UtcNow.AddMinutes(-4),
-                EndedAt = null
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = DateTime.UtcNow.AddMinutes(-4),
+            EndedAt = null
+        });
 
         var cut = Render<SystemTasks>();
 
@@ -149,19 +149,15 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_CompletedTask_DoesNotRenderDismissButton()
     {
-        var (factory, _) = SetUpServices();
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
-                StartedAt = DateTime.UtcNow.AddMinutes(-4),
-                EndedAt = DateTime.UtcNow.AddMinutes(-1),
-                Success = true
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = DateTime.UtcNow.AddMinutes(-4),
+            EndedAt = DateTime.UtcNow.AddMinutes(-1),
+            Success = true
+        });
 
         var cut = Render<SystemTasks>();
 
@@ -172,21 +168,14 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_ClickingDismiss_InvokesRunnerAndMarksRunFailed()
     {
-        var (factory, _) = SetUpServices();
-        int runId;
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        var runId = (await factory.AddAsync(new ScheduledTaskRun
         {
-            var run = new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-10),
-                StartedAt = DateTime.UtcNow.AddMinutes(-9),
-                EndedAt = null
-            };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            runId = run.Id;
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-10),
+            StartedAt = DateTime.UtcNow.AddMinutes(-9),
+            EndedAt = null
+        })).Id;
 
         var cut = Render<SystemTasks>();
 
@@ -239,23 +228,19 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task ScheduledTasksChangedElsewhere_RefreshesQueue()
     {
-        var (factory, notifier) = SetUpServices();
+        var notifier = SetUpServices();
         var cut = Render<SystemTasks>();
 
         Assert.Contains("No task runs yet.", cut.Markup);
 
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow,
-                StartedAt = DateTime.UtcNow,
-                EndedAt = DateTime.UtcNow,
-                Success = true
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow,
+            StartedAt = DateTime.UtcNow,
+            EndedAt = DateTime.UtcNow,
+            Success = true
+        });
 
         await cut.InvokeAsync(notifier.NotifyChanged);
 
@@ -269,15 +254,8 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task AProgressUpdate_ChangesTheRunsRowInPlace_WithoutReReadingTheRuns()
     {
-        var (factory, notifier) = SetUpServices();
-        int runId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var run = new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            runId = run.Id;
-        }
+        var notifier = SetUpServices();
+        var runId = (await factory.AddAsync(new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 })).Id;
         var cut = Render<SystemTasks>();
         cut.WaitForAssertion(() => Assert.Contains("1 / 10", cut.Find(".tasks-progress-cell").TextContent));
 
@@ -300,21 +278,16 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_ActiveRun_ClickingCancelSignalsTokenAndShowsCancelling()
     {
-        var (factory, _) = SetUpServices();
-        int runId;
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        var run = new ScheduledTaskRun
         {
-            var run = new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-2),
-                StartedAt = DateTime.UtcNow.AddMinutes(-1),
-                EndedAt = null
-            };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            runId = run.Id;
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-2),
+            StartedAt = DateTime.UtcNow.AddMinutes(-1),
+            EndedAt = null
+        };
+        await factory.AddAsync(run);
+        var runId = run.Id;
         using var runCts = new CancellationTokenSource();
         registry.Register(runId, runCts);
 
@@ -357,20 +330,16 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task ALastRunCutOffByARestart_IsShownAsInterrupted_NotAsANormalCompletion()
     {
-        var (factory, _) = SetUpServices();
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
-                StartedAt = DateTime.UtcNow.AddMinutes(-5),
-                EndedAt = DateTime.UtcNow.AddMinutes(-2),
-                Outcome = ScheduledTaskOutcome.Interrupted,
-                ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage,
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = DateTime.UtcNow.AddMinutes(-5),
+            EndedAt = DateTime.UtcNow.AddMinutes(-2),
+            Outcome = ScheduledTaskOutcome.Interrupted,
+            ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage,
+        });
 
         var cut = Render<SystemTasks>();
 
@@ -386,20 +355,16 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task ASucceededLastRun_ShowsNoOutcomeLabel()
     {
-        var (factory, _) = SetUpServices();
-        await using (var db = await factory.CreateDbContextAsync())
+        SetUpServices();
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Image Cache",
-                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
-                StartedAt = DateTime.UtcNow.AddMinutes(-5),
-                EndedAt = DateTime.UtcNow.AddMinutes(-2),
-                Success = true,
-                Outcome = ScheduledTaskOutcome.Succeeded,
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Image Cache",
+            QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+            StartedAt = DateTime.UtcNow.AddMinutes(-5),
+            EndedAt = DateTime.UtcNow.AddMinutes(-2),
+            Success = true,
+            Outcome = ScheduledTaskOutcome.Succeeded,
+        });
 
         var cut = Render<SystemTasks>();
 

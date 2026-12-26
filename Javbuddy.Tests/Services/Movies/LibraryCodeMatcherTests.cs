@@ -109,16 +109,9 @@ public class LibraryCodeMatcherTests
     public async Task MatchAsync_ReadsTheLibrarySnapshot_WithIds_InInputOrder()
     {
         using var factory = new TestDbContextFactory();
-        int gotId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var got = new Movie { Code = "ABP-1", Status = MovieStatus.Got };
-            db.Movies.Add(got);
-            db.Movies.Add(new Movie { Code = "SSIS-100", Status = MovieStatus.Missing });
-            db.DeletedMovies.Add(Deleted("MIDE-001"));
-            await db.SaveChangesAsync();
-            gotId = got.Id;
-        }
+        var got = new Movie { Code = "ABP-1", Status = MovieStatus.Got };
+        await factory.AddRangeAsync(got, new Movie { Code = "SSIS-100", Status = MovieStatus.Missing }, Deleted("MIDE-001"));
+        var gotId = got.Id;
         using var cache = TestServices.R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
         var matcher = new LibraryCodeMatcher(cache);
 

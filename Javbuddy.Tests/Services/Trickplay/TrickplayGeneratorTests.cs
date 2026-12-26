@@ -50,9 +50,7 @@ public class TrickplayGeneratorTests : IDisposable
         }
     }
 
-    private IConfiguration Config(Dictionary<string, string?>? extra = null) => new ConfigurationBuilder()
-        .AddInMemoryCollection(extra ?? [])
-        .Build();
+    private IConfiguration Config(Dictionary<string, string?>? extra = null) => TestConfig.Of(extra ?? []);
 
     private readonly TrickplayGenerationTracker tracker = new();
 

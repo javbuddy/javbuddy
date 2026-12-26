@@ -52,19 +52,19 @@ public sealed class ClipActorExplicitMarkTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoveSceneActor_MarksStaleThroughTheInterceptor()
+    public async Task SetSceneActors_RemovingOne_MarksStaleThroughTheInterceptor()
     {
         await SeedFreshAsync();
-        await TestServices.MovieSceneService(factory).RemoveSceneActorAsync(sceneId, aikaId);
+        await TestServices.MovieSceneService(factory).SetSceneActorsAsync(sceneId, []);
         Assert.True(await IsStaleAsync());
     }
 
     [Fact]
-    public async Task RemoveSceneActor_NotOnTheScene_IsANoOp()
+    public async Task SetSceneActors_Unchanged_IsANoOp()
     {
         await SeedFreshAsync();
 
-        var result = await TestServices.MovieSceneService(factory).RemoveSceneActorAsync(sceneId, aikaId + 1000);
+        var result = await TestServices.MovieSceneService(factory).SetSceneActorsAsync(sceneId, [aikaId]);
 
         Assert.True(result.Success);
         Assert.False(await IsStaleAsync());

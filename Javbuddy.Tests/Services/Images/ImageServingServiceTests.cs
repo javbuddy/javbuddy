@@ -75,11 +75,7 @@ public class ImageServingServiceTests
     public async Task GetPosterOrFanartAsync_NoLocalFile_PrefersTheStoredCropToTheRemoteCover()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
         var crops = Substitute.For<IMovieCoverCropCache>();
         crops.GetOrCreateAsync("ABC-123", "thumb", Arg.Any<CancellationToken>()).Returns(ImageServingResult.LocalFile("/cache/crop.webp"));
         var service = CreateService(factory, coverCropCache: crops);
@@ -92,11 +88,7 @@ public class ImageServingServiceTests
     public async Task GetPosterOrFanartAsync_MissingMovieNoLocalFile_CropsRemoteCover()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
 
         var remotePosterCropService = Substitute.For<IRemotePosterCropService>();
         remotePosterCropService.GetOrCreateAsync("ABC-123", "https://example.com/cover.jpg", "thumb", Arg.Any<CancellationToken>())
@@ -113,11 +105,7 @@ public class ImageServingServiceTests
     public async Task GetPosterOrFanartAsync_LocalMoviesMode_DoesNotCacheRemoteCover()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
 
         var imageCache = Substitute.For<ILocalImageCache>();
         imageCache.Settings.Returns(ImageCacheSettings.Default);
@@ -135,11 +123,7 @@ public class ImageServingServiceTests
     public async Task GetPosterOrFanartAsync_GotMovieNoLocalFile_RedirectsToRemoteCover()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaCoverUrl = "https://example.com/cover.jpg" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaCoverUrl = "https://example.com/cover.jpg" });
 
         var service = CreateService(factory);
 
@@ -153,17 +137,13 @@ public class ImageServingServiceTests
     public async Task GetPosterOrFanartAsync_FanartRole_RedirectsToBackdropNotCover()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                MetaCoverUrl = "https://example.com/cover.jpg",
-                MetaBackdropUrl = "https://example.com/backdrop.jpg",
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            MetaCoverUrl = "https://example.com/cover.jpg",
+            MetaBackdropUrl = "https://example.com/backdrop.jpg",
+        });
 
         var service = CreateService(factory);
 
@@ -213,12 +193,9 @@ public class ImageServingServiceTests
             var posterPath = Path.Combine(dir.FullName, "poster.jpg");
             await File.WriteAllBytesAsync(posterPath, [1, 2, 3]);
             File.SetLastWriteTimeUtc(posterPath, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-            await using (var db = await factory.CreateDbContextAsync())
-            {
-                db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaCoverUrl = "https://example.com/a.jpg" });
-                db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = "full", UpdatedAt = new DateTime(2026, 1, 1) });
-                await db.SaveChangesAsync();
-            }
+            await factory.AddRangeAsync(
+                new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaCoverUrl = "https://example.com/a.jpg" },
+                new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = "full", UpdatedAt = new DateTime(2026, 1, 1) });
 
             var imageCacheService = Substitute.For<ILocalImageCacheService>();
             imageCacheService.ResolveSourcePathAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())

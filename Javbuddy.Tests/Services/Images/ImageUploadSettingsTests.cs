@@ -1,5 +1,5 @@
 using Javbuddy.Services.Images;
-using Microsoft.Extensions.Configuration;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Images;
 
@@ -18,7 +18,7 @@ public class ImageUploadSettingsTests
     [Fact]
     public void FromConfiguration_WhenMissing_ReturnsDefault()
     {
-        var configuration = new ConfigurationBuilder().Build();
+        var configuration = TestConfig.Empty;
 
         var settings = ImageUploadSettings.FromConfiguration(configuration);
 
@@ -37,7 +37,7 @@ public class ImageUploadSettingsTests
         {
             ["ImageUpload:MaxSizeMb"] = configuredValue,
         };
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var configuration = TestConfig.Of(inMemory);
 
         var settings = ImageUploadSettings.FromConfiguration(configuration);
 
@@ -57,7 +57,7 @@ public class ImageUploadSettingsTests
         {
             ["ImageUpload:MaxSizeMb"] = invalidValue,
         };
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var configuration = TestConfig.Of(inMemory);
 
         var settings = ImageUploadSettings.FromConfiguration(configuration);
 
@@ -75,7 +75,7 @@ public class ImageUploadSettingsTests
         {
             ["ImageUpload:MaxBatchFiles"] = configuredValue,
         };
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var configuration = TestConfig.Of(inMemory);
 
         var settings = ImageUploadSettings.FromConfiguration(configuration);
 
@@ -94,7 +94,7 @@ public class ImageUploadSettingsTests
         {
             ["ImageUpload:MaxBatchFiles"] = invalidValue,
         };
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var configuration = TestConfig.Of(inMemory);
 
         var settings = ImageUploadSettings.FromConfiguration(configuration);
 

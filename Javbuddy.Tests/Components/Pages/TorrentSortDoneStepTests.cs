@@ -7,7 +7,6 @@ using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -54,7 +53,7 @@ public class TorrentSortDoneStepTests : BunitContext
 
         var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
-            new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);
+            TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegResolver);
         Services.AddSingleton(state);
 
         return (factory, torrentDownloadId, torrentSortService);

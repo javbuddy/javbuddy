@@ -87,6 +87,6 @@ public class ApexCountdownFlowTests
         await page.EvaluateAsync($"() => document.querySelector('{Video}').pause()");
         await page.WaitForFunctionAsync("() => window.__apexTimers.size === 0");
         await Expect(countdown).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

@@ -28,40 +28,12 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         factory.ResetDownloadClients();
     }
 
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private static HttpContent Body(object value) => new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(body);
-        return problem.RootElement.Clone();
-    }
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }
@@ -110,9 +82,9 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         factory.Prowlarr.SearchAsync("APIREL-1", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("low", 1), Release("high", 30)], null));
         factory.Prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([new ProwlarrDisabledIndexer(9, "Off")]);
         factory.QBittorrent.AddMagnetAsync("APIREL-1", "magnet:?xt=urn:btih:high", Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(true, null));
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var search = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null));
+        var search = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync();
         var releases = search.GetProperty("releases").EnumerateArray().ToList();
         Assert.Equal(["high", "low"], releases.Select(r => r.GetProperty("title").GetString()));
         Assert.Equal("disabled in Prowlarr", search.GetProperty("disabledIndexers")[0].GetProperty("reason").GetString());
@@ -120,14 +92,14 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.DoesNotContain("magnet:", search.ToString());
         var releaseId = releases[0].GetProperty("releaseId").GetString();
 
-        var grab = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })));
+        var grab = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).JsonAsync();
         Assert.Equal("high", grab.GetProperty("title").GetString());
 
         var queued = await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.MovieId == movie.Id));
         Assert.Equal(("high", TorrentDownloadStatus.Queued), (queued.ReleaseTitle, queued.Status));
 
         // A releaseId is used up by its grab.
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.Gone);
+        await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).ProblemAsync(HttpStatusCode.Gone);
     }
 
     [Fact]
@@ -138,11 +110,11 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         ProwlarrConfigured();
         QBittorrentConfigured();
         factory.Prowlarr.SearchAsync("APIREL-2", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("x", 3)], null));
-        var client = Client();
-        var releaseId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{searched.Id}/releases/search", content: null))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var client = factory.CreateApiClient();
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{searched.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{other.Id}/grab", Body(new { releaseId })), HttpStatusCode.Gone);
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{searched.Id}/grab", Body(new { releaseId = "0123456789abcdef0123456789abcdef" })), HttpStatusCode.Gone);
+        await (await client.PostAsync($"/api/v1/movies/{other.Id}/grab", Body(new { releaseId }))).ProblemAsync(HttpStatusCode.Gone);
+        await (await client.PostAsync($"/api/v1/movies/{searched.Id}/grab", Body(new { releaseId = "0123456789abcdef0123456789abcdef" }))).ProblemAsync(HttpStatusCode.Gone);
     }
 
     [Fact]
@@ -153,10 +125,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.Prowlarr.SearchAsync("APIREL-4", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
         factory.QBittorrent.AddMagnetAsync("APIREL-4", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(false, "qBittorrent said no."));
-        var client = Client();
-        var releaseId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var client = factory.CreateApiClient();
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
-        var problem = await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.UnprocessableEntity);
+        var problem = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         Assert.Equal("qBittorrent said no.", problem.GetProperty("detail").GetString());
         Assert.False(await ReadAsync(db => db.TorrentDownloads.AnyAsync(d => d.MovieId == movie.Id)));
@@ -168,10 +140,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var movie = await SeedAsync(new Movie { Code = "APIREL-5" });
         ProwlarrConfigured();
         factory.Prowlarr.SearchAsync("APIREL-5", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
-        var client = Client();
-        var releaseId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var client = factory.CreateApiClient();
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.ServiceUnavailable);
+        await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).ProblemAsync(HttpStatusCode.ServiceUnavailable);
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().AddMagnetAsync(default!, default!, default);
     }
 
@@ -179,24 +151,24 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     public async Task Grab_NoReleaseId_Is400_AndAnUnknownMovie404()
     {
         var movie = await SeedAsync(new Movie { Code = "APIREL-6" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { })), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync("/api/v1/movies/999999/grab", Body(new { releaseId = "abc" })), HttpStatusCode.NotFound);
+        await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { }))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.PostAsync("/api/v1/movies/999999/grab", Body(new { releaseId = "abc" }))).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
     public async Task Releases_NotConfigured503_Failing502_UnknownMovie404()
     {
         var movie = await SeedAsync(new Movie { Code = "APIREL-7" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null), HttpStatusCode.ServiceUnavailable);
-        await ProblemAsync(await client.PostAsync("/api/v1/movies/999999/releases/search", content: null), HttpStatusCode.NotFound);
+        await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).ProblemAsync(HttpStatusCode.ServiceUnavailable);
+        await (await client.PostAsync("/api/v1/movies/999999/releases/search", content: null)).ProblemAsync(HttpStatusCode.NotFound);
 
         ProwlarrConfigured();
         factory.Prowlarr.SearchAsync("APIREL-7", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(false, null, "Prowlarr returned 500: boom"));
-        var problem = await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null), HttpStatusCode.BadGateway);
+        var problem = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).ProblemAsync(HttpStatusCode.BadGateway);
         Assert.Contains("boom", problem.GetProperty("detail").GetString());
     }
 
@@ -206,7 +178,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     {
         var movie = await SeedAsync(new Movie { Code = "APIREL-8" });
 
-        await ProblemAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/releases"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/releases")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- queue ----
@@ -221,14 +193,14 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
             d.SavePath = "/downloads/server-path";
         });
         await SeedDownloadAsync(movie, "APIQ-1 sorted", d => d.SortedAt = DateTime.UtcNow);
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var offline = await JsonAsync(await client.GetAsync("/api/v1/queue"));
+        var offline = await (await client.GetAsync("/api/v1/queue")).JsonAsync();
         Assert.False(offline.GetProperty("liveProgress").GetBoolean());
 
         factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
             [new QBittorrentTorrentDto { Hash = "APIQ1HASH", Progress = 0.5, DlSpeed = 1000, Eta = 60 }]));
-        var live = await JsonAsync(await client.GetAsync("/api/v1/queue"));
+        var live = await (await client.GetAsync("/api/v1/queue")).JsonAsync();
 
         Assert.True(live.GetProperty("liveProgress").GetBoolean());
         var item = live.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetInt32() == row.Id);
@@ -243,12 +215,12 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     [Fact]
     public async Task QueueStatus_CountsByStatus()
     {
-        var before = await JsonAsync(await Client().GetAsync("/api/v1/queue/status"));
+        var before = await (await factory.CreateApiClient().GetAsync("/api/v1/queue/status")).JsonAsync();
         var movie = await SeedAsync(new Movie { Code = "APIQ-2" });
         await SeedDownloadAsync(movie, "a", d => d.Status = TorrentDownloadStatus.Error);
         await SeedDownloadAsync(movie, "b", d => d.Status = TorrentDownloadStatus.Seeding);
 
-        var after = await JsonAsync(await Client().GetAsync("/api/v1/queue/status"));
+        var after = await (await factory.CreateApiClient().GetAsync("/api/v1/queue/status")).JsonAsync();
 
         Assert.Equal(before.GetProperty("count").GetInt32() + 2, after.GetProperty("count").GetInt32());
         Assert.Equal(before.GetProperty("errors").GetInt32() + 1, after.GetProperty("errors").GetInt32());
@@ -263,7 +235,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
 
-        var removed = await JsonAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"));
+        var removed = await (await factory.CreateApiClient().DeleteAsync($"/api/v1/queue/{row.Id}")).JsonAsync();
 
         Assert.Equal(row.Id, removed.GetProperty("removed")[0].GetInt32());
         await factory.QBittorrent.Received(1).DeleteTorrentAsync("apiq3hash", false, Arg.Any<CancellationToken>());
@@ -280,7 +252,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false, "Request to qBittorrent timed out."));
 
-        var problem = await ProblemAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.BadGateway);
+        var problem = await (await factory.CreateApiClient().DeleteAsync($"/api/v1/queue/{row.Id}")).ProblemAsync(HttpStatusCode.BadGateway);
         Assert.Empty(problem.GetProperty("removed").EnumerateArray());
         var failed = Assert.Single(problem.GetProperty("failed").EnumerateArray());
         Assert.Equal((row.Id, "Request to qBittorrent timed out."), (failed.GetProperty("id").GetInt32(), failed.GetProperty("error").GetString()));
@@ -301,10 +273,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         factory.QBittorrent.DeleteTorrentAsync("apiq3cfine", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
         factory.QBittorrent.DeleteTorrentAsync("apiq3cstuck", Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new QBittorrentDeleteResult(false, "qBittorrent answered 500 Internal Server Error."));
-        var client = Client();
+        var client = factory.CreateApiClient();
         var ids = new { ids = new[] { fine.Id, stuck.Id } };
 
-        var problem = await ProblemAsync(await client.PostAsync("/api/v1/queue/remove", Body(ids)), HttpStatusCode.BadGateway);
+        var problem = await (await client.PostAsync("/api/v1/queue/remove", Body(ids))).ProblemAsync(HttpStatusCode.BadGateway);
 
         Assert.Equal([fine.Id], problem.GetProperty("removed").EnumerateArray().Select(e => e.GetInt32()));
         var failed = Assert.Single(problem.GetProperty("failed").EnumerateArray());
@@ -315,7 +287,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.NotNull(removedAt);
 
         // The same ids again: the removed one is no longer in the queue, so nothing is touched.
-        await ProblemAsync(await client.PostAsync("/api/v1/queue/remove", Body(ids)), HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/queue/remove", Body(ids))).ProblemAsync(HttpStatusCode.NotFound);
         await factory.QBittorrent.Received(1).DeleteTorrentAsync("apiq3cstuck", false, Arg.Any<CancellationToken>());
         Assert.Equal(removedAt, (await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == fine.Id))).RemovedFromClientAt);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == stuck.Id))).RemovedFromClientAt);
@@ -329,7 +301,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var row = await SeedDownloadAsync(movie, "sorted", d => { d.Hash = "apiq4hash"; d.SortedAt = sortedAt; });
         QBittorrentConfigured();
 
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().DeleteAsync($"/api/v1/queue/{row.Id}")).ProblemAsync(HttpStatusCode.NotFound);
 
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
@@ -342,18 +314,18 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var first = await SeedDownloadAsync(movie, "one");
         var second = await SeedDownloadAsync(movie, "two");
         QBittorrentConfigured();
-        var client = Client();
+        var client = factory.CreateApiClient();
 
         static HttpRequestMessage Remove(object body) => new(HttpMethod.Post, "/api/v1/queue/remove") { Content = Body(body) };
 
-        var missing = await ProblemAsync(await client.SendAsync(Remove(new { ids = new[] { first.Id, 999999 } })), HttpStatusCode.NotFound);
+        var missing = await (await client.SendAsync(Remove(new { ids = new[] { first.Id, 999999 } }))).ProblemAsync(HttpStatusCode.NotFound);
         Assert.Contains("999999", missing.GetProperty("detail").GetString());
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == first.Id))).RemovedFromClientAt);
 
-        await ProblemAsync(await client.SendAsync(Remove(new { ids = Array.Empty<int>() })), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.SendAsync(Remove(new { ids = Enumerable.Range(1, 501).ToArray() })), HttpStatusCode.BadRequest);
+        await (await client.SendAsync(Remove(new { ids = Array.Empty<int>() }))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.SendAsync(Remove(new { ids = Enumerable.Range(1, 501).ToArray() }))).ProblemAsync(HttpStatusCode.BadRequest);
 
-        var removed = await JsonAsync(await client.SendAsync(Remove(new { ids = new[] { first.Id, second.Id } })));
+        var removed = await (await client.SendAsync(Remove(new { ids = new[] { first.Id, second.Id } }))).JsonAsync();
         Assert.Equal([first.Id, second.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
 
         // API-4 (#279): the bulk removal moved off DELETE-with-a-body; DELETE /queue itself isn't a route any more.
@@ -366,10 +338,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     {
         var movie = await SeedAsync(new Movie { Code = "APIQ-6" });
         var row = await SeedDownloadAsync(movie, "kept");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.ServiceUnavailable);
-        await ProblemAsync(await client.PostAsync("/api/v1/queue/refresh", null), HttpStatusCode.ServiceUnavailable);
+        await (await client.DeleteAsync($"/api/v1/queue/{row.Id}")).ProblemAsync(HttpStatusCode.ServiceUnavailable);
+        await (await client.PostAsync("/api/v1/queue/refresh", null)).ProblemAsync(HttpStatusCode.ServiceUnavailable);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
     }
 
@@ -378,7 +350,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     {
         QBittorrentConfigured();
 
-        var queue = await JsonAsync(await Client().PostAsync("/api/v1/queue/refresh", null));
+        var queue = await (await factory.CreateApiClient().PostAsync("/api/v1/queue/refresh", null)).JsonAsync();
 
         Assert.Equal(JsonValueKind.Array, queue.GetProperty("items").ValueKind);
         // The sync asked qBittorrent (and, failing, skipped), then the queue read asked for live progress.
@@ -396,9 +368,9 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         await SeedDownloadAsync(movie, "after-1", d => { d.RemovedFromClientAt = since.AddSeconds(1); d.GrabbedAt = since.AddDays(-8); });
         await SeedDownloadAsync(movie, "after-2", d => { d.SortedAt = since.AddMinutes(1); d.GrabbedAt = since.AddDays(-7); });
         await SeedDownloadAsync(movie, "after-3", d => { d.SortedAt = since.AddMinutes(2); d.GrabbedAt = since.AddDays(-6); });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var page = await JsonAsync(await client.GetAsync("/api/v1/history?since=2099-01-01T00:00:00Z&skip=1&take=1"));
+        var page = await (await client.GetAsync("/api/v1/history?since=2099-01-01T00:00:00Z&skip=1&take=1")).JsonAsync();
 
         Assert.Equal(3, page.GetProperty("total").GetInt32());
         Assert.Equal((1, 1), (page.GetProperty("skip").GetInt32(), page.GetProperty("take").GetInt32()));
@@ -414,7 +386,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     [InlineData("/api/v1/history/deleted?take=0")]
     [InlineData("/api/v1/torrents?status=seeding")]
     public async Task BadQuery_Is400(string url) =>
-        await ProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
 
     [Fact]
     public async Task DeletedHistory_PagesFromAnyOffset()
@@ -425,7 +397,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
             await SeedAsync(new DeletedMovie { Code = $"APID-{i}", NormalizedCode = $"APID-{i}", CanonicalKey = $"APID{i}", DeletedAt = baseTime.AddMinutes(i), PreviousStatus = MovieStatus.Got });
         }
 
-        var page = await JsonAsync(await Client().GetAsync("/api/v1/history/deleted?skip=1&take=1"));
+        var page = await (await factory.CreateApiClient().GetAsync("/api/v1/history/deleted?skip=1&take=1")).JsonAsync();
 
         var item = Assert.Single(page.GetProperty("items").EnumerateArray());
         Assert.Equal("APID-2", item.GetProperty("code").GetString());
@@ -444,10 +416,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.QBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
             [LiveTorrent("t1", "APIT-101 1080p", 1, "stalledUP", 1), LiveTorrent("t2", "APIT-2", 0.3, "downloading", 2)]));
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var all = await JsonAsync(await client.GetAsync("/api/v1/torrents"));
-        var finished = await JsonAsync(await client.GetAsync("/api/v1/torrents?status=finished&tracked=false"));
+        var all = await (await client.GetAsync("/api/v1/torrents")).JsonAsync();
+        var finished = await (await client.GetAsync("/api/v1/torrents?status=finished&tracked=false")).JsonAsync();
 
         Assert.Equal(["t2", "t1"], all.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("hash").GetString()));
         var only = Assert.Single(finished.GetProperty("items").EnumerateArray());
@@ -458,12 +430,12 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     [Fact]
     public async Task Torrents_NotConfigured503_Unreachable502()
     {
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.GetAsync("/api/v1/torrents"), HttpStatusCode.ServiceUnavailable);
+        await (await client.GetAsync("/api/v1/torrents")).ProblemAsync(HttpStatusCode.ServiceUnavailable);
 
         QBittorrentConfigured();
-        await ProblemAsync(await client.GetAsync("/api/v1/torrents"), HttpStatusCode.BadGateway);
+        await (await client.GetAsync("/api/v1/torrents")).ProblemAsync(HttpStatusCode.BadGateway);
     }
 
     [Fact]
@@ -473,10 +445,10 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apifz1hash", "APIFZ-001.mp4", 1, "stalledUP", 1)]));
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var item = await JsonAsync(await client.PostAsync("/api/v1/torrents/apifz1hash/takeover", Body(new { code = "apifz-001" })));
-        var again = await JsonAsync(await client.PostAsync("/api/v1/torrents/apifz1hash/takeover", Body(new { code = "APIFZ-1" })));
+        var item = await (await client.PostAsync("/api/v1/torrents/apifz1hash/takeover", Body(new { code = "apifz-001" }))).JsonAsync();
+        var again = await (await client.PostAsync("/api/v1/torrents/apifz1hash/takeover", Body(new { code = "APIFZ-1" }))).JsonAsync();
 
         Assert.Equal(movie.Id, item.GetProperty("movieId").GetInt32());
         Assert.True(item.GetProperty("addedOutsideJavbuddy").GetBoolean());
@@ -490,21 +462,21 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     public async Task Takeover_Failures_AreTheirStatuses()
     {
         await SeedAsync(new Movie { Code = "APITO-2" });
-        var client = Client();
+        var client = factory.CreateApiClient();
         var url = "/api/v1/torrents/apito2hash/takeover";
 
-        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.ServiceUnavailable);
+        await (await client.PostAsync(url, Body(new { code = "APITO-2" }))).ProblemAsync(HttpStatusCode.ServiceUnavailable);
 
         QBittorrentConfigured();
-        await ProblemAsync(await client.PostAsync(url, Body(new { code = " " })), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.BadGateway);
+        await (await client.PostAsync(url, Body(new { code = " " }))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.PostAsync(url, Body(new { code = "APITO-2" }))).ProblemAsync(HttpStatusCode.BadGateway);
 
         factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new QBittorrentTorrentsResult(true, []));
-        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.NotFound);
+        await (await client.PostAsync(url, Body(new { code = "APITO-2" }))).ProblemAsync(HttpStatusCode.NotFound);
 
         factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apito2hash", "APITO-2", 0.4, "downloading", 1)]));
-        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.UnprocessableEntity);
+        await (await client.PostAsync(url, Body(new { code = "APITO-2" }))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
     }
 }

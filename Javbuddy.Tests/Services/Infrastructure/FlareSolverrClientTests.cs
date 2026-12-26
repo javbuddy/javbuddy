@@ -15,9 +15,6 @@ public class FlareSolverrClientTests
          "cookies":[{"name":"cf_clearance","value":"abc","domain":".site.example","path":"/"}]}}
         """;
 
-    private static IConfiguration Config(params (string Key, string Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
-
     private static async Task<FlareSolverrClient> CreateAsync(FakeHttpMessageHandler handler, TestDbContextFactory dbFactory, IConfiguration? config = null, string? baseUrl = "http://solver:8191/")
     {
         if (baseUrl is not null)
@@ -27,7 +24,7 @@ public class FlareSolverrClientTests
             await db.SaveChangesAsync();
         }
 
-        return new FlareSolverrClient(new FakeHttpClientFactory(handler), dbFactory, config ?? Config());
+        return new FlareSolverrClient(new FakeHttpClientFactory(handler), dbFactory, config ?? TestConfig.Empty);
     }
 
     private static FakeHttpMessageHandler Capturing(List<(string Url, JsonElement Body)> sink, string responseBody, HttpStatusCode status = HttpStatusCode.OK) =>
@@ -159,7 +156,7 @@ public class FlareSolverrClientTests
         var sent = new List<(string Url, JsonElement Body)>();
         using var dbFactory = new TestDbContextFactory();
         var client = await CreateAsync(Capturing(sent, OkBody), dbFactory,
-            Config(("FlareSolverr:BaseUrl", "http://env-solver:8191"), ("FlareSolverr:MaxTimeoutMs", "20000")));
+            TestConfig.Of(("FlareSolverr:BaseUrl", "http://env-solver:8191"), ("FlareSolverr:MaxTimeoutMs", "20000")));
 
         await client.GetAsync(new Uri("https://site.example/"), null);
 
@@ -173,7 +170,7 @@ public class FlareSolverrClientTests
     {
         var sent = new List<(string Url, JsonElement Body)>();
         using var dbFactory = new TestDbContextFactory();
-        var client = await CreateAsync(Capturing(sent, OkBody), dbFactory, Config(("FlareSolverr:MaxTimeoutMs", "20000")));
+        var client = await CreateAsync(Capturing(sent, OkBody), dbFactory, TestConfig.Of(("FlareSolverr:MaxTimeoutMs", "20000")));
 
         await client.GetAsync(new Uri("https://site.example/"), null);
 
@@ -187,14 +184,10 @@ public class FlareSolverrClientTests
     {
         HttpClient? seen = null;
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.FlareSolverrSettings.Add(new FlareSolverrSettings { BaseUrl = "http://solver:8191", MaxTimeoutMs = 200000 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new FlareSolverrSettings { BaseUrl = "http://solver:8191", MaxTimeoutMs = 200000 });
         var factory = new CapturingClientFactory(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OkBody) })), c => seen = c);
-        var client = new FlareSolverrClient(factory, dbFactory, Config());
+        var client = new FlareSolverrClient(factory, dbFactory, TestConfig.Empty);
 
         await client.GetAsync(new Uri("https://site.example/"), null);
 

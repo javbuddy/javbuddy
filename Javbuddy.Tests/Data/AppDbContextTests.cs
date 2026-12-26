@@ -10,11 +10,7 @@ public class AppDbContextTests
     public async Task SavedMovie_CanBeReadBack()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
 
         await using var readDb = await factory.CreateDbContextAsync();
         var movie = await readDb.Movies.SingleAsync(m => m.Code == "ABC-123");
@@ -39,20 +35,16 @@ public class AppDbContextTests
     public async Task ActorSchema_PersistsTheAgreedIdentityAndMetadataFields()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new Actor
         {
-            db.Actors.Add(new Actor
-            {
-                FirstName = "Yua",
-                LastName = "Mikami",
-                JapaneseNameKanji = "三上悠亜",
-                JapaneseNameKana = "みかみゆあ",
-                JellyfinPersonId = "person-12",
-                R18DevId = 34,
-                R18DevName = "Yua Mikami"
-            });
-            await db.SaveChangesAsync();
-        }
+            FirstName = "Yua",
+            LastName = "Mikami",
+            JapaneseNameKanji = "三上悠亜",
+            JapaneseNameKana = "みかみゆあ",
+            JellyfinPersonId = "person-12",
+            R18DevId = 34,
+            R18DevName = "Yua Mikami"
+        });
 
         await using var readDb = await factory.CreateDbContextAsync();
         var actor = await readDb.Actors.SingleAsync();
@@ -71,14 +63,11 @@ public class AppDbContextTests
         var snoozedUntil = new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc);
         int defaultMovieId;
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", CleanupBlacklisted = true, CleanupSnoozedUntil = snoozedUntil });
-            var defaultMovie = new Movie { Code = "DEF-456" };
-            db.Movies.Add(defaultMovie);
-            await db.SaveChangesAsync();
-            defaultMovieId = defaultMovie.Id;
-        }
+        var defaultMovie = new Movie { Code = "DEF-456" };
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123", CleanupBlacklisted = true, CleanupSnoozedUntil = snoozedUntil },
+            defaultMovie);
+        defaultMovieId = defaultMovie.Id;
 
         await using var readDb = await factory.CreateDbContextAsync();
         var movie = await readDb.Movies.SingleAsync(m => m.Code == "ABC-123");

@@ -12,11 +12,7 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         var movie = new Movie { Code = "ABC-001", MetaGenres = "VR, Solowork" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -42,16 +38,12 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         Movie movie;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            // MetaGenres already holds the comma-joined display text a mapper would have written
-            // (MovieMetadataMapper.FormatGenres) — indistinguishable, once joined, from three plain
-            // genres. The raw list passed alongside it is what still knows "Nasty, hardcore" was one
-            // genre's own name.
-            movie = new Movie { Code = "ABC-011", MetaGenres = "Nasty, hardcore, VR" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        // MetaGenres already holds the comma-joined display text a mapper would have written
+        // (MovieMetadataMapper.FormatGenres) — indistinguishable, once joined, from three plain
+        // genres. The raw list passed alongside it is what still knows "Nasty, hardcore" was one
+        // genre's own name.
+        movie = new Movie { Code = "ABC-011", MetaGenres = "Nasty, hardcore, VR" };
+        await factory.AddAsync(movie);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -72,16 +64,11 @@ public class TagNormalizationTests
     public async Task ApplyToMovieAsync_ConcurrentImportsDiscoveringSameNewGenre_DoNotRaceOnUniqueIndex()
     {
         using var factory = new TestDbContextFactory();
-        int movie1Id, movie2Id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie1 = new Movie { Code = "ABC-009", MetaGenres = "BrandNewGenre" };
-            var movie2 = new Movie { Code = "ABC-010", MetaGenres = "BrandNewGenre" };
-            db.Movies.AddRange(movie1, movie2);
-            await db.SaveChangesAsync();
-            movie1Id = movie1.Id;
-            movie2Id = movie2.Id;
-        }
+        var movie1 = new Movie { Code = "ABC-009", MetaGenres = "BrandNewGenre" };
+        var movie2 = new Movie { Code = "ABC-010", MetaGenres = "BrandNewGenre" };
+        await factory.AddRangeAsync(movie1, movie2);
+        var movie1Id = movie1.Id;
+        var movie2Id = movie2.Id;
 
         // Simulates LibraryRescanTask.ImportNewMoviesAsync running several ImportOneAsync calls
         // concurrently (each on its own AppDbContext) and discovering the same never-seen-before
@@ -267,11 +254,7 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         const int movieCount = 1100; // More than two chunks.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(Enumerable.Range(0, movieCount).Select(i => new Movie { Code = $"BIG-{i:0000}", MetaGenres = "Solo, Brand New" }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(Enumerable.Range(0, movieCount).Select(i => new Movie { Code = $"BIG-{i:0000}", MetaGenres = "Solo, Brand New" }));
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -416,11 +399,7 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         var movie = new Movie { Code = "ABC-009", MetaGenres = "Cosplay##ram" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -449,15 +428,9 @@ public class TagNormalizationTests
         // Tag names are unique across all parents ignoring case, so inserting a second "big tits" would fail the save.
         using var factory = new TestDbContextFactory();
         var movie = new Movie { Code = "ABC-011", MetaGenres = "Body##big tits" };
-        int existingId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var existing = new Tag { Name = "Big Tits" };
-            db.Tags.Add(existing);
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            existingId = existing.Id;
-        }
+        var existing = new Tag { Name = "Big Tits" };
+        await factory.AddRangeAsync(existing, movie);
+        var existingId = existing.Id;
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -477,11 +450,7 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         var movie = new Movie { Code = "ABC-012", MetaGenres = "Foo##foo" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(movie);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -501,12 +470,7 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         var movie = new Movie { Code = "ABC-010", MetaGenres = "Hair##Long" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Tags.Add(new Tag { Name = "Hair", IsActorTag = true });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(new Tag { Name = "Hair", IsActorTag = true }, movie);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -525,14 +489,9 @@ public class TagNormalizationTests
     {
         using var factory = new TestDbContextFactory();
         var movie = new Movie { Code = "ABC-010" };
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var parent = new Tag { Name = "Cosplay" };
-            var child = new Tag { Name = "ram", ParentTag = parent };
-            db.Tags.AddRange(parent, child);
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var parent = new Tag { Name = "Cosplay" };
+        var child = new Tag { Name = "ram", ParentTag = parent };
+        await factory.AddRangeAsync(parent, child, movie);
 
         await using (var db = await factory.CreateDbContextAsync())
         {

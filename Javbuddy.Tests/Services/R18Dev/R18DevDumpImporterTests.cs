@@ -199,7 +199,7 @@ public class R18DevDumpImporterTests : IDisposable
     {
         string? userAgent = null;
         var services = new ServiceCollection();
-        services.AddJavbuddyHttpClients(new ConfigurationBuilder().Build());
+        services.AddJavbuddyHttpClients(TestConfig.Empty);
         services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => new StubHandler(request =>
         {
             userAgent = request.Headers.UserAgent.ToString();

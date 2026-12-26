@@ -13,30 +13,6 @@ namespace Javbuddy.Tests.Startup;
 /// filmography). Each test seeds its own actors, since the class shares one app and database.</summary>
 public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
-    }
-
     /// <summary>An actor named "{prefix} Yua" (favorite, with an alias and measurements) in a got and a wanted movie,
     /// and "{prefix} Rin" in none.</summary>
     private async Task<(int YuaId, int RinId, int GotId, int WantedId)> SeedAsync(string prefix)
@@ -71,9 +47,9 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     public async Task List_SearchesByName_PagedByName()
     {
         var (yuaId, rinId, _, _) = await SeedAsync("Actlist");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var page = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist"));
+        var page = await (await client.GetAsync("/api/v1/actors?q=actlist")).JsonAsync();
 
         Assert.Equal(2, page.GetProperty("total").GetInt32());
         var items = page.GetProperty("items").EnumerateArray().ToList();
@@ -87,13 +63,13 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(JsonValueKind.Null, yua.GetProperty("imageUrl").ValueKind);
         Assert.Equal("/actors/Actlist%20Yua", yua.GetProperty("webUrl").GetString());
 
-        var favorites = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist&favorite=true"));
+        var favorites = await (await client.GetAsync("/api/v1/actors?q=actlist&favorite=true")).JsonAsync();
         Assert.Equal([yuaId], favorites.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt32()));
         // API-4 (#279): favorite=false is a filter, not a 400.
-        var others = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist&favorite=false"));
+        var others = await (await client.GetAsync("/api/v1/actors?q=actlist&favorite=false")).JsonAsync();
         Assert.Equal([rinId], others.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt32()));
 
-        var byAlias = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist%20alias&take=1"));
+        var byAlias = await (await client.GetAsync("/api/v1/actors?q=actlist%20alias&take=1")).JsonAsync();
         Assert.Equal(1, byAlias.GetProperty("take").GetInt32());
         Assert.Equal([yuaId], byAlias.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt32()));
     }
@@ -102,25 +78,21 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     public async Task List_PagesInSql_EveryActorOnceInNameOrder_WithTheSameTotalOnEveryPage()
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            // Two actors with the same display name ("Paged Bravo", one stored as a last and a first name, one as a single name): the id breaks the tie.
-            db.Actors.AddRange(
-                new Actor { FirstName = "Echo", LastName = "Paged" },
-                new Actor { FirstName = "Alpha", LastName = "Paged", IsFavorite = true },
-                new Actor { FirstName = "Delta", LastName = "Paged" },
-                new Actor { FirstName = "Bravo", LastName = "Paged" },
-                new Actor { FirstName = "Paged Bravo" },
-                new Actor { FirstName = "Charlie", LastName = "Paged" });
-            await db.SaveChangesAsync();
-        }
-        var client = Client();
+        // Two actors with the same display name ("Paged Bravo", one stored as a last and a first name, one as a single name): the id breaks the tie.
+        await dbFactory.AddRangeAsync(
+            new Actor { FirstName = "Echo", LastName = "Paged" },
+            new Actor { FirstName = "Alpha", LastName = "Paged", IsFavorite = true },
+            new Actor { FirstName = "Delta", LastName = "Paged" },
+            new Actor { FirstName = "Bravo", LastName = "Paged" },
+            new Actor { FirstName = "Paged Bravo" },
+            new Actor { FirstName = "Charlie", LastName = "Paged" });
+        var client = factory.CreateApiClient();
 
         var names = new List<string>();
         var ids = new List<int>();
         for (var skip = 0; skip < 8; skip += 2)
         {
-            var page = await JsonAsync(await client.GetAsync($"/api/v1/actors?q=PAGED&skip={skip}&take=2"));
+            var page = await (await client.GetAsync($"/api/v1/actors?q=PAGED&skip={skip}&take=2")).JsonAsync();
             Assert.Equal(6, page.GetProperty("total").GetInt32());
             foreach (var item in page.GetProperty("items").EnumerateArray())
             {
@@ -133,7 +105,7 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(6, ids.Distinct().Count());
         Assert.True(ids[1] < ids[2]);
 
-        var favorites = await JsonAsync(await client.GetAsync("/api/v1/actors?q=paged&favorite=true&skip=1"));
+        var favorites = await (await client.GetAsync("/api/v1/actors?q=paged&favorite=true&skip=1")).JsonAsync();
         Assert.Equal(1, favorites.GetProperty("total").GetInt32());
         Assert.Empty(favorites.GetProperty("items").EnumerateArray());
     }
@@ -143,7 +115,7 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var (yuaId, _, _, _) = await SeedAsync("Actdetail");
 
-        var json = await JsonAsync(await Client().GetAsync($"/api/v1/actors/{yuaId}"));
+        var json = await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{yuaId}")).JsonAsync();
 
         Assert.Equal(yuaId, json.GetProperty("id").GetInt32());
         Assert.Equal("Actdetail Yua", json.GetProperty("name").GetString());
@@ -168,10 +140,10 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     public async Task Movies_PagesTheActorsLibraryMovies()
     {
         var (yuaId, rinId, gotId, wantedId) = await SeedAsync("Actmovies");
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var page = await JsonAsync(await client.GetAsync($"/api/v1/actors/{yuaId}/movies?sort=code&desc=false"));
-        var none = await JsonAsync(await client.GetAsync($"/api/v1/actors/{rinId}/movies"));
+        var page = await (await client.GetAsync($"/api/v1/actors/{yuaId}/movies?sort=code&desc=false")).JsonAsync();
+        var none = await (await client.GetAsync($"/api/v1/actors/{rinId}/movies")).JsonAsync();
 
         Assert.Equal(2, page.GetProperty("total").GetInt32());
         Assert.Equal([gotId, wantedId], page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetInt32()));
@@ -184,7 +156,7 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     {
         var (yuaId, _, _, _) = await SeedAsync("Actmissing");
 
-        await AssertProblemAsync(await Client().GetAsync($"/api/v1/actors/{yuaId}/missing-releases"), HttpStatusCode.ServiceUnavailable);
+        await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{yuaId}/missing-releases")).ProblemAsync(HttpStatusCode.ServiceUnavailable);
     }
 
     [Theory]
@@ -193,7 +165,7 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("/api/v1/actors/987654/missing-releases")]
     public async Task UnknownActor_Is404(string url)
     {
-        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Theory]
@@ -202,7 +174,7 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("/api/v1/actors/1/missing-releases?skip=-1")]
     public async Task BadParameters_Are400ValidationProblem(string url)
     {
-        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages.SettingsConnectionSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,7 +19,7 @@ public class PathMappingsSectionTests : BunitContext
     {
         pathMappingService.GetAllAsync(Arg.Any<CancellationToken>()).Returns(mappings);
         Services.AddSingleton(pathMappingService);
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(env ?? []));
     }
 
     [Fact]
@@ -27,7 +28,7 @@ public class PathMappingsSectionTests : BunitContext
         var pending = new TaskCompletionSource<List<PathMapping>>();
         pathMappingService.GetAllAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
         Services.AddSingleton(pathMappingService);
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Empty);
 
         var cut = Render<PathMappingsSection>();
 

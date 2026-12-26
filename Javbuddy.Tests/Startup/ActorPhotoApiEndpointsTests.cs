@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using SkiaSharp;
 
 namespace Javbuddy.Tests.Startup;
 
@@ -23,23 +22,7 @@ namespace Javbuddy.Tests.Startup;
 /// path is in ApiOperationsTests. Each test seeds its own actor, since the class shares one app and database.</summary>
 public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private static HttpContent Body(string json) => new StringContent(json, Encoding.UTF8, "application/json");
-
-    internal static byte[] Png(int width = 4, int height = 3)
-    {
-        using var bitmap = new SKBitmap(width, height);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-        return encoded.ToArray();
-    }
 
     private static MultipartFormDataContent Form(params (string Field, string FileName, byte[] Bytes)[] files)
     {
@@ -51,23 +34,6 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
             form.Add(content, field, fileName);
         }
         return form;
-    }
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(body);
-        return problem.RootElement.Clone();
     }
 
     private async Task<Actor> SeedActorAsync(string lastName)
@@ -91,7 +57,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
 
     private async Task<int> SeedPhotoAsync(int actorId, int? albumId = null)
     {
-        var result = await WithServiceAsync<IActorPhotoService, ActorPhotoUploadResult>(photos => photos.UploadAsync(actorId, [Png()], albumId));
+        var result = await WithServiceAsync<IActorPhotoService, ActorPhotoUploadResult>(photos => photos.UploadAsync(actorId, [TestImages.Png()], albumId));
         Assert.True(result.Success, result.ErrorMessage);
         return Assert.Single(result.PhotoIds);
     }
@@ -112,7 +78,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var albumId = await SeedAlbumAsync(actor.Id, "Set A");
         var photoId = await SeedPhotoAsync(actor.Id, albumId);
 
-        var gallery = await JsonAsync(await Client().GetAsync($"/api/v1/actors/{actor.Id}/photos"));
+        var gallery = await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{actor.Id}/photos")).JsonAsync();
 
         Assert.Equal(actor.Id, gallery.GetProperty("actorId").GetInt32());
         var album = Assert.Single(gallery.GetProperty("albums").EnumerateArray());
@@ -124,13 +90,13 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal("still", photo.GetProperty("kind").GetString());
         Assert.Equal($"/actor-photo/{photoId}/thumb", photo.GetProperty("thumbUrl").GetString());
         Assert.Equal($"/actor-photo/{photoId}/full", photo.GetProperty("fullUrl").GetString());
-        Assert.Equal(HttpStatusCode.OK, (await Client().GetAsync(photo.GetProperty("thumbUrl").GetString())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await factory.CreateApiClient().GetAsync(photo.GetProperty("thumbUrl").GetString())).StatusCode);
     }
 
     [Fact]
     public async Task GetPhotos_UnknownActor_Is404()
     {
-        await ProblemAsync(await Client().GetAsync("/api/v1/actors/999999/photos"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/actors/999999/photos")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- POST /photos ----
@@ -141,12 +107,12 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedActorAsync("Galleryadd");
         var existing = await SeedPhotoAsync(actor.Id);
         var albumId = await SeedAlbumAsync(actor.Id, "Uploads");
-        using var form = Form(("files", "a.png", Png()), ("files", "b.png", Png(6, 6)));
+        using var form = Form(("files", "a.png", TestImages.Png()), ("files", "b.png", TestImages.Png(6, 6)));
         form.Add(new StringContent(albumId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "albumId");
 
-        var response = await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form);
+        var response = await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", form);
 
-        var added = (await JsonAsync(response, HttpStatusCode.Created)).GetProperty("photos").EnumerateArray().ToList();
+        var added = (await response.JsonAsync(HttpStatusCode.Created)).GetProperty("photos").EnumerateArray().ToList();
         Assert.Equal($"/api/v1/actors/{actor.Id}/photos", response.Headers.Location?.OriginalString);
         Assert.Equal(2, added.Count);
         Assert.All(added, p => Assert.Equal(albumId, p.GetProperty("albumId").GetInt32()));
@@ -158,9 +124,9 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task AddPhotos_NotAnImage_Is422_AndAddsNothing()
     {
         var actor = await SeedActorAsync("Galleryjunk");
-        using var form = Form(("files", "a.png", Png()), ("files", "junk.png", Encoding.UTF8.GetBytes("not an image")));
+        using var form = Form(("files", "a.png", TestImages.Png()), ("files", "junk.png", Encoding.UTF8.GetBytes("not an image")));
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", form)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         Assert.Empty((await GalleryAsync(actor.Id)).Photos);
     }
@@ -170,9 +136,9 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedActorAsync("Gallerybig");
         var tooBig = new byte[ImageUploadSettings.Default.MaxSizeBytes + 1];
-        using var form = Form(("files", "fine.png", Png()), ("files", "big.png", tooBig));
+        using var form = Form(("files", "fine.png", TestImages.Png()), ("files", "big.png", tooBig));
 
-        var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.RequestEntityTooLarge);
+        var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", form)).ProblemAsync(HttpStatusCode.RequestEntityTooLarge);
 
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
         Assert.Empty((await GalleryAsync(actor.Id)).Photos);
@@ -184,7 +150,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedActorAsync("Galleryempty");
         using var form = Form(("files", "empty.png", []));
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", form)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
     }
 
     // API-6 (#293): the upload used to have no request limit at all, though the form is buffered to disk whole.
@@ -208,14 +174,13 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         const int max = 3;
         using var smallBatches = factory.WithWebHostBuilder(builder => builder.UseSetting("ImageUpload:MaxBatchFiles", $"{max}"));
-        var client = smallBatches.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        var client = smallBatches.CreateApiClient();
         var actor = await SeedActorAsync("Gallerybatch");
         var albumId = await SeedAlbumAsync(actor.Id, "Batch");
         var url = $"/api/v1/actors/{actor.Id}/photos";
         MultipartFormDataContent Batch(int count)
         {
-            var form = Form([.. Enumerable.Range(0, count).Select(i => ("files", $"{i}.png", Png()))]);
+            var form = Form([.. Enumerable.Range(0, count).Select(i => ("files", $"{i}.png", TestImages.Png()))]);
             form.Add(new StringContent(albumId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "albumId");
             return form;
         }
@@ -224,13 +189,13 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         foreach (var count in new[] { max + 1, max + 50 })
         {
             using var tooMany = Batch(count);
-            var problem = await ProblemAsync(await client.PostAsync(url, tooMany), HttpStatusCode.UnprocessableEntity);
+            var problem = await (await client.PostAsync(url, tooMany)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
             Assert.Equal($"You can upload at most {max} photos at a time.", problem.GetProperty("detail").GetString());
         }
         Assert.Empty((await GalleryAsync(actor.Id)).Photos);
 
         using var full = Batch(max);
-        var added = await JsonAsync(await client.PostAsync(url, full), HttpStatusCode.Created);
+        var added = await (await client.PostAsync(url, full)).JsonAsync(HttpStatusCode.Created);
         Assert.Equal(max, added.GetProperty("photos").GetArrayLength());
     }
 
@@ -239,11 +204,11 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedActorAsync("Gallerynofile");
         using var empty = new MultipartFormDataContent { { new StringContent("x"), "note" } };
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", empty), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", empty)).ProblemAsync(HttpStatusCode.BadRequest);
 
-        using var badAlbum = Form(("files", "a.png", Png()));
+        using var badAlbum = Form(("files", "a.png", TestImages.Png()));
         badAlbum.Add(new StringContent("one"), "albumId");
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", badAlbum), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", badAlbum)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     private static MultipartFormDataContent WithText(MultipartFormDataContent form, params (string Field, string Value)[] fields)
@@ -266,18 +231,18 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         {
             using (form)
             {
-                var problem = await ProblemAsync(await Client().PostAsync(url, form), HttpStatusCode.BadRequest);
+                var problem = await (await factory.CreateApiClient().PostAsync(url, form)).ProblemAsync(HttpStatusCode.BadRequest);
                 return [.. problem.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order(StringComparer.Ordinal)];
             }
         }
 
         // The field comes after the files, the second of them large enough to be buffered on disk.
-        var misspelled = Form(("files", "a.png", Png()), ("files", "b.png", new byte[200_000]));
+        var misspelled = Form(("files", "a.png", TestImages.Png()), ("files", "b.png", new byte[200_000]));
         Assert.Equal(["AlbumID ", "album_id"], await RefusedAsync(WithText(misspelled, ("album_id", albumId), ("AlbumID ", albumId))));
-        Assert.Equal(["albumId"], await RefusedAsync(Form(("files", "a.png", Png()), ("albumId", "album.txt", Encoding.UTF8.GetBytes(albumId)))));
-        Assert.Equal(["Files"], await RefusedAsync(WithText(Form(("photo", "a.png", Png())), ("Files", "b.png"))));
+        Assert.Equal(["albumId"], await RefusedAsync(Form(("files", "a.png", TestImages.Png()), ("albumId", "album.txt", Encoding.UTF8.GetBytes(albumId)))));
+        Assert.Equal(["Files"], await RefusedAsync(WithText(Form(("photo", "a.png", TestImages.Png())), ("Files", "b.png"))));
         // A name can be as long as a part's headers may be; the answer doesn't repeat all of it.
-        Assert.Equal([$"{new string('n', 100)}…"], await RefusedAsync(WithText(Form(("files", "a.png", Png())), (new string('n', 10_000), "1"))));
+        Assert.Equal([$"{new string('n', 100)}…"], await RefusedAsync(WithText(Form(("files", "a.png", TestImages.Png())), (new string('n', 10_000), "1"))));
 
         var gallery = await GalleryAsync(actor.Id);
         Assert.Empty(gallery.Photos);
@@ -289,9 +254,9 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedActorAsync("Galleryanyname");
         var albumId = await SeedAlbumAsync(actor.Id, "Any name");
-        using var form = WithText(Form(("photo", "a.png", Png()), ("files[]", "b.png", Png(6, 6))), ("ALBUMID", $"{albumId}"), ("files", ""));
+        using var form = WithText(Form(("photo", "a.png", TestImages.Png()), ("files[]", "b.png", TestImages.Png(6, 6))), ("ALBUMID", $"{albumId}"), ("files", ""));
 
-        var added = await JsonAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.Created);
+        var added = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", form)).JsonAsync(HttpStatusCode.Created);
 
         Assert.Equal([albumId, albumId], added.GetProperty("photos").EnumerateArray().Select(p => p.GetProperty("albumId").GetInt32()));
     }
@@ -302,14 +267,14 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedActorAsync("Galleryown");
         var other = await SeedActorAsync("Galleryother");
         var othersAlbum = await SeedAlbumAsync(other.Id, "Theirs");
-        using var form = Form(("files", "a.png", Png()));
+        using var form = Form(("files", "a.png", TestImages.Png()));
         form.Add(new StringContent(othersAlbum.ToString(System.Globalization.CultureInfo.InvariantCulture)), "albumId");
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", form)).ProblemAsync(HttpStatusCode.NotFound);
         Assert.Empty((await GalleryAsync(actor.Id)).Photos);
 
-        using var unknown = Form(("files", "a.png", Png()));
-        await ProblemAsync(await Client().PostAsync("/api/v1/actors/999999/photos", unknown), HttpStatusCode.NotFound);
+        using var unknown = Form(("files", "a.png", TestImages.Png()));
+        await (await factory.CreateApiClient().PostAsync("/api/v1/actors/999999/photos", unknown)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Theory]
@@ -322,7 +287,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedActorAsync($"Galleryurl{Guid.NewGuid():N}");
 
-        var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", Body(json)), status);
+        var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", Body(json))).ProblemAsync(status);
 
         if (json.Contains("127.0.0.1", StringComparison.Ordinal))
         {
@@ -340,10 +305,10 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var albumId = await SeedAlbumAsync(actor.Id, "Move here");
         var photoId = await SeedPhotoAsync(actor.Id);
 
-        var moved = await JsonAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body($$"""{"albumId":{{albumId}}}""")));
+        var moved = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body($$"""{"albumId":{{albumId}}}"""))).JsonAsync();
         Assert.Equal(albumId, moved.GetProperty("albumId").GetInt32());
 
-        var out_ = await JsonAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body("""{"albumId":null}""")));
+        var out_ = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body("""{"albumId":null}"""))).JsonAsync();
         Assert.Equal(JsonValueKind.Null, out_.GetProperty("albumId").ValueKind);
         Assert.Null(Assert.Single((await GalleryAsync(actor.Id)).Photos).AlbumId);
     }
@@ -359,7 +324,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var albumId = await SeedAlbumAsync(actor.Id, "Kept");
         var photoId = await SeedPhotoAsync(actor.Id, albumId);
 
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body(json)), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
 
         Assert.Equal(albumId, Assert.Single((await GalleryAsync(actor.Id)).Photos).AlbumId);
     }
@@ -373,8 +338,8 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var othersPhoto = await SeedPhotoAsync(other.Id);
         var othersAlbum = await SeedAlbumAsync(other.Id, "Theirs");
 
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{othersPhoto}", Body("""{"albumId":null}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body($$"""{"albumId":{{othersAlbum}}}""")), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{othersPhoto}", Body("""{"albumId":null}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}", Body($$"""{"albumId":{{othersAlbum}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- DELETE /photos/{photoId} ----
@@ -387,8 +352,8 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var photoId = await SeedPhotoAsync(actor.Id);
         var othersPhoto = await SeedPhotoAsync(other.Id);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await Client().DeleteAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}")).StatusCode);
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/actors/{actor.Id}/photos/{othersPhoto}"), HttpStatusCode.NotFound);
+        Assert.Equal(HttpStatusCode.NoContent, (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/{actor.Id}/photos/{photoId}")).StatusCode);
+        await (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/{actor.Id}/photos/{othersPhoto}")).ProblemAsync(HttpStatusCode.NotFound);
 
         Assert.Empty((await GalleryAsync(actor.Id)).Photos);
         Assert.Single((await GalleryAsync(other.Id)).Photos);
@@ -401,16 +366,16 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedActorAsync("Galleryalbum");
 
-        var album = await JsonAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("""{"name":" Beach "}""")), HttpStatusCode.Created);
+        var album = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("""{"name":" Beach "}"""))).JsonAsync(HttpStatusCode.Created);
         Assert.Equal("Beach", album.GetProperty("name").GetString());
         Assert.Equal(0, album.GetProperty("photoCount").GetInt32());
 
-        var conflict = await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("""{"name":"Beach"}""")), HttpStatusCode.Conflict);
+        var conflict = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("""{"name":"Beach"}"""))).ProblemAsync(HttpStatusCode.Conflict);
         Assert.Equal(album.GetProperty("id").GetInt32(), conflict.GetProperty("albumId").GetInt32());
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body($$"""{"name":"{{new string('x', 101)}}"}""")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await Client().PostAsync("/api/v1/actors/999999/albums", Body("""{"name":"Beach"}""")), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/albums", Body($$"""{"name":"{{new string('x', 101)}}"}"""))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/actors/999999/albums", Body("""{"name":"Beach"}"""))).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -423,12 +388,12 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         await SeedPhotoAsync(actor.Id, albumId);
         var othersAlbum = await SeedAlbumAsync(other.Id, "Theirs");
 
-        var renamed = await JsonAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"New"}""")));
+        var renamed = await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"New"}"""))).JsonAsync();
         Assert.Equal("New", renamed.GetProperty("name").GetString());
         Assert.Equal(1, renamed.GetProperty("photoCount").GetInt32());
 
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"Taken"}""")), HttpStatusCode.Conflict);
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{othersAlbum}", Body("""{"name":"Mine"}""")), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}", Body("""{"name":"Taken"}"""))).ProblemAsync(HttpStatusCode.Conflict);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/actors/{actor.Id}/albums/{othersAlbum}", Body("""{"name":"Mine"}"""))).ProblemAsync(HttpStatusCode.NotFound);
         Assert.Equal("Theirs", Assert.Single((await GalleryAsync(other.Id)).Albums).Name);
     }
 
@@ -440,12 +405,12 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         await SeedPhotoAsync(actor.Id, albumId);
         var kept = await SeedPhotoAsync(actor.Id);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await Client().DeleteAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}")).StatusCode);
 
         var gallery = await GalleryAsync(actor.Id);
         Assert.Empty(gallery.Albums);
         Assert.Equal(kept, Assert.Single(gallery.Photos).Id);
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}"), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().DeleteAsync($"/api/v1/actors/{actor.Id}/albums/{albumId}")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     // ---- portrait ----
@@ -457,10 +422,10 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task SetPortrait_FromAFile_AnswersTheActorWithItsImage_ThenDeleteRemovesIt()
     {
         var actor = await SeedActorAsync("Portraitfile");
-        using var form = Form(("file", "p.png", Png()));
-        var client = Client();
+        using var form = Form(("file", "p.png", TestImages.Png()));
+        var client = factory.CreateApiClient();
 
-        var detail = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/portrait", form));
+        var detail = await (await client.PutAsync($"/api/v1/actors/{actor.Id}/portrait", form)).JsonAsync();
 
         Assert.Equal($"/actor-image/{actor.Id}/thumb", detail.GetProperty("imageUrl").GetString());
         Assert.True(await HasCustomPortraitAsync(actor.Id));
@@ -480,10 +445,10 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var photoId = await SeedPhotoAsync(actor.Id);
         var othersPhoto = await SeedPhotoAsync(other.Id);
 
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body($$"""{"photoId":{{othersPhoto}}}""")), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body($$"""{"photoId":{{othersPhoto}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
         Assert.False(await HasCustomPortraitAsync(actor.Id));
 
-        await JsonAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body($$"""{"photoId":{{photoId}}}""")));
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body($$"""{"photoId":{{photoId}}}"""))).JsonAsync();
         Assert.True(await HasCustomPortraitAsync(actor.Id));
     }
 
@@ -491,9 +456,9 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     public async Task SetPortrait_WithATextField_Is400_NamingIt_AndSetsNothing()
     {
         var actor = await SeedActorAsync("Portraitunknown");
-        using var form = WithText(Form(("file", "p.png", Png())), ("photoId", "1"));
+        using var form = WithText(Form(("file", "p.png", TestImages.Png())), ("photoId", "1"));
 
-        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", form), HttpStatusCode.BadRequest);
+        var problem = await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", form)).ProblemAsync(HttpStatusCode.BadRequest);
 
         Assert.Equal("Unknown field. The only field is file.", problem.GetProperty("errors").GetProperty("photoId")[0].GetString());
         Assert.False(await HasCustomPortraitAsync(actor.Id));
@@ -505,13 +470,13 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedActorAsync("Portraitbad");
 
         using var junk = Form(("file", "p.png", Encoding.UTF8.GetBytes("not an image")));
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", junk), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", junk)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         using var gif = Form(("file", "p.gif", Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")));
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", gif), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", gif)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         using var big = Form(("file", "p.png", new byte[ImageUploadSettings.Default.MaxSizeBytes + 1]));
-        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", big), HttpStatusCode.RequestEntityTooLarge);
+        var problem = await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", big)).ProblemAsync(HttpStatusCode.RequestEntityTooLarge);
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
 
         Assert.False(await HasCustomPortraitAsync(actor.Id));
@@ -524,7 +489,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var limit = ActorPhotoApiEndpoints.PortraitRequestLimit(ImageUploadSettings.Default);
 
         using var huge = Form(("file", "p.png", new byte[limit + 1]));
-        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", huge), HttpStatusCode.RequestEntityTooLarge);
+        var problem = await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", huge)).ProblemAsync(HttpStatusCode.RequestEntityTooLarge);
 
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
         Assert.False(await HasCustomPortraitAsync(actor.Id));
@@ -552,12 +517,10 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var padding = new string(' ', (int)ActorPhotoApiEndpoints.MaxPhotoJsonBytes);
         var json = "{\"url\":\"https://example.com/p.png\"" + padding + "}";
 
-        var problem = await ProblemAsync(
-            await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", Body(json)),
-            HttpStatusCode.RequestEntityTooLarge);
+        var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", Body(json))).ProblemAsync(HttpStatusCode.RequestEntityTooLarge);
 
         Assert.Contains("too large", problem.GetProperty("detail").GetString());
-        var gallery = await JsonAsync(await Client().GetAsync($"/api/v1/actors/{actor.Id}/photos"));
+        var gallery = await (await factory.CreateApiClient().GetAsync($"/api/v1/actors/{actor.Id}/photos")).JsonAsync();
         Assert.Equal(0, gallery.GetProperty("photos").GetArrayLength());
     }
 
@@ -569,7 +532,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var actor = await SeedActorAsync($"Portraitjson{Guid.NewGuid():N}");
 
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body(json)), status);
+        await (await factory.CreateApiClient().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body(json))).ProblemAsync(status);
 
         Assert.False(await HasCustomPortraitAsync(actor.Id));
     }
@@ -577,8 +540,8 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     [Fact]
     public async Task Portrait_UnknownActor_Is404()
     {
-        using var form = Form(("file", "p.png", Png()));
-        await ProblemAsync(await Client().PutAsync("/api/v1/actors/999999/portrait", form), HttpStatusCode.NotFound);
-        await ProblemAsync(await Client().DeleteAsync("/api/v1/actors/999999/portrait"), HttpStatusCode.NotFound);
+        using var form = Form(("file", "p.png", TestImages.Png()));
+        await (await factory.CreateApiClient().PutAsync("/api/v1/actors/999999/portrait", form)).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().DeleteAsync("/api/v1/actors/999999/portrait")).ProblemAsync(HttpStatusCode.NotFound);
     }
 }

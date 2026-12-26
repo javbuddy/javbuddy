@@ -29,7 +29,7 @@ public class LibraryMaintenanceTaskTests
         var keys = new Dictionary<Guid, string>();
         foreach (var id in new[] { imageSourceId, photoSourceId, oldOrphanId, newOrphanId })
         {
-            await dataStore.WriteAsync(id, CreatePngBytes());
+            await dataStore.WriteAsync(id, TestImages.Png(1, 1, SKColors.Transparent));
             keys[id] = Assert.Single(objects.Keys, k => k.Contains(id.ToString("N"), StringComparison.Ordinal));
         }
         var twoDaysAgo = DateTimeOffset.UtcNow.AddDays(-2);
@@ -69,12 +69,8 @@ public class LibraryMaintenanceTaskTests
         await covers.SaveCacheCopyAsync("GONE-2", [1]);
         foreach (var key in objects.Keys.ToList()) objects.SetLastModified(key, DateTimeOffset.UtcNow.AddDays(-2));
         await covers.SaveAsync("JUST-GONE", [1]);
-        using (var db = factory.CreateDbContext())
-        {
-            // Codes ignore case, and so must their crops.
-            db.Movies.AddRange(new Movie { Code = "abc-123" }, new Movie { Code = "ABC-124" });
-            db.SaveChanges();
-        }
+        // Codes ignore case, and so must their crops.
+        await factory.AddRangeAsync(new Movie { Code = "abc-123" }, new Movie { Code = "ABC-124" });
 
         var summary = await CreateTask(factory, stores, TestServices.ActorImageDataStore(stores), Path.Combine(Path.GetTempPath(), $"javbuddy-test-none-{Guid.NewGuid():N}")).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
@@ -118,12 +114,4 @@ public class LibraryMaintenanceTaskTests
 
     private static LibraryMaintenanceTask CreateTask(TestDbContextFactory factory, InMemoryObjectStoreProvider stores, ActorImageDataStore dataStore, string tempPath) =>
         new(factory, dataStore, new MovieCoverStore(stores), new TempFolders(null, tempPath), NullLogger<LibraryMaintenanceTask>.Instance);
-
-    private static byte[] CreatePngBytes()
-    {
-        using var bitmap = new SKBitmap(1, 1);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
 }

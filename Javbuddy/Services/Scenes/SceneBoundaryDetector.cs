@@ -38,21 +38,6 @@ public sealed record DetectedBoundary(double Seconds, SceneSuggestionSource Sour
 /// the thresholds are testable without decoding a movie.</summary>
 public static class SceneBoundaryDetector
 {
-    public static IReadOnlyList<DetectedBoundary> Suggest(
-        FfmpegSceneSignals signals,
-        double durationSeconds,
-        SceneDetectionOptions options,
-        IEnumerable<double> existingSceneStarts,
-        IEnumerable<double> dismissedSeconds)
-    {
-        var candidates = signals.BlackStretches
-            .Select(b => ToCandidate(b, durationSeconds, options))
-            .Concat(signals.Cuts.Select(c => ToCandidate(c, durationSeconds, options)))
-            .OfType<DetectedBoundary>()
-            .ToList();
-        return Thin(candidates, existingSceneStarts.Concat(dismissedSeconds), options);
-    }
-
     /// <summary>The boundary a black stretch would suggest, or null when it's too short or too
     /// close to either end of the file.</summary>
     public static DetectedBoundary? ToCandidate(FfmpegBlackStretch black, double durationSeconds, SceneDetectionOptions options) =>

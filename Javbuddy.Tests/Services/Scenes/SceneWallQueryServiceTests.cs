@@ -48,11 +48,11 @@ public sealed class SceneWallQueryServiceTests : IDisposable
 
         var intro = (await scenes.AddSceneAsync(oldMovieId, 0, 600, "Intro")).SceneId!.Value;
         await scenes.AddSceneTagAsync(intro, bathId);
-        await scenes.AddSceneActorAsync(intro, aikaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId]);
         await scenes.ToggleFavoriteAsync(intro);
         var second = (await scenes.AddSceneAsync(oldMovieId, 600, null, null)).SceneId!.Value;
         await scenes.AddSceneTagAsync(second, roughId);
-        await scenes.AddSceneActorAsync(second, rinId);
+        await scenes.SetSceneActorsAsync(second, [rinId]);
         await scenes.AddSceneAsync(newMovieId, 0, null, null);
     }
 
@@ -80,14 +80,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     [Fact]
     public async Task Cards_CarryTheMoviesPlaybackDetails()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "JF-001", JellyfinItemId = "jf-1", JellyfinServerId = "srv", MediaDurationSeconds = 1800 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "JF-001", JellyfinItemId = "jf-1", JellyfinServerId = "srv", MediaDurationSeconds = 1800 })).Id;
         await scenes.AddSceneAsync(movieId, 0, null, "Only");
         await AddHighlightAsync(movieId, 10, 20, "Clip");
 
@@ -154,11 +147,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     public async Task Options_OfferOnlyWhatScenesUse()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Tags.Add(new Tag { Name = "Unused" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Tag { Name = "Unused" });
 
         var options = await wall.GetOptionsAsync();
 
@@ -365,7 +354,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
 
         // Tagging Bea (E, 170) on Intro gives it one actress who meets both criteria.
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
-        await scenes.AddSceneActorAsync(intro, beaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId, beaId]);
         Assert.Equal(["OLD-001/Intro"], await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(165, null) })));
     }
 
@@ -375,11 +364,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await SeedAsync();
         await SeedActorAttributesAsync();
         // Aika is G from 2018 on, so OLD-001 (2019) shows her as G, not her regular E.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ActorCupSizePeriods.Add(new ActorCupSizePeriod { ActorId = aikaId, EffectiveFrom = new DateTime(2018, 1, 1), CupSize = "G" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ActorCupSizePeriod { ActorId = aikaId, EffectiveFrom = new DateTime(2018, 1, 1), CupSize = "G" });
         var inIntro = await AddHighlightAsync(oldMovieId, 30, 45, actors: [aikaId]);
 
         Assert.Empty(await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"] })));
@@ -395,13 +380,9 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await SeedAsync();
         await SeedActorAttributesAsync();
         // Intro: Aika (E, 150) + Yua (B, 170) -> "E and 165+" is met only by two different actresses.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActors.Add(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
-        await scenes.AddSceneActorAsync(intro, yuaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId, yuaId]);
 
         Assert.Empty(await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(165, null) })));
         Assert.Equal(["OLD-001/Intro"], await TitlesAsync(new SceneWallFilter(ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"] })));
@@ -490,13 +471,9 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await SeedAsync();
         await SeedActorAttributesAsync();
         // Intro gets Yua too (bust 92, age 29 on OLD-001's 2019 release); Aika is 20 with bust 85.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieActors.Add(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieActor { MovieId = oldMovieId, ActorId = yuaId });
         var intro = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.DisplayTitle == "Intro").SceneId;
-        await scenes.AddSceneActorAsync(intro, yuaId);
+        await scenes.SetSceneActorsAsync(intro, [aikaId, yuaId]);
 
         var split = new ActorAttributeSelection { Bust = new IntRange(90, null), Age = new IntRange(20, 20) }; // bust 92 is Yua (29), age 20 is Aika
         var same = new ActorAttributeSelection { Bust = new IntRange(90, null), Age = new IntRange(29, 29) };
@@ -557,14 +534,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     [Fact]
     public async Task ApexOnly_AnOpenEndedSceneEndsWhereTheNextStarts()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "GAP-001", MediaDurationSeconds = 3000 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "GAP-001", MediaDurationSeconds = 3000 })).Id;
         await scenes.AddSceneAsync(movieId, 0, null, "First");
         await scenes.AddSceneAsync(movieId, 1000, null, "Second");
         await AddApexAsync(movieId, 1200);
@@ -652,7 +622,6 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         var withMedia = await AddApexAsync(oldMovieId, 100);
         var without = await AddApexAsync(oldMovieId, 900);
         var media = Substitute.For<IApexMediaService>();
-        media.ServesPreview.Returns(true);
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>()).Returns(true);
         var stamped = new DateTime(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);

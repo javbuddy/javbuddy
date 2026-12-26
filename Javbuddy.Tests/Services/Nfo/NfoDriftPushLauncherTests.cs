@@ -90,9 +90,9 @@ public class NfoDriftPushLauncherTests
         Assert.Null(h.Launcher.FindJob("nope"));
 
         // The third movie being started means two are done.
-        await Eventually(() => progress is not null);
+        await Poll.UntilAsync(() => progress is not null, intervalMs: 25);
         progress!.Report(new TaskProgress(3, 3, "x"));
-        await Eventually(() => h.Launcher.FindJob(started.Id)!.Processed == 2);
+        await Poll.UntilAsync(() => h.Launcher.FindJob(started.Id)!.Processed == 2, intervalMs: 25);
 
         var result = new NfoDriftPushResult(Written: 2, SkippedExternal: 0, Failed: 1, StillDrifting: 0);
         push.SetResult(result);
@@ -167,12 +167,6 @@ public class NfoDriftPushLauncherTests
         await task;
 
         Assert.False(Assert.Single(runningOnceEnded));
-    }
-
-    private static async Task Eventually(Func<bool> condition)
-    {
-        for (var i = 0; i < 400 && !condition(); i++) await Task.Delay(25);
-        Assert.True(condition());
     }
 
     [Fact]

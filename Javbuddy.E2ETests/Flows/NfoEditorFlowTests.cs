@@ -309,7 +309,7 @@ public class NfoEditorFlowTests : IAsyncLifetime
 
         await Expect(modal).ToBeHiddenAsync();
         await Expect(badge).ToBeHiddenAsync();
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
 
         // The file is untouched; the database now holds what it says.
         Assert.Equal(onDiskNfo, await File.ReadAllTextAsync(nfoPath));

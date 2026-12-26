@@ -114,14 +114,7 @@ public sealed class ClipActorSyncTests : IDisposable
     public async Task RefreshStale_MovieThatThrows_StaysStale_AndOthersAreRefreshed()
     {
         await SeedAsync();
-        int otherId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var other = new Movie { Code = "SYNC-002" };
-            db.Movies.Add(other);
-            await db.SaveChangesAsync();
-            otherId = other.Id;
-        }
+        var otherId = (await factory.AddAsync(new Movie { Code = "SYNC-002" })).Id;
 
         var refreshed = await RefreshStaleAsync((db, id, ct) =>
             id == movieId ? throw new InvalidOperationException("boom") : ClipActorSync.RefreshAsync(db, id, ct));

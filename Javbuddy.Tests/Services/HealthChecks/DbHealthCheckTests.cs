@@ -3,7 +3,6 @@ using Javbuddy.Services.HealthChecks;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -40,7 +39,7 @@ public class DbHealthCheckTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddJavbuddyObservability(new ConfigurationBuilder().Build());
+        services.AddJavbuddyObservability(TestConfig.Empty);
         services.AddSingleton<IDbContextFactory<AppDbContext>>(new HangingDbContextFactory());
         await using var provider = services.BuildServiceProvider();
 

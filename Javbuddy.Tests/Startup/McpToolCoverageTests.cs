@@ -402,7 +402,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, 10, 20, "Kiss");
         await scope.ServiceProvider.GetRequiredService<IMovieApexService>().AddApexAsync(movie.Id, 15, []);
         var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
-        Assert.True((await photos.UploadAsync(actor.Id, [ActorPhotoApiEndpointsTests.Png()], null)).Success);
+        Assert.True((await photos.UploadAsync(actor.Id, [TestImages.Png()], null)).Success);
         var photoId = (await photos.GetGalleryAsync(actor.Id)).Photos.Single().Id;
         await using var client = await ConnectAsync();
         var album = Structured(await CallAsync(client, "create_actor_album", new() { ["actorId"] = actor.Id, ["name"] = "Seeded" }));
@@ -460,11 +460,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Add(entity);
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(entity);
         factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
         return entity;
     }

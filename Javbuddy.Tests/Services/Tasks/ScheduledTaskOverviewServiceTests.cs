@@ -42,20 +42,16 @@ public class ScheduledTaskOverviewServiceTests
     {
         using var factory = new TestDbContextFactory();
         var endedAt = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "import",
-                QueuedAt = endedAt,
-                StartedAt = endedAt,
-                EndedAt = endedAt,
-                Success = true,
-                Outcome = ScheduledTaskOutcome.Succeeded,
-                ResultSummary = summary,
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "import",
+            QueuedAt = endedAt,
+            StartedAt = endedAt,
+            EndedAt = endedAt,
+            Success = true,
+            Outcome = ScheduledTaskOutcome.Succeeded,
+            ResultSummary = summary,
+        });
         var task = Task("import", TimeSpan.FromDays(7));
         task.OffSummary.Returns("it's off");
 
@@ -209,11 +205,7 @@ public class ScheduledTaskOverviewServiceTests
     {
         using var factory = new TestDbContextFactory();
         var firstSeen = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskBaselines.Add(new ScheduledTaskBaseline { TaskName = "weekly", FirstSeenAt = firstSeen });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ScheduledTaskBaseline { TaskName = "weekly", FirstSeenAt = firstSeen });
         var service = new ScheduledTaskOverviewService(factory, [Task("weekly", TimeSpan.FromDays(7))], new ScheduledTaskRunTracker());
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);

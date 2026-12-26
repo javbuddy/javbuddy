@@ -29,18 +29,15 @@ public class ActorMetadataResult
     public int? R18DevId { get; set; }
     public string? R18DevName { get; set; }
 
-    // Extensible and biographical fields for future provider expansion
+    // Biographical fields
     public DateTime? BirthDate { get; set; }
-    public string? BloodType { get; set; }
     public int? HeightCm { get; set; }
     public string? CupSize { get; set; }
     public int? Bust { get; set; }
     public int? Waist { get; set; }
     public int? Hips { get; set; }
     public string? Measurements { get; set; }
-    public int? DebutYear { get; set; }
     public bool? IsRetired { get; set; }
-    public Dictionary<string, string> ExtraAttributes { get; set; } = new();
 }
 
 public class ActorEnrichmentOptions

@@ -24,27 +24,23 @@ public class ScheduledTaskScheduleLoadTests
     public async Task EachTask_GetsItsLastTwoFinishedRuns_AndItsLatestSuccess()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.AddRange(
-                // Two failures on a success: the success is looked up beyond the last two.
-                Run("fallback", 10, ScheduledTaskOutcome.Succeeded),
-                Run("fallback", 20, ScheduledTaskOutcome.Failed),
-                Run("fallback", 30, ScheduledTaskOutcome.Failed),
-                Run("fallback", 40, null),
-                // Two runs that ended at the same moment: the later row counts as the latest.
-                Run("tie", 10, ScheduledTaskOutcome.Succeeded),
-                Run("tie", 10, ScheduledTaskOutcome.Interrupted),
-                // Never succeeded.
-                Run("never", 10, ScheduledTaskOutcome.Failed),
-                Run("never", 20, ScheduledTaskOutcome.Cancelled),
-                Run("never", 30, ScheduledTaskOutcome.Failed),
-                // A success last.
-                Run("ok", 10, ScheduledTaskOutcome.Failed),
-                Run("ok", 20, ScheduledTaskOutcome.Succeeded),
-                Run("other", 50, ScheduledTaskOutcome.Succeeded));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            // Two failures on a success: the success is looked up beyond the last two.
+            Run("fallback", 10, ScheduledTaskOutcome.Succeeded),
+            Run("fallback", 20, ScheduledTaskOutcome.Failed),
+            Run("fallback", 30, ScheduledTaskOutcome.Failed),
+            Run("fallback", 40, null),
+            // Two runs that ended at the same moment: the later row counts as the latest.
+            Run("tie", 10, ScheduledTaskOutcome.Succeeded),
+            Run("tie", 10, ScheduledTaskOutcome.Interrupted),
+            // Never succeeded.
+            Run("never", 10, ScheduledTaskOutcome.Failed),
+            Run("never", 20, ScheduledTaskOutcome.Cancelled),
+            Run("never", 30, ScheduledTaskOutcome.Failed),
+            // A success last.
+            Run("ok", 10, ScheduledTaskOutcome.Failed),
+            Run("ok", 20, ScheduledTaskOutcome.Succeeded),
+            Run("other", 50, ScheduledTaskOutcome.Succeeded));
 
         await using var read = await factory.CreateDbContextAsync();
         var all = await ScheduledTaskSchedule.LoadLastRunsAsync(read, ["fallback", "tie", "never", "ok", "none"], CancellationToken.None);

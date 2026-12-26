@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Import actors names its source as text.** The **Source** dropdown had a single entry, Local Library, so it is now shown as plain text. Scanning and importing work as before.
+
 ### Fixed
 
 - **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, adding photos, images or stills, deleting a movie, starting a scene removal or an .nfo write, editing metadata in the sorting wizard, and the search boxes (the one in the header too) now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading. The same goes for dialogs that can't load what they show when they open: merging, creating and parenting tags, merging actors, deleting a movie, writing .nfo files, and the sorting wizard's metadata editor. When a change was saved but the page couldn't be refreshed afterwards, the message says that, so you don't make the change twice. A movie delete that included its files and then failed says that the files may already be gone, and lists what is left.

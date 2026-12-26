@@ -7,7 +7,6 @@ using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -35,7 +34,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
     private IRenderedComponent<SettingsDeoVr> RenderPage(Dictionary<string, string?>? env = null)
     {
         Services.AddSingleton<IDeoVrSettingsService>(
-            new DeoVrSettingsService(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build()));
+            new DeoVrSettingsService(dbFactory, TestConfig.Of(env ?? [])));
         var cut = Render<SettingsDeoVr>();
         cut.WaitForElement("#deovr-enabled");
         return cut;

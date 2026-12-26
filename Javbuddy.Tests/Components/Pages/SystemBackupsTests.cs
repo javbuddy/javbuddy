@@ -127,27 +127,17 @@ public class SystemBackupsTests : InteractiveBunitContext
         settings.Received(1).SaveAsync(Arg.Is<BackupSettings>(s => s.RetentionDays == 30 && s.FrequencyDays == 7 && s.Enabled), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public void RejectsAnInvalidNumberOfDays_WithoutSaving()
+    [Theory]
+    [InlineData("#backup-frequency", "0", "between 1 and 36500 days")]
+    [InlineData("#backup-retention", "999999", "36500")]
+    public void RejectsAnInvalidNumberOfDays_WithoutSaving(string input, string days, string expectedError)
     {
         var cut = Render<SystemBackups>();
 
-        cut.Find("#backup-frequency").Change("0");
+        cut.Find(input).Change(days);
         cut.Find("#backup-save").Click();
 
-        Assert.Contains("between 1 and 36500 days", cut.Find(".alert-danger").TextContent);
-        settings.DidNotReceive().SaveAsync(Arg.Any<BackupSettings>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void RejectsMoreDaysThanTheMaximum_WithoutSaving()
-    {
-        var cut = Render<SystemBackups>();
-
-        cut.Find("#backup-retention").Change("999999");
-        cut.Find("#backup-save").Click();
-
-        Assert.Contains("36500", cut.Find(".alert-danger").TextContent);
+        Assert.Contains(expectedError, cut.Find(".alert-danger").TextContent);
         settings.DidNotReceive().SaveAsync(Arg.Any<BackupSettings>(), Arg.Any<CancellationToken>());
     }
 

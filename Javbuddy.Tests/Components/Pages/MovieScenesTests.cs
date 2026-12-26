@@ -60,7 +60,6 @@ public class MovieScenesTests : BunitContext
         wall.GetOptionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Options);
         wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(Options);
         wall.GetApexOptionsAsync(Arg.Any<CancellationToken>()).Returns(ApexOptions);
-        apexMedia.ServesPreview.Returns(true);
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         highlightMedia.ServesVariant(Arg.Any<string>()).Returns(true);
@@ -701,7 +700,7 @@ public class MovieScenesTests : BunitContext
     {
         var media = Substitute.For<IApexMediaService>();
         media.ServesVariant("thumb").Returns(servesThumb);
-        media.ServesPreview.Returns(servesPreview);
+        media.ServesVariant("preview").Returns(servesPreview);
 
         Assert.Equal(missing, media.IsMissingMedia(thumb, preview));
     }

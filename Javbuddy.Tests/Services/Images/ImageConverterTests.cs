@@ -7,18 +7,6 @@ namespace Javbuddy.Tests.Services.Images;
 
 public class ImageConverterTests
 {
-    private static byte[] CreateSampleImageBytes(int width, int height, SKColor color)
-    {
-        using var bitmap = new SKBitmap(width, height);
-        using (var canvas = new SKCanvas(bitmap))
-        {
-            canvas.Clear(color);
-        }
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
-
     [Fact]
     public async Task AnImageWithTooManyPixels_IsRefusedByEveryConversion()
     {
@@ -163,7 +151,7 @@ public class ImageConverterTests
         try
         {
             var poster = Path.Combine(folder.FullName, "poster.jpg");
-            await File.WriteAllBytesAsync(poster, CreateSampleImageBytes(800, 538, SKColors.Teal));
+            await File.WriteAllBytesAsync(poster, TestImages.Png(800, 538, SKColors.Teal));
             // What a killed process leaves behind, under the old fixed name and the current one.
             string[] leftovers = [poster + ".tmp", $"{poster}.{Guid.NewGuid():N}.tmp"];
             foreach (var leftover in leftovers) await File.WriteAllTextAsync(leftover, "half written");
@@ -240,7 +228,7 @@ public class ImageConverterTests
     [Fact]
     public void ConvertBytesToBothWebP_RecordsAnImageConvertSpan()
     {
-        var sourceBytes = CreateSampleImageBytes(64, 48, SKColors.CornflowerBlue);
+        var sourceBytes = TestImages.Png(64, 48, SKColors.CornflowerBlue);
         using var capture = new TraceCapture(JavbuddyTracing.SourceName);
 
         ImageConverter.ConvertBytesToBothWebP(sourceBytes);
@@ -253,7 +241,7 @@ public class ImageConverterTests
     [Fact]
     public void ConvertBytesToBothWebP_GeneratesThumbAndFullBytes()
     {
-        var sourceBytes = CreateSampleImageBytes(800, 600, SKColors.CornflowerBlue);
+        var sourceBytes = TestImages.Png(800, 600, SKColors.CornflowerBlue);
         var (thumbBytes, fullBytes) = ImageConverter.ConvertBytesToBothWebP(sourceBytes);
 
         Assert.NotNull(thumbBytes);
@@ -274,7 +262,7 @@ public class ImageConverterTests
     public void CropAndConvertToBothWebP_CropsToNormalizedCoordinates()
     {
         // 1000 x 500 image, crop center square 500 x 500
-        var sourceBytes = CreateSampleImageBytes(1000, 500, SKColors.Crimson);
+        var sourceBytes = TestImages.Png(1000, 500, SKColors.Crimson);
         var cropRect = new NormalizedCropRect(0.25, 0.0, 0.5, 1.0);
 
         var (thumbBytes, fullBytes) = ImageConverter.CropAndConvertToBothWebP(sourceBytes, cropRect);
@@ -335,7 +323,7 @@ public class ImageConverterTests
     [InlineData(-30.0)]
     public void RotateByDegreesToPng_AtAnArbitraryAngle_GrowsTheFrameAndLeavesTransparentCorners(double degrees)
     {
-        var sourceBytes = CreateSampleImageBytes(200, 100, SKColors.SeaGreen);
+        var sourceBytes = TestImages.Png(200, 100, SKColors.SeaGreen);
 
         using var rotated = SKBitmap.Decode(ImageConverter.RotateByDegreesToPng(sourceBytes, degrees));
 
@@ -395,7 +383,7 @@ public class ImageConverterTests
     [Fact]
     public void ApplyExifOrientation_WithoutAnOrientation_ReturnsTheSameBytes()
     {
-        var plain = CreateSampleImageBytes(40, 20, SKColors.Blue);
+        var plain = TestImages.Png(40, 20, SKColors.Blue);
         Assert.Same(plain, ImageConverter.ApplyExifOrientation(plain));
 
         var topLeft = CreateOrientedJpeg(1);
@@ -432,7 +420,7 @@ public class ImageConverterTests
     public void CropImageToJpeg_CropsToNormalizedCoordinatesAndEncodesAsJpeg()
     {
         // 1000 x 500 image, crop right half (front cover) 500 x 500
-        var sourceBytes = CreateSampleImageBytes(1000, 500, SKColors.SeaGreen);
+        var sourceBytes = TestImages.Png(1000, 500, SKColors.SeaGreen);
         var cropRect = new NormalizedCropRect(0.5, 0.0, 0.5, 1.0);
 
         var jpegBytes = ImageConverter.CropImageToJpeg(sourceBytes, cropRect, quality: 92);
@@ -447,17 +435,6 @@ public class ImageConverterTests
         using var codec = SKCodec.Create(new MemoryStream(jpegBytes));
         Assert.NotNull(codec);
         Assert.Equal(SKEncodedImageFormat.Jpeg, codec.EncodedFormat);
-    }
-
-    private static byte[] CreateSampleJpegBytes(int width, int height, SKColor color)
-    {
-        using var bitmap = new SKBitmap(width, height);
-        using (var canvas = new SKCanvas(bitmap))
-        {
-            canvas.Clear(color);
-        }
-        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
-        return data.ToArray();
     }
 
     private static string WriteTempFile(byte[] bytes)
@@ -485,7 +462,7 @@ public class ImageConverterTests
     [InlineData(8000, 5376)]
     public void ConvertPosterToBothWebP_LargeLandscapeJacket_CropsToFullSizeFrontCover(int width, int height)
     {
-        var path = WriteTempFile(CreateSampleJpegBytes(width, height, SKColors.DarkOrange));
+        var path = WriteTempFile(TestImages.Jpeg(width, height, SKColors.DarkOrange));
         try
         {
             var (thumbBytes, fullBytes) = ImageConverter.ConvertPosterToBothWebP(path);
@@ -508,7 +485,7 @@ public class ImageConverterTests
     [Fact]
     public void ConvertPosterToBothWebP_LargePortraitPoster_IsNotCroppedAndCapsLongEdge()
     {
-        var path = WriteTempFile(CreateSampleJpegBytes(3000, 4500, SKColors.Teal));
+        var path = WriteTempFile(TestImages.Jpeg(3000, 4500, SKColors.Teal));
         try
         {
             var (_, fullBytes) = ImageConverter.ConvertPosterToBothWebP(path);
@@ -526,7 +503,7 @@ public class ImageConverterTests
     [Fact]
     public void ConvertPosterToBothWebP_SmallLandscapeJacket_CropsAtSourceResolution()
     {
-        var path = WriteTempFile(CreateSampleJpegBytes(1600, 1076, SKColors.Olive));
+        var path = WriteTempFile(TestImages.Jpeg(1600, 1076, SKColors.Olive));
         try
         {
             var (_, fullBytes) = ImageConverter.ConvertPosterToBothWebP(path);
@@ -542,7 +519,7 @@ public class ImageConverterTests
     [Fact]
     public void CropCoverToBothWebP_LargeCover_CropsToFullSizeFrontCover()
     {
-        var (_, fullBytes) = ImageConverter.CropCoverToBothWebP(CreateSampleJpegBytes(5000, 3360, SKColors.Purple));
+        var (_, fullBytes) = ImageConverter.CropCoverToBothWebP(TestImages.Jpeg(5000, 3360, SKColors.Purple));
 
         var (fullWidth, fullHeight) = DecodedSize(fullBytes);
         Assert.Equal(ImageConverter.FullMaxEdge, fullHeight);
@@ -554,7 +531,7 @@ public class ImageConverterTests
     [Fact]
     public void ConvertBytesToBothWebP_FullVariant_IsByteIdenticalToImageEncodePath()
     {
-        var sourceBytes = CreateSampleJpegBytes(800, 600, SKColors.Goldenrod);
+        var sourceBytes = TestImages.Jpeg(800, 600, SKColors.Goldenrod);
 
         var (_, fullBytes) = ImageConverter.ConvertBytesToBothWebP(sourceBytes);
 
@@ -569,7 +546,7 @@ public class ImageConverterTests
     [Fact]
     public void CropImageToJpeg_IsByteIdenticalToImageEncodePath()
     {
-        var sourceBytes = CreateSampleImageBytes(1000, 500, SKColors.SlateBlue);
+        var sourceBytes = TestImages.Png(1000, 500, SKColors.SlateBlue);
 
         var jpegBytes = ImageConverter.CropImageToJpeg(sourceBytes, new NormalizedCropRect(0.5, 0.0, 0.5, 1.0), quality: 92);
 

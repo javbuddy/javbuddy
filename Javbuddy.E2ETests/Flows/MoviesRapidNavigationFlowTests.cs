@@ -61,7 +61,7 @@ public class MoviesRapidNavigationFlowTests(E2EFixture fixture)
         await Expect(page.Locator(".poster-card").First).ToBeVisibleAsync();
         await page.WaitForFunctionAsync(
             "document.querySelectorAll('.movies-grid .virtualized-grid-spacer')[1].style.height !== ''");
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
         Assert.DoesNotContain(consoleErrors, e => e.Contains("ResizeObserver") || e.Contains("Connected' State"));
     }
 }

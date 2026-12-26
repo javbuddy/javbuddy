@@ -11,12 +11,6 @@ public class MediaProbeGateTests
 
     private static MediaProbeResult Ok() => new() { Success = true, ContainerFormat = "MPEG-4" };
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        for (var i = 0; i < 1000 && !condition(); i++) await Task.Delay(10);
-        Assert.True(condition());
-    }
-
     [Fact]
     public async Task RunAsync_NormalProbe_ReturnsItsResultAndFreesTheSlot()
     {
@@ -25,7 +19,7 @@ public class MediaProbeGateTests
         var result = await gate.RunAsync("a.mp4", Ok, TimeSpan.FromSeconds(5), CancellationToken.None);
 
         Assert.True(result.Success);
-        await WaitUntilAsync(() => gate.Outstanding == 0);
+        await Poll.UntilAsync(() => gate.Outstanding == 0);
     }
 
     [Fact]
@@ -41,7 +35,7 @@ public class MediaProbeGateTests
         Assert.Equal(1, gate.Outstanding);
 
         release.Set();
-        await WaitUntilAsync(() => gate.Outstanding == 0);
+        await Poll.UntilAsync(() => gate.Outstanding == 0);
     }
 
     [Fact]
@@ -67,7 +61,7 @@ public class MediaProbeGateTests
         Assert.Equal(1, gate.Outstanding);
 
         release.Set();
-        await WaitUntilAsync(() => gate.Outstanding == 0);
+        await Poll.UntilAsync(() => gate.Outstanding == 0);
         var after = await gate.RunAsync("hung.mp4", Work, TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.True(after.Success);
         Assert.Equal(2, starts);
@@ -90,7 +84,7 @@ public class MediaProbeGateTests
         {
             await gate.RunAsync("a.mp4", Work, Short, CancellationToken.None);
             await gate.RunAsync("b.mp4", Work, Short, CancellationToken.None);
-            await WaitUntilAsync(() => Volatile.Read(ref starts) == 2);
+            await Poll.UntilAsync(() => Volatile.Read(ref starts) == 2);
             var third = await gate.RunAsync("c.mp4", Work, Short, CancellationToken.None);
 
             Assert.False(third.Success);
@@ -101,7 +95,7 @@ public class MediaProbeGateTests
         finally
         {
             release.Set();
-            await WaitUntilAsync(() => gate.Outstanding == 0);
+            await Poll.UntilAsync(() => gate.Outstanding == 0);
         }
 
         Assert.True((await gate.RunAsync("c.mp4", Ok, TimeSpan.FromSeconds(5), CancellationToken.None)).Success);
@@ -149,7 +143,7 @@ public class MediaProbeGateTests
 
         Assert.Equal(1, gate.Outstanding);
         release.Set();
-        await WaitUntilAsync(() => gate.Outstanding == 0);
+        await Poll.UntilAsync(() => gate.Outstanding == 0);
     }
 
     [Fact]
@@ -166,18 +160,14 @@ public class MediaProbeGateTests
         Assert.Contains("timed out", result.ErrorMessage);
         Assert.Equal(1, gate.Outstanding);
         release.Set();
-        await WaitUntilAsync(() => gate.Outstanding == 0);
+        await Poll.UntilAsync(() => gate.Outstanding == 0);
     }
 
     [Fact]
     public async Task Prober_WhenMediaInfoIsDisabled_SkipsWithoutTouchingTheNativeLibrary()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MediaInfoSettings.Add(new MediaInfoSettings { Enabled = false });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MediaInfoSettings { Enabled = false });
         var called = false;
         var prober = new MediaInfoProber(factory, TestServices.MediaProbeGate(2), _ => { called = true; return Ok(); });
 

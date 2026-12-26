@@ -50,7 +50,7 @@ public class MetadataEditConflictFlowTests
             await page.GetByRole(AriaRole.Button, new() { Name = "Replace with my edits" }).ClickAsync();
             await Expect(page.Locator("#metadata-meta-title")).ToHaveCountAsync(0);
             Assert.Equal(("My second title", "Studio elsewhere"), await StoredAsync(movie.Id));
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

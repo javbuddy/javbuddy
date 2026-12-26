@@ -110,11 +110,7 @@ public class ActorPlaceholderIntegrationTests
     public async Task CreatePlaceholderAsync_CutsALongLabelTo100Characters()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var result = await TestServices.ActorService(factory).CreatePlaceholderAsync(1, new string('x', 300));
 
@@ -292,11 +288,7 @@ public class ActorPlaceholderIntegrationTests
     {
         using var factory = new TestDbContextFactory();
         var (_, placeholderId) = await SeedAsync(factory, label: "Yui");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Yui", LastName = "Hatano" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" });
 
         var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(placeholderId);
 
@@ -403,12 +395,8 @@ public class ActorPlaceholderIntegrationTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = (await SeedAsync(factory)).MovieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            // The same first and last name the next placeholder of this movie would get.
-            db.Actors.Add(new Actor { FirstName = "Unidentified 2", LastName = "ABC-123" });
-            await db.SaveChangesAsync();
-        }
+        // The same first and last name the next placeholder of this movie would get.
+        await factory.AddAsync(new Actor { FirstName = "Unidentified 2", LastName = "ABC-123" });
 
         var result = await TestServices.ActorService(factory).CreatePlaceholderAsync(movieId);
 

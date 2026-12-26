@@ -71,7 +71,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task AddScene_InheritsTheCast_UntilActorsArePicked()
     {
         var seed = await SeedAsync();
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId]);
 
         // Lands inside the seeded scene (which only has Yua), but has none of its own: it inherits the
         // cast.
@@ -88,7 +88,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task SetSceneActors_ReplacesTheOwnSet_EmptyInheritsAgain_AndOnlyFromCast()
     {
         var seed = await SeedAsync();
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId]);
 
         Assert.True((await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.AikaId])).Success);
         var scene = Assert.Single(await sceneService.GetScenesAsync(seed.MovieId), s => s.Id == seed.SceneId);
@@ -112,10 +112,10 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     {
         var seed = await SeedAsync();
 
-        Assert.True((await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId)).Success);
-        Assert.True((await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId)).Success);
-        Assert.True((await sceneService.AddSceneActorAsync(seed.SceneId, seed.AikaId)).Success);
-        var outsider = await sceneService.AddSceneActorAsync(seed.SceneId, seed.OutsiderId);
+        Assert.True((await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId])).Success);
+        Assert.True((await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId])).Success);
+        Assert.True((await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId, seed.AikaId])).Success);
+        var outsider = await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId, seed.AikaId, seed.OutsiderId]);
 
         Assert.Equal("Only actors in the movie's cast can be added to a scene.", outsider.ErrorMessage);
         var scene = Assert.Single(await sceneService.GetScenesAsync(seed.MovieId));
@@ -123,7 +123,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         Assert.Equal(["Aika", "Mikami Yua"], scene.Actors.Select(a => a.Name));
         Assert.Equal(["Aika", "Mikami Yua"], (await sceneService.GetCastOptionsAsync(seed.MovieId)).Select(a => a.Name));
 
-        await sceneService.RemoveSceneActorAsync(seed.SceneId, seed.AikaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId]);
         Assert.Equal([seed.YuaId], (await sceneService.GetScenesAsync(seed.MovieId))[0].Actors.Select(a => a.ActorId));
     }
 
@@ -149,8 +149,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task RemovingAnActorFromTheCast_ViaMetaActressesSync_RemovesThemFromScenes()
     {
         var seed = await SeedAsync();
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.AikaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId, seed.AikaId]);
 
         // The real cast-removal path (Edit Cast, metadata refresh, rescans): rewrite MetaActresses
         // and let MovieActorAssociation drop the stale MovieActor link.
@@ -170,7 +169,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     {
         var seed = await SeedAsync();
         var tag = await AddTagAsync("Bath");
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.YuaId]);
         await sceneService.AddSceneTagAsync(seed.SceneId, tag);
 
         await sceneService.DeleteSceneAsync(seed.SceneId);
@@ -184,14 +183,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task TagMerge_MovesSceneTagsToTarget_AndDedups()
     {
         var seed = await SeedAsync();
-        int secondSceneId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var second = new Scene { MovieId = seed.MovieId, StartSeconds = 600 };
-            db.Scenes.Add(second);
-            await db.SaveChangesAsync();
-            secondSceneId = second.Id;
-        }
+        var secondSceneId = (await factory.AddAsync(new Scene { MovieId = seed.MovieId, StartSeconds = 600 })).Id;
         var source = await AddTagAsync("Solowork");
         var target = await AddTagAsync("Solo");
         await sceneService.AddSceneTagAsync(seed.SceneId, source);
@@ -227,10 +219,8 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task ActorMerge_MovesSceneActorsToTarget_AndDedups()
     {
         var seed = await SeedAsync();
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.AikaId);
-
         // Merge Aika into Yua: Yua is already on the movie and the scene gets Yua (once).
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.AikaId, seed.YuaId]);
         var merged = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
             .MergeAsync(seed.AikaId, seed.YuaId);
 
@@ -242,7 +232,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     public async Task ActorMerge_SourceOnlyOnScene_IsReplacedByTarget()
     {
         var seed = await SeedAsync();
-        await sceneService.AddSceneActorAsync(seed.SceneId, seed.AikaId);
+        await sceneService.SetSceneActorsAsync(seed.SceneId, [seed.AikaId]);
 
         var merged = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
             .MergeAsync(seed.AikaId, seed.YuaId);
@@ -383,11 +373,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         var seed = await SeedAsync();
         var cosplay = await AddTagAsync("Cosplay");
         var nurse = await AddTagAsync("Nurse", cosplay);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = seed.MovieId, TagId = cosplay });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = seed.MovieId, TagId = cosplay });
 
         Assert.True((await sceneService.AddSceneTagAsync(seed.SceneId, nurse)).Success);
 
@@ -404,11 +390,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     {
         var seed = await SeedAsync();
         var bath = await AddTagAsync("Bath");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = seed.MovieId, TagId = bath });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = seed.MovieId, TagId = bath });
 
         Assert.True((await sceneService.AddSceneTagAsync(seed.SceneId, bath)).Success);
 

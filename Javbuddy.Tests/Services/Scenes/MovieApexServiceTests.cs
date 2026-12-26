@@ -215,7 +215,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var media = Substitute.For<IApexMediaService>();
-        media.ServesPreview.Returns(true);
+        media.ServesVariant(SceneMediaService.VariantPreview).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>())
             .Returns(call => call.ArgAt<CachedImage>(0).SceneStartMs == call.ArgAt<SceneMediaWindow>(1).StartMs);
         var service = TestServices.MovieApexService(factory, media);
@@ -238,7 +238,6 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var media = Substitute.For<IApexMediaService>();
-        media.ServesPreview.Returns(true);
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>())
             .Returns(call => call.ArgAt<CachedImage>(0).SceneStartMs == call.ArgAt<SceneMediaWindow>(1).StartMs);
@@ -266,7 +265,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var media = Substitute.For<IApexMediaService>();
-        media.ServesPreview.Returns(false);
+        media.ServesVariant(SceneMediaService.VariantPreview).Returns(false);
         media.ServesVariant(SceneMediaService.VariantThumb).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>()).Returns(true);
         var service = TestServices.MovieApexService(factory, media);
@@ -622,11 +621,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "A");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = tagIds[0] });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieTag { MovieId = movieId, TagId = tagIds[0] });
         var service = ServiceWithClipTags(factory);
         var apexId = (await service.AddApexAsync(movieId, 100, tagIds)).ApexId!.Value;
         Assert.Equal([(tagIds[0], true, true)], await MovieTagsAsync(factory, movieId));

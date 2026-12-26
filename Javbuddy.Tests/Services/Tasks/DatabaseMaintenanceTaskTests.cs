@@ -85,12 +85,9 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         var run = runner.RunAsync(new DatabaseMaintenanceTask(factory, gate), CancellationToken.None);
         await using (var db = factory.CreateDbContext())
         {
-            var deadline = DateTime.UtcNow.AddSeconds(30);
-            while (!await db.ScheduledTaskRuns.AnyAsync(r => r.ProgressStage == "Waiting for other background work to finish"))
-            {
-                Assert.True(DateTime.UtcNow < deadline, "the run never reported that it's waiting");
-                await Task.Delay(100);
-            }
+            await Poll.UntilAsync(
+                () => db.ScheduledTaskRuns.AnyAsync(r => r.ProgressStage == "Waiting for other background work to finish"),
+                TimeSpan.FromSeconds(30), intervalMs: 100, "the run to report that it's waiting");
             Assert.True(await SqliteMaintenance.GetFreeBytesAsync(db.Database, CancellationToken.None) > 0, "it must not vacuum while other work runs");
         }
         Assert.False(run.IsCompleted);
@@ -156,11 +153,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     {
         var timeouts = new VacuumTimeouts();
         using var factory = new Javbuddy.Tests.TestSupport.TestDbContextFactory(timeouts);
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Tags.AddRange(Enumerable.Range(0, 50).Select(i => new Tag { Name = $"Tag {i}" }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(Enumerable.Range(0, 50).Select(i => new Tag { Name = $"Tag {i}" }));
 
         var gate = new DatabaseMaintenanceGate();
         var notices = 0;
@@ -282,11 +275,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         await using var reader = factory.CreateDbContext();
         await reader.Database.EnsureCreatedAsync();
         SqlitePragmaInterceptor.EnableWal(reader.Database, NullLogger.Instance);
-        await using (var db = factory.CreateDbContext())
-        {
-            db.Tags.AddRange(Enumerable.Range(0, 200).Select(i => new Tag { Name = $"Tag {i}" }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(Enumerable.Range(0, 200).Select(i => new Tag { Name = $"Tag {i}" }));
         await reader.Database.OpenConnectionAsync();
         await using var command = reader.Database.GetDbConnection().CreateCommand();
         command.CommandText = "SELECT * FROM \"Tags\"";

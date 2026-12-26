@@ -76,7 +76,7 @@ public class HighlightFlowTests
         await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v.paused && v.currentTime >= 1.5; }}");
         Assert.InRange(await page.EvaluateAsync<double>($"() => document.querySelector('{Video}').currentTime"), 1.5, 2.2);
         Assert.Equal(0.5, await LastSeekAsync(page), 2);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     private async Task<IPage> OpenWallClipAsync(Movie movie, double start, double end, string title, bool loop, string? initScript = null)
@@ -115,7 +115,7 @@ public class HighlightFlowTests
         await Expect(page.Locator(".video-player-modal-backdrop")).ToHaveCountAsync(0, new() { Timeout = 10000 });
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/movies/scenes\\?view=highlights$"));
         await Expect(page.Locator(".scene-wall-card-highlight", new() { HasText = "Wall clip" })).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public class HighlightFlowTests
         await Expect(loop).ToHaveAttributeAsync("aria-pressed", "false");
         Assert.Null(await page.EvaluateAsync<string?>("() => localStorage.getItem('javbuddy-clip-loop')"));
         await Expect(page.Locator(".video-player-modal-backdrop")).ToHaveCountAsync(0, new() { Timeout = 10000 });
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public class HighlightFlowTests
 
         // The last clip's end closes the player.
         await Expect(page.Locator(".video-player-modal-backdrop")).ToHaveCountAsync(0, new() { Timeout = 10000 });
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -293,7 +293,7 @@ public class HighlightFlowTests
         await page.Keyboard.PressAsync("p");
         await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync("1 / 2", quick);
         await Expect(page.Locator(".video-player-modal-backdrop")).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public class HighlightFlowTests
         await page.EvaluateAsync(pause);
         await page.Keyboard.PressAsync("p");
         await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync("1 / 2", quick);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -326,7 +326,7 @@ public class HighlightFlowTests
         await page.Locator("a.clip-player-edit-btn").ClickAsync();
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($"/movies/{movie.Code}\\?highlight=\\d+$"));
         await Expect(page.Locator(".video-player-side-panel .highlight-editor-row")).ToHaveCountAsync(1);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -363,7 +363,7 @@ public class HighlightFlowTests
         await page.Locator("nav a[href='movies/scenes']").ClickAsync();
         await Expect(sceneCard).ToBeVisibleAsync();
         await Expect(page.Locator(".scene-wall-count")).ToContainTextAsync("scene");
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -391,7 +391,7 @@ public class HighlightFlowTests
         await page.Locator(".delete-confirm-confirm-btn").ClickAsync();
         await Expect(panel.Locator(".highlight-editor-row")).ToHaveCountAsync(0);
         await Expect(page.Locator(".video-player-modal-backdrop")).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -426,6 +426,6 @@ public class HighlightFlowTests
         // Elsewhere on the bar, clicking still seeks to the pointer's position.
         await page.Locator(".scrub-bar-track").ClickAsync(new() { Position = new() { X = track.Width * 0.1f, Y = track.Height / 2 } });
         await page.WaitForFunctionAsync("() => window.__seeks.at(-1) < 0.9");
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

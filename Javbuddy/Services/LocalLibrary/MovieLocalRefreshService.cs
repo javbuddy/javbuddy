@@ -29,42 +29,19 @@ public interface IMovieLocalRefreshService
     /// sourced from javinizer-go with whatever a local .nfo file happens to contain.</summary>
     Task<OperationResult> RefreshMediaInfoOnlyAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary>Recomputes just the sidecar-subtitle-file flag (see HasSubtitleFile) for a movie's
-    /// local folder — nothing else. Deliberately separate from RefreshMediaInfoOnlyAsync: a
-    /// subtitle file can be dropped into an already-fully-probed movie's folder at any time, so
-    /// LibraryRescanTask needs to recheck it on every run for every Got movie, not just the ones
-    /// still eligible for a MediaInfo retry (MediaScannedAt null / MediaScanError set) — this is a
-    /// cheap directory listing, not the MediaInfoLib native call RefreshMediaInfoOnlyAsync makes, so
-    /// redoing it unconditionally is fine.</summary>
-    Task<OperationResult> RefreshSubtitleFlagOnlyAsync(int movieId, CancellationToken ct = default);
-
-    /// <summary>Recomputes just the trailer-file flag (see HasTrailerFile) for a movie's local
-    /// folder — nothing else. Same reasoning as RefreshSubtitleFlagOnlyAsync: a trailer file can be
-    /// added or removed from an already-fully-probed movie's folder at any time, so LibraryRescanTask
-    /// needs to recheck it on every run for every Got movie, independent of MediaInfo's retry gate.
-    /// Cheap directory listing, not the MediaInfoLib native call.</summary>
-    Task<OperationResult> RefreshTrailerFlagOnlyAsync(int movieId, CancellationToken ct = default);
-
-    /// <summary>Re-parses and re-applies just the descriptive .nfo-sourced fields (see
-    /// LocalLibraryMetadataMapper.ApplyDescriptiveMetadata) when the .nfo file's last-write time
-    /// has moved on from what's stored on Movie.MediaNfoLastWriteUtc — and logs a debug message
-    /// when it does. The very first observation for a movie (stored value still null) only
-    /// establishes the baseline and never applies/logs: without that guard, rolling this out to
-    /// an existing library would re-apply local .nfo content over every movie's current metadata
-    /// in one pass, even where that metadata is better sourced from javinizer-go.</summary>
-    Task<OperationResult> RefreshLocalMetadataIfNfoChangedAsync(int movieId, CancellationToken ct = default);
-
     /// <summary>Recomputes the movie's poster/fanart/extrafanart signature (see
     /// MovieFolderFiles.ComputeImagesSignature) and logs a debug message when it differs from
-    /// Movie.MediaImagesSignature — same null-baseline-only-on-first-observation guard as
-    /// RefreshLocalMetadataIfNfoChangedAsync. Detection only: actually recaching a changed image is
-    /// ImageCacheTask's job, decoupled and already driven by its own per-image
-    /// size/last-write-time freshness check.</summary>
+    /// Movie.MediaImagesSignature. The first observation (stored value still null) only records the
+    /// baseline. Detection only: actually recaching a changed image is ImageCacheTask's job,
+    /// decoupled and already driven by its own per-image size/last-write-time freshness check.</summary>
     Task<OperationResult> SyncImagesSignatureAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Runs the subtitle-flag, trailer-flag, .nfo-change and image-signature checks in one
-    /// pass, resolving the movie's folder once — what the rescan uses instead of the four separate
-    /// operations above, which each resolve it again.</summary>
+    /// pass, resolving the movie's folder once. Separate from RefreshMediaInfoOnlyAsync: a file can be
+    /// dropped into an already-probed movie's folder at any time, and these checks need no MediaInfo
+    /// probe, so LibraryRescanTask repeats them for every Got movie on every run. A changed .nfo only
+    /// fills a movie that has no metadata yet; otherwise the stored metadata is kept and just the
+    /// file's last-write time is recorded (Movie.MediaNfoLastWriteUtc).</summary>
     Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default);
 }
 
@@ -416,26 +393,6 @@ public class MovieLocalRefreshService(
     private static string FormatResolution(int? width, int? height) =>
         width is not null && height is not null ? $"{width}x{height}" : "unknown resolution";
 
-    public async Task<OperationResult> RefreshSubtitleFlagOnlyAsync(int movieId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
-        if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
-        {
-            return new OperationResult(false, "Movie not found.");
-        }
-
-        var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
-        if (folder is null)
-        {
-            return new OperationResult(false, "No local folder found for this code.");
-        }
-
-        ApplySubtitleFlag(movie, folder);
-        await db.SaveChangesAsync(ct);
-        return new OperationResult(true, null);
-    }
-
     private void ApplySubtitleFlag(Movie movie, string folder)
     {
         var newValue = MovieFolderFiles.HasSubtitleFile(folder);
@@ -447,26 +404,6 @@ public class MovieLocalRefreshService(
         }
 
         movie.MediaHasSubtitleFile = newValue;
-    }
-
-    public async Task<OperationResult> RefreshTrailerFlagOnlyAsync(int movieId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
-        if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
-        {
-            return new OperationResult(false, "Movie not found.");
-        }
-
-        var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
-        if (folder is null)
-        {
-            return new OperationResult(false, "No local folder found for this code.");
-        }
-
-        ApplyTrailerFlag(movie, folder);
-        await db.SaveChangesAsync(ct);
-        return new OperationResult(true, null);
     }
 
     private void ApplyTrailerFlag(Movie movie, string folder)
@@ -494,7 +431,7 @@ public class MovieLocalRefreshService(
             return new OperationResult(false, "Movie not found.");
         }
 
-        // Resolved once for all four checks; each used to resolve the folder (and open a context) on its own.
+        // Resolved once for all four checks.
         var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
         if (folder is null)
         {
@@ -508,27 +445,6 @@ public class MovieLocalRefreshService(
         var nfo = await SyncNfoCoreAsync(db, movie, folder, ct);
         var images = await SyncImagesCoreAsync(db, movie, folder, ct);
         return nfo.Success ? images : nfo;
-    }
-
-    public Task<OperationResult> RefreshLocalMetadataIfNfoChangedAsync(int movieId, CancellationToken ct = default) =>
-        MovieConcurrency.RunAsync(() => RefreshLocalMetadataIfNfoChangedCoreAsync(movieId, ct));
-
-    private async Task<OperationResult> RefreshLocalMetadataIfNfoChangedCoreAsync(int movieId, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
-        if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
-        {
-            return new OperationResult(false, "Movie not found.");
-        }
-
-        var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
-        if (folder is null)
-        {
-            return new OperationResult(false, "No local folder found for this code.");
-        }
-
-        return await SyncNfoCoreAsync(db, movie, folder, ct);
     }
 
     private async Task<OperationResult> SyncNfoCoreAsync(AppDbContext db, Movie movie, string folder, CancellationToken ct)
@@ -634,8 +550,8 @@ public class MovieLocalRefreshService(
         if (movie.MediaImagesSignature is null)
         {
             // First observation — establish the baseline only, same reasoning as
-            // RefreshLocalMetadataIfNfoChangedAsync: without this, a whole-library rollout would
-            // report every movie's images as "changed" in one pass.
+            // SyncNfoCoreAsync: without this, a whole-library rollout would report every movie's
+            // images as "changed" in one pass.
             movie.MediaImagesSignature = signature;
             await db.SaveChangesAsync(ct);
             return new OperationResult(true, null);

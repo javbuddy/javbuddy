@@ -4,7 +4,6 @@ using Javbuddy.Components.Pages.SettingsMetadataSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Pages.SettingsMetadataSections;
@@ -21,7 +20,7 @@ public class TrickplaySectionTests : BunitContext
 
     private ITrickplaySettingsService UseSettings(Dictionary<string, string?>? env = null)
     {
-        var service = new TrickplaySettingsService(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        var service = new TrickplaySettingsService(dbFactory, TestConfig.Of(env ?? []));
         Services.AddSingleton<ITrickplaySettingsService>(service);
         return service;
     }

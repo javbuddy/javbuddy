@@ -137,11 +137,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
         Assert.Equal([(apexId, nightId)], apexes);
 
         // Removing it from the movie (a clip still carries it, so the link stays clip-only) stops it passing down.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ApexTags.Add(new ApexTag { ApexId = apexId, TagId = nightId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ApexTag { ApexId = apexId, TagId = nightId });
         await using (var db = await factory.CreateDbContextAsync())
         {
             await ClipTagSync.RefreshAsync(db, movieId, CancellationToken.None);
@@ -479,11 +475,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
         await tags.SetMovieTagPropagatesDownAsync(movieId, eveningId, true);
         await RefreshAsync();
         Assert.True((await service.SetExcludedAsync(ClipKind.Scene, sceneId, nightId, true)).Success);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "Night", TargetTagId = eveningId });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new TagReplacementRule { SourceValue = "Night", TargetTagId = eveningId });
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -542,14 +534,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task SetExcluded_RejectsAnActorTag()
     {
         await SeedAsync();
-        int actorTagId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actorTag = new Tag { Name = "Pose", IsActorTag = true };
-            db.Tags.Add(actorTag);
-            await db.SaveChangesAsync();
-            actorTagId = actorTag.Id;
-        }
+        var actorTagId = (await factory.AddAsync(new Tag { Name = "Pose", IsActorTag = true })).Id;
 
         Assert.False((await service.SetExcludedAsync(ClipKind.Apex, apexId, actorTagId, true)).Success);
         await using var verify = await factory.CreateDbContextAsync();

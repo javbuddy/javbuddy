@@ -2,7 +2,6 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
@@ -39,9 +38,6 @@ public class ScrapeChallengeFallbackTests
 
     private static SolverResult Solved(string html, string finalUrl, int status = 200) =>
         SolverResult.Ok(new SolvedResponse(html, status, finalUrl, "UA", []));
-
-    private static IConfiguration Env(params (string Key, string Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
 
     private static async Task SaveMinnanoAsync(TestDbContextFactory dbFactory, bool useSolver)
     {
@@ -238,7 +234,7 @@ public class ScrapeChallengeFallbackTests
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver();
         var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver,
-            configuration: Env(("MinnanoAv:UseChallengeSolver", "false")));
+            configuration: TestConfig.Of(("MinnanoAv:UseChallengeSolver", "false")));
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
         await solver.DidNotReceiveWithAnyArgs().GetAsync(default!, default, default);
@@ -251,7 +247,7 @@ public class ScrapeChallengeFallbackTests
         await SaveMinnanoAsync(dbFactory, useSolver: false);
         var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
             challengeSolver: Solver(Solved(ListHtml, "https://www.minnano-av.com/search_result.php")),
-            configuration: Env(("MinnanoAv:UseChallengeSolver", "true")));
+            configuration: TestConfig.Of(("MinnanoAv:UseChallengeSolver", "true")));
 
         Assert.Single(await client.SearchPerformersAsync("美帆"));
     }
@@ -263,7 +259,7 @@ public class ScrapeChallengeFallbackTests
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver();
         var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver,
-            configuration: Env(("MinnanoAv:UseChallengeSolver", "false")));
+            configuration: TestConfig.Of(("MinnanoAv:UseChallengeSolver", "false")));
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
         await solver.DidNotReceiveWithAnyArgs().PostFormAsync(default!, default!, default, default);

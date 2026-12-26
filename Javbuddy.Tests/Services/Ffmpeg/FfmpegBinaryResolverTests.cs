@@ -1,5 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
-using Microsoft.Extensions.Configuration;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Ffmpeg;
 
@@ -11,18 +11,14 @@ public class FfmpegBinaryResolverTests
     [Fact]
     public void Resolve_ConfiguredPathExists_TakesPriorityOverPath()
     {
-        using var scratch = new ScratchDirectory();
-        var configuredFfmpeg = scratch.WriteFile("custom", "my-ffmpeg" + ExeSuffix);
-        var configuredFfprobe = scratch.WriteFile("custom", "my-ffprobe" + ExeSuffix);
-        var pathFfmpeg = scratch.WriteFile("on-path", "ffmpeg" + ExeSuffix); // would otherwise win
+        using var scratch = new TempDirectory();
+        var configuredFfmpeg = WriteEmptyFile(scratch, "custom", "my-ffmpeg" + ExeSuffix);
+        var configuredFfprobe = WriteEmptyFile(scratch, "custom", "my-ffprobe" + ExeSuffix);
+        var pathFfmpeg = WriteEmptyFile(scratch, "on-path", "ffmpeg" + ExeSuffix); // would otherwise win
 
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Ffmpeg:Path"] = configuredFfmpeg,
-                ["Ffmpeg:ProbePath"] = configuredFfprobe,
-            })
-            .Build();
+        var config = TestConfig.Of(
+            ("Ffmpeg:Path", configuredFfmpeg),
+            ("Ffmpeg:ProbePath", configuredFfprobe));
 
         var resolver = new FfmpegBinaryResolver(config, PathOf(System.IO.Path.GetDirectoryName(pathFfmpeg)!));
 
@@ -34,11 +30,11 @@ public class FfmpegBinaryResolverTests
     [Fact]
     public void Resolve_FoundOnPath_IsAvailable()
     {
-        using var scratch = new ScratchDirectory();
-        var expectedFfmpeg = scratch.WriteFile(null, "ffmpeg" + ExeSuffix);
-        scratch.WriteFile(null, "ffprobe" + ExeSuffix);
+        using var scratch = new TempDirectory();
+        var expectedFfmpeg = WriteEmptyFile(scratch, null, "ffmpeg" + ExeSuffix);
+        WriteEmptyFile(scratch, null, "ffprobe" + ExeSuffix);
 
-        var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().Build(), PathOf(scratch.Path));
+        var resolver = new FfmpegBinaryResolver(TestConfig.Empty, PathOf(scratch.Path));
 
         Assert.Equal(expectedFfmpeg, resolver.FfmpegPath);
         Assert.True(resolver.IsAvailable);
@@ -47,9 +43,9 @@ public class FfmpegBinaryResolverTests
     [Fact]
     public void Resolve_NothingOnPath_IsNotAvailable()
     {
-        using var scratch = new ScratchDirectory(); // empty — nothing named ffmpeg/ffprobe in it
+        using var scratch = new TempDirectory(); // empty — nothing named ffmpeg/ffprobe in it
 
-        var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().Build(), PathOf(scratch.Path));
+        var resolver = new FfmpegBinaryResolver(TestConfig.Empty, PathOf(scratch.Path));
 
         Assert.Null(resolver.FfmpegPath);
         Assert.Null(resolver.FfprobePath);
@@ -60,28 +56,12 @@ public class FfmpegBinaryResolverTests
     /// leak into a "not found" assertion.</summary>
     private static Func<string?> PathOf(params string[] directories) => () => string.Join(Path.PathSeparator, directories);
 
-    private sealed class ScratchDirectory : IDisposable
+    private static string WriteEmptyFile(TempDirectory scratch, string? subdirectory, string fileName)
     {
-        public string Path { get; } = Directory.CreateTempSubdirectory("javbuddy-ffmpeg-resolver-test-").FullName;
-
-        public string WriteFile(string? subdirectory, string fileName)
-        {
-            var dir = subdirectory is null ? Path : System.IO.Path.Combine(Path, subdirectory);
-            Directory.CreateDirectory(dir);
-            var fullPath = System.IO.Path.Combine(dir, fileName);
-            File.WriteAllText(fullPath, "");
-            return fullPath;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
+        var directory = subdirectory is null ? scratch.Path : Path.Combine(scratch.Path, subdirectory);
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, fileName);
+        File.WriteAllText(path, "");
+        return path;
     }
 }

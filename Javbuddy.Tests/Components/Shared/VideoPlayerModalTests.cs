@@ -69,14 +69,7 @@ public class VideoPlayerModalTests : BunitContext
     [Fact]
     public async Task WithMovieId_EnablesAndListsTheSceneShortcuts()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaDurationSeconds = 180 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaDurationSeconds = 180 })).Id;
 
         var cut = Render<VideoPlayerModal>(p => p
             .Add(x => x.Show, true)
@@ -93,14 +86,7 @@ public class VideoPlayerModalTests : BunitContext
     [Fact]
     public async Task WithMovieId_ShowsSceneEditorAndStartsAtRequestedTime()
     {
-        int movieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaDurationSeconds = 180 };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaDurationSeconds = 180 })).Id;
         await TestServices.MovieSceneService(factory).AddSceneAsync(movieId, 90, null, "Bath");
         await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 100, 120, "Climax");
         IReadOnlyList<SceneItem>? reported = null;
@@ -126,15 +112,10 @@ public class VideoPlayerModalTests : BunitContext
     [Fact]
     public async Task SwitchingMovie_ReplacesTheEditor_AndCancelsAClipStillBeingCut()
     {
-        int first, second;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var a = new Movie { Code = "ABC-123", MediaDurationSeconds = 180 };
-            var b = new Movie { Code = "ABC-456", MediaDurationSeconds = 180 };
-            db.Movies.AddRange(a, b);
-            await db.SaveChangesAsync();
-            (first, second) = (a.Id, b.Id);
-        }
+        var a = new Movie { Code = "ABC-123", MediaDurationSeconds = 180 };
+        var b = new Movie { Code = "ABC-456", MediaDurationSeconds = 180 };
+        await factory.AddRangeAsync(a, b);
+        var (first, second) = (a.Id, b.Id);
         await TestServices.MovieHighlightService(factory).AddHighlightAsync(first, 100, 120, "Climax");
         clipExport.IsAvailable.Returns(true);
         var token = CancellationToken.None;

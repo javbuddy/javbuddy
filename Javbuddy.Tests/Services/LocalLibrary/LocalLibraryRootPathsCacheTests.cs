@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Services.LocalLibrary;
 public class LocalLibraryRootPathsCacheTests
 {
     private static TestLocalLibrary Client(TestDbContextFactory factory, LocalLibraryRootPathsCache cache, IConfiguration? configuration = null, LibraryFolderIndexCache? folderIndexes = null) =>
-        new(factory, configuration ?? new ConfigurationBuilder().Build(), folderIndexes ?? TestServices.LibraryFolderIndexCache(),
+        new(factory, configuration ?? TestConfig.Empty, folderIndexes ?? TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>(), rootPathsCache: cache);
 
     [Fact]
@@ -96,9 +96,7 @@ public class LocalLibraryRootPathsCacheTests
         using var factory = new TestDbContextFactory();
         var cache = new LocalLibraryRootPathsCache();
         await TestServices.ConnectionSettingsSaveService(factory, cache).SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/saved" });
-        var environment = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = "/env" })
-            .Build();
+        var environment = TestConfig.Of(("LocalLibrary:RootPaths:0", "/env"));
 
         Assert.Equal(["/env"], await Client(factory, cache, environment).GetRootPathsAsync());
         Assert.Equal(["/saved"], await Client(factory, cache).GetRootPathsAsync());

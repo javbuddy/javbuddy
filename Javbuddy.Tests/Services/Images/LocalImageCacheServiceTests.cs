@@ -10,30 +10,7 @@ namespace Javbuddy.Tests.Services.Images;
 
 public class LocalImageCacheServiceTests : IDisposable
 {
-    private sealed class TempCache : ILocalImageCache, IDisposable
-    {
-        public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-localcache-tests-" + Guid.NewGuid().ToString("N"));
-        public int QualityFull => 90;
-        public int QualityThumb => 75;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public TempCache() => Directory.CreateDirectory(RootPath);
-
-        public string GetStoragePath(Guid storageId) => Path.Combine(RootPath, storageId.ToString("N") + ".webp");
-
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(RootPath)) Directory.Delete(RootPath, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
-    private readonly TempCache cache = new();
+    private readonly TempImageCache cache = new() { FlatLayout = true };
 
     public void Dispose()
     {
@@ -62,19 +39,15 @@ public class LocalImageCacheServiceTests : IDisposable
         var cachedFilePath = cache.GetStoragePath(storageId);
         await File.WriteAllTextAsync(cachedFilePath, "fake webp bytes");
 
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new CachedImage
         {
-            db.CachedImages.Add(new CachedImage
-            {
-                Code = "ABC-123",
-                Role = LocalImageCacheService.RolePoster,
-                Index = 0,
-                Variant = LocalImageCacheService.VariantThumb,
-                StorageId = storageId,
-                UpdatedAt = DateTime.UtcNow,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "ABC-123",
+            Role = LocalImageCacheService.RolePoster,
+            Index = 0,
+            Variant = LocalImageCacheService.VariantThumb,
+            StorageId = storageId,
+            UpdatedAt = DateTime.UtcNow,
+        });
 
         var libraryClient = Substitute.For<ITestLocalLibrary>();
         // Source file is offline/unreachable on disk
@@ -97,19 +70,15 @@ public class LocalImageCacheServiceTests : IDisposable
         var cachedFilePath = cache.GetStoragePath(storageId);
         await File.WriteAllTextAsync(cachedFilePath, "fake webp bytes");
 
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new CachedImage
         {
-            db.CachedImages.Add(new CachedImage
-            {
-                Code = "abc-123",
-                Role = LocalImageCacheService.RolePoster,
-                Index = 0,
-                Variant = LocalImageCacheService.VariantThumb,
-                StorageId = storageId,
-                UpdatedAt = DateTime.UtcNow,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "abc-123",
+            Role = LocalImageCacheService.RolePoster,
+            Index = 0,
+            Variant = LocalImageCacheService.VariantThumb,
+            StorageId = storageId,
+            UpdatedAt = DateTime.UtcNow,
+        });
 
         var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
@@ -147,29 +116,25 @@ public class LocalImageCacheServiceTests : IDisposable
         await File.WriteAllTextAsync(thumbPath, "thumb bytes");
         await File.WriteAllTextAsync(fullPath, "full bytes");
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.AddRange(
-                new CachedImage
-                {
-                    Code = "ABC-123",
-                    Role = LocalImageCacheService.RolePoster,
-                    Index = 0,
-                    Variant = LocalImageCacheService.VariantThumb,
-                    StorageId = thumbId,
-                    UpdatedAt = DateTime.UtcNow,
-                },
-                new CachedImage
-                {
-                    Code = "ABC-123",
-                    Role = LocalImageCacheService.RolePoster,
-                    Index = 0,
-                    Variant = LocalImageCacheService.VariantFull,
-                    StorageId = fullId,
-                    UpdatedAt = DateTime.UtcNow,
-                });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new CachedImage
+            {
+                Code = "ABC-123",
+                Role = LocalImageCacheService.RolePoster,
+                Index = 0,
+                Variant = LocalImageCacheService.VariantThumb,
+                StorageId = thumbId,
+                UpdatedAt = DateTime.UtcNow,
+            },
+            new CachedImage
+            {
+                Code = "ABC-123",
+                Role = LocalImageCacheService.RolePoster,
+                Index = 0,
+                Variant = LocalImageCacheService.VariantFull,
+                StorageId = fullId,
+                UpdatedAt = DateTime.UtcNow,
+            });
 
         var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
@@ -343,17 +308,13 @@ public class LocalImageCacheServiceTests : IDisposable
         cache.Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Thumbnails };
         var sourcePath = await WriteSourceAsync("fanart.jpg");
         var fullStorageId = Guid.NewGuid();
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new CachedImage
         {
-            db.CachedImages.Add(new CachedImage
-            {
-                Code = "ABC-123",
-                Role = LocalImageCacheService.RoleFanart,
-                Variant = LocalImageCacheService.VariantFull,
-                StorageId = fullStorageId,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "ABC-123",
+            Role = LocalImageCacheService.RoleFanart,
+            Variant = LocalImageCacheService.VariantFull,
+            StorageId = fullStorageId,
+        });
         // File.Delete refuses a directory on every platform, also for root.
         Directory.CreateDirectory(cache.GetStoragePath(fullStorageId));
 

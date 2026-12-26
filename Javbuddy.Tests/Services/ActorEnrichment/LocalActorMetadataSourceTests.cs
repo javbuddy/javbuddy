@@ -89,11 +89,7 @@ public class LocalActorMetadataSourceTests
     public async Task LookupAsync_FindsCandidateMoviesInDb_WhenLinkedMovieCodesIsEmpty()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "SSNI-001", MetaActresses = "Mikami Yua, Other Actress" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "SSNI-001", MetaActresses = "Mikami Yua, Other Actress" });
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.GetMovieActorsAsync("SSNI-001", Arg.Any<CancellationToken>())
@@ -130,13 +126,9 @@ public class LocalActorMetadataSourceTests
     public async Task LookupAsync_WithRunCache_ReadsLibraryCastOnceAndStillMatchesEachActor()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "SSNI-001", MetaActresses = "Mikami Yua" },
-                new Movie { Code = "IPX-002", MetaActresses = "Momo Sakura" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "SSNI-001", MetaActresses = "Mikami Yua" },
+            new Movie { Code = "IPX-002", MetaActresses = "Momo Sakura" });
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.GetMovieActorsAsync("SSNI-001", Arg.Any<CancellationToken>())

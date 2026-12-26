@@ -51,7 +51,7 @@ public class MovieCleanupReviewShortcutsFlowTests
         await AssertSpaceTogglesAsync(page);
         await Expect(page.Locator(".tag-search-input")).ToHaveCountAsync(0);
         Assert.Equal(0, await page.EvaluateAsync<double>("() => window.scrollY"));
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class MovieCleanupReviewShortcutsFlowTests
 
         await Expect(page.Locator(".cleanup-code")).ToHaveTextAsync(code);
         await Expect(page.Locator(".cleanup-session-count")).ToHaveTextAsync("Session: 0 reviewed");
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]

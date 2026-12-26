@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Models;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -28,14 +29,7 @@ public class ClipEditorLifecycleTests : ClipEditorTestBase
     [Fact]
     public async Task ChaptersFoundForThePreviousMovie_AreNotOffered()
     {
-        int otherMovieId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var other = new Movie { Code = "ABC-124", MediaDurationSeconds = 3600 };
-            db.Movies.Add(other);
-            await db.SaveChangesAsync();
-            otherMovieId = other.Id;
-        }
+        var otherMovieId = (await factory.AddAsync(new Movie { Code = "ABC-124", MediaDurationSeconds = 3600 })).Id;
         var probe = new TaskCompletionSource<FileChapters?>();
         chapterImport.GetFileChaptersAsync(movieId, Arg.Any<CancellationToken>()).Returns(probe.Task);
         chapterImport.GetFileChaptersAsync(otherMovieId, Arg.Any<CancellationToken>()).Returns((FileChapters?)null);

@@ -4,7 +4,6 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Pages;
@@ -22,7 +21,7 @@ public class SettingsUiTests : BunitContext
         JSInterop.Setup<string?>("lsTheme.get").SetResult("auto");
         JSInterop.Setup<bool>("lsMovieBackdrop.get").SetResult(false);
         Services.AddSingleton<IApexPlaybackSettingsService>(_ =>
-            new ApexPlaybackSettingsService(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env).Build()));
+            new ApexPlaybackSettingsService(dbFactory, TestConfig.Of(env)));
     }
 
     protected override void Dispose(bool disposing)

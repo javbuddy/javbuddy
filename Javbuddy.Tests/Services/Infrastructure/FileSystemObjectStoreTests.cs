@@ -1,5 +1,5 @@
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Configuration;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 
@@ -33,7 +33,7 @@ public sealed class FileSystemObjectStoreTests : IDisposable
     public void ResolveRoot_IsTheObjectStorePath_ElseUnderTheContentRoot()
     {
         static string Resolve(Dictionary<string, string?> settings) =>
-            FileSystemObjectStore.ResolveRoot(new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), "/app");
+            FileSystemObjectStore.ResolveRoot(TestConfig.Of(settings), "/app");
 
         Assert.Equal("/objects", Resolve(new() { ["ObjectStore:Path"] = "/objects" }));
         Assert.Equal(Path.Combine("/app", "data", "objects"), Resolve([]));

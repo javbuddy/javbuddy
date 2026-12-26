@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Javbuddy.Data;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
@@ -18,7 +17,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
     private const string TakenAt = "2026-12-24 08:00:00.1234567+00:00";
 
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-migration-lock-");
-    private readonly ListLogger logger = new();
+    private readonly ListLogger<SqliteMigrationLockTests> logger = new();
 
     private string DatabasePath => Path.Combine(root.FullName, "Javbuddy.db");
 
@@ -66,7 +65,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
 
         await using var db = OpenContext();
         var starting = DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger);
-        await logger.WaitForAsync("Another Javbuddy process is preparing or upgrading this database");
+        await WaitForLogAsync("Another Javbuddy process is preparing or upgrading this database");
         // Longer than an abandoned lock takes to be cleared.
         await Task.Delay(TimeSpan.FromSeconds(7));
         Assert.False(starting.IsCompleted);
@@ -91,7 +90,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
         using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger);
         // Off this thread: SQLite waits for a busy database without yielding.
         var clearing = Task.Run(() => migrationLock.ClearLeftoverAsync(logger));
-        await logger.WaitForAsync("another process has it open");
+        await WaitForLogAsync("another process has it open");
         // Its next migration, after an instant in which nothing was locked.
         await migration.CommitAsync();
         migration = older.BeginTransaction();
@@ -128,7 +127,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
         await using var db = OpenContext();
         using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger);
         var clearing = Task.Run(() => migrationLock.ClearLeftoverAsync(logger));
-        await logger.WaitForAsync("another process has it open");
+        await WaitForLogAsync("another process has it open");
         // Longer than an abandoned lock takes to be cleared.
         await Task.Delay(TimeSpan.FromSeconds(10));
         Assert.False(clearing.IsCompleted);
@@ -202,25 +201,13 @@ public sealed class SqliteMigrationLockTests : IDisposable
         .AddInterceptors(new SqlitePragmaInterceptor())
         .Options);
 
-    public void Dispose() => root.Delete(recursive: true);
-
-    private sealed class ListLogger : ILogger
+    private async Task WaitForLogAsync(string text)
     {
-        public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public async Task WaitForAsync(string text)
+        while (!logger.Entries.Any(e => e.Message.Contains(text, StringComparison.Ordinal)))
         {
-            while (!Entries.Any(e => e.Message.Contains(text, StringComparison.Ordinal)))
-            {
-                await Task.Delay(50);
-            }
+            await Task.Delay(50);
         }
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Enqueue((logLevel, formatter(state, exception)));
     }
+
+    public void Dispose() => root.Delete(recursive: true);
 }

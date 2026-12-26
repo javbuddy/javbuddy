@@ -153,11 +153,7 @@ public class DeoVrGroupServiceTests : IDisposable
     public async Task AnUnknownSortField_ReadsAsAdded()
     {
         await ClearAsync();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.DeoVrGroups.Add(new DeoVrGroup { Name = "G", SortField = "bogus" });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new DeoVrGroup { Name = "G", SortField = "bogus" });
 
         Assert.Equal("added", Assert.Single(await Service().ListAsync()).Sort.Field);
     }

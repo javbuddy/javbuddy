@@ -9,7 +9,6 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -41,7 +40,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
     [PostgresFact]
     public async Task Postgres_Upgrade_ClearsTheOldLinksOnce()
     {
-        var (factory, location, _) = CreatePostgres(MigrationBefore(OpenPostgres(TestPostgres.ServerConnectionString!)));
+        var (factory, location, _) = CreatePostgres(MigrationBefore(TestPostgres.Open(TestPostgres.ServerConnectionString!)));
         await SeedOldLinksAsync(schema => schema.OpenPostgres(location.ConnectionString));
 
         await UpgradeAndSyncAsync(factory, location, time);
@@ -132,7 +131,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
             .Returns(new MediaServerLookupResult(true, [Item("1234"), Item("123")], null));
         client.LookupMovieAsync("ABP-200", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, [Item("200")], null));
-        return await TestServices.JellyfinLinkSyncTask(client, factory, new ConfigurationBuilder().Build())
+        return await TestServices.JellyfinLinkSyncTask(client, factory, TestConfig.Empty)
             .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         static MediaServerItemDto Item(string number) => new() { Id = $"item-{number}", ServerId = "srv", Name = $"ABP-{number} Title" };
@@ -216,20 +215,13 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
         databases.Add(connectionString);
         if (migration is not null)
         {
-            using var db = OpenPostgres(connectionString);
+            using var db = TestPostgres.Open(connectionString);
             db.GetService<IMigrator>().Migrate(migration);
         }
         var location = new BackupLocation(Path.Combine(root.FullName, "backups"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
-        var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (factory, location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance));
-    }
-
-    private static PostgresAppDbContext OpenPostgres(string connectionString)
-    {
-        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
-        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
-        return new PostgresAppDbContext(options.Options);
     }
 
     public void Dispose()
@@ -239,10 +231,5 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
             TestPostgres.Drop(database);
         }
         root.Delete(recursive: true);
-    }
-
-    private sealed class PostgresFactory(string connectionString) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext() => OpenPostgres(connectionString);
     }
 }

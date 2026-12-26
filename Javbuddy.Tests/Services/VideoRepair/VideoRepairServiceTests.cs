@@ -27,41 +27,37 @@ public class VideoRepairServiceTests : IDisposable
     public async Task GetRepairCandidatesAsync_MultiVersionMovie_ReturnsAllVersionsOrdered()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Id = 1,
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                HasBrokenBFrames = true,
-                MediaDurationSeconds = 7200,
-            };
-            movie.MovieFiles.Add(new MovieFile
-            {
-                Id = 10,
-                MovieId = 1,
-                FileName = "ABC-123-4K.mp4",
-                VersionTag = "4K",
-                FileSizeBytes = 8_000_000_000,
-                Width = 3840,
-                Height = 2160,
-                IsPrimary = false,
-            });
-            movie.MovieFiles.Add(new MovieFile
-            {
-                Id = 11,
-                MovieId = 1,
-                FileName = "ABC-123.mp4",
-                VersionTag = "Original",
-                FileSizeBytes = 4_000_000_000,
-                Width = 1920,
-                Height = 1080,
-                IsPrimary = true,
-            });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+            Id = 1,
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            HasBrokenBFrames = true,
+            MediaDurationSeconds = 7200,
+        };
+        movie.MovieFiles.Add(new MovieFile
+        {
+            Id = 10,
+            MovieId = 1,
+            FileName = "ABC-123-4K.mp4",
+            VersionTag = "4K",
+            FileSizeBytes = 8_000_000_000,
+            Width = 3840,
+            Height = 2160,
+            IsPrimary = false,
+        });
+        movie.MovieFiles.Add(new MovieFile
+        {
+            Id = 11,
+            MovieId = 1,
+            FileName = "ABC-123.mp4",
+            VersionTag = "Original",
+            FileSizeBytes = 4_000_000_000,
+            Width = 1920,
+            Height = 1080,
+            IsPrimary = true,
+        });
+        await dbFactory.AddAsync(movie);
 
         var localLibrary = Substitute.For<ITestLocalLibrary>();
         var ffmpegClient = Substitute.For<IFfmpegClient>();
@@ -101,11 +97,7 @@ public class VideoRepairServiceTests : IDisposable
     public async Task RepairAsync_FolderNotFound_ReturnsFailed()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Id = 1, Code = "NO-DIR-001", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new Movie { Id = 1, Code = "NO-DIR-001", Status = MovieStatus.Got });
 
         var localLibrary = Substitute.For<ITestLocalLibrary>();
         localLibrary.ResolveMovieFolderPathAsync("NO-DIR-001", Arg.Any<CancellationToken>())
@@ -127,19 +119,15 @@ public class VideoRepairServiceTests : IDisposable
         var originalFile = Path.Combine(tempFolder, "HMN-168.mp4");
         await File.WriteAllBytesAsync(originalFile, [1, 2, 3, 4, 5]);
 
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        await dbFactory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Id = 1,
-                Code = "HMN-168",
-                Status = MovieStatus.Got,
-                HasBrokenBFrames = true,
-                MediaVideoFileName = "HMN-168.mp4",
-                MediaDurationSeconds = 120,
-            });
-            await db.SaveChangesAsync();
-        }
+            Id = 1,
+            Code = "HMN-168",
+            Status = MovieStatus.Got,
+            HasBrokenBFrames = true,
+            MediaVideoFileName = "HMN-168.mp4",
+            MediaDurationSeconds = 120,
+        });
 
         var localLibrary = Substitute.For<ITestLocalLibrary>();
         localLibrary.ResolveMovieFolderPathAsync("HMN-168", Arg.Any<CancellationToken>())
@@ -193,19 +181,15 @@ public class VideoRepairServiceTests : IDisposable
         var originalFile = Path.Combine(tempFolder, "FAIL-001.mp4");
         await File.WriteAllBytesAsync(originalFile, [1, 2, 3]);
 
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        await dbFactory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Id = 1,
-                Code = "FAIL-001",
-                Status = MovieStatus.Got,
-                HasBrokenBFrames = true,
-                MediaVideoFileName = "FAIL-001.mp4",
-                MediaDurationSeconds = 60,
-            });
-            await db.SaveChangesAsync();
-        }
+            Id = 1,
+            Code = "FAIL-001",
+            Status = MovieStatus.Got,
+            HasBrokenBFrames = true,
+            MediaVideoFileName = "FAIL-001.mp4",
+            MediaDurationSeconds = 60,
+        });
 
         var localLibrary = Substitute.For<ITestLocalLibrary>();
         localLibrary.ResolveMovieFolderPathAsync("FAIL-001", Arg.Any<CancellationToken>())
@@ -248,14 +232,10 @@ public class VideoRepairServiceTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(tempFolder, "TWO-001.mp4"), [1, 2, 3]);
         await File.WriteAllBytesAsync(Path.Combine(tempFolder, "TWO-001-4K.mp4"), [1, 2, 3, 4]);
 
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Id = 1, Code = "TWO-001", Status = MovieStatus.Got, HasBrokenBFrames = true, MediaDurationSeconds = 60 };
-            movie.MovieFiles.Add(new MovieFile { Id = 10, MovieId = 1, FileName = "TWO-001.mp4", VersionTag = "Original", IsPrimary = true });
-            movie.MovieFiles.Add(new MovieFile { Id = 11, MovieId = 1, FileName = "TWO-001-4K.mp4", VersionTag = "4K" });
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-        }
+        var movie = new Movie { Id = 1, Code = "TWO-001", Status = MovieStatus.Got, HasBrokenBFrames = true, MediaDurationSeconds = 60 };
+        movie.MovieFiles.Add(new MovieFile { Id = 10, MovieId = 1, FileName = "TWO-001.mp4", VersionTag = "Original", IsPrimary = true });
+        movie.MovieFiles.Add(new MovieFile { Id = 11, MovieId = 1, FileName = "TWO-001-4K.mp4", VersionTag = "4K" });
+        await dbFactory.AddAsync(movie);
 
         var localLibrary = Substitute.For<ITestLocalLibrary>();
         localLibrary.ResolveMovieFolderPathAsync("TWO-001", Arg.Any<CancellationToken>()).Returns(tempFolder);

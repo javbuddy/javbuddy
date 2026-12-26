@@ -9,7 +9,7 @@ namespace Javbuddy.Tests.Services.Torrents;
 
 public class PathMappingServiceTests
 {
-    private static readonly IConfiguration EmptyConfiguration = new ConfigurationBuilder().Build();
+    private static readonly IConfiguration EmptyConfiguration = TestConfig.Empty;
 
     private static IQBittorrentClient QBittorrentWithCategory(string? category)
     {
@@ -132,7 +132,7 @@ public class PathMappingServiceTests
             ["PathMapping:JavinizerPrefix"] = "/scratch",
             ["PathMapping:AppPrefix"] = @"D:\scratch"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var mapping = PathMappingEnvConfig.GetMapping(config);
 
@@ -150,7 +150,7 @@ public class PathMappingServiceTests
             ["PathMapping:QBittorrentPrefix"] = "/downloads",
             ["PathMapping:JavinizerPrefix"] = "/scratch"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var mapping = PathMappingEnvConfig.GetMapping(config);
 
@@ -165,7 +165,7 @@ public class PathMappingServiceTests
         {
             ["PathMapping:QBittorrentPrefix"] = "/downloads"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var mapping = PathMappingEnvConfig.GetMapping(config);
 
@@ -192,7 +192,7 @@ public class PathMappingServiceTests
             ["PathMapping:JavinizerPrefix"] = "/scratch",
             ["PathMapping:AppPrefix"] = appPrefix,
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var mapping = PathMappingEnvConfig.GetMapping(config);
 
@@ -212,7 +212,7 @@ public class PathMappingServiceTests
             ["PathMapping:QBittorrentPrefix"] = "/env-downloads",
             ["PathMapping:JavinizerPrefix"] = "/env-scratch"
         };
-        var envConfig = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var envConfig = TestConfig.Of(inMemory);
         var envService = new PathMappingService(factory, envConfig, QBittorrentWithCategory(null));
 
         var mappings = await envService.GetAllAsync();
@@ -234,7 +234,7 @@ public class PathMappingServiceTests
             ["PathMapping:QBittorrentPrefix"] = "/downloads",
             ["PathMapping:JavinizerPrefix"] = "/env-scratch"
         };
-        var envConfig = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var envConfig = TestConfig.Of(inMemory);
         var envService = new PathMappingService(factory, envConfig, QBittorrentWithCategory(null));
 
         var result = await envService.TranslateAsync("/downloads/devr-041");
@@ -315,11 +315,9 @@ public class PathMappingServiceTests
     public async Task TranslateAsync_EnvConfiguredMapping_AlsoFallsBackToTheCategoryParent()
     {
         using var factory = new TestDbContextFactory();
-        var envConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["PathMapping:QBittorrentPrefix"] = "/downloads/javbuddy/",
-            ["PathMapping:JavinizerPrefix"] = "/scratch/torrent/javbuddy"
-        }).Build();
+        var envConfig = TestConfig.Of(
+            ("PathMapping:QBittorrentPrefix", "/downloads/javbuddy/"),
+            ("PathMapping:JavinizerPrefix", "/scratch/torrent/javbuddy"));
         var service = new PathMappingService(factory, envConfig, QBittorrentWithCategory("javbuddy"));
 
         Assert.Equal("/scratch/torrent/tv/X", await service.TranslateAsync("/downloads/tv/X"));

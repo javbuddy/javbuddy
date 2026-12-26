@@ -87,7 +87,7 @@ public class MoviesPlaylistReleaseFlowTests
             await Expect(page.Locator("video.video-player-video")).ToHaveCountAsync(0);
             await AssertAllReleasedAsync(page);
             Assert.Equal(4, await page.EvaluateAsync<int>("() => window.__playedVideos.filter(v => !v.isConnected).length"));
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

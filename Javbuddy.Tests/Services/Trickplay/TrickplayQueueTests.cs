@@ -34,11 +34,11 @@ public class TrickplayQueueTests
         Assert.False(queue.Enqueue(2, "ABC-2", "0000000000000002", 3600));
         await queue.StartAsync(CancellationToken.None);
 
-        await WaitUntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 2: ABC-1");
+        await Poll.UntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 2: ABC-1");
         await generator.DidNotReceive().GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
 
         first.SetResult(TrickplayGenerateResult.Generated);
-        await WaitUntilAsync(() => activities.Current is { IsRunning: false });
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
         Assert.Equal("Generated trickplay for 2 of 2 movies", activities.Current!.Message);
         Assert.Equal(0, queue.Count);
         await queue.StopAsync(CancellationToken.None);
@@ -55,7 +55,7 @@ public class TrickplayQueueTests
         queue.Enqueue(1, "ABC-1", "0000000000000002", 60);
 
         await queue.StartAsync(CancellationToken.None);
-        await WaitUntilAsync(() => activities.Current is { IsRunning: false });
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
 
         Assert.False(queue.HasFailed(1, "0000000000000001"));
         Assert.True(queue.HasFailed(1, "0000000000000002"));
@@ -98,15 +98,15 @@ public class TrickplayQueueTests
         await queue.StartAsync(CancellationToken.None);
 
         // 110 min of this video and 60 min of the next one left, at 10x: 17 min.
-        await WaitUntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 2: ABC-1 (8%, about 17 min left)");
+        await Poll.UntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 2: ABC-1 (8%, about 17 min left)");
 
         // The first movie took 12 min for 2 h of video, so the next hour takes about 6 min.
         clock.Advance(TimeSpan.FromMinutes(11));
         first.SetResult(TrickplayGenerateResult.Generated);
-        await WaitUntilAsync(() => activities.Current?.Message == "Generating trickplay 2 of 2: ABC-2 (about 6 min left)");
+        await Poll.UntilAsync(() => activities.Current?.Message == "Generating trickplay 2 of 2: ABC-2 (about 6 min left)");
 
         second.SetResult(TrickplayGenerateResult.Generated);
-        await WaitUntilAsync(() => activities.Current is { IsRunning: false });
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
         await queue.StopAsync(CancellationToken.None);
         queue.Dispose();
     }
@@ -132,10 +132,10 @@ public class TrickplayQueueTests
         await queue.StartAsync(CancellationToken.None);
 
         // 110 min left at 10x: 11 min, not the ~5 h the half-hour wait would make it look like.
-        await WaitUntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 1: ABC-1 (8%, about 11 min left)");
+        await Poll.UntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 1: ABC-1 (8%, about 11 min left)");
 
         first.SetResult(TrickplayGenerateResult.Generated);
-        await WaitUntilAsync(() => activities.Current is { IsRunning: false });
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
         await queue.StopAsync(CancellationToken.None);
         queue.Dispose();
     }
@@ -149,7 +149,7 @@ public class TrickplayQueueTests
 
         queue.Enqueue(1, "ABC-1", "0000000000000001", 60);
         // The failure is recorded before the job leaves the queue, so wait for both.
-        await WaitUntilAsync(() => queue.HasFailed(1, "0000000000000001") && queue.Count == 0);
+        await Poll.UntilAsync(() => queue.HasFailed(1, "0000000000000001") && queue.Count == 0);
 
         Assert.False(queue.Enqueue(1, "ABC-1", "0000000000000001", 60));
         // A replaced file is a new identity, so it gets its chance.
@@ -183,16 +183,6 @@ public class TrickplayQueueTests
         Assert.Equal("Generating trickplay 1 of 3: ABC-1", TrickplayQueue.ProgressMessage(1, 3, "ABC-1", null, null));
         Assert.Equal("Generating trickplay 1 of 3: ABC-1 (99%)", TrickplayQueue.ProgressMessage(1, 3, "ABC-1", 99.9, null));
         Assert.Equal("Generating trickplay 2 of 3: ABC-2 (about 5 min left)", TrickplayQueue.ProgressMessage(2, 3, "ABC-2", null, TimeSpan.FromMinutes(5)));
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException();
-            await Task.Delay(10);
-        }
     }
 
     /// <summary>A clock that only moves when told to, for the queue's elapsed-time measurements.</summary>

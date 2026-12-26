@@ -140,11 +140,7 @@ public class TrickplayBackfillTaskTests : IDisposable
     {
         var movieId = await AddMovieAsync("ABC-123", 3600, hasLocalVideo: false);
         var fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080)!;
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MovieHighlights.Add(new MovieHighlight { MovieId = movieId, StartSeconds = 100, EndSeconds = 130 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new MovieHighlight { MovieId = movieId, StartSeconds = 100, EndSeconds = 130 });
         var current = await WriteSetAsync("ABC-123", HighlightTrickplay.Identity(fileIdentity, 100, 130)!, fileIdentity);
         // The highlight's range before it was edited: stale even though the file isn't reachable.
         var moved = await WriteSetAsync("ABC-123", HighlightTrickplay.Identity(fileIdentity, 90, 130)!, fileIdentity);

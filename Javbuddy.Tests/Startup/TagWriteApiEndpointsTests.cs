@@ -14,32 +14,7 @@ namespace Javbuddy.Tests.Startup;
 /// database.</summary>
 public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private static HttpContent Body(string json) => new StringContent(json, Encoding.UTF8, "application/json");
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(body);
-        return problem.RootElement.Clone();
-    }
 
     private async Task<Tag> SeedAsync(Tag tag)
     {
@@ -64,15 +39,15 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var parent = await SeedAsync(new Tag { Name = "Tagcreate Parent" });
 
-        var response = await Client().PostAsync("/api/v1/tags", Body($$"""{"name":" Tagcreate Child ","parentTagId":{{parent.Id}}}"""));
-        var json = await JsonAsync(response, HttpStatusCode.Created);
+        var response = await factory.CreateApiClient().PostAsync("/api/v1/tags", Body($$"""{"name":" Tagcreate Child ","parentTagId":{{parent.Id}}}"""));
+        var json = await response.JsonAsync(HttpStatusCode.Created);
 
         Assert.Equal("Tagcreate Child", json.GetProperty("name").GetString());
         // API-4 (#279): a 201 names the new tag's address, as movies, actors and photos do, and the response calls the
         // parent parentTagId, as the request does.
         var id = json.GetProperty("id").GetInt32();
         Assert.Equal($"/api/v1/tags/{id}", response.Headers.Location?.OriginalString);
-        Assert.Equal(id, (await JsonAsync(await Client().GetAsync(response.Headers.Location))).GetProperty("id").GetInt32());
+        Assert.Equal(id, (await (await factory.CreateApiClient().GetAsync(response.Headers.Location)).JsonAsync()).GetProperty("id").GetInt32());
         Assert.Equal(parent.Id, json.GetProperty("parentTagId").GetInt32());
         Assert.False(json.TryGetProperty("parentId", out _));
         Assert.Equal("Tagcreate Parent › Tagcreate Child", json.GetProperty("label").GetString());
@@ -84,7 +59,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var existing = await SeedAsync(new Tag { Name = "Tagcreate Dup" });
 
-        var problem = await ProblemAsync(await Client().PostAsync("/api/v1/tags", Body("""{"name":"Tagcreate Dup"}""")), HttpStatusCode.Conflict);
+        var problem = await (await factory.CreateApiClient().PostAsync("/api/v1/tags", Body("""{"name":"Tagcreate Dup"}"""))).ProblemAsync(HttpStatusCode.Conflict);
 
         Assert.Equal(existing.Id, problem.GetProperty("tagId").GetInt32());
     }
@@ -94,9 +69,9 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var unapproved = await SeedAsync(new Tag { Name = "Tagcreate Unapproved", NeedsReview = true });
 
-        await ProblemAsync(await Client().PostAsync("/api/v1/tags", Body($$"""{"name":"Tagcreate Under","parentTagId":{{unapproved.Id}}}""")), HttpStatusCode.UnprocessableEntity);
-        await ProblemAsync(await Client().PostAsync("/api/v1/tags", Body("""{"name":"  "}""")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await Client().PostAsync("/api/v1/tags", Body("{}")), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/tags", Body($$"""{"name":"Tagcreate Under","parentTagId":{{unapproved.Id}}}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/tags", Body("""{"name":"  "}"""))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/tags", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     // ---- PATCH /tags/{id} ----
@@ -106,14 +81,14 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var parent = await SeedAsync(new Tag { Name = "Tagpatch Parent" });
         var tag = await SeedAsync(new Tag { Name = "Tagpatch Old", NeedsReview = true });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var renamed = await JsonAsync(await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagpatch New","parentTagId":{{parent.Id}}}""")));
+        var renamed = await (await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagpatch New","parentTagId":{{parent.Id}}}"""))).JsonAsync();
         Assert.Equal("Tagpatch New", renamed.GetProperty("name").GetString());
         Assert.Equal(parent.Id, renamed.GetProperty("parentTagId").GetInt32());
         Assert.False(renamed.GetProperty("needsReview").GetBoolean());
 
-        var topLevel = await JsonAsync(await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"parentTagId":null}""")));
+        var topLevel = await (await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"parentTagId":null}"""))).JsonAsync();
         Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentTagId").ValueKind);
     }
 
@@ -122,7 +97,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var tag = await SeedAsync(new Tag { Name = "Tagpatch Same", NeedsReview = true });
 
-        var json = await JsonAsync(await Client().PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"name":"Tagpatch Same"}""")));
+        var json = await (await factory.CreateApiClient().PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"name":"Tagpatch Same"}"""))).JsonAsync();
 
         Assert.True(json.GetProperty("needsReview").GetBoolean());
     }
@@ -134,9 +109,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var subtag = await SeedAsync(new Tag { Name = "Tagpatch Sub", ParentTagId = subtagParent.Id });
         var tag = await SeedAsync(new Tag { Name = "Tagpatch Keep" });
 
-        await ProblemAsync(
-            await Client().PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagpatch Changed","parentTagId":{{subtag.Id}}}""")),
-            HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagpatch Changed","parentTagId":{{subtag.Id}}}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         var saved = await ReadAsync(tag.Id);
         Assert.Equal("Tagpatch Keep", saved.Name);
@@ -149,7 +122,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var taken = await SeedAsync(new Tag { Name = "Tagpatch Taken" });
         var tag = await SeedAsync(new Tag { Name = "Tagpatch Free" });
 
-        var problem = await ProblemAsync(await Client().PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"name":"Tagpatch Taken"}""")), HttpStatusCode.Conflict);
+        var problem = await (await factory.CreateApiClient().PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"name":"Tagpatch Taken"}"""))).ProblemAsync(HttpStatusCode.Conflict);
 
         Assert.Equal(taken.Id, problem.GetProperty("tagId").GetInt32());
     }
@@ -163,19 +136,19 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var tag = await SeedAsync(new Tag { Name = "Tagpatch Bad " + Guid.NewGuid().ToString("N")[..6] });
 
-        await ProblemAsync(await Client().PatchAsync($"/api/v1/tags/{tag.Id}", Body(json)), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PatchAsync($"/api/v1/tags/{tag.Id}", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
     public async Task Writes_ToAnActorTagOrNoTag_Are404()
     {
         var actorTag = await SeedAsync(new Tag { Name = "Tagwrite Actor Tag", IsActorTag = true, NeedsReview = true });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.PatchAsync($"/api/v1/tags/{actorTag.Id}", Body("""{"name":"Renamed"}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{actorTag.Id}/approve", null), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PatchAsync("/api/v1/tags/999999", Body("""{"name":"Renamed"}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync("/api/v1/tags/999999/approve", null), HttpStatusCode.NotFound);
+        await (await client.PatchAsync($"/api/v1/tags/{actorTag.Id}", Body("""{"name":"Renamed"}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync($"/api/v1/tags/{actorTag.Id}/approve", null)).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PatchAsync("/api/v1/tags/999999", Body("""{"name":"Renamed"}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/tags/999999/approve", null)).ProblemAsync(HttpStatusCode.NotFound);
         Assert.Equal("Tagwrite Actor Tag", (await ReadAsync(actorTag.Id)).Name);
         Assert.True((await ReadAsync(actorTag.Id)).NeedsReview);
     }
@@ -186,10 +159,10 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     public async Task Approve_ApprovesIt_AndApprovingAgainIsTheSame()
     {
         var tag = await SeedAsync(new Tag { Name = "Tagapprove One", NeedsReview = true });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var json = await JsonAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/approve", null));
-        var again = await JsonAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/approve", null));
+        var json = await (await client.PostAsync($"/api/v1/tags/{tag.Id}/approve", null)).JsonAsync();
+        var again = await (await client.PostAsync($"/api/v1/tags/{tag.Id}/approve", null)).JsonAsync();
 
         Assert.False(json.GetProperty("needsReview").GetBoolean());
         Assert.False(again.GetProperty("needsReview").GetBoolean());
@@ -205,12 +178,12 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var second = await SeedAsync(new Tag { Name = "Tagbulk Two", NeedsReview = true });
         var approved = await SeedAsync(new Tag { Name = "Tagbulk Approved" });
 
-        var json = await JsonAsync(await Client().PostAsync(
+        var json = await (await factory.CreateApiClient().PostAsync(
             "/api/v1/tags/bulk",
-            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{approved.Id}},999999],"action":"approve"}""")));
-        var again = await JsonAsync(await Client().PostAsync(
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{approved.Id}},999999],"action":"approve"}"""))).JsonAsync();
+        var again = await (await factory.CreateApiClient().PostAsync(
             "/api/v1/tags/bulk",
-            Body($$"""{"tagIds":[{{first.Id}}],"action":"approve"}""")));
+            Body($$"""{"tagIds":[{{first.Id}}],"action":"approve"}"""))).JsonAsync();
 
         Assert.Equal("approve", json.GetProperty("action").GetString());
         // Only a merge names a target: approve answers what it did before merge existed.
@@ -229,7 +202,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     [InlineData("""{"action":"approve"}""")]
     public async Task Bulk_BadBody_Is400(string json)
     {
-        await ProblemAsync(await Client().PostAsync("/api/v1/tags/bulk", Body(json)), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/tags/bulk", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -237,7 +210,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var ids = string.Join(",", Enumerable.Range(1, 501));
 
-        await ProblemAsync(await Client().PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{ids}}],"action":"approve"}""")), HttpStatusCode.BadRequest);
+        await (await factory.CreateApiClient().PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{ids}}],"action":"approve"}"""))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
     private async Task<bool> ExistsAsync(int id)
@@ -261,12 +234,12 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var tag = await SeedAsync(new Tag { Name = "Tagignore One", NeedsReview = true });
 
-        var response = await Client().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null);
+        var response = await factory.CreateApiClient().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(await ExistsAsync(tag.Id));
         Assert.True(await QueryAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Tagignore One")));
-        await ProblemAsync(await Client().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null), HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null)).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -275,7 +248,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var parent = await SeedAsync(new Tag { Name = "Tagignore Parent" });
         await SeedAsync(new Tag { Name = "Tagignore Child", ParentTagId = parent.Id });
 
-        await ProblemAsync(await Client().PostAsync($"/api/v1/tags/{parent.Id}/ignore", null), HttpStatusCode.UnprocessableEntity);
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/tags/{parent.Id}/ignore", null)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         Assert.True(await ExistsAsync(parent.Id));
     }
@@ -294,7 +267,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
             return await db.SaveChangesAsync();
         });
 
-        var json = await JsonAsync(await Client().PostAsync($"/api/v1/tags/{source.Id}/merge", Body($$"""{"targetTagId":{{target.Id}},"createReplacementRule":true}""")));
+        var json = await (await factory.CreateApiClient().PostAsync($"/api/v1/tags/{source.Id}/merge", Body($$"""{"targetTagId":{{target.Id}},"createReplacementRule":true}"""))).JsonAsync();
 
         Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
         Assert.Equal(1, json.GetProperty("movieCount").GetInt32());
@@ -308,13 +281,13 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var tag = await SeedAsync(new Tag { Name = "Tagmerge Self" });
         var actorTag = await SeedAsync(new Tag { Name = "Tagmerge Actor Tag", IsActorTag = true });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body($$"""{"targetTagId":{{tag.Id}}}""")), HttpStatusCode.UnprocessableEntity);
-        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body($$"""{"targetTagId":{{actorTag.Id}}}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{actorTag.Id}/merge", Body($$"""{"targetTagId":{{tag.Id}}}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync("/api/v1/tags/999999/merge", Body($$"""{"targetTagId":{{tag.Id}}}""")), HttpStatusCode.NotFound);
+        await (await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body($$"""{"targetTagId":{{tag.Id}}}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+        await (await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
+        await (await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body($$"""{"targetTagId":{{actorTag.Id}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync($"/api/v1/tags/{actorTag.Id}/merge", Body($$"""{"targetTagId":{{tag.Id}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/tags/999999/merge", Body($$"""{"targetTagId":{{tag.Id}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
         Assert.True(await ExistsAsync(tag.Id));
         Assert.True(await ExistsAsync(actorTag.Id));
     }
@@ -328,12 +301,12 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var parent = await SeedAsync(new Tag { Name = "Tagdelete Parent" });
         await SeedAsync(new Tag { Name = "Tagdelete Child", ParentTagId = parent.Id });
         var actorTag = await SeedAsync(new Tag { Name = "Tagdelete Actor Tag", IsActorTag = true });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
         var response = await client.DeleteAsync($"/api/v1/tags/{tag.Id}");
-        await ProblemAsync(await client.DeleteAsync($"/api/v1/tags/{parent.Id}"), HttpStatusCode.UnprocessableEntity);
-        await ProblemAsync(await client.DeleteAsync($"/api/v1/tags/{actorTag.Id}"), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.DeleteAsync($"/api/v1/tags/{tag.Id}"), HttpStatusCode.NotFound);
+        await (await client.DeleteAsync($"/api/v1/tags/{parent.Id}")).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+        await (await client.DeleteAsync($"/api/v1/tags/{actorTag.Id}")).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.DeleteAsync($"/api/v1/tags/{tag.Id}")).ProblemAsync(HttpStatusCode.NotFound);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.False(await ExistsAsync(tag.Id));
@@ -352,9 +325,9 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var parent = await SeedAsync(new Tag { Name = "Tagbulkignore Parent" });
         await SeedAsync(new Tag { Name = "Tagbulkignore Child", ParentTagId = parent.Id });
 
-        var json = await JsonAsync(await Client().PostAsync(
+        var json = await (await factory.CreateApiClient().PostAsync(
             "/api/v1/tags/bulk",
-            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{parent.Id}}],"action":"ignore"}""")));
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{parent.Id}}],"action":"ignore"}"""))).JsonAsync();
 
         Assert.Equal("ignore", json.GetProperty("action").GetString());
         Assert.False(json.TryGetProperty("targetTagId", out _));
@@ -370,11 +343,11 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var tag = await SeedAsync(new Tag { Name = "Tagbulk404 One" });
         var target = await SeedAsync(new Tag { Name = "Tagbulk404 Target" });
         var actorTag = await SeedAsync(new Tag { Name = "Tagbulk404 Actor Tag", IsActorTag = true });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        await ProblemAsync(await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},{{actorTag.Id}}],"action":"ignore"}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},999999],"action":"merge","targetTagId":{{target.Id}}}""")), HttpStatusCode.NotFound);
-        await ProblemAsync(await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}}],"action":"merge","targetTagId":{{actorTag.Id}}}""")), HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},{{actorTag.Id}}],"action":"ignore"}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},999999],"action":"merge","targetTagId":{{target.Id}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
+        await (await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}}],"action":"merge","targetTagId":{{actorTag.Id}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
 
         Assert.True(await ExistsAsync(tag.Id));
         Assert.True(await ExistsAsync(actorTag.Id));
@@ -386,14 +359,12 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var first = await SeedAsync(new Tag { Name = "Tagbulkmerge One" });
         var second = await SeedAsync(new Tag { Name = "Tagbulkmerge Two" });
         var target = await SeedAsync(new Tag { Name = "Tagbulkmerge Target" });
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var json = await JsonAsync(await client.PostAsync(
+        var json = await (await client.PostAsync(
             "/api/v1/tags/bulk",
-            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{target.Id}},{{first.Id}}],"action":"merge","targetTagId":{{target.Id}}}""")));
-        await ProblemAsync(
-            await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{target.Id}}],"action":"merge","targetTagId":{{target.Id}}}""")),
-            HttpStatusCode.UnprocessableEntity);
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{target.Id}},{{first.Id}}],"action":"merge","targetTagId":{{target.Id}}}"""))).JsonAsync();
+        await (await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{target.Id}}],"action":"merge","targetTagId":{{target.Id}}}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         Assert.Equal("merge", json.GetProperty("action").GetString());
         Assert.Equal(2, json.GetProperty("updated").GetInt32());

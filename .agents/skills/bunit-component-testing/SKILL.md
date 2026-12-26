@@ -69,18 +69,16 @@ Reuse `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs` (for component tests 
 public async Task QueuedAndDownloadingTorrents_ShowInTheBadge()
 {
     using var factory = SetUpServices();
-    await using (var db = await factory.CreateDbContextAsync())
-    {
-        var movie = new Movie { Code = "AAA-001" };
-        db.TorrentDownloads.Add(new TorrentDownload { Movie = movie, MovieCode = movie.Code, Status = TorrentDownloadStatus.Queued });
-        await db.SaveChangesAsync();
-    }
+    var movie = new Movie { Code = "AAA-001" };
+    await factory.AddAsync(new TorrentDownload { Movie = movie, MovieCode = movie.Code, Status = TorrentDownloadStatus.Queued });
 
     var cut = Render<NavMenu>();
 
     Assert.Equal("1", cut.Find(".nav-badge").TextContent);
 }
 ```
+
+Seed rows with `AddAsync`/`AddRangeAsync` (`Add`/`AddRange` in a synchronous test) from `Javbuddy.Tests/TestSupport/DbSeedingExtensions.cs`. They save through a context of their own and leave the entities detached, with their ids set; open a context yourself only for a tracked entity or several saves in one context. When a helper keeps the factory instead of returning it, hold it in a field and dispose it in the class's `Dispose(bool)`.
 
 For services with a fakeable dependency (an integration client, `IR18DevDumpStore`, etc.), register an `NSubstitute` fake into `Services` alongside the DB factory — see the `nsubstitute-mocking` skill for the mocking conventions themselves.
 

@@ -57,7 +57,7 @@ public class PlayerSubtitlesFlowTests
             await cc.ClickAsync();
             await page.Locator(".video-player-subtitles-item", new() { HasText = "English" }).ClickAsync();
             await page.WaitForFunctionAsync($"() => ({modes[6..]}) === 'showing,disabled'");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

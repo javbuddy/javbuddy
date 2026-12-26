@@ -13,17 +13,7 @@ public class RemotePosterCropServiceTests : IDisposable
 {
     private const string CoverUrl = "https://example.test/cover.jpg";
 
-    private sealed class TempCache : ILocalImageCache
-    {
-        public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-posterCrop-tests-" + Guid.NewGuid().ToString("N"));
-        public int QualityFull => 90;
-        public int QualityThumb => 75;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId) => Path.Combine(RootPath, storageId.ToString("N") + ".webp");
-    }
-
-    private readonly TempCache cache = new();
+    private readonly TempImageCache cache = new(Path.Combine(Path.GetTempPath(), "javbuddy-posterCrop-tests-" + Guid.NewGuid().ToString("N"))) { FlatLayout = true };
     private readonly MemoryCache memoryCache = new(new MemoryCacheOptions());
     private readonly TestDbContextFactory factory = new();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -32,17 +22,11 @@ public class RemotePosterCropServiceTests : IDisposable
     {
         factory.Dispose();
         memoryCache.Dispose();
-        if (Directory.Exists(cache.RootPath)) Directory.Delete(cache.RootPath, recursive: true);
+        cache.Dispose();
         GC.SuppressFinalize(this);
     }
 
-    private static byte[] LandscapeCover()
-    {
-        using var bitmap = new SKBitmap(800, 538);
-        bitmap.Erase(SKColors.SteelBlue);
-        using var image = SKImage.FromBitmap(bitmap);
-        return image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
-    }
+    private static byte[] LandscapeCover() => TestImages.Png(800, 538, SKColors.SteelBlue);
 
     private RemotePosterCropService Create(FakeHttpMessageHandler handler) =>
         new(new FakeHttpClientFactory(handler), cache, factory, maintenance, new InFlightImageConversions(), memoryCache);
@@ -138,11 +122,7 @@ public class RemotePosterCropServiceTests : IDisposable
         var storageId = Guid.NewGuid();
         Directory.CreateDirectory(cache.RootPath);
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = LocalImageCacheService.VariantFull, StorageId = storageId, SourceUrl = "custom" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = LocalImageCacheService.VariantFull, StorageId = storageId, SourceUrl = "custom" });
 
         var thumb = await Create(Serving(LandscapeCover())).GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantThumb);
 
@@ -156,20 +136,16 @@ public class RemotePosterCropServiceTests : IDisposable
         var storageId = Guid.NewGuid();
         Directory.CreateDirectory(cache.RootPath);
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom");
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new CachedImage
         {
-            db.CachedImages.Add(new CachedImage
-            {
-                Code = "ABC-123",
-                Role = LocalImageCacheService.RolePoster,
-                Index = 0,
-                Variant = LocalImageCacheService.VariantThumb,
-                StorageId = storageId,
-                SourceUrl = "custom",
-                UpdatedAt = DateTime.UtcNow,
-            });
-            await db.SaveChangesAsync();
-        }
+            Code = "ABC-123",
+            Role = LocalImageCacheService.RolePoster,
+            Index = 0,
+            Variant = LocalImageCacheService.VariantThumb,
+            StorageId = storageId,
+            SourceUrl = "custom",
+            UpdatedAt = DateTime.UtcNow,
+        });
         var hits = new int[1];
         var service = Create(Serving(LandscapeCover(), hits));
 

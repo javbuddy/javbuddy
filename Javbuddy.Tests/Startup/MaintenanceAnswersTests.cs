@@ -43,13 +43,6 @@ public sealed class MaintenanceAnswersTests(MaintenanceAnswersTests.App factory)
         }
     }
 
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private async Task<int> SeedMovieAsync(string code)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -73,7 +66,7 @@ public sealed class MaintenanceAnswersTests(MaintenanceAnswersTests.App factory)
     [Fact]
     public async Task DuringMaintenance_ASaveIs503WithRetryAfter_AndReadsAndHealthAreUnaffected()
     {
-        using var client = Client();
+        using var client = factory.CreateApiClient();
         var id = await SeedMovieAsync("MNT-001");
         using (await factory.Services.GetRequiredService<DatabaseMaintenanceGate>().EnterExclusiveAsync())
         await using (HoldWriteLock())
@@ -100,7 +93,7 @@ public sealed class MaintenanceAnswersTests(MaintenanceAnswersTests.App factory)
     [Fact]
     public async Task WithoutMaintenance_ALockedDatabaseStaysA500()
     {
-        using var client = Client();
+        using var client = factory.CreateApiClient();
         var id = await SeedMovieAsync("MNT-002");
         await using var held = HoldWriteLock();
 
@@ -116,7 +109,7 @@ public sealed class MaintenanceAnswersTests(MaintenanceAnswersTests.App factory)
         var id = await SeedMovieAsync("MNT-003");
         await using var transport = new HttpClientTransport(
             new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
-            Client(), ownsHttpClient: true);
+            factory.CreateApiClient(), ownsHttpClient: true);
         await using var mcp = await McpClient.CreateAsync(transport);
         using var vacuum = await factory.Services.GetRequiredService<DatabaseMaintenanceGate>().EnterExclusiveAsync();
         await using var held = HoldWriteLock();

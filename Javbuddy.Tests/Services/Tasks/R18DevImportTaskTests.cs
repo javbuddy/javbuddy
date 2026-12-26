@@ -3,7 +3,6 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -19,7 +18,7 @@ public class R18DevImportTaskTests : IDisposable
     private readonly IR18DevDumpStore store = Substitute.For<IR18DevDumpStore>();
 
     private R18DevImportTask Task(string? enabledEnv = null) =>
-        Task(new R18DevSettingsService(factory, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = enabledEnv }).Build()));
+        Task(new R18DevSettingsService(factory, TestConfig.Of(("R18Dev:Enabled", enabledEnv))));
 
     private R18DevImportTask Task(IR18DevSettingsService settings) =>
         new(importer, settings, new R18DevDumpService(store, settings, NullLogger<R18DevDumpService>.Instance));
@@ -73,7 +72,7 @@ public class R18DevImportTaskTests : IDisposable
     [Fact]
     public async System.Threading.Tasks.Task SettingsSavedWhileTheImportRecordsItsOutcome_AreKept()
     {
-        var real = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
+        var real = new R18DevSettingsService(factory, TestConfig.Empty);
         await real.SaveAsync(new R18DevSettings { Enabled = true });
         string? lastSaved = null;
         async System.Threading.Tasks.Task UserSaves(string source)
@@ -111,7 +110,7 @@ public class R18DevImportTaskTests : IDisposable
     [InlineData(false)]
     public async System.Threading.Tasks.Task SwitchedOffDuringTheImport_LeavesNoDumpOrDetails(bool succeeds)
     {
-        var settings = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new R18DevSettingsService(factory, TestConfig.Empty);
         await settings.SaveAsync(new R18DevSettings { Enabled = true });
         importer.ImportAsync(default!, default).ReturnsForAnyArgs(async _ =>
         {

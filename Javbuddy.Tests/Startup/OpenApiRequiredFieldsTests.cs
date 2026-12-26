@@ -52,13 +52,6 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
 
     private readonly List<string> failures = [];
 
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
@@ -148,7 +141,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
         });
         var document = await DocumentAsync();
         var schemas = document["components"]!["schemas"]!;
-        var client = Client();
+        var client = factory.CreateApiClient();
         var routes = Operations(document).Where(o => o.Operation["requestBody"] is not null).ToList();
         Assert.NotEmpty(routes);
 
@@ -244,7 +237,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
     public async Task QueryParameters_AreRequiredWhereTheDocumentSaysSo()
     {
         var values = new Dictionary<string, string> { ["q"] = "abc", ["title"] = "ABC-123", ["code"] = "ABC-123", ["name"] = "Nobody", ["kind"] = "scene" };
-        var client = Client();
+        var client = factory.CreateApiClient();
         var seen = new List<string>();
 
         foreach (var (method, path, operation) in Operations(await DocumentAsync()))

@@ -52,11 +52,7 @@ public class AppSettingsTests
     {
         var config = LoadShipped();
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JellyfinSettings.Add(new Javbuddy.Models.JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Javbuddy.Models.JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
 

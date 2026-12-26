@@ -57,6 +57,24 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
             trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(), mainVideoChanged ?? Substitute.For<IMainVideoChangeHandler>());
     }
 
+    /// <summary>The library in this root folder, set the way an environment variable sets it. The prober is a bare
+    /// substitute unless the test brings one.</summary>
+    public static TestLocalLibrary Over(
+        IDbContextFactory<AppDbContext> dbFactory, string root, IMediaInfoProber? mediaInfoProber = null,
+        ITrickplayTrigger? trickplayTrigger = null, IMainVideoChangeHandler? mainVideoChanged = null) =>
+        Over(dbFactory, [root], mediaInfoProber, trickplayTrigger, mainVideoChanged);
+
+    /// <summary>The library in several root folders, in this order.</summary>
+    public static TestLocalLibrary Over(
+        IDbContextFactory<AppDbContext> dbFactory, IReadOnlyList<string> roots, IMediaInfoProber? mediaInfoProber = null,
+        ITrickplayTrigger? trickplayTrigger = null, IMainVideoChangeHandler? mainVideoChanged = null)
+    {
+        var configuration = TestConfig.Of(roots.Select((root, i) => KeyValuePair.Create($"LocalLibrary:RootPaths:{i}", (string?)root)));
+        return new TestLocalLibrary(
+            dbFactory, configuration, TestServices.LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(),
+            trickplayTrigger, mainVideoChanged);
+    }
+
     public Task<List<string>> GetRootPathsAsync(CancellationToken ct = default) => folders.GetRootPathsAsync(ct);
     public Task<bool> AnyRootReachableAsync(CancellationToken ct = default) => folders.AnyRootReachableAsync(ct);
     public Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default) => folders.GetUnreachableFoldersAsync(ct);
@@ -85,9 +103,6 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
 
     public Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default) => refresh.RefreshLocalMetadataAsync(movieId, ct);
     public Task<OperationResult> RefreshMediaInfoOnlyAsync(int movieId, CancellationToken ct = default) => refresh.RefreshMediaInfoOnlyAsync(movieId, ct);
-    public Task<OperationResult> RefreshSubtitleFlagOnlyAsync(int movieId, CancellationToken ct = default) => refresh.RefreshSubtitleFlagOnlyAsync(movieId, ct);
-    public Task<OperationResult> RefreshTrailerFlagOnlyAsync(int movieId, CancellationToken ct = default) => refresh.RefreshTrailerFlagOnlyAsync(movieId, ct);
-    public Task<OperationResult> RefreshLocalMetadataIfNfoChangedAsync(int movieId, CancellationToken ct = default) => refresh.RefreshLocalMetadataIfNfoChangedAsync(movieId, ct);
     public Task<OperationResult> SyncImagesSignatureAsync(int movieId, CancellationToken ct = default) => refresh.SyncImagesSignatureAsync(movieId, ct);
     public Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default) => refresh.RefreshFolderStateAsync(movieId, ct);
 }

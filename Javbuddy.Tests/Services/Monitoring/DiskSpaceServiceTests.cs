@@ -3,31 +3,12 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Monitoring;
 
 public class DiskSpaceServiceTests
 {
-    private sealed class TempDir : IDisposable
-    {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-disk-" + Guid.NewGuid().ToString("N"));
-
-        public TempDir() => Directory.CreateDirectory(Path);
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
     private static ITestLocalLibrary CreateLocalLibraryClient(params string[] rootPaths)
     {
         var client = Substitute.For<ITestLocalLibrary>();
@@ -53,9 +34,7 @@ public class DiskSpaceServiceTests
     {
         var imageCache = Substitute.For<ILocalImageCache>();
         imageCache.RootPath.Returns(imageCacheRoot);
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(connectionString is null ? [] : [new("ConnectionStrings:Default", connectionString)])
-            .Build();
+        var configuration = connectionString is null ? TestConfig.Empty : TestConfig.Of(("ConnectionStrings:Default", connectionString));
         var environment = Substitute.For<IWebHostEnvironment>();
         environment.ContentRootPath.Returns(contentRootPath);
         return new DiskSpaceService(localLibraryClient, objectStores, imageCache, configuration, environment);
@@ -64,10 +43,10 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_ReturnsDataDirectoryAndConfiguredRoots()
     {
-        using var dataDir = new TempDir();
-        using var libraryRoot = new TempDir();
-        using var imageCache = new TempDir();
-        using var objects = new TempDir();
+        using var dataDir = new TempDirectory();
+        using var libraryRoot = new TempDirectory();
+        using var imageCache = new TempDirectory();
+        using var objects = new TempDirectory();
         var service = CreateService(CreateLocalLibraryClient(libraryRoot.Path), Stores(objects.Path));
 
         var result = await service.GetDiskSpaceAsync(dataDir.Path, imageCache.Path);
@@ -91,9 +70,9 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_SkipsUnreachableRootPath()
     {
-        using var dataDir = new TempDir();
-        using var imageCache = new TempDir();
-        using var objects = new TempDir();
+        using var dataDir = new TempDirectory();
+        using var imageCache = new TempDirectory();
+        using var objects = new TempDirectory();
         var missingRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-missing-" + Guid.NewGuid().ToString("N"));
         var service = CreateService(CreateLocalLibraryClient(missingRoot), Stores(objects.Path));
 
@@ -106,7 +85,7 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_SkipsUnreachableImageCacheAndObjectStorePaths()
     {
-        using var dataDir = new TempDir();
+        using var dataDir = new TempDirectory();
         var missingCache = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-missing-cache-" + Guid.NewGuid().ToString("N"));
         var missingObjects = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-missing-objects-" + Guid.NewGuid().ToString("N"));
         var service = CreateService(CreateLocalLibraryClient(), Stores(missingObjects));
@@ -120,7 +99,7 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_DedupesIdenticalLocations()
     {
-        using var dataDir = new TempDir();
+        using var dataDir = new TempDirectory();
         var service = CreateService(CreateLocalLibraryClient(dataDir.Path), Stores(dataDir.Path));
 
         var result = await service.GetDiskSpaceAsync(dataDir.Path, dataDir.Path);
@@ -132,8 +111,8 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_LeavesOutAnObjectStoreWithNoLocalDisk()
     {
-        using var dataDir = new TempDir();
-        using var imageCache = new TempDir();
+        using var dataDir = new TempDirectory();
+        using var imageCache = new TempDirectory();
         var service = CreateService(CreateLocalLibraryClient(), Stores(objectStore: null));
 
         var result = await service.GetDiskSpaceAsync(dataDir.Path, imageCache.Path);
@@ -144,8 +123,8 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_WithoutArguments_UsesTheDatabasesDirectoryAndTheImageCacheRoot()
     {
-        using var dataDir = new TempDir();
-        using var imageCache = new TempDir();
+        using var dataDir = new TempDirectory();
+        using var imageCache = new TempDirectory();
         var service = CreateService(
             CreateLocalLibraryClient(),
             Stores(objectStore: null),
@@ -160,7 +139,7 @@ public class DiskSpaceServiceTests
     [Fact]
     public async Task GetDiskSpaceAsync_WithoutArguments_FallsBackToTheContentRootForABareDatabaseFileName()
     {
-        using var contentRoot = new TempDir();
+        using var contentRoot = new TempDirectory();
         var service = CreateService(CreateLocalLibraryClient(), Stores(objectStore: null), connectionString: "Data Source=Javbuddy.db", contentRootPath: contentRoot.Path);
 
         var result = await service.GetDiskSpaceAsync();
@@ -172,9 +151,7 @@ public class DiskSpaceServiceTests
     public void ResolveDataDirectory_TakesARelativeDirectoryFromTheContentRoot()
     {
         var contentRoot = OperatingSystem.IsWindows() ? @"C:pp" : "/app";
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection([new("ConnectionStrings:Default", "Data Source=data/Javbuddy.db")])
-            .Build();
+        var configuration = TestConfig.Of(("ConnectionStrings:Default", "Data Source=data/Javbuddy.db"));
 
         Assert.Equal(System.IO.Path.Combine(contentRoot, "data"), DiskSpaceService.ResolveDataDirectory(configuration, contentRoot));
     }
@@ -184,6 +161,6 @@ public class DiskSpaceServiceTests
     {
         var contentRoot = OperatingSystem.IsWindows() ? @"C:pp" : "/app";
 
-        Assert.Equal(contentRoot, DiskSpaceService.ResolveDataDirectory(new ConfigurationBuilder().Build(), contentRoot));
+        Assert.Equal(contentRoot, DiskSpaceService.ResolveDataDirectory(TestConfig.Empty, contentRoot));
     }
 }

@@ -5,7 +5,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -23,7 +22,7 @@ public class NewMovieArtworkSectionTests : BunitContext
 
     private INewMovieArtworkSettingsService UseSettings(Dictionary<string, string?>? env = null)
     {
-        var service = new NewMovieArtworkSettingsService(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        var service = new NewMovieArtworkSettingsService(dbFactory, TestConfig.Of(env ?? []));
         Services.AddSingleton<INewMovieArtworkSettingsService>(service);
         return service;
     }

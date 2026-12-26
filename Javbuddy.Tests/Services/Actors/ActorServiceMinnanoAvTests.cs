@@ -15,16 +15,12 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_EnrichesExistingActor()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        await dbFactory.AddAsync(new Actor
         {
-            db.Actors.Add(new Actor
-            {
-                FirstName = "Miho",
-                LastName = "Tohno",
-                JapaneseNameKanji = "通野未帆"
-            });
-            await db.SaveChangesAsync();
-        }
+            FirstName = "Miho",
+            LastName = "Tohno",
+            JapaneseNameKanji = "通野未帆"
+        });
 
         var service = TestServices.ActorImportService(dbFactory);
         var detail = new MinnanoAvPerformerDetail
@@ -65,11 +61,7 @@ public class ActorServiceMinnanoAvTests
     public async Task FindMatchingActorAsync_FindsAnActorByAJapaneseNameWithLatinLetters(string stored, string searched)
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { FirstName = "Tina", LastName = "Yuzuki", JapaneseNameKanji = stored });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new Actor { FirstName = "Tina", LastName = "Yuzuki", JapaneseNameKanji = stored });
 
         var match = await TestServices.ActorImportService(dbFactory).FindMatchingActorAsync("Another Name", searched);
 
@@ -118,19 +110,15 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_RespectsSelectiveFieldOptions()
     {
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        await dbFactory.AddAsync(new Actor
         {
-            db.Actors.Add(new Actor
-            {
-                FirstName = "Miho",
-                LastName = "Tohno",
-                JapaneseNameKanji = "旧通野",
-                HeightCm = 160,
-                CupSize = "E",
-                IsRetired = false
-            });
-            await db.SaveChangesAsync();
-        }
+            FirstName = "Miho",
+            LastName = "Tohno",
+            JapaneseNameKanji = "旧通野",
+            HeightCm = 160,
+            CupSize = "E",
+            IsRetired = false
+        });
 
         var service = TestServices.ActorImportService(dbFactory);
         var detail = new MinnanoAvPerformerDetail
@@ -183,14 +171,7 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_WithImportImage_SavesDownloadedImageAsPortrait()
     {
         using var dbFactory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Miho", LastName = "Tohno" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await dbFactory.AddAsync(new Actor { FirstName = "Miho", LastName = "Tohno" })).Id;
 
         var imageCache = Substitute.For<IActorImageCacheService>();
         imageCache.DownloadImageFromUrlAsync("https://img.example/a.jpg", Arg.Any<CancellationToken>())
@@ -212,14 +193,7 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_WhenImageDownloadFails_StillImportsFieldsAndWarns()
     {
         using var dbFactory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Miho", LastName = "Tohno" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
+        var actorId = (await dbFactory.AddAsync(new Actor { FirstName = "Miho", LastName = "Tohno" })).Id;
 
         var imageCache = Substitute.For<IActorImageCacheService>();
         imageCache.DownloadImageFromUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -249,23 +223,18 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_SkipsAnAliasThatIsAnotherActorsName(string clash)
     {
         using var dbFactory = new TestDbContextFactory();
-        int targetId, otherId;
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        var seededTarget = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var other = new Actor
         {
-            var target = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            var other = new Actor
-            {
-                FirstName = "Miho",
-                LastName = "Tohno",
-                JapaneseNameKanji = "通野未帆",
-                JapaneseNameKana = "とおのみほ",
-                R18DevName = "Miho T",
-                Aliases = { new ActorAlias { Name = "Sawaguchi Miho" } }
-            };
-            db.AddRange(target, other, new Movie { Code = "ABC-123", MetaActresses = clash });
-            await db.SaveChangesAsync();
-            (targetId, otherId) = (target.Id, other.Id);
-        }
+            FirstName = "Miho",
+            LastName = "Tohno",
+            JapaneseNameKanji = "通野未帆",
+            JapaneseNameKana = "とおのみほ",
+            R18DevName = "Miho T",
+            Aliases = { new ActorAlias { Name = "Sawaguchi Miho" } }
+        };
+        await dbFactory.AddRangeAsync(seededTarget, other, new Movie { Code = "ABC-123", MetaActresses = clash });
+        var (targetId, otherId) = (seededTarget.Id, other.Id);
 
         var detail = new MinnanoAvPerformerDetail { Name = "三上悠亜", Romaji = "Mikami Yua", HeightCm = 159, Aliases = [clash, "Yuachan"] };
         var result = await TestServices.ActorImportService(dbFactory).ImportOrEnrichFromMinnanoAvAsync(detail, targetId);
@@ -314,15 +283,10 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_DoesNotWarn_AboutNamesTheActorAlreadyHas()
     {
         using var dbFactory = new TestDbContextFactory();
-        int targetId;
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            // Stored before imports checked for it: "Shared" stays with both.
-            var target = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Shared" } } };
-            db.AddRange(target, new Actor { FirstName = "Shared" });
-            await db.SaveChangesAsync();
-            targetId = target.Id;
-        }
+        // Stored before imports checked for it: "Shared" stays with both.
+        var target = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Shared" } } };
+        await dbFactory.AddRangeAsync(target, new Actor { FirstName = "Shared" });
+        var targetId = target.Id;
 
         var result = await TestServices.ActorImportService(dbFactory).ImportOrEnrichFromMinnanoAvAsync(
             new MinnanoAvPerformerDetail { Name = "三上悠亜", Romaji = "Mikami Yua", Aliases = ["shared", "Mikami Yua"] }, targetId);

@@ -55,7 +55,7 @@ public class ClipPlayerControlsFlowTests(E2EFixture fixture)
 
         await cc.ClickAsync();
         await Expect(page.Locator(".video-player-subtitles-menu")).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]

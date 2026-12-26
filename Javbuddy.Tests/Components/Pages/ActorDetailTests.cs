@@ -17,7 +17,6 @@ using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -27,6 +26,7 @@ namespace Javbuddy.Tests.Components.Pages;
 public class ActorDetailTests : InteractiveBunitContext
 {
     private readonly ISceneWallQueryService sceneWall = Substitute.For<ISceneWallQueryService>();
+    private readonly IActorService actorService = Substitute.For<IActorService>();
 
     public ActorDetailTests()
     {
@@ -70,24 +70,29 @@ public class ActorDetailTests : InteractiveBunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
-    [Fact]
-    public async Task ActorDetail_ForAnUnidentifiedPerformer_MarksThem_AndOffersOnlyWhatAppliesToThem()
+    /// <summary>
+    /// The page's database and services, with <see cref="actorService"/> finding the actor by its route name. Movies come
+    /// from the returned database unless the test brings its own <paramref name="query"/>. The test disposes the factory.
+    /// </summary>
+    private TestDbContextFactory SetUpPage(Actor actor, IActorDetailQueryService? query = null)
     {
-        using var factory = TestDbContextFactory.ForComponents();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        var actor = new Actor { Id = 1, FirstName = "Redhead", LastName = "ABC-123", PlaceholderMovieId = 7 };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Redhead (ABC-123)", Arg.Any<CancellationToken>()).Returns(actor);
+        Services.AddSingleton(query ?? TestServices.ActorDetailQueryService(factory));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
+        actorService.GetByRouteNameAsync(actor.DisplayName, Arg.Any<CancellationToken>()).Returns(actor);
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            await db.SaveChangesAsync();
-        }
+        return factory;
+    }
+
+    [Fact]
+    public async Task ActorDetail_ForAnUnidentifiedPerformer_MarksThem_AndOffersOnlyWhatAppliesToThem()
+    {
+        var actor = new Actor { Id = 1, FirstName = "Redhead", LastName = "ABC-123", PlaceholderMovieId = 7 };
+        using var factory = SetUpPage(actor);
+        await factory.AddAsync(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Redhead (ABC-123)"));
 
@@ -104,11 +109,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersEditButton_AndHeroDetails()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -119,13 +119,7 @@ public class ActorDetailTests : InteractiveBunitContext
             R18DevId = 1234,
             R18DevName = "Yua Mikami"
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -177,17 +171,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_NfoDriftFilterGroup_OrsSelectedDirections()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -232,19 +217,10 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_TracksScrollPerActor_OnceTheFilmographyRenders()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(yua);
         var eimi = new Actor { Id = 2, FirstName = "Eimi", LastName = "Fukada" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(yua);
         actorService.GetByRouteNameAsync("Fukada Eimi", Arg.Any<CancellationToken>()).Returns(eimi);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -278,17 +254,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FilmographyCards_LinkToMovieDetailWithTheActorAsBackContext()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(yua);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(yua);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -311,19 +278,11 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FilmographyCards_ShowDownloadingStatusAndToggleFavorite()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var movieService = Substitute.For<Javbuddy.Services.Movies.IMovieService>();
         Services.AddSingleton(movieService);
 
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(yua);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(yua);
 
         int movieId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -352,29 +311,18 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_UnfavoritingWithTheFavoritesFilterOn_RemovesTheMovie()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var movieService = Substitute.For<Javbuddy.Services.Movies.IMovieService>();
         Services.AddSingleton(movieService);
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(
-                new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true },
-                new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got, IsFavorite = true });
-            db.MovieActors.AddRange(new MovieActor { ActorId = actor.Id, MovieId = 10 }, new MovieActor { ActorId = actor.Id, MovieId = 11 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true },
+            new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got, IsFavorite = true },
+            new MovieActor { ActorId = actor.Id, MovieId = 10 },
+            new MovieActor { ActorId = actor.Id, MovieId = 11 });
         movieService.ToggleFavoriteAsync(10, Arg.Any<CancellationToken>()).Returns(false);
 
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -390,38 +338,27 @@ public class ActorDetailTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Equal(new[] { "FAV-002" }, cut.FindAll(".poster-title").Select(t => t.TextContent.Trim())));
     }
 
-    private (TestDbContextFactory Factory, Javbuddy.Services.Movies.IMovieService MovieService, IActorService ActorService, Actor Actor) SetUpFavoritesPage()
+    private (TestDbContextFactory Factory, Javbuddy.Services.Movies.IMovieService MovieService, Actor Actor) SetUpFavoritesPage()
     {
-        var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        var factory = SetUpPage(actor);
         var movieService = Substitute.For<Javbuddy.Services.Movies.IMovieService>();
         Services.AddSingleton(movieService);
-        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
         JSInterop.Mode = JSRuntimeMode.Loose;
-        return (factory, movieService, actorService, actor);
+        return (factory, movieService, actor);
     }
 
     [Fact]
     public async Task ActorDetail_HeartingAMovieWithTheDateFavoritedSort_PutsItFirst()
     {
-        var (factory, movieService, _, actor) = SetUpFavoritesPage();
+        var (factory, movieService, actor) = SetUpFavoritesPage();
         using var _factory = factory;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(
-                new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true, FavoritedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-                new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got });
-            db.MovieActors.AddRange(new MovieActor { ActorId = actor.Id, MovieId = 10 }, new MovieActor { ActorId = actor.Id, MovieId = 11 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got, IsFavorite = true, FavoritedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+            new Movie { Id = 11, Code = "FAV-002", Status = MovieStatus.Got },
+            new MovieActor { ActorId = actor.Id, MovieId = 10 },
+            new MovieActor { ActorId = actor.Id, MovieId = 11 });
         movieService.ToggleFavoriteAsync(11, Arg.Any<CancellationToken>()).Returns(true);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
@@ -438,15 +375,12 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FavoritingTheActor_UpdatesAHasFavoriteActorFilter()
     {
-        var (factory, _, actorService, actor) = SetUpFavoritesPage();
+        var (factory, _, actor) = SetUpFavoritesPage();
         using var _factory = factory;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.Add(new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got });
-            db.MovieActors.Add(new MovieActor { ActorId = actor.Id, MovieId = 10 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got },
+            new MovieActor { ActorId = actor.Id, MovieId = 10 });
         actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>()).Returns(true);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
@@ -468,17 +402,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [InlineData("Features", "Favorites", "GEN-003")]
     public async Task ActorDetail_GenreAndFeatureFilters_MatchTheMoviesPage(string group, string option, string expectedCodes)
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -517,25 +442,14 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersAliases_WhenPresent()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Yua",
             LastName = "Mikami"
         };
+        using var factory = SetUpPage(actor);
         actor.Aliases.Add(new ActorAlias { Name = "Alternate Stage Name" });
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -546,28 +460,18 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingMergeButton_OpensMergeModal()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Yua",
             LastName = "Mikami"
         };
+        using var factory = SetUpPage(actor);
 
         var mergeService = Substitute.For<IActorMergeService>();
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new List<ActorMergeCandidate>());
         Services.AddSingleton(mergeService);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -583,18 +487,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingSearchButton_OpensMinnanoAvSearchModal()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -610,24 +504,13 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_DeleteButton_RequiresConfirmationBeforeDeleting()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 5,
             FirstName = "Remu",
             LastName = null
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Remu", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Remu"));
 
@@ -653,17 +536,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_DeleteConfirmation_CancelAndEscapeCloseWithoutDeleting()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Remu", Arg.Any<CancellationToken>())
-            .Returns(new Actor { Id = 5, FirstName = "Remu" });
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(new Actor { Id = 5, FirstName = "Remu" });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Remu"));
         var deleteBtn = cut.Find("button.page-toolbar-btn-danger");
@@ -687,11 +560,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersFavoriteButton_InToolbar_AndUpdatesOnToggle()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -699,15 +567,10 @@ public class ActorDetailTests : InteractiveBunitContext
             LastName = "Mikami",
             IsFavorite = false
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
         actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>())
             .Returns(true);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -738,11 +601,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersFavoriteStar_InHero_WhenActorIsFavoriteInitially()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 2,
@@ -750,13 +608,7 @@ public class ActorDetailTests : InteractiveBunitContext
             LastName = null,
             IsFavorite = true
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Remu", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Remu"));
 
@@ -773,25 +625,13 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingSyncNfoButton_OpensSyncModal()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Yua",
             LastName = "Mikami"
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        var nfoSyncService = Substitute.For<INfoSyncService>();
-        Services.AddSingleton(nfoSyncService);
+        using var factory = SetUpPage(actor);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -807,26 +647,16 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersRefreshButton_AndCallsActorServiceRefreshMetadata()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 42,
             FirstName = "Yua",
             LastName = "Mikami"
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
         actorService.RefreshMetadataAsync(42, Arg.Any<CancellationToken>())
             .Returns(ActorEnrichmentResult.Ok("Local", 1, ["JapaneseNameKanji"], [], false));
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -842,11 +672,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_DoesNotRenderMetadataSourceBadge()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -854,13 +679,7 @@ public class ActorDetailTests : InteractiveBunitContext
             LastName = "Mikami",
             R18DevId = 123
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -870,26 +689,16 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingAvatarWithImage_OpensLightboxModal()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Yua",
             LastName = "Mikami"
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
         actorService.GetPortraitInfoAsync(1, Arg.Any<CancellationToken>())
             .Returns(new ActorPortraitInfo(HasImage: true, HasCroppedImage: true, HasSourceImage: true));
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -914,26 +723,16 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_HeroAvatarImage_UsesImageVersionFromPortraitInfo()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Yua",
             LastName = "Mikami"
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
         actorService.GetPortraitInfoAsync(1, Arg.Any<CancellationToken>())
             .Returns(new ActorPortraitInfo(HasImage: true, HasCroppedImage: true, HasSourceImage: true, ImageVersion: 123456789L));
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -944,26 +743,16 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingAvatarWithoutImage_OpensUploadModal()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Yua",
             LastName = "Mikami"
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
         actorService.GetPortraitInfoAsync(1, Arg.Any<CancellationToken>())
             .Returns(new ActorPortraitInfo(HasImage: false, HasCroppedImage: false, HasSourceImage: false));
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -982,11 +771,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersOpenInJellyfinLink_WhenJellyfinPersonIdLinked_AndClientResolvesUrl()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -995,13 +779,7 @@ public class ActorDetailTests : InteractiveBunitContext
             JellyfinPersonId = "jf-person-12345",
             JellyfinServerId = "server-999"
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         jellyfinClient.GetWebUrlAsync("jf-person-12345", "server-999", Arg.Any<CancellationToken>())
@@ -1022,11 +800,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersStaticJellyfinBadge_WhenJellyfinPersonIdLinked_ButClientReturnsNull()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -1035,13 +808,7 @@ public class ActorDetailTests : InteractiveBunitContext
             JellyfinPersonId = "jf-person-12345",
             JellyfinServerId = "server-999"
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         jellyfinClient.GetWebUrlAsync("jf-person-12345", "server-999", Arg.Any<CancellationToken>())
@@ -1062,11 +829,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_DoesNotRenderJellyfinBadge_WhenActorHasNoJellyfinPersonId()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -1074,13 +836,7 @@ public class ActorDetailTests : InteractiveBunitContext
             LastName = "Mikami",
             JellyfinPersonId = null
         };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1092,31 +848,17 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FiltersByStatus_UpdatesVisibleMovies()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "AAA-001", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1133,31 +875,17 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_VrMovie_ShowsAVrBadgeOnItsPoster()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "SIVR-059", Status = MovieStatus.Got, VrType = "VR180 SBS" };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1170,31 +898,17 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FiltersByText_AfterDebounce_UpdatesVisibleMovies()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "IPX-001", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "SSNI-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         Assert.Equal(2, cut.FindAll(".poster-card").Count);
@@ -1212,12 +926,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_LargeFilmography_RendersOneWindow_WithEveryPostersImageInTheMarkup()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         const int movieCount = 300;
         var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var movies = Enumerable.Range(0, movieCount)
@@ -1239,13 +949,6 @@ public class ActorDetailTests : InteractiveBunitContext
             await db.SaveChangesAsync();
         }
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
         var images = cut.FindAll(".poster-card img");
@@ -1254,12 +957,11 @@ public class ActorDetailTests : InteractiveBunitContext
         Assert.Contains("(300)", cut.Find(".actor-detail-movies-count").TextContent);
     }
 
-    private (IActorDetailQueryService Query, TaskCompletionSource<List<Movie>> AllMovies) SetUpHandoverPage(int windowStart = 0, string? windowCookie = null)
+    private (TestDbContextFactory Factory, IActorDetailQueryService Query, TaskCompletionSource<List<Movie>> AllMovies) SetUpHandoverPage(int windowStart = 0, string? windowCookie = null)
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(_ => factory);
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        var actorService = Substitute.For<IActorService>();
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -1277,7 +979,7 @@ public class ActorDetailTests : InteractiveBunitContext
             http.Request.Headers.Cookie = windowCookie;
             Services.AddSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(new Microsoft.AspNetCore.Http.HttpContextAccessor { HttpContext = http });
         }
-        return (query, allMovies);
+        return (factory, query, allMovies);
     }
 
     // bUnit doesn't supply [PersistentState] values, so the component starts with them.
@@ -1299,7 +1001,8 @@ public class ActorDetailTests : InteractiveBunitContext
     public async Task ThePrerender_LoadsAndHandsOverOnlyTheWindowTheUserLeft()
     {
         Interactive = false;
-        var (query, _) = SetUpHandoverPage(windowStart: 120, windowCookie: "javbuddy-actor-movies-window-start=120:Mikami%20Yua");
+        var (factory, query, _) = SetUpHandoverPage(windowStart: 120, windowCookie: "javbuddy-actor-movies-window-start=120:Mikami%20Yua");
+        using var _factory = factory;
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1317,7 +1020,7 @@ public class ActorDetailTests : InteractiveBunitContext
     public void AnotherActorsSavedWindow_IsNotUsed()
     {
         Interactive = false;
-        SetUpHandoverPage(windowStart: 0, windowCookie: "javbuddy-actor-movies-window-start=120:Araki%20Noa");
+        using var factory = SetUpHandoverPage(windowStart: 0, windowCookie: "javbuddy-actor-movies-window-start=120:Araki%20Noa").Factory;
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1328,7 +1031,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task TheHandedOverWindow_ShowsUntilTheFilmographyIsLoaded_ThenGivesWayToTheRangeTheGridAskedFor()
     {
-        var (query, allMovies) = SetUpHandoverPage();
+        var (factory, query, allMovies) = SetUpHandoverPage();
+        using var _factory = factory;
         var window = new ActorFilmographyWindow(Filmography(2), 0, new MovieStatusCounts(300, 100, 200));
 
         var cut = RenderHandedOver(PersistedFilmography.From("Mikami Yua", window, new HashSet<string> { "AAA-002" }).ToBytes()!);
@@ -1351,7 +1055,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void AFilmographyThatLoadsAtOnce_StillStartsAtTheHandedOverWindow()
     {
-        var (_, allMovies) = SetUpHandoverPage();
+        var (factory, _, allMovies) = SetUpHandoverPage();
+        using var _factory = factory;
         allMovies.SetResult(Filmography(300));
 
         var cut = RenderHandedOver(PersistedFilmography.From(
@@ -1364,7 +1069,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void UnreadableHandedOverMovies_OnlyLeaveThePlaceholder()
     {
-        SetUpHandoverPage();
+        using var factory = SetUpHandoverPage().Factory;
 
         var cut = RenderHandedOver([1, 2, 3]);
 
@@ -1374,31 +1079,17 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_SortingMoviesByTitle_OrdersCorrectly()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "BBB-002", Title = "Bravo", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "AAA-001", Title = "Alpha", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1416,12 +1107,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_SortingMoviesByAdded_OrdersByFileAddedThenCreated()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var day = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         Movie[] movies =
         [
@@ -1437,12 +1124,6 @@ public class ActorDetailTests : InteractiveBunitContext
             await db.SaveChangesAsync();
         }
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Added").Click();
@@ -1453,12 +1134,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ChangingTheSortWithAStatusFilterOn_KeepsTheFilter_AndTheStatusCounts()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         Movie[] movies =
         [
             new() { Id = 10, Code = "BBB-002", Status = MovieStatus.Got },
@@ -1473,12 +1150,6 @@ public class ActorDetailTests : InteractiveBunitContext
             await db.SaveChangesAsync();
         }
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.FindAll("button").First(b => b.TextContent.Contains("Got (2)")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:")).Click();
@@ -1492,12 +1163,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_DefaultMovieSort_OrdersByReleaseDateDescending()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var mOld = new Movie
         {
             Id = 10,
@@ -1520,23 +1187,14 @@ public class ActorDetailTests : InteractiveBunitContext
             Status = MovieStatus.Missing
         };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(mOld, mNew, mNull);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = mOld.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = mNew.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = mNull.Id });
-            await db.SaveChangesAsync();
-        }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            mOld,
+            mNew,
+            mNull,
+            new MovieActor { ActorId = actor.Id, MovieId = mOld.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = mNew.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = mNull.Id });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1586,12 +1244,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingGenreFilter_ShowsOnlyMoviesWithThatTag()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "AAA-001", Status = MovieStatus.Got };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
@@ -1602,13 +1256,6 @@ public class ActorDetailTests : InteractiveBunitContext
             AddMovieWithGenres(db, m1, actor.Id, "VR");
             AddMovieWithGenres(db, m2, actor.Id, "Solowork");
         }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1624,16 +1271,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingAContentTypeAgain_ExcludesIt_AndResetFiltersClearsTheExclusion()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
@@ -1670,12 +1309,8 @@ public class ActorDetailTests : InteractiveBunitContext
         // genre — both as a single facet in the dropdown and as a single exact match when clicked —
         // not get split into "Nasty" and "hardcore" pieces the way re-parsing MetaGenres's own
         // comma-joined text would.
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "AAA-001", Status = MovieStatus.Got };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
@@ -1686,13 +1321,6 @@ public class ActorDetailTests : InteractiveBunitContext
             AddMovieWithGenres(db, m1, actor.Id, "Nasty, hardcore", "VR");
             AddMovieWithGenres(db, m2, actor.Id, "Nasty", "hardcore");
         }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1713,31 +1341,17 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ResetFilters_RestoresAllMovies()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
         var m1 = new Movie { Id = 10, Code = "AAA-001", Status = MovieStatus.Missing };
         var m2 = new Movie { Id = 11, Code = "AAA-002", Status = MovieStatus.Got };
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            db.Movies.AddRange(m1, m2);
-            db.MovieActors.AddRange(
-                new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
-                new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
-            await db.SaveChangesAsync();
-        }
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        await factory.AddRangeAsync(
+            new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
+            m1,
+            m2,
+            new MovieActor { ActorId = actor.Id, MovieId = m1.Id },
+            new MovieActor { ActorId = actor.Id, MovieId = m2.Id });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1752,11 +1366,6 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersPhysicalAttributes_WhenPopulated()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
@@ -1770,19 +1379,9 @@ public class ActorDetailTests : InteractiveBunitContext
             BirthDate = new DateTime(1993, 8, 16),
             IsRetired = true
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1811,29 +1410,14 @@ public class ActorDetailTests : InteractiveBunitContext
         Assert.Equal(ActorPhysicalAttributesHelper.JapaneseCupSizeExplanation, infoIcon.GetAttribute("title"));
     }
 
-    private IRenderedComponent<ActorDetail> RenderActorWithCupHistory(TestDbContextFactory factory, Actor actor)
-    {
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
-        return Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
-    }
-
     [Fact]
     public void ActorDetail_CupSizePeriods_RenderChainWithCurrentStepAndDateTooltips()
     {
-        using var factory = TestDbContextFactory.ForComponents();
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami", CupSize = "C" };
         actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2024, 1, 1), CupSize = "E" });
+        using var factory = SetUpPage(actor);
 
-        var cut = RenderActorWithCupHistory(factory, actor);
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
         var steps = cut.FindAll(".actor-cup-step");
         Assert.Equal(["C", "E"], steps.Select(s => s.TextContent.Trim()));
@@ -1848,11 +1432,11 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_CupSizePeriodsWithoutBaseCup_StillShowCupAttribute()
     {
-        using var factory = TestDbContextFactory.ForComponents();
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2024, 1, 1), CupSize = "E" });
+        using var factory = SetUpPage(actor);
 
-        var cut = RenderActorWithCupHistory(factory, actor);
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
         Assert.Contains("Cup size:", cut.Find(".actor-hero-attributes").TextContent);
         var step = Assert.Single(cut.FindAll(".actor-cup-step"));
@@ -1863,10 +1447,10 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_NoCupSizePeriods_ShowsPlainCupWithoutChain()
     {
-        using var factory = TestDbContextFactory.ForComponents();
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami", CupSize = "C" };
+        using var factory = SetUpPage(actor);
 
-        var cut = RenderActorWithCupHistory(factory, actor);
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
         Assert.Empty(cut.FindAll(".actor-cup-arrow"));
         Assert.Empty(cut.FindAll(".actor-cup-step-current"));
@@ -1876,30 +1460,15 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_OmitsPhysicalAttributes_WhenEmpty()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor
         {
             Id = 1,
             FirstName = "Remu",
             LastName = null
         };
+        using var factory = SetUpPage(actor);
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Remu", Arg.Any<CancellationToken>())
-            .Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Remu"));
 
@@ -1909,18 +1478,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task MinnanoAvEnrichment_RefreshesPhotoGalleryWithoutRequiringPageRefresh()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
         var actor = new Actor { Id = 9, FirstName = "Yua", LastName = "Mikami" };
-
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(actor);
 
         var photoService = Substitute.For<IActorPhotoService>();
         var photos = new List<ActorPhotoSummary>();
@@ -1940,14 +1499,8 @@ public class ActorDetailTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
     }
 
-    private async Task<IRenderedComponent<ActorDetail>> RenderWithMoviesAsync(params MovieStatus[] movieStatuses)
+    private async Task<IRenderedComponent<ActorDetail>> RenderWithMoviesAsync(TestDbContextFactory factory, Actor actor, params MovieStatus[] movieStatuses)
     {
-        var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-
-        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Actors.Add(new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName });
@@ -1960,19 +1513,15 @@ public class ActorDetailTests : InteractiveBunitContext
             await db.SaveChangesAsync();
         }
 
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-
         return Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
     }
 
     [Fact]
     public async Task ActorDetail_WithGotMovies_ShowsReviewButtonLinkingToScopedReview()
     {
-        var cut = await RenderWithMoviesAsync(MovieStatus.Missing, MovieStatus.Got);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
+        var cut = await RenderWithMoviesAsync(factory, actor, MovieStatus.Missing, MovieStatus.Got);
 
         var review = cut.FindAll("a.page-toolbar-btn").FirstOrDefault(a => a.TextContent.Contains("Review"));
         Assert.NotNull(review);
@@ -1983,7 +1532,9 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_WithoutGotMovies_HidesReviewButton()
     {
-        var cut = await RenderWithMoviesAsync(MovieStatus.Missing);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
+        var cut = await RenderWithMoviesAsync(factory, actor, MovieStatus.Missing);
 
         Assert.DoesNotContain(cut.FindAll(".page-toolbar-btn"), b => b.TextContent.Contains("Review"));
     }
@@ -1991,7 +1542,9 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_MoviesSection_IsACardHeadedWithTheTotalMovieCount_EvenWhileFiltered()
     {
-        var cut = await RenderWithMoviesAsync(MovieStatus.Missing, MovieStatus.Got);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
+        var cut = await RenderWithMoviesAsync(factory, actor, MovieStatus.Missing, MovieStatus.Got);
 
         var section = cut.Find("section.actor-detail-movies.card");
         Assert.Equal("Movies (2)", section.QuerySelector("h2.card-title")!.TextContent);
@@ -2007,30 +1560,18 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_MoviesSection_KeepsItsCardAndEmptyState_WhenTheActorHasNoMovies()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        var cut = await RenderWithASceneAsync(factory);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
+        var cut = await RenderWithASceneAsync(factory, actor);
 
         var section = cut.Find("section.actor-detail-movies.card");
         Assert.Equal("Movies (0)", section.QuerySelector("h2.card-title")!.TextContent);
         Assert.Contains("No movies in your library are matched to this actor yet.", section.TextContent);
     }
 
-    private async Task<IRenderedComponent<ActorDetail>> RenderWithASceneAsync(TestDbContextFactory factory)
+    private async Task<IRenderedComponent<ActorDetail>> RenderWithASceneAsync(TestDbContextFactory factory, Actor actor)
     {
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(actor);
 
         sceneWall.GetPageAsync(Arg.Is<SceneWallFilter>(f => f.ActorIds!.SequenceEqual(new[] { 1 })), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new SceneWallPage([new SceneWallCard(5, 10, "ABC-123", "Title", "Scene 1", 0, 60, ["Yua Mikami"], [], false, null, null)], 1));
@@ -2040,8 +1581,9 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ShowsOnlyTheClipSectionsTheActorHas_AfterMoviesByDefault()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        var cut = await RenderWithASceneAsync(factory);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
+        var cut = await RenderWithASceneAsync(factory, actor);
 
         var section = cut.Find(".actor-clips");
         Assert.Equal("scene", section.GetAttribute("data-kind"));
@@ -2056,8 +1598,9 @@ public class ActorDetailTests : InteractiveBunitContext
     public async Task ActorDetail_OrdersSectionsAsTheBrowserRemembers()
     {
         JSInterop.Setup<string?>("lsActorDetailSections.get").SetResult("Scenes,Movies");
-        using var factory = TestDbContextFactory.ForComponents();
-        var cut = await RenderWithASceneAsync(factory);
+        var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
+        using var factory = SetUpPage(actor);
+        var cut = await RenderWithASceneAsync(factory, actor);
 
         cut.WaitForAssertion(() =>
             Assert.True(cut.Markup.IndexOf("actor-clips card", StringComparison.Ordinal) < cut.Markup.IndexOf("actor-detail-movies", StringComparison.Ordinal)));
@@ -2068,16 +1611,8 @@ public class ActorDetailTests : InteractiveBunitContext
     public async Task ActorDetail_UsesThePosterOptionsTheBrowserRemembers()
     {
         JSInterop.Setup<string?>("lsPosterOptions.get").SetResult("""{"PosterSize":"small","ShowTitle":false}""");
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(yua);
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        using var factory = SetUpPage(yua);
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Actors.Add(new Actor { Id = yua.Id, FirstName = yua.FirstName, LastName = yua.LastName });
@@ -2100,21 +1635,14 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task AnotherActorsPage_IsNotOverwrittenByThePreviousActorsLateLoad()
     {
-        using var factory = TestDbContextFactory.ForComponents();
-        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var query = Substitute.For<IActorDetailQueryService>();
         var late = new TaskCompletionSource<List<Movie>>();
         query.GetMoviesAsync(1, Arg.Any<CancellationToken>()).Returns(late.Task);
         query.GetMoviesAsync(2, Arg.Any<CancellationToken>()).Returns(new List<Movie> { new() { Id = 20, Code = "BBB-002", Status = MovieStatus.Got } });
         query.GetDownloadingCodesAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<string>());
-        Services.AddSingleton(query);
-        var actorService = Substitute.For<IActorService>();
-        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
+        using var factory = SetUpPage(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }, query);
         actorService.GetByRouteNameAsync("Araki Noa", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 2, FirstName = "Noa", LastName = "Araki" });
-        Services.AddSingleton(actorService);
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
-        Services.AddSingleton(Substitute.For<INfoSyncService>());
+
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
         cut.Render(parameters => parameters.Add(p => p.RouteName, "Araki Noa"));

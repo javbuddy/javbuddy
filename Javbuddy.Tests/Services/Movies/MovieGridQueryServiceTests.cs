@@ -21,17 +21,13 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task CombinedFilters_NarrowRangeAndCountTogether()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", Status = MovieStatus.Got, MediaWidth = 1920, MetaStudio = "S1", LocalRootPath = "/media/main" },
-                new Movie { Code = "ABC-002", Status = MovieStatus.Got, MediaWidth = 3840, MetaStudio = "S1", LocalRootPath = "/media/main" },
-                new Movie { Code = "ABC-003", Status = MovieStatus.Missing, MediaWidth = 1920, MetaStudio = "S1", LocalRootPath = "/media/main" },
-                new Movie { Code = "ABC-004", Status = MovieStatus.Got, MediaWidth = 1920, MetaStudio = "Moodyz", LocalRootPath = "/media/main" },
-                new Movie { Code = "XYZ-005", Status = MovieStatus.Got, MediaWidth = 1280, MetaStudio = "S1", LocalRootPath = "/media/main" },
-                new Movie { Code = "ABC-006", Status = MovieStatus.Got, MediaWidth = 1920, MetaStudio = "S1", LocalRootPath = "/media/other" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", Status = MovieStatus.Got, MediaWidth = 1920, MetaStudio = "S1", LocalRootPath = "/media/main" },
+            new Movie { Code = "ABC-002", Status = MovieStatus.Got, MediaWidth = 3840, MetaStudio = "S1", LocalRootPath = "/media/main" },
+            new Movie { Code = "ABC-003", Status = MovieStatus.Missing, MediaWidth = 1920, MetaStudio = "S1", LocalRootPath = "/media/main" },
+            new Movie { Code = "ABC-004", Status = MovieStatus.Got, MediaWidth = 1920, MetaStudio = "Moodyz", LocalRootPath = "/media/main" },
+            new Movie { Code = "XYZ-005", Status = MovieStatus.Got, MediaWidth = 1280, MetaStudio = "S1", LocalRootPath = "/media/main" },
+            new Movie { Code = "ABC-006", Status = MovieStatus.Got, MediaWidth = 1920, MetaStudio = "S1", LocalRootPath = "/media/other" });
 
         var filter = new MovieGridFilter(
             Status: MovieStatus.Got,
@@ -109,14 +105,10 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task TextAndCodePrefixFilters_IgnoreLetterCase()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", Title = "Beautiful Wife" },
-                new Movie { Code = "ABC-002", MetaTitle = "SUMMER Story" },
-                new Movie { Code = "XYZ-003", Title = "other" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", Title = "Beautiful Wife" },
+            new Movie { Code = "ABC-002", MetaTitle = "SUMMER Story" },
+            new Movie { Code = "XYZ-003", Title = "other" });
 
         Assert.Equal(["ABC-001"], Codes(await service.GetRangeAsync(new MovieGridFilter(Text: "beautiful"), CodeAscending, 0, 10)));
         Assert.Equal(["ABC-002"], Codes(await service.GetRangeAsync(new MovieGridFilter(Text: "summer"), CodeAscending, 0, 10)));
@@ -127,15 +119,11 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task TextAndCodePrefixFilters_TreatPercentAndUnderscoreAsLiterals()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "AAA-001", Title = "100% Real" },
-                new Movie { Code = "AAA-002", Title = "100 Percent" },
-                new Movie { Code = "A_B-003", Title = "axb" },
-                new Movie { Code = "AXB-004", Title = "other" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "AAA-001", Title = "100% Real" },
+            new Movie { Code = "AAA-002", Title = "100 Percent" },
+            new Movie { Code = "A_B-003", Title = "axb" },
+            new Movie { Code = "AXB-004", Title = "other" });
 
         Assert.Equal(["AAA-001"], Codes(await service.GetRangeAsync(new MovieGridFilter(Text: "0% R"), CodeAscending, 0, 10)));
         Assert.Equal(["A_B-003"], Codes(await service.GetRangeAsync(new MovieGridFilter(CodePrefix: "A_B"), CodeAscending, 0, 10)));
@@ -144,18 +132,14 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task GetRangeAsync_LoadsStudioReleaseDateAndContentType()
     {
-        using (var db = factory.CreateDbContext())
+        await factory.AddAsync(new Movie
         {
-            db.Movies.Add(new Movie
-            {
-                Code = "UNC-001",
-                MetaStudio = "Studio X",
-                MetaReleaseDate = new DateTime(2024, 5, 1),
-                ContentType = MovieContentType.Uncensored,
-                IsFavorite = true,
-            });
-            db.SaveChanges();
-        }
+            Code = "UNC-001",
+            MetaStudio = "Studio X",
+            MetaReleaseDate = new DateTime(2024, 5, 1),
+            ContentType = MovieContentType.Uncensored,
+            IsFavorite = true,
+        });
 
         var movie = Assert.Single(await service.GetRangeAsync(new MovieGridFilter(), CodeAscending, 0, 10));
 
@@ -187,16 +171,12 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task ActorAttributeFilter_NarrowsMoviesAndCount_ByTheSameActress()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var split = new Movie { Code = "ACT-001" };
-            split.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A1", CupSize = "E", HeightCm = 150, Bust = 85 } });
-            split.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A2", CupSize = "B", HeightCm = 170, Bust = 70 } });
-            var match = new Movie { Code = "ACT-002" };
-            match.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A3", CupSize = "E", HeightCm = 170, Bust = 85 } });
-            db.Movies.AddRange(split, match, new Movie { Code = "ACT-003" });
-            db.SaveChanges();
-        }
+        var split = new Movie { Code = "ACT-001" };
+        split.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A1", CupSize = "E", HeightCm = 150, Bust = 85 } });
+        split.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A2", CupSize = "B", HeightCm = 170, Bust = 70 } });
+        var match = new Movie { Code = "ACT-002" };
+        match.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A3", CupSize = "E", HeightCm = 170, Bust = 85 } });
+        await factory.AddRangeAsync(split, match, new Movie { Code = "ACT-003" });
 
         var filter = Attr(new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(165, 175), Bust = new IntRange(80, 90) });
 
@@ -258,22 +238,18 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task ActorAgeFilter_MatchesCalculateAge_OnLeapDayReleasesAndBirthDatesWithATime()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            // Released on Feb 29: an actress born 2003-03-01 is still 20 (her 21st birthday is tomorrow).
-            var leapRelease = new Movie { Code = "EDGE-001", MetaReleaseDate = new DateTime(2024, 2, 29) };
-            leapRelease.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e1", BirthDate = new DateTime(2003, 3, 1) } });
-            // Birthday today, birth date stored with a time of day: already 30.
-            var withTime = new Movie { Code = "EDGE-002", MetaReleaseDate = new DateTime(2021, 3, 12) };
-            withTime.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e2", BirthDate = new DateTime(1991, 3, 12, 9, 30, 0) } });
-            // Feb 29 birthday on a non-leap Feb 28: still 20; on Mar 1: 21.
-            var leapBirth28 = new Movie { Code = "EDGE-003", MetaReleaseDate = new DateTime(2021, 2, 28) };
-            leapBirth28.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e3", BirthDate = new DateTime(2000, 2, 29) } });
-            var leapBirth01 = new Movie { Code = "EDGE-004", MetaReleaseDate = new DateTime(2021, 3, 1) };
-            leapBirth01.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e4", BirthDate = new DateTime(2000, 2, 29) } });
-            db.Movies.AddRange(leapRelease, withTime, leapBirth28, leapBirth01);
-            db.SaveChanges();
-        }
+        // Released on Feb 29: an actress born 2003-03-01 is still 20 (her 21st birthday is tomorrow).
+        var leapRelease = new Movie { Code = "EDGE-001", MetaReleaseDate = new DateTime(2024, 2, 29) };
+        leapRelease.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e1", BirthDate = new DateTime(2003, 3, 1) } });
+        // Birthday today, birth date stored with a time of day: already 30.
+        var withTime = new Movie { Code = "EDGE-002", MetaReleaseDate = new DateTime(2021, 3, 12) };
+        withTime.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e2", BirthDate = new DateTime(1991, 3, 12, 9, 30, 0) } });
+        // Feb 29 birthday on a non-leap Feb 28: still 20; on Mar 1: 21.
+        var leapBirth28 = new Movie { Code = "EDGE-003", MetaReleaseDate = new DateTime(2021, 2, 28) };
+        leapBirth28.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e3", BirthDate = new DateTime(2000, 2, 29) } });
+        var leapBirth01 = new Movie { Code = "EDGE-004", MetaReleaseDate = new DateTime(2021, 3, 1) };
+        leapBirth01.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e4", BirthDate = new DateTime(2000, 2, 29) } });
+        await factory.AddRangeAsync(leapRelease, withTime, leapBirth28, leapBirth01);
 
         async Task<List<string?>> Match(int? min, int? max) => Codes(await service.GetRangeAsync(
             Attr(new ActorAttributeSelection { Age = new IntRange(min, max) }), CodeAscending, 0, 10));
@@ -292,14 +268,10 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task ActorAttributeFilter_AgeAndMeasurements_NeedTheSameActress()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "MIX-001", MetaReleaseDate = new DateTime(2021, 6, 15) };
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "M1", Bust = 95, BirthDate = new DateTime(1990, 1, 1) } }); // 31, bust 95
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "M2", Bust = 80, BirthDate = new DateTime(2000, 6, 15) } }); // 21, bust 80
-            db.Movies.Add(movie);
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "MIX-001", MetaReleaseDate = new DateTime(2021, 6, 15) };
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "M1", Bust = 95, BirthDate = new DateTime(1990, 1, 1) } }); // 31, bust 95
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "M2", Bust = 80, BirthDate = new DateTime(2000, 6, 15) } }); // 21, bust 80
+        await factory.AddAsync(movie);
 
         Assert.Equal(0, await service.CountAsync(Attr(new ActorAttributeSelection { Bust = new IntRange(90, null), Age = new IntRange(21, 21) })));
         Assert.Equal(1, await service.CountAsync(Attr(new ActorAttributeSelection { Bust = new IntRange(90, null), Age = new IntRange(31, 31) })));
@@ -308,16 +280,13 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task Summary_ActorAttributeOptions_AreLibraryWideFromLinkedActorsOnly()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ACT-010" };
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B1", CupSize = "e", HeightCm = 150, Bust = 80 } });
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B2", CupSize = "DD", HeightCm = 172, Bust = 96 } });
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B3", CupSize = "C" } });
-            db.Movies.Add(movie);
-            db.Actors.Add(new Actor { FirstName = "Unlinked", CupSize = "K", HeightCm = 199, Bust = 120 }); // no movie, so ignored
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ACT-010" };
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B1", CupSize = "e", HeightCm = 150, Bust = 80 } });
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B2", CupSize = "DD", HeightCm = 172, Bust = 96 } });
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B3", CupSize = "C" } });
+        await factory.AddRangeAsync(
+            movie,
+            new Actor { FirstName = "Unlinked", CupSize = "K", HeightCm = 199, Bust = 120 }); // no movie, so ignored
 
         var options = (await service.GetLibraryOptionsAsync()).ActorAttributes;
 
@@ -330,13 +299,9 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task ActorCupSizeFilter_And_SummaryOptions_IgnoreWhitespaceAroundStoredValues()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ACT-020" };
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "C1", CupSize = " e " } });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ACT-020" };
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "C1", CupSize = " e " } });
+        await factory.AddAsync(movie);
 
         Assert.Equal(1, await service.CountAsync(Attr(new ActorAttributeSelection { CupSizes = ["E"] })));
         Assert.Equal(["E"], (await service.GetLibraryOptionsAsync()).ActorAttributes.CupSizes);
@@ -355,14 +320,10 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task StatusCounts_IgnoreStatusButHonorOtherFilters_LibraryOptionsStayLibraryWide()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", Status = MovieStatus.Got, MetaStudio = "S1", MediaVideoCodec = "h264", LocalFileSizeBytes = 100, LocalRootPath = "/media/main" },
-                new Movie { Code = "ABC-002", Status = MovieStatus.Missing, MetaStudio = "S1" },
-                new Movie { Code = "ABC-003", Status = MovieStatus.Got, MetaStudio = "Moodyz", MediaVideoCodec = "hevc", LocalFileSizeBytes = 50, LocalRootPath = "/media/other" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", Status = MovieStatus.Got, MetaStudio = "S1", MediaVideoCodec = "h264", LocalFileSizeBytes = 100, LocalRootPath = "/media/main" },
+            new Movie { Code = "ABC-002", Status = MovieStatus.Missing, MetaStudio = "S1" },
+            new Movie { Code = "ABC-003", Status = MovieStatus.Got, MetaStudio = "Moodyz", MediaVideoCodec = "hevc", LocalFileSizeBytes = 50, LocalRootPath = "/media/other" });
 
         var counts = await service.GetStatusCountsAsync(new MovieGridFilter(Status: MovieStatus.Got, Studios: ["S1"]));
         var summary = await service.GetLibraryOptionsAsync();
@@ -427,13 +388,9 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task StatusSort_AscendingPutsMissingFirst()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", Status = MovieStatus.Got },
-                new Movie { Code = "ABC-002", Status = MovieStatus.Missing });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", Status = MovieStatus.Got },
+            new Movie { Code = "ABC-002", Status = MovieStatus.Missing });
 
         var result = await service.GetRangeAsync(new MovieGridFilter(), new MovieGridSort("status", false, 1), 0, 10);
 
@@ -444,16 +401,11 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task GetRangeAsync_PosterVersionChangesWhenCachedPosterIsRewritten()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", Status = MovieStatus.Got },
-                new Movie { Code = "ABC-002", Status = MovieStatus.Got });
-            db.CachedImages.AddRange(
-                new CachedImage { Code = "ABC-001", Role = "poster", Variant = "thumb", UpdatedAt = new DateTime(2026, 1, 1) },
-                new CachedImage { Code = "ABC-002", Role = "poster", Variant = "thumb", UpdatedAt = new DateTime(2026, 1, 1) });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", Status = MovieStatus.Got },
+            new Movie { Code = "ABC-002", Status = MovieStatus.Got },
+            new CachedImage { Code = "ABC-001", Role = "poster", Variant = "thumb", UpdatedAt = new DateTime(2026, 1, 1) },
+            new CachedImage { Code = "ABC-002", Role = "poster", Variant = "thumb", UpdatedAt = new DateTime(2026, 1, 1) });
 
         var before = await service.GetRangeAsync(new MovieGridFilter(), CodeAscending, 0, 10);
 
@@ -546,15 +498,11 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task FeatureAndScanTypeFilters_Apply()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", MediaScanType = " Progressive ", MediaHasSubtitleFile = true },
-                new Movie { Code = "ABC-002", MediaScanType = "Interlaced", MediaSubtitleCount = 1 },
-                new Movie { Code = "ABC-003", MediaScanType = "Progressive", MetaFetchedAt = DateTime.UtcNow },
-                new Movie { Code = "ABC-004" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", MediaScanType = " Progressive ", MediaHasSubtitleFile = true },
+            new Movie { Code = "ABC-002", MediaScanType = "Interlaced", MediaSubtitleCount = 1 },
+            new Movie { Code = "ABC-003", MediaScanType = "Progressive", MetaFetchedAt = DateTime.UtcNow },
+            new Movie { Code = "ABC-004" });
 
         async Task<List<string?>> Matching(MovieGridFilter filter) =>
             Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10));
@@ -569,16 +517,12 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task NfoDriftFilter_MatchesAnySelectedKind_AndAndsWithOtherFilters()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", NfoDriftKind = NfoDriftKind.JavbuddyChanged, IsFavorite = true },
-                new Movie { Code = "ABC-002", NfoDriftKind = NfoDriftKind.ExternalEdit },
-                new Movie { Code = "ABC-003", NfoDriftKind = NfoDriftKind.BothChanged, IsFavorite = true },
-                new Movie { Code = "ABC-004", NfoDriftKind = NfoDriftKind.Unreadable },
-                new Movie { Code = "ABC-005" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", NfoDriftKind = NfoDriftKind.JavbuddyChanged, IsFavorite = true },
+            new Movie { Code = "ABC-002", NfoDriftKind = NfoDriftKind.ExternalEdit },
+            new Movie { Code = "ABC-003", NfoDriftKind = NfoDriftKind.BothChanged, IsFavorite = true },
+            new Movie { Code = "ABC-004", NfoDriftKind = NfoDriftKind.Unreadable },
+            new Movie { Code = "ABC-005" });
 
         async Task<List<string?>> Matching(MovieGridFilter filter) =>
             Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10));
@@ -595,16 +539,12 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task NfoDriftCountsAndMovieIds_FollowTheFilterAndKinds()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "ABC-001", NfoDriftKind = NfoDriftKind.JavbuddyChanged, IsFavorite = true },
-                new Movie { Code = "ABC-002", NfoDriftKind = NfoDriftKind.JavbuddyChanged },
-                new Movie { Code = "ABC-003", NfoDriftKind = NfoDriftKind.ExternalEdit, IsFavorite = true },
-                new Movie { Code = "ABC-004", NfoDriftKind = NfoDriftKind.BothChanged, IsFavorite = true },
-                new Movie { Code = "ABC-005", IsFavorite = true });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", NfoDriftKind = NfoDriftKind.JavbuddyChanged, IsFavorite = true },
+            new Movie { Code = "ABC-002", NfoDriftKind = NfoDriftKind.JavbuddyChanged },
+            new Movie { Code = "ABC-003", NfoDriftKind = NfoDriftKind.ExternalEdit, IsFavorite = true },
+            new Movie { Code = "ABC-004", NfoDriftKind = NfoDriftKind.BothChanged, IsFavorite = true },
+            new Movie { Code = "ABC-005", IsFavorite = true });
         var favoritesWithDrift = new MovieGridFilter(Features: [MovieFeatureFilterOption.Favorites], NfoDriftKinds: MovieFilterOptions.NfoDriftKinds);
 
         var counts = await service.GetNfoDriftCountsAsync(favoritesWithDrift);
@@ -623,16 +563,12 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task DownloadingCodes_IncludeOnlyActiveOrCompletedTorrents()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-001" };
-            db.Movies.Add(movie);
-            db.TorrentDownloads.AddRange(
-                new TorrentDownload { Movie = movie, MovieCode = "ABC-001", Status = TorrentDownloadStatus.Downloading },
-                new TorrentDownload { Movie = movie, MovieCode = "ABC-002", Status = TorrentDownloadStatus.Completed },
-                new TorrentDownload { Movie = movie, MovieCode = "ABC-003", Status = TorrentDownloadStatus.Removed });
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ABC-001" };
+        await factory.AddRangeAsync(
+            movie,
+            new TorrentDownload { Movie = movie, MovieCode = "ABC-001", Status = TorrentDownloadStatus.Downloading },
+            new TorrentDownload { Movie = movie, MovieCode = "ABC-002", Status = TorrentDownloadStatus.Completed },
+            new TorrentDownload { Movie = movie, MovieCode = "ABC-003", Status = TorrentDownloadStatus.Removed });
 
         var codes = await service.GetDownloadingCodesAsync();
 
@@ -643,16 +579,12 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task DownloadingCodes_ExcludeRemovedFromClientAndSortedTorrents()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-001" };
-            db.Movies.Add(movie);
-            db.TorrentDownloads.AddRange(
-                new TorrentDownload { Movie = movie, MovieCode = "ABC-001", Status = TorrentDownloadStatus.Downloading },
-                new TorrentDownload { Movie = movie, MovieCode = "ABC-002", Status = TorrentDownloadStatus.Downloading, RemovedFromClientAt = DateTime.UtcNow },
-                new TorrentDownload { Movie = movie, MovieCode = "ABC-003", Status = TorrentDownloadStatus.Seeding, SortedAt = DateTime.UtcNow });
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ABC-001" };
+        await factory.AddRangeAsync(
+            movie,
+            new TorrentDownload { Movie = movie, MovieCode = "ABC-001", Status = TorrentDownloadStatus.Downloading },
+            new TorrentDownload { Movie = movie, MovieCode = "ABC-002", Status = TorrentDownloadStatus.Downloading, RemovedFromClientAt = DateTime.UtcNow },
+            new TorrentDownload { Movie = movie, MovieCode = "ABC-003", Status = TorrentDownloadStatus.Seeding, SortedAt = DateTime.UtcNow });
 
         var codes = await service.GetDownloadingCodesAsync();
 
@@ -675,14 +607,10 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     public async Task GetMissingPageAsync_ReturnsOnlyMissingMovies_WithJustTheColumnsThePageAndTheGrabNeed()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "MIS-001", Status = MovieStatus.Missing, MetaTitle = "Title", MetaStudio = "S1", MetaReleaseDate = new DateTime(2026, 1, 2), MetaFetchedAt = new DateTime(2026, 2, 3), MetaDescription = "long description", MetaActresses = "A B" },
-                new Movie { Code = "MIS-002", Status = MovieStatus.Missing },
-                new Movie { Code = "GOT-001", Status = MovieStatus.Got });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "MIS-001", Status = MovieStatus.Missing, MetaTitle = "Title", MetaStudio = "S1", MetaReleaseDate = new DateTime(2026, 1, 2), MetaFetchedAt = new DateTime(2026, 2, 3), MetaDescription = "long description", MetaActresses = "A B" },
+            new Movie { Code = "MIS-002", Status = MovieStatus.Missing },
+            new Movie { Code = "GOT-001", Status = MovieStatus.Got });
 
         var page = await TestServices.MovieGridQueryService(factory).GetMissingPageAsync(sortDescending: true, skip: 0, take: 10);
         var missing = page.Movies;
@@ -706,16 +634,12 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     public async Task GetMissingPageAsync_SortsByReleaseDate_UndatedOldest_TiesInInsertOrder(bool descending, string[] expected)
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "MID-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2022, 1, 1) },
-                new Movie { Code = "NOD-001", Status = MovieStatus.Missing },
-                new Movie { Code = "NEW-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2024, 1, 1) },
-                new Movie { Code = "MID-002", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2022, 1, 1) },
-                new Movie { Code = "OLD-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2019, 1, 1) });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "MID-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2022, 1, 1) },
+            new Movie { Code = "NOD-001", Status = MovieStatus.Missing },
+            new Movie { Code = "NEW-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2024, 1, 1) },
+            new Movie { Code = "MID-002", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2022, 1, 1) },
+            new Movie { Code = "OLD-001", Status = MovieStatus.Missing, MetaReleaseDate = new DateTime(2019, 1, 1) });
 
         var page = await TestServices.MovieGridQueryService(factory).GetMissingPageAsync(descending, skip: 0, take: 10);
 
@@ -745,20 +669,15 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task ActorIds_MatchMoviesWithAnySelectedActor()
     {
-        int a1, a2;
-        using (var db = factory.CreateDbContext())
-        {
-            var actor1 = new Actor { FirstName = "A1" };
-            var actor2 = new Actor { FirstName = "A2" };
-            var both = new Movie { Code = "ABC-001", Status = MovieStatus.Got };
-            var one = new Movie { Code = "ABC-002", Status = MovieStatus.Got };
-            both.MovieActors.Add(new MovieActor { Actor = actor1 });
-            both.MovieActors.Add(new MovieActor { Actor = actor2 });
-            one.MovieActors.Add(new MovieActor { Actor = actor2 });
-            db.Movies.AddRange(both, one, new Movie { Code = "ABC-003", Status = MovieStatus.Got });
-            db.SaveChanges();
-            (a1, a2) = (actor1.Id, actor2.Id);
-        }
+        var actor1 = new Actor { FirstName = "A1" };
+        var actor2 = new Actor { FirstName = "A2" };
+        var both = new Movie { Code = "ABC-001", Status = MovieStatus.Got };
+        var one = new Movie { Code = "ABC-002", Status = MovieStatus.Got };
+        both.MovieActors.Add(new MovieActor { Actor = actor1 });
+        both.MovieActors.Add(new MovieActor { Actor = actor2 });
+        one.MovieActors.Add(new MovieActor { Actor = actor2 });
+        await factory.AddRangeAsync(both, one, new Movie { Code = "ABC-003", Status = MovieStatus.Got });
+        var (a1, a2) = (actor1.Id, actor2.Id);
 
         Assert.Equal(["ABC-001"], (await service.GetRangeAsync(new MovieGridFilter(ActorIds: [a1]), CodeAscending, 0, 10)).Select(m => m.Code));
         Assert.Equal(["ABC-001", "ABC-002"], (await service.GetRangeAsync(new MovieGridFilter(ActorIds: [a1, a2]), CodeAscending, 0, 10)).Select(m => m.Code));
@@ -833,15 +752,10 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task GetActorOptionsAsync_MatchesTheSummaryActors()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Missing };
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Zed" } });
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Amy" } });
-            db.Movies.Add(movie);
-            db.Actors.Add(new Actor { FirstName = "Unlinked" });
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Missing };
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Zed" } });
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Amy" } });
+        await factory.AddRangeAsync(movie, new Actor { FirstName = "Unlinked" });
 
         var options = await service.GetActorOptionsAsync();
 
@@ -877,15 +791,10 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task Summary_OffersEveryActorLinkedToAMovie_ByName()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Missing };
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Zed" } });
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Amy" } });
-            db.Movies.Add(movie);
-            db.Actors.Add(new Actor { FirstName = "Unlinked" });
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "ABC-001", Status = MovieStatus.Missing };
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Zed" } });
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Amy" } });
+        await factory.AddRangeAsync(movie, new Actor { FirstName = "Unlinked" });
 
         var summary = await service.GetLibraryOptionsAsync();
 
@@ -955,15 +864,11 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     public async Task RangeFilters_MatchWholeUnits_AndLeaveOutMoviesWithoutTheValue()
     {
         const long gb = MovieRangeOptions.BytesPerGb;
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(
-                new Movie { Code = "RNG-001", MetaReleaseDate = Utc(2019, 12, 31), MetaRuntimeMinutes = 90, MediaVideoBitRateKbps = 4999, LocalFileSizeBytes = 2 * gb - 1 },
-                new Movie { Code = "RNG-002", MetaReleaseDate = Utc(2020, 1, 1), MetaRuntimeMinutes = 120, MediaVideoBitRateKbps = 5000, LocalFileSizeBytes = 2 * gb },
-                new Movie { Code = "RNG-003", MetaReleaseDate = Utc(2021, 12, 31), MetaRuntimeMinutes = 240, MediaOverallBitRateKbps = 5999, LocalFileSizeBytes = 3 * gb - 1 },
-                new Movie { Code = "RNG-004" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "RNG-001", MetaReleaseDate = Utc(2019, 12, 31), MetaRuntimeMinutes = 90, MediaVideoBitRateKbps = 4999, LocalFileSizeBytes = 2 * gb - 1 },
+            new Movie { Code = "RNG-002", MetaReleaseDate = Utc(2020, 1, 1), MetaRuntimeMinutes = 120, MediaVideoBitRateKbps = 5000, LocalFileSizeBytes = 2 * gb },
+            new Movie { Code = "RNG-003", MetaReleaseDate = Utc(2021, 12, 31), MetaRuntimeMinutes = 240, MediaOverallBitRateKbps = 5999, LocalFileSizeBytes = 3 * gb - 1 },
+            new Movie { Code = "RNG-004" });
 
         static MovieGridFilter R(MovieRangeSelection r) => new(Ranges: r);
         Assert.Equal(["RNG-002", "RNG-003"], await FilteredCodes(R(new() { ReleaseYear = new(2020, 2021) })));
@@ -978,19 +883,15 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task CastSizeAndCastFeatures_UseTheLinkedActors()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var fav = new Actor { FirstName = "Fav", IsFavorite = true };
-            var retired = new Actor { FirstName = "Ret", IsRetired = true };
-            var other = new Actor { FirstName = "Other" };
-            var solo = new Movie { Code = "CST-001" };
-            solo.MovieActors.Add(new MovieActor { Actor = fav });
-            var duo = new Movie { Code = "CST-002" };
-            duo.MovieActors.Add(new MovieActor { Actor = retired });
-            duo.MovieActors.Add(new MovieActor { Actor = other });
-            db.Movies.AddRange(solo, duo, new Movie { Code = "CST-003", UnmatchedActorNames = "Somebody", HasUnmatchedActors = true });
-            db.SaveChanges();
-        }
+        var fav = new Actor { FirstName = "Fav", IsFavorite = true };
+        var retired = new Actor { FirstName = "Ret", IsRetired = true };
+        var other = new Actor { FirstName = "Other" };
+        var solo = new Movie { Code = "CST-001" };
+        solo.MovieActors.Add(new MovieActor { Actor = fav });
+        var duo = new Movie { Code = "CST-002" };
+        duo.MovieActors.Add(new MovieActor { Actor = retired });
+        duo.MovieActors.Add(new MovieActor { Actor = other });
+        await factory.AddRangeAsync(solo, duo, new Movie { Code = "CST-003", UnmatchedActorNames = "Somebody", HasUnmatchedActors = true });
 
         Assert.Equal(["CST-001"], await FilteredCodes(new(Ranges: new() { CastSize = new(1, 1) })));
         Assert.Equal(["CST-003"], await FilteredCodes(new(Ranges: new() { CastSize = new(null, 0) })));
@@ -1016,16 +917,16 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task HasTrickplayFeature_FindsMoviesWithAWholeFileSet_InTheDatabase()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            db.Movies.AddRange(new Movie { Code = "tp-001" }, new Movie { Code = "TP-002" }, new Movie { Code = "TP-003" }, new Movie { Code = "TP/004" }, new Movie { Code = "TP\\005" });
-            db.TrickplaySets.AddRange(
-                new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("tp-001"), Identity = "a" },
-                new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("TP/004"), Identity = "c" },
-                new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("TP\\005"), Identity = "d" },
-                new TrickplaySet { CodeFolder = "TP-003", Identity = "b", SourceIdentity = "a" });
-            db.SaveChanges();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "tp-001" },
+            new Movie { Code = "TP-002" },
+            new Movie { Code = "TP-003" },
+            new Movie { Code = "TP/004" },
+            new Movie { Code = "TP\\005" },
+            new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("tp-001"), Identity = "a" },
+            new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("TP/004"), Identity = "c" },
+            new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("TP\\005"), Identity = "d" },
+            new TrickplaySet { CodeFolder = "TP-003", Identity = "b", SourceIdentity = "a" });
 
         Assert.Equal(["TP/004", "TP\\005", "tp-001"], (await FilteredCodes(new(Features: [MovieFeatureFilterOption.HasTrickplay]))).Order(StringComparer.Ordinal).ToList());
     }
@@ -1033,15 +934,11 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task Summary_RangeOptions_SpanTheLibrary_AndSkipRangesWithNothingToSlide()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "OPT-001", MetaReleaseDate = Utc(2018, 6, 1), MetaRuntimeMinutes = 60, MediaVideoBitRateKbps = 1500, LocalFileSizeBytes = MovieRangeOptions.BytesPerGb };
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A" } });
-            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B" } });
-            db.Movies.AddRange(movie,
-                new Movie { Code = "OPT-002", MetaReleaseDate = Utc(2023, 1, 1), MetaRuntimeMinutes = 150, MediaOverallBitRateKbps = 25_400, LocalFileSizeBytes = MovieRangeOptions.BytesPerGb + 5 });
-            db.SaveChanges();
-        }
+        var movie = new Movie { Code = "OPT-001", MetaReleaseDate = Utc(2018, 6, 1), MetaRuntimeMinutes = 60, MediaVideoBitRateKbps = 1500, LocalFileSizeBytes = MovieRangeOptions.BytesPerGb };
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "A" } });
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "B" } });
+        await factory.AddRangeAsync(movie,
+            new Movie { Code = "OPT-002", MetaReleaseDate = Utc(2023, 1, 1), MetaRuntimeMinutes = 150, MediaOverallBitRateKbps = 25_400, LocalFileSizeBytes = MovieRangeOptions.BytesPerGb + 5 });
 
         var ranges = (await service.GetLibraryOptionsAsync()).Ranges;
 
@@ -1157,21 +1054,17 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     [Fact]
     public async Task NewSorts_OrderByTheirValue_WithMissingValuesLastAndCodeBreakingTies()
     {
-        using (var db = factory.CreateDbContext())
-        {
-            var a = new Movie { Code = "SRT-001", MediaVideoBitRateKbps = 3000, IsFavorite = true, FavoritedAt = Utc(2026, 2, 1) };
-            a.Scenes.Add(new Scene { StartSeconds = 0 });
-            a.Highlights.Add(new MovieHighlight { StartSeconds = 0, EndSeconds = 1 });
-            a.Highlights.Add(new MovieHighlight { StartSeconds = 2, EndSeconds = 3 });
-            var b = new Movie { Code = "SRT-002", MediaOverallBitRateKbps = 8000, IsFavorite = true, FavoritedAt = Utc(2026, 5, 1) };
-            b.Scenes.Add(new Scene { StartSeconds = 0 });
-            b.Scenes.Add(new Scene { StartSeconds = 10 });
-            b.Apexes.Add(new MovieApex { Seconds = 5 });
-            b.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "X" } });
-            var c = new Movie { Code = "SRT-003" };
-            db.Movies.AddRange(c, b, a);
-            db.SaveChanges();
-        }
+        var a = new Movie { Code = "SRT-001", MediaVideoBitRateKbps = 3000, IsFavorite = true, FavoritedAt = Utc(2026, 2, 1) };
+        a.Scenes.Add(new Scene { StartSeconds = 0 });
+        a.Highlights.Add(new MovieHighlight { StartSeconds = 0, EndSeconds = 1 });
+        a.Highlights.Add(new MovieHighlight { StartSeconds = 2, EndSeconds = 3 });
+        var b = new Movie { Code = "SRT-002", MediaOverallBitRateKbps = 8000, IsFavorite = true, FavoritedAt = Utc(2026, 5, 1) };
+        b.Scenes.Add(new Scene { StartSeconds = 0 });
+        b.Scenes.Add(new Scene { StartSeconds = 10 });
+        b.Apexes.Add(new MovieApex { Seconds = 5 });
+        b.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "X" } });
+        var c = new Movie { Code = "SRT-003" };
+        await factory.AddRangeAsync(c, b, a);
 
         async Task<List<string?>> Sorted(string field, bool descending) =>
             Codes(await service.GetRangeAsync(new MovieGridFilter(), new MovieGridSort(field, descending, 1), 0, 10));

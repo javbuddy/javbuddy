@@ -50,10 +50,10 @@ public sealed class ActorDiscoveryLauncher(
     public void Dismiss(ActorImportNotices notice) => Update(() => dismissed |= notice);
 
     /// <summary>Starts a scan; false when a scan or import is already running.</summary>
-    public bool TryScan(ActorDiscoverySource source) => TryStart(
+    public bool TryScan() => TryStart(
         "Actor scan", "Scan", "Failed to scan local library for actors",
         new TaskProgress(0, null, "Scanning movies"),
-        (services, progress, ct) => services.GetRequiredService<IActorDiscoveryService>().ScanAsync(source, progress, ct),
+        (services, progress, ct) => services.GetRequiredService<IActorDiscoveryService>().ScanFromMoviesAsync(progress, ct),
         () =>
         {
             importing = false;

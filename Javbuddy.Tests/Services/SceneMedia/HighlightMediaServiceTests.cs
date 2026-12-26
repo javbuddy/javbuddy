@@ -14,23 +14,9 @@ namespace Javbuddy.Tests.Services.SceneMedia;
 
 public sealed class HighlightMediaServiceTests : IDisposable
 {
-    private sealed class FakeImageCache(string root) : ILocalImageCache
-    {
-        public string RootPath { get; } = root;
-        public int QualityFull => 90;
-        public int QualityThumb => 80;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId)
-        {
-            var name = storageId.ToString("N");
-            return Path.Combine(RootPath, name[..2], name + ".webp");
-        }
-    }
-
     private readonly TestDbContextFactory factory = new();
     private readonly string root = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeImageCache imageCache;
+    private readonly TempImageCache imageCache;
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -44,7 +30,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
         Directory.CreateDirectory(folder);
         videoPath = Path.Combine(folder, "ABC-123.mp4");
         File.WriteAllText(videoPath, "");
-        imageCache = new FakeImageCache(Path.Combine(root, "cache"));
+        imageCache = new TempImageCache(Path.Combine(root, "cache"));
         localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         ProbeReturns(1920, 1080);
 
@@ -121,12 +107,8 @@ public sealed class HighlightMediaServiceTests : IDisposable
     {
         var (movieId, highlightId) = await SeedAsync(600, 640);
         await CreateService().GenerateAsync(highlightId);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            // A scene around it doesn't matter.
-            db.Scenes.Add(new Scene { MovieId = movieId, StartSeconds = 500, EndSeconds = 700 });
-            await db.SaveChangesAsync();
-        }
+        // A scene around it doesn't matter.
+        await factory.AddAsync(new Scene { MovieId = movieId, StartSeconds = 500, EndSeconds = 700 });
         Assert.NotNull(await CreateService().GetFilePathAsync(highlightId, "thumb"));
 
         await using (var db = await factory.CreateDbContextAsync())

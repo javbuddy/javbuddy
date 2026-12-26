@@ -4,7 +4,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Javinizer;
@@ -99,11 +98,7 @@ public class JavinizerLayoutProfileServiceTests
     public async Task Client_UsesRealEndpoints_AndSendsUnknownOverridesBack()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
         var requests = new List<string>();
         JsonNode? putBody = null;
         // As javinizer-go 1.8.6 answers.
@@ -114,7 +109,7 @@ public class JavinizerLayoutProfileServiceTests
             if (req.Method == HttpMethod.Put) putBody = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct));
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(profileJson) };
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var profile = (await client.GetProfileAsync("javbuddy")).Profile!;
         await client.UpdateProfileAsync(profile);

@@ -17,22 +17,17 @@ public class QBittorrentConnectionSectionTests : BunitContext
     private async Task<TestDbContextFactory> ArrangeAsync(string envCategory)
     {
         var dbFactory = TestDbContextFactory.ForComponents();
-        await using (var db = await dbFactory.CreateDbContextAsync())
+        await dbFactory.AddAsync(new QBittorrentSettings
         {
-            db.QBittorrentSettings.Add(new QBittorrentSettings
-            {
-                BaseUrl = "http://localhost:8080",
-                ApiKey = "key",
-                Category = "saved"
-            });
-            await db.SaveChangesAsync();
-        }
+            BaseUrl = "http://localhost:8080",
+            ApiKey = "key",
+            Category = "saved"
+        });
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["QBittorrent:Category"] = envCategory }).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(("QBittorrent:Category", envCategory)));
         return dbFactory;
     }
 

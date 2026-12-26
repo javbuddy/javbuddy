@@ -5,7 +5,6 @@ using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -22,7 +21,7 @@ public class LocalLibraryClientTests
             ["LocalLibrary:RootPaths:1"] = "/media/jav2",
             ["LocalLibrary:RootPaths:2"] = "  /media/jav3  "
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -33,37 +32,22 @@ public class LocalLibraryClientTests
         Assert.True(LocalLibraryEnvConfig.IsSet(config));
     }
 
-    [Fact]
-    public void LocalLibraryEnvConfig_GetRootPaths_ReadsJsonArrayString()
+    [Theory]
+    [InlineData("[\"/media/movies1\", \"/media/movies2\"]", "/media/movies1", "/media/movies2")]
+    [InlineData("D:\\media\\jav, D:\\media\\vr", "D:\\media\\jav", "D:\\media\\vr")]
+    public void LocalLibraryEnvConfig_GetRootPaths_ReadsAJsonArrayOrACommaDelimitedString(string value, string first, string second)
     {
         var inMemory = new Dictionary<string, string?>
         {
-            ["LocalLibrary:RootPaths"] = "[\"/media/movies1\", \"/media/movies2\"]"
+            ["LocalLibrary:RootPaths"] = value
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
         Assert.Equal(2, paths.Count);
-        Assert.Equal("/media/movies1", paths[0]);
-        Assert.Equal("/media/movies2", paths[1]);
-        Assert.True(LocalLibraryEnvConfig.IsSet(config));
-    }
-
-    [Fact]
-    public void LocalLibraryEnvConfig_GetRootPaths_ReadsCommaDelimitedString()
-    {
-        var inMemory = new Dictionary<string, string?>
-        {
-            ["LocalLibrary:RootPaths"] = "D:\\media\\jav, D:\\media\\vr"
-        };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-
-        var paths = LocalLibraryEnvConfig.GetRootPaths(config);
-
-        Assert.Equal(2, paths.Count);
-        Assert.Equal("D:\\media\\jav", paths[0]);
-        Assert.Equal("D:\\media\\vr", paths[1]);
+        Assert.Equal(first, paths[0]);
+        Assert.Equal(second, paths[1]);
         Assert.True(LocalLibraryEnvConfig.IsSet(config));
     }
 
@@ -74,7 +58,7 @@ public class LocalLibraryClientTests
         {
             ["LocalLibrary:RootPaths"] = "D:\\media\\jav\nD:\\media\\vr\r\nD:\\media\\extra"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -92,7 +76,7 @@ public class LocalLibraryClientTests
         {
             ["LocalLibrary:RootPaths"] = ""
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -104,18 +88,14 @@ public class LocalLibraryClientTests
     public async Task GetRootPathsAsync_PrefersEnvOverDb()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.LocalLibrarySettings.Add(new LocalLibrarySettings { RootPaths = "/db/path1,/db/path2" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new LocalLibrarySettings { RootPaths = "/db/path1,/db/path2" });
 
         var inMemory = new Dictionary<string, string?>
         {
             ["LocalLibrary:RootPaths:0"] = "/env/path1",
             ["LocalLibrary:RootPaths:1"] = "/env/path2"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         var paths = await client.GetRootPathsAsync();
@@ -129,15 +109,9 @@ public class LocalLibraryClientTests
     public async Task GetUnreachableFoldersAsync_ReturnsOnlyConfiguredRootsThatDoNotExist()
     {
         using var factory = new TestDbContextFactory();
-        using var existing = new TempRoot();
+        using var existing = new TempDirectory();
         var missing = Path.Combine(existing.Path, "unmounted");
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["LocalLibrary:RootPaths:0"] = existing.Path,
-            ["LocalLibrary:RootPaths:1"] = missing
-        }).Build();
-
-        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var client = TestLocalLibrary.Over(factory, [existing.Path, missing]);
 
         Assert.Equal([missing], await client.GetUnreachableFoldersAsync());
     }
@@ -151,15 +125,14 @@ public class LocalLibraryClientTests
     public async Task AnEmptyRoot_IsUnreachableOnlyWhileAGotMovieIsRecordedUnderIt(MovieStatus? status, string? recordedSuffix, bool unreachable)
     {
         using var factory = new TestDbContextFactory();
-        using var empty = new TempRoot();
+        using var empty = new TempDirectory();
         if (status is { } s)
         {
             await using var db = await factory.CreateDbContextAsync();
             db.Movies.Add(new Movie { Code = "ABC-123", Status = s, LocalRootPath = empty.Path + recordedSuffix });
             await db.SaveChangesAsync();
         }
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = empty.Path }).Build();
-        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var client = TestLocalLibrary.Over(factory, empty.Path);
 
         Assert.Equal(unreachable ? [empty.Path] : [], await client.GetUnreachableFoldersAsync());
         Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
@@ -188,15 +161,12 @@ public class LocalLibraryClientTests
     public async Task AnEmptyGroupFolder_IsUnreachableWhileAGotMovieIsRecordedInIt(string? recorded, string? onDisk, string? expected)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("other/ABC-999");
         if (onDisk is not null) root.AddMovieFolder(onDisk);
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = recorded });
-            db.Movies.Add(new Movie { Code = "ABC-124", Status = MovieStatus.Missing, LocalRootPath = root.Path, LocalGroupFolder = "vr" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = recorded },
+            new Movie { Code = "ABC-124", Status = MovieStatus.Missing, LocalRootPath = root.Path, LocalGroupFolder = "vr" });
         var client = CreateClientFor(factory, root);
 
         List<string> unreachable = expected is null ? [] : [Path.Combine(root.Path, expected)];
@@ -215,7 +185,7 @@ public class LocalLibraryClientTests
     public async Task AnEmptySystemFolder_IsNoMountFolderOfAMovieWithoutARecordedOne(string folder)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("other/ABC-999");
         root.AddMovieFolder(folder);
 
@@ -229,14 +199,10 @@ public class LocalLibraryClientTests
     public async Task AnEmptyGroupFolder_IsIgnored_WhileEveryMovieWithoutARecordedOneIsFound(string folder)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder($"Studio/{folder}");
         root.AddMovieFolder("Emptied");
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path });
 
         Assert.Empty(await CreateClientFor(factory, root).GetUnreachableFoldersAsync());
     }
@@ -248,18 +214,10 @@ public class LocalLibraryClientTests
     public async Task ARefresh_RecordsTheGroupFolder(string folder, string expected)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder(folder), "ABC-123.mp4"), "x");
-        int id;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = "before" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            id = movie.Id;
-        }
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true });
+        var id = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = "before" })).Id;
+        var prober = ProberReturning(new MediaProbeResult { Success = true });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(id);
@@ -273,13 +231,9 @@ public class LocalLibraryClientTests
     public async Task GetRootPathsAsync_FallsBackToDbWhenEnvNotSet()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.LocalLibrarySettings.Add(new LocalLibrarySettings { RootPaths = "/db/path1\n/db/path2" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new LocalLibrarySettings { RootPaths = "/db/path1\n/db/path2" });
 
-        var config = new ConfigurationBuilder().Build();
+        var config = TestConfig.Empty;
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         var paths = await client.GetRootPathsAsync();
 
@@ -302,47 +256,16 @@ public class LocalLibraryClientTests
         Assert.Equal(expectedCount, result.Count);
     }
 
-    /// <summary>A temp library root that cleans itself up, for the filesystem-touching tests below.</summary>
-    private sealed class TempRoot : IDisposable
-    {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-
-        public TempRoot() => Directory.CreateDirectory(Path);
-
-        public string AddMovieFolder(string folderName)
-        {
-            var folder = System.IO.Path.Combine(Path, folderName);
-            Directory.CreateDirectory(folder);
-            return folder;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
-    private static TestLocalLibrary CreateClientFor(TestDbContextFactory factory, TempRoot root, IMediaInfoProber? mediaInfoProber = null,
+    private static TestLocalLibrary CreateClientFor(TestDbContextFactory factory, TempDirectory root, IMediaInfoProber? mediaInfoProber = null,
         Javbuddy.Services.Trickplay.ITrickplayTrigger? trickplayTrigger = null,
-        Javbuddy.Services.SceneMedia.IMainVideoChangeHandler? mainVideoChanged = null)
-    {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
-            .Build();
-        return new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), trickplayTrigger, mainVideoChanged);
-    }
+        Javbuddy.Services.SceneMedia.IMainVideoChangeHandler? mainVideoChanged = null) =>
+        TestLocalLibrary.Over(factory, root.Path, mediaInfoProber, trickplayTrigger, mainVideoChanged);
 
     [Fact]
     public async Task SaveRawNfoIfUnchangedAsync_OverwritesNfo_StrayBakIsNotPickedUpAsTheNfo()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         // A non-code file name, so FindNfoFile falls back to its "*.nfo" enumeration — which
         // must still ignore a "movie.nfo.bak" left by older versions (and any stray "movie.nfo.tmp").
@@ -368,7 +291,7 @@ public class LocalLibraryClientTests
         // reads must decode a file alike (BOM dropped, CRLF kept, an invalid UTF-8 byte replaced the same way), or
         // such a file would be refused as changed on every save.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var nfoPath = Path.Combine(folder, "ABC-123.nfo");
         byte[] body = [.. "<movie>\r\n  <title>Caf"u8, 0xE9, .. "</title>\r\n</movie>\r\n"u8];
@@ -389,7 +312,7 @@ public class LocalLibraryClientTests
     public async Task SaveRawNfoIfUnchangedAsync_ReadOnlyNfo_IsRefusedWithoutWriting()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var nfoPath = Path.Combine(folder, "ABC-123.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie>old</movie>");
@@ -413,7 +336,7 @@ public class LocalLibraryClientTests
     public async Task ADeletedOrUnreadableNfo_ReadsAsNull_AndIsNotWritten()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var nfoPath = Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.nfo");
         await File.WriteAllTextAsync(nfoPath, "<movie>old</movie>");
         var client = CreateClientFor(factory, root);
@@ -438,7 +361,7 @@ public class LocalLibraryClientTests
     public async Task ResolveFirstExistingLocalFilePathAsync_ReturnsTheFirstCandidateThatExists()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "folder.jpg"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.png"), "x");
@@ -455,7 +378,7 @@ public class LocalLibraryClientTests
     public async Task ResolveFirstExistingLocalFilePathAsync_MatchesTheMovieFolderCaseInsensitively()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("abc-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "x");
 
@@ -472,7 +395,7 @@ public class LocalLibraryClientTests
     public async Task ResolveFirstExistingLocalFilePathAsync_MatchesAFolderWithDifferentZeroPadding()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("SAVR-01195");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "x");
 
@@ -486,7 +409,7 @@ public class LocalLibraryClientTests
     public async Task ResolveMovieFolderPathAsync_OfTwoFoldersWithDifferentZeroPadding_TheOneNamedAfterTheCodeComesFirst()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         // Sorts, and so is listed, before the folder that is only the code.
         await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("SAVR-001195 [Studio]"), "a.mp4"), "x");
         var whole = root.AddMovieFolder("SAVR-01195");
@@ -498,11 +421,9 @@ public class LocalLibraryClientTests
     public async Task HoldFolderIndexes_KeepsTheFirstWalk_UntilItIsReleased()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
-            .Build();
+        var config = TestConfig.Of(("LocalLibrary:RootPaths:0", root.Path));
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(time), Substitute.For<IMediaInfoProber>());
 
         using (client.HoldFolderIndexes())
@@ -530,7 +451,7 @@ public class LocalLibraryClientTests
         // key ("E2E-1"), but they are not the same release with different zero-padding — the
         // zero-padding fallback must not treat them as a match.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("E2E-IMPORT-1");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "x");
 
@@ -544,7 +465,7 @@ public class LocalLibraryClientTests
     public async Task ResolveFirstExistingLocalFilePathAsync_NoMatchingFile_ReturnsNull()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("ABC-123");
 
         var client = CreateClientFor(factory, root);
@@ -557,7 +478,7 @@ public class LocalLibraryClientTests
     public async Task ResolveFirstExistingLocalFilePathAsync_DisallowedFileNames_AreNeverServed()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.nfo"), "x");
 
@@ -572,7 +493,7 @@ public class LocalLibraryClientTests
     public async Task RefreshLocalMetadataAsync_NfoWithoutRuntime_TakesTheRuntimeFromTheProbedVideoOnlyWhenAnNfoExists(bool withNfo, int? expectedRuntime)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mp4"), "x");
         if (withNfo)
@@ -580,19 +501,10 @@ public class LocalLibraryClientTests
             await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.nfo"), "<movie><title>Local Title</title></movie>");
         }
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            // A runtime filled earlier is blanked by re-reading the .nfo, then filled again from the probe.
-            var movie = new Movie { Code = "ABC-123", MetaRuntimeMinutes = withNfo ? 50 : null };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        // A runtime filled earlier is blanked by re-reading the .nfo, then filled again from the probe.
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaRuntimeMinutes = withNfo ? 50 : null })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, DurationSeconds = 5400 });
         var client = CreateClientFor(factory, root, prober);
 
         var result = await client.RefreshLocalMetadataAsync(movieId);
@@ -606,23 +518,15 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_PrefersWebmMovieFileOverMp4Trailer()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.webm");
         await File.WriteAllTextAsync(moviePath, "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123-trailer.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -634,35 +538,8 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_UnchangedMovie_SavesLocalRootPath()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        var folder = root.AddMovieFolder("ABC-123");
-        var moviePath = Path.Combine(folder, "ABC-123.mkv");
-        await File.WriteAllTextAsync(moviePath, "x");
-        var info = new FileInfo(moviePath);
-
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                Status = MovieStatus.Got,
-                FileAddedAt = info.CreationTimeUtc,
-                MediaScannedAt = DateTime.UtcNow,
-            };
-            movie.MovieFiles.Add(new MovieFile
-            {
-                FileName = "ABC-123.mkv",
-                FileSizeBytes = info.Length,
-                LastWriteUtc = info.LastWriteTimeUtc,
-                IsPrimary = true,
-                MediaScannedAt = DateTime.UtcNow,
-                MediaProbeRevision = MediaInfoProber.ProbeRevision,
-            });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        using var root = new TempDirectory();
+        var (movieId, _) = await SeedScannedMovieAsync(factory, root, "ABC-123.mkv");
 
         var prober = Substitute.For<IMediaInfoProber>();
         var client = CreateClientFor(factory, root, prober);
@@ -679,15 +556,10 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_DriveUnmountedOnceTheFolderWasFound_KeepsTheVersionRows()
     {
         using var factory = new TestDbContextFactory();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 5 };
-            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 5 };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
         var folders = Substitute.For<ILibraryFolderResolver>();
         folders.ResolveMovieFolderWithRootAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(("/unmounted", "/unmounted/ABC-123"));
         var refresh = new MovieLocalRefreshService(factory, folders, Substitute.For<ILocalLibraryClient>(), Substitute.For<IMediaInfoProber>(),
@@ -710,23 +582,15 @@ public class LocalLibraryClientTests
         // candidate — with the trailer still in the running, the fallback could return either file
         // depending on enumeration order.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.RIFE3.1.webm");
         await File.WriteAllTextAsync(moviePath, "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123-trailer.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -740,22 +604,14 @@ public class LocalLibraryClientTests
         // The subtitle file isn't a
         // plain "{code}.srt" either — it's named after whatever transcription tool produced it.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-159");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-159.mkv"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-159.whisper large v3.en.srt"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-159" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-159" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -768,21 +624,13 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_NoSubtitleFile_LeavesMediaHasSubtitleFileFalse()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -792,28 +640,21 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_SidecarSubtitleFile_SetsMediaHasSubtitleFile()
+    public async Task RefreshFolderStateAsync_SidecarSubtitleFile_SetsMediaHasSubtitleFile()
     {
         // Unlike RefreshMediaInfoOnlyAsync above, this never touches MediaInfoProber at all — it's
         // meant to be cheap enough to rerun for the whole library on every scheduled scan.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-159");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-159.mkv"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-159.whisper large v3.en.srt"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-159" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-159" })).Id;
 
         var client = CreateClientFor(factory, root);
 
-        var result = await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        var result = await client.RefreshFolderStateAsync(movieId);
 
         Assert.True(result.Success);
         using var verifyDb = factory.CreateDbContext();
@@ -821,53 +662,39 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_AlreadyScannedMovieGetsANewSubtitleFile_FlagStillUpdates()
+    public async Task RefreshFolderStateAsync_AlreadyScannedMovieGetsANewSubtitleFile_FlagStillUpdates()
     {
-        // The exact bug this method was added to fix: a movie whose MediaInfo probe already
+        // The exact bug this check was added to fix: a movie whose MediaInfo probe already
         // succeeded (MediaScannedAt set, no error) used to never get its subtitle flag rechecked,
         // because that only happened inside RefreshMediaInfoOnlyAsync, which LibraryRescanTask only
         // calls for movies still eligible for a MediaInfo retry.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mp4"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.srt"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaScannedAt = DateTime.UtcNow, MediaHasSubtitleFile = false };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaScannedAt = DateTime.UtcNow, MediaHasSubtitleFile = false })).Id;
 
         var client = CreateClientFor(factory, root);
 
-        await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.True(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasSubtitleFile);
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_NoLocalFolder_ReturnsFailureAndLeavesFlagUntouched()
+    public async Task RefreshFolderStateAsync_NoLocalFolder_ReturnsFailureAndLeavesSubtitleFlagUntouched()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "NOPE-001", MediaHasSubtitleFile = true };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "NOPE-001", MediaHasSubtitleFile = true })).Id;
 
         var client = CreateClientFor(factory, root);
 
-        var result = await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        var result = await client.RefreshFolderStateAsync(movieId);
 
         Assert.False(result.Success);
         using var verifyDb = factory.CreateDbContext();
@@ -878,7 +705,7 @@ public class LocalLibraryClientTests
     public async Task ResolveMovieFolderPathAsync_ReturnsTheMoviesFolder_WhenItExists()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
 
         var client = CreateClientFor(factory, root);
@@ -891,7 +718,7 @@ public class LocalLibraryClientTests
     public async Task ResolveMovieFolderPathAsync_ReturnsNull_WhenNoFolderMatches()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         var client = CreateClientFor(factory, root);
         var path = await client.ResolveMovieFolderPathAsync("ZZZ-999");
@@ -903,18 +730,11 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_OnlyTrailerPresent_FindsNoVideoFile()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("MDVR-099");
         await File.WriteAllTextAsync(Path.Combine(folder, "MDVR-099-trailer.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "MDVR-099" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "MDVR-099" })).Id;
 
         var prober = Substitute.For<IMediaInfoProber>();
         var client = CreateClientFor(factory, root, prober);
@@ -934,17 +754,10 @@ public class LocalLibraryClientTests
         // forever. This should record it as MediaScanWarning instead, with MediaScannedAt set and
         // MediaScanError left null, so the rescan task's own retry filter settles on it.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("KAVR-438");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "KAVR-438", MediaScanError = "stale error from a previous real probe attempt" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "KAVR-438", MediaScanError = "stale error from a previous real probe attempt" })).Id;
 
         var client = CreateClientFor(factory, root);
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -960,27 +773,22 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_AlreadySucceededAndFileUnchanged_SkipsExpensiveProbe()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.mp4");
         await File.WriteAllTextAsync(moviePath, "x");
         var info = new FileInfo(moviePath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        var movie = new Movie
         {
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                MediaScannedAt = DateTime.UtcNow,
-                MediaScanError = null,
-                LocalFileSizeBytes = info.Length,
-                MediaVideoFileLastWriteUtc = info.LastWriteTimeUtc,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            MediaScannedAt = DateTime.UtcNow,
+            MediaScanError = null,
+            LocalFileSizeBytes = info.Length,
+            MediaVideoFileLastWriteUtc = info.LastWriteTimeUtc,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var prober = Substitute.For<IMediaInfoProber>();
         var client = CreateClientFor(factory, root, prober);
@@ -995,33 +803,10 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_UnchangedFileFromOlderProbeRevision_ReProbesOnceAndStoresJasna()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        var folder = root.AddMovieFolder("ABC-123");
-        var moviePath = Path.Combine(folder, "ABC-123.mp4");
-        await File.WriteAllTextAsync(moviePath, "x");
-        var info = new FileInfo(moviePath);
+        using var root = new TempDirectory();
+        var (movieId, moviePath) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4", (_, file) => file.MediaProbeRevision = 0);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, FileAddedAt = info.CreationTimeUtc, MediaScannedAt = DateTime.UtcNow };
-            movie.MovieFiles.Add(new MovieFile
-            {
-                FileName = "ABC-123.mp4",
-                FileSizeBytes = info.Length,
-                LastWriteUtc = info.LastWriteTimeUtc,
-                IsPrimary = true,
-                MediaScannedAt = DateTime.UtcNow,
-                MediaProbeRevision = 0,
-            });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
-
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1039,7 +824,7 @@ public class LocalLibraryClientTests
     }
 
     /// <summary>A scanned movie with one primary version matching the file written for it.</summary>
-    private static async Task<(int MovieId, string Path)> SeedScannedMovieAsync(TestDbContextFactory factory, TempRoot root, string fileName, Action<Movie, MovieFile>? configure = null)
+    private static async Task<(int MovieId, string Path)> SeedScannedMovieAsync(TestDbContextFactory factory, TempDirectory root, string fileName, Action<Movie, MovieFile>? configure = null)
     {
         var path = Path.Combine(root.AddMovieFolder("ABC-123"), fileName);
         await File.WriteAllTextAsync(path, "x");
@@ -1081,7 +866,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_RevisionOnlyProbeFails_KeepsSpecsAndRetriesLater()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, _) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4", (movie, file) =>
         {
             movie.MediaWidth = file.Width = 1920;
@@ -1104,7 +889,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_ReportsTheMainFileFromBeforeTheRefresh()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4");
         File.Move(path, Path.Combine(Path.GetDirectoryName(path)!, "ABC-123-new.mp4"));
         var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
@@ -1120,7 +905,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_EmptiedFolder_ReportsTheMainFileItLost()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4");
         File.Delete(path);
         var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
@@ -1137,7 +922,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_AsksForTheTimelineItself_OnlyWhenTheHandlerHasnt(bool handlerAsked, int expectedCalls)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4");
         await File.WriteAllTextAsync(path, "rewritten");
         var trigger = Substitute.For<Javbuddy.Services.Trickplay.ITrickplayTrigger>();
@@ -1166,7 +951,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_QueuesTrickplayOnlyWhenAFileChanged(bool rewritten, int expectedCalls)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4", (_, file) => file.MediaProbeRevision = 0);
         if (rewritten) await File.WriteAllTextAsync(path, "rewritten");
         var trigger = Substitute.For<Javbuddy.Services.Trickplay.ITrickplayTrigger>();
@@ -1182,7 +967,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_AddedVersion_InheritsContentTypeUnlessJasnaSetIt(bool jasna, MovieContentType expected)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123-LTX.mp4", (movie, file) =>
         {
             if (jasna) MarkJasna(movie, file);
@@ -1200,7 +985,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_JasnaFileRemovedThenCensoredFileAdded_IsNotDecensored()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123-LTX.mp4", MarkJasna);
         var client = CreateClientFor(factory, root, ProberReturning(new MediaProbeResult { Success = true }));
 
@@ -1217,7 +1002,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_RenamedJasnaFile_KeepsContentTypeSetByHand()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123-LTX.mp4", (movie, file) =>
         {
             MarkJasna(movie, file);
@@ -1239,7 +1024,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_MediaInfoOff_OlderProbeRevisionStillCountsAsUnchanged()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.mp4");
         await File.WriteAllTextAsync(moviePath, "x");
@@ -1281,34 +1066,27 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_FileChangedSinceLastSuccess_ReProbesAndAppliesNewResolution()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.mp4");
         await File.WriteAllTextAsync(moviePath, "a bigger 4k file");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        // Stored size deliberately doesn't match the real file on disk — simulates the file
+        // having been replaced (e.g. a 1080p rip swapped for a 4K one) since the last probe.
+        var movie = new Movie
         {
-            // Stored size deliberately doesn't match the real file on disk — simulates the file
-            // having been replaced (e.g. a 1080p rip swapped for a 4K one) since the last probe.
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                MediaScannedAt = DateTime.UtcNow,
-                MediaScanError = null,
-                LocalFileSizeBytes = 1,
-                MediaVideoFileLastWriteUtc = DateTime.UtcNow.AddDays(-30),
-                MediaWidth = 1920,
-                MediaHeight = 1080,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            MediaScannedAt = DateTime.UtcNow,
+            MediaScanError = null,
+            LocalFileSizeBytes = 1,
+            MediaVideoFileLastWriteUtc = DateTime.UtcNow.AddDays(-30),
+            MediaWidth = 1920,
+            MediaHeight = 1080,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1322,24 +1100,15 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_FileAddedAtNeverObserved_SetsItFromVideoFileCreationTime()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.mp4");
         await File.WriteAllTextAsync(moviePath, "x");
         var creationTimeUtc = new FileInfo(moviePath).CreationTimeUtc;
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
         var client = CreateClientFor(factory, root, prober);
         await client.RefreshMediaInfoOnlyAsync(movieId);
 
@@ -1352,35 +1121,28 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_FileAddedAtAlreadySet_NotOverwrittenByLaterReplaceProbe()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.mp4");
         await File.WriteAllTextAsync(moviePath, "a bigger 4k file");
         // Whole seconds, which every provider stores exactly (Postgres keeps microseconds, not ticks).
         var originalFileAddedAt = new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        // Stored size deliberately doesn't match the real file — simulates a video-file
+        // upgrade/replacement since the last probe, which must not reset FileAddedAt.
+        var movie = new Movie
         {
-            // Stored size deliberately doesn't match the real file — simulates a video-file
-            // upgrade/replacement since the last probe, which must not reset FileAddedAt.
-            var movie = new Movie
-            {
-                Code = "ABC-123",
-                MediaScannedAt = DateTime.UtcNow,
-                MediaScanError = null,
-                LocalFileSizeBytes = 1,
-                MediaVideoFileLastWriteUtc = DateTime.UtcNow.AddDays(-30),
-                FileAddedAt = originalFileAddedAt,
-            };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            Code = "ABC-123",
+            MediaScannedAt = DateTime.UtcNow,
+            MediaScanError = null,
+            LocalFileSizeBytes = 1,
+            MediaVideoFileLastWriteUtc = DateTime.UtcNow.AddDays(-30),
+            FileAddedAt = originalFileAddedAt,
+        };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 3840, Height = 2160 });
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1393,7 +1155,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_MultipleVersions_ProbesAllFilesAndPopulatesMovieFiles()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var origPath = Path.Combine(folder, "ABC-123.mp4");
         var rifePath = Path.Combine(folder, "ABC-123-RIFE-3.1.mkv");
@@ -1402,14 +1164,7 @@ public class LocalLibraryClientTests
         var origInfo = new FileInfo(origPath);
         var rifeInfo = new FileInfo(rifePath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(origPath, Arg.Any<CancellationToken>())
@@ -1449,25 +1204,16 @@ public class LocalLibraryClientTests
     public async Task RefreshLocalMetadataAsync_MultipleVersions_ProbesEachFileOnlyOnce()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var originalPath = Path.Combine(folder, "ABC-123.mp4");
         var rifePath = Path.Combine(folder, "ABC-123-RIFE-3.1.mkv");
         await File.WriteAllTextAsync(originalPath, "original file content");
         await File.WriteAllTextAsync(rifePath, "interpolated file content");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
         var client = CreateClientFor(factory, root, prober);
 
         var result = await client.RefreshLocalMetadataAsync(movieId);
@@ -1481,21 +1227,14 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_MultipleVersions_OneFileChanged_OnlyReprobesChangedFile()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var origPath = Path.Combine(folder, "ABC-123.mp4");
         var rifePath = Path.Combine(folder, "ABC-123-RIFE-3.1.mkv");
         await File.WriteAllTextAsync(origPath, "original file content");
         await File.WriteAllTextAsync(rifePath, "rife 60fps file content here");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(origPath, Arg.Any<CancellationToken>())
@@ -1532,25 +1271,16 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_MultipleVersions_FileDeleted_RemovesFromMovieFiles()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var origPath = Path.Combine(folder, "ABC-123.mp4");
         var rifePath = Path.Combine(folder, "ABC-123-RIFE-3.1.mkv");
         await File.WriteAllTextAsync(origPath, "original file content");
         await File.WriteAllTextAsync(rifePath, "rife 60fps file content here");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 1920, Height = 1080 });
 
         var client = CreateClientFor(factory, root, prober);
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1572,47 +1302,33 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_FlagFlipsToTrue_SetsFlag()
+    public async Task RefreshFolderStateAsync_SubtitleFlagFlipsToTrue_SetsFlag()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.srt"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaHasSubtitleFile = false };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaHasSubtitleFile = false })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.True(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasSubtitleFile);
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_FlagFlipsToFalse_ClearsFlag()
+    public async Task RefreshFolderStateAsync_SubtitleFlagFlipsToFalse_ClearsFlag()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("ABC-123");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaHasSubtitleFile = true };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaHasSubtitleFile = true })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.False(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasSubtitleFile);
@@ -1623,22 +1339,14 @@ public class LocalLibraryClientTests
     {
         // A "-trailer" file alongside the movie file.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.webm"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123-trailer.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1651,21 +1359,13 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_NoTrailerFile_LeavesMediaHasTrailerFileFalse()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(MediaProbeResult.Failed("not probed in this test"));
+        var prober = ProberReturning(MediaProbeResult.Failed("not probed in this test"));
         var client = CreateClientFor(factory, root, prober);
 
         await client.RefreshMediaInfoOnlyAsync(movieId);
@@ -1678,20 +1378,13 @@ public class LocalLibraryClientTests
     public async Task RefreshFolderStateAsync_SetsSubtitleTrailerAndImageSignatureInOnePass()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.srt"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123-trailer.mp4"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var client = CreateClientFor(factory, root);
         var result = await client.RefreshFolderStateAsync(movieId);
@@ -1708,18 +1401,11 @@ public class LocalLibraryClientTests
     public async Task RefreshFolderStateAsync_SavesAChangedSubtitleFlag_OfAnAlreadyBaselinedMovie()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.srt"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaHasSubtitleFile = false };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaHasSubtitleFile = false })).Id;
         var client = CreateClientFor(factory, root);
         await client.RefreshFolderStateAsync(movieId); // baselines the images signature
         using (var db = factory.CreateDbContext())
@@ -1734,66 +1420,33 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshFolderStateAsync_NoLocalFolder_Fails()
+    public async Task RefreshFolderStateAsync_TrailerFlagFlipsToTrue_SetsFlag()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
-
-        var result = await CreateClientFor(factory, root).RefreshFolderStateAsync(movieId);
-
-        Assert.False(result.Success);
-    }
-
-    [Fact]
-    public async Task RefreshTrailerFlagOnlyAsync_FlagFlipsToTrue_SetsFlag()
-    {
-        using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123-trailer.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaHasTrailerFile = false };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaHasTrailerFile = false })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshTrailerFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.True(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasTrailerFile);
     }
 
     [Fact]
-    public async Task RefreshTrailerFlagOnlyAsync_FlagFlipsToFalse_ClearsFlag()
+    public async Task RefreshFolderStateAsync_TrailerFlagFlipsToFalse_ClearsFlag()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("ABC-123");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaHasTrailerFile = true };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaHasTrailerFile = true })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshTrailerFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.False(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasTrailerFile);
@@ -1802,25 +1455,18 @@ public class LocalLibraryClientTests
     private const string SampleNfo = "<movie><title>{0}</title></movie>";
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_FirstObservation_EstablishesBaselineWithoutApplying()
+    public async Task RefreshFolderStateAsync_FirstNfoObservation_EstablishesBaselineWithoutApplying()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.nfo"), string.Format(SampleNfo, "From NFO"));
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            // Currently sourced from javinizer-go — a first-observation baseline must not clobber this.
-            var movie = new Movie { Code = "ABC-123", MetaTitle = "From javinizer-go", MetaSourceName = "javinizer-go" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        // Currently sourced from javinizer-go — a first-observation baseline must not clobber this.
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaTitle = "From javinizer-go", MetaSourceName = "javinizer-go" })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var movie2 = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1829,29 +1475,24 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_NfoEditedSinceBaseline_PreservesAuthoritativeJavbuddyMetadata()
+    public async Task RefreshFolderStateAsync_NfoEditedSinceBaseline_PreservesAuthoritativeJavbuddyMetadata()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var nfoPath = Path.Combine(folder, "ABC-123.nfo");
         await File.WriteAllTextAsync(nfoPath, string.Format(SampleNfo, "Original Title"));
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            // A baseline from an earlier run, deliberately in the past relative to the edit below.
-            var movie = new Movie { Code = "ABC-123", MetaTitle = "Authoritative In Javbuddy", MediaNfoLastWriteUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        // A baseline from an earlier run, deliberately in the past relative to the edit below.
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "Authoritative In Javbuddy", MediaNfoLastWriteUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         await Task.Delay(10); // ensure a distinct, later last-write time than the baseline above
         await File.WriteAllTextAsync(nfoPath, string.Format(SampleNfo, "Edited Title On Disk"));
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var updated = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1861,25 +1502,18 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_UnpopulatedMovie_PopulatesMetadataFromNfo()
+    public async Task RefreshFolderStateAsync_UnpopulatedMovie_PopulatesMetadataFromNfo()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var nfoPath = Path.Combine(folder, "ABC-123.nfo");
         await File.WriteAllTextAsync(nfoPath, string.Format(SampleNfo, "Title From NFO"));
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MediaNfoLastWriteUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MediaNfoLastWriteUtc = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc) })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var updated = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1889,24 +1523,17 @@ public class LocalLibraryClientTests
     [Theory]
     [InlineData("Generated")]
     [InlineData("Local")] // what a folder without an .nfo was imported as before "Generated" existed
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_PlaceholderMovie_TakesANfoDroppedInLaterOnFirstSight(string source)
+    public async Task RefreshFolderStateAsync_PlaceholderMovie_TakesANfoDroppedInLaterOnFirstSight(string source)
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.nfo"), string.Format(SampleNfo, "Title From NFO"));
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            // No baseline yet and no real metadata: nothing to protect, so the .nfo is applied, not just baselined.
-            var movie = new Movie { Code = "ABC-123", MetaSourceName = source };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        // No baseline yet and no real metadata: nothing to protect, so the .nfo is applied, not just baselined.
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaSourceName = source })).Id;
 
-        await CreateClientFor(factory, root).RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await CreateClientFor(factory, root).RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var updated = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1919,21 +1546,16 @@ public class LocalLibraryClientTests
     public async Task RefreshLocalMetadataAsync_FolderWithoutNfo_KeepsTheMoviesTagsAndFields()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllBytesAsync(Path.Combine(folder, "ABC-123.mp4"), [0]);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            // A placeholder with a hand-set studio and a tag: no title, no cast, so only the studio and tags mark it as edited.
-            var tag = new Tag { Name = "Cosplay" };
-            var movie = new Movie { Code = "ABC-123", MetaSourceName = "Generated", MetaStudio = "My Studio", MetaGenres = "Cosplay" };
-            movie.MovieTags.Add(new MovieTag { Tag = tag });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        // A placeholder with a hand-set studio and a tag: no title, no cast, so only the studio and tags mark it as edited.
+        var tag = new Tag { Name = "Cosplay" };
+        var movie = new Movie { Code = "ABC-123", MetaSourceName = "Generated", MetaStudio = "My Studio", MetaGenres = "Cosplay" };
+        movie.MovieTags.Add(new MovieTag { Tag = tag });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         await CreateClientFor(factory, root).RefreshLocalMetadataAsync(movieId);
 
@@ -1945,26 +1567,19 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_Unchanged_NoOp()
+    public async Task RefreshFolderStateAsync_UnchangedNfo_NoOp()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var nfoPath = Path.Combine(folder, "ABC-123.nfo");
         await File.WriteAllTextAsync(nfoPath, string.Format(SampleNfo, "Some Title"));
         var writeTimeUtc = File.GetLastWriteTimeUtc(nfoPath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123", MetaTitle = "Some Title", MediaNfoLastWriteUtc = writeTimeUtc };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaTitle = "Some Title", MediaNfoLastWriteUtc = writeTimeUtc })).Id;
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var movie2 = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1976,18 +1591,11 @@ public class LocalLibraryClientTests
     public async Task SyncImagesSignatureAsync_FirstObservation_EstablishesBaseline()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var client = CreateClientFor(factory, root);
         await client.SyncImagesSignatureAsync(movieId);
@@ -2000,19 +1608,12 @@ public class LocalLibraryClientTests
     public async Task SyncImagesSignatureAsync_PosterReplacedSinceBaseline_SignatureChanges()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var posterPath = Path.Combine(folder, "poster.jpg");
         await File.WriteAllTextAsync(posterPath, "original poster bytes");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var client = CreateClientFor(factory, root);
         await client.SyncImagesSignatureAsync(movieId); // establishes the baseline
@@ -2031,18 +1632,11 @@ public class LocalLibraryClientTests
     public async Task SyncImagesSignatureAsync_Unchanged_SignatureStaysStable()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         await File.WriteAllTextAsync(Path.Combine(folder, "poster.jpg"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
 
         var client = CreateClientFor(factory, root);
         await client.SyncImagesSignatureAsync(movieId); // establishes the baseline
@@ -2058,7 +1652,7 @@ public class LocalLibraryClientTests
     public async Task TryGetMetadataAsync_ParsesCompleteActorMetadataFromNfo()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("SIVR-505");
 
         var nfoContent = """
@@ -2118,7 +1712,7 @@ public class LocalLibraryClientTests
     public async Task GetMovieActorsAsync_ReturnsActorsFromNfo()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("MIDE-400");
 
         var nfoContent = """
@@ -2145,7 +1739,7 @@ public class LocalLibraryClientTests
     public async Task GetMovieActorsAsync_ClearsDuplicatedAltNamesAcrossActorsInSameMovie()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("MULTI-001");
 
         var nfoContent = """
@@ -2176,7 +1770,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_MatchesUnderscoreVariantAndCandidateNames()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("T28-520");
         var actorsDir = Path.Combine(folder, ".actors");
         Directory.CreateDirectory(actorsDir);
@@ -2199,7 +1793,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_MatchesHyphensDotsAndSwappedOrderAutomatically()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var actorsDir = Path.Combine(folder, ".actors");
         Directory.CreateDirectory(actorsDir);
@@ -2227,7 +1821,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_MatchesCaseInsensitiveAndNonHiddenActorDirectory()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("DEF-456");
 
         // Directory named "actors" without leading dot
@@ -2246,7 +1840,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_EnrichesFromNfo_WhenCallerHasRomanizedNameAndFileIsJapanese()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("SIVR-505");
         var actorsDir = Path.Combine(folder, ".actors");
         Directory.CreateDirectory(actorsDir);
@@ -2279,7 +1873,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_MatchesSubdirectoryNamedAfterActor()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("GHI-789");
         var subDir = Path.Combine(folder, ".actors", "Gamma Beta");
         Directory.CreateDirectory(subDir);
@@ -2296,7 +1890,7 @@ public class LocalLibraryClientTests
     public async Task ResolveMovieFolderPathAsync_ResolvesNestedDirectoriesAndDiscoversCodes()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
 
         // Nested directory structure: root/S1/BBB-002
         var studioDir = Path.Combine(root.Path, "S1");
@@ -2318,7 +1912,7 @@ public class LocalLibraryClientTests
     {
         // Typical .actors layouts, recreated in a temp root.
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         foreach (var (code, fileName) in new[]
         {
             ("AAA-001", "Alpha.jpg"),
@@ -2360,23 +1954,14 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_DetectsEachVersionsVrFormat_AndThePrimarysBecomesTheMovies()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("SIVR-059");
         await File.WriteAllTextAsync(Path.Combine(folder, "SIVR-059.mp4"), "x");
         await File.WriteAllTextAsync(Path.Combine(folder, "SIVR-059-4K.3d.htab.mp4"), "x");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SIVR-059" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movieId = (await factory.AddAsync(new Movie { Code = "SIVR-059" })).Id;
 
-        var prober = Substitute.For<IMediaInfoProber>();
-        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MediaProbeResult { Success = true, Width = 3840, Height = 1920 });
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Width = 3840, Height = 1920 });
         await CreateClientFor(factory, root, prober).RefreshMediaInfoOnlyAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
@@ -2391,7 +1976,7 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_UnchangedFiles_StillGetTheirFormat_AndAPinnedOneIsKept()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("SIVR-059");
         var flatPath = Path.Combine(folder, "SIVR-059.3d.hsbs.mp4");
         var pinnedPath = Path.Combine(folder, "SIVR-059-B_180_sbs.mp4");
@@ -2400,38 +1985,33 @@ public class LocalLibraryClientTests
         var flatInfo = new FileInfo(flatPath);
         var pinnedInfo = new FileInfo(pinnedPath);
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
+        // Probed before: no format yet, the old version tag, and nothing changed on disk.
+        var movie = new Movie { Code = "SIVR-059", MediaScannedAt = DateTime.UtcNow };
+        movie.MovieFiles.Add(new MovieFile
         {
-            // Probed before: no format yet, the old version tag, and nothing changed on disk.
-            var movie = new Movie { Code = "SIVR-059", MediaScannedAt = DateTime.UtcNow };
-            movie.MovieFiles.Add(new MovieFile
-            {
-                FileName = flatInfo.Name,
-                VersionTag = "3d.hsbs",
-                IsPrimary = true,
-                FileSizeBytes = flatInfo.Length,
-                LastWriteUtc = flatInfo.LastWriteTimeUtc,
-                MediaScannedAt = DateTime.UtcNow,
-                MediaProbeRevision = MediaInfoProber.ProbeRevision,
-                Width = 1920,
-                Height = 1080,
-            });
-            movie.MovieFiles.Add(new MovieFile
-            {
-                FileName = pinnedInfo.Name,
-                VersionTag = "B",
-                FileSizeBytes = pinnedInfo.Length,
-                LastWriteUtc = pinnedInfo.LastWriteTimeUtc,
-                MediaScannedAt = DateTime.UtcNow,
-                MediaProbeRevision = MediaInfoProber.ProbeRevision,
-                VrType = null,
-                VrTypePinned = true,
-            });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+            FileName = flatInfo.Name,
+            VersionTag = "3d.hsbs",
+            IsPrimary = true,
+            FileSizeBytes = flatInfo.Length,
+            LastWriteUtc = flatInfo.LastWriteTimeUtc,
+            MediaScannedAt = DateTime.UtcNow,
+            MediaProbeRevision = MediaInfoProber.ProbeRevision,
+            Width = 1920,
+            Height = 1080,
+        });
+        movie.MovieFiles.Add(new MovieFile
+        {
+            FileName = pinnedInfo.Name,
+            VersionTag = "B",
+            FileSizeBytes = pinnedInfo.Length,
+            LastWriteUtc = pinnedInfo.LastWriteTimeUtc,
+            MediaScannedAt = DateTime.UtcNow,
+            MediaProbeRevision = MediaInfoProber.ProbeRevision,
+            VrType = null,
+            VrTypePinned = true,
+        });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         var prober = Substitute.For<IMediaInfoProber>();
         await CreateClientFor(factory, root, prober).RefreshMediaInfoOnlyAsync(movieId);
@@ -2449,18 +2029,13 @@ public class LocalLibraryClientTests
     public async Task RefreshMediaInfoOnlyAsync_NoVideoFileAnyMore_ClearsTheMoviesFormat()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         root.AddMovieFolder("SIVR-059");
 
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "SIVR-059", VrType = "VR180 SBS" };
-            movie.MovieFiles.Add(new MovieFile { FileName = "SIVR-059.mp4", IsPrimary = true, VrType = "VR180 SBS" });
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
+        var movie = new Movie { Code = "SIVR-059", VrType = "VR180 SBS" };
+        movie.MovieFiles.Add(new MovieFile { FileName = "SIVR-059.mp4", IsPrimary = true, VrType = "VR180 SBS" });
+        await factory.AddAsync(movie);
+        var movieId = movie.Id;
 
         await CreateClientFor(factory, root).RefreshMediaInfoOnlyAsync(movieId);
 
@@ -2472,7 +2047,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_ParentTraversalThumb_DoesNotEscapeTheMovieFolder()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var sibling = root.AddMovieFolder("OTHER-1");
         await File.WriteAllTextAsync(Path.Combine(sibling, "secret.jpg"), "x");
@@ -2497,7 +2072,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_RelativeNfoThumbInsideTheMovieFolder_Resolves()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var thumb = Path.Combine(folder, "thumbs", "alpha.jpg");
         Directory.CreateDirectory(Path.GetDirectoryName(thumb)!);
@@ -2521,7 +2096,7 @@ public class LocalLibraryClientTests
     public async Task ResolveActorImagePathAsync_BareFileNameCandidate_ResolvesInTheActorsFolderOnly()
     {
         using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
+        using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var actorsDir = Path.Combine(folder, ".actors");
         Directory.CreateDirectory(actorsDir);

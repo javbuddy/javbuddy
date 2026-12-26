@@ -3,7 +3,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -215,11 +214,7 @@ public sealed class PostgresBackupTests : IDisposable
         await AddTagsAsync(factory, "Current", 2);
         // A backup that can't go into Postgres: tags SQLite tells apart (its NOCASE only folds A to Z) but citext doesn't.
         using var sqlite = new BackupTestEnvironment();
-        await using (var db = sqlite.Factory.CreateDbContext())
-        {
-            db.Tags.AddRange(new Tag { Name = "Écolière" }, new Tag { Name = "écolière" });
-            await db.SaveChangesAsync();
-        }
+        await sqlite.Factory.AddRangeAsync(new Tag { Name = "Écolière" }, new Tag { Name = "écolière" });
         var bad = await sqlite.Service.CreateAsync(BackupKind.Manual);
         await using (var archive = File.OpenRead(Path.Combine(sqlite.Location.Folder, bad.FileName)))
         {
@@ -242,7 +237,7 @@ public sealed class PostgresBackupTests : IDisposable
         databases.Add(connectionString);
         var location = new BackupLocation(Path.Combine(root.FullName, $"backups-{databases.Count}"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
-        var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory);
     }
 
@@ -261,15 +256,5 @@ public sealed class PostgresBackupTests : IDisposable
         }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         root.Delete(recursive: true);
-    }
-
-    private sealed class PostgresFactory(string connectionString) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext()
-        {
-            var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
-            JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
-            return new PostgresAppDbContext(options.Options);
-        }
     }
 }

@@ -45,12 +45,11 @@ public sealed class ClipMediaGenerator(
         && File.Exists(imageCache.GetStoragePath(row));
 
     /// <summary>Writes whichever enabled variants aren't current for <paramref name="window"/>.
-    /// endSeconds null means unknown (the probed duration is used for the middle, as for scenes).
-    /// <paramref name="variants"/> limits which of them are made (null: every enabled one).</summary>
+    /// endSeconds null means unknown (the probed duration is used for the middle, as for scenes).</summary>
     public async Task<ClipGenerateOutcome> GenerateAsync(string role, int index, int movieId, double startSeconds, double? endSeconds,
-        SceneMediaWindow window, IReadOnlyList<CachedImage> rows, CancellationToken ct, IReadOnlyCollection<string>? variants = null)
+        SceneMediaWindow window, IReadOnlyList<CachedImage> rows, CancellationToken ct)
     {
-        var missing = EnabledVariants.Where(v => variants is null || variants.Contains(v)).Where(v => rows.FirstOrDefault(r => r.Variant == v) is not { } row || !IsCurrent(row, window)).ToList();
+        var missing = EnabledVariants.Where(v => rows.FirstOrDefault(r => r.Variant == v) is not { } row || !IsCurrent(row, window)).ToList();
         if (missing.Count == 0) return ClipGenerateOutcome.NothingToDo;
 
         // Exactly the file the rows get stamped with: no falling back to another video in the folder.

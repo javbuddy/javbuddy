@@ -51,12 +51,6 @@ public static class ApexRanges
     /// <summary>Where playback starts for an apex, by its effective window.</summary>
     public static double StartFor(ApexItem apex) => StartFor(apex.Seconds, apex.Window.LeadInSeconds);
 
-    /// <summary>The running time of playing every apex (or apex group) one after another (<see cref="ClipFor"/> by
-    /// each one's effective window). Grouped overlapping apexes are merged and counted once; ungrouped overlapping
-    /// apexes are still counted each time.</summary>
-    public static double TotalClipSeconds(IEnumerable<ApexItem> apexes, double? durationSeconds) =>
-        Group(apexes, durationSeconds).Sum(g => g.EndSeconds - g.StartSeconds);
-
     /// <summary>Partitions a movie's apexes into playback units by their stored grouping
     /// (<see cref="ApexItem.GroupLeaderId"/>, which <see cref="ApexGroupMaintenance"/> keeps in step with the
     /// overlaps): each unit is one <see cref="ApexGroup"/> spanning <see cref="MergedClip"/> of its members, in

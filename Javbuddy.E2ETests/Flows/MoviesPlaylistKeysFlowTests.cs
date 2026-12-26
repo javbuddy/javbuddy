@@ -58,7 +58,7 @@ public class MoviesPlaylistKeysFlowTests
             await page.Keyboard.PressAsync("Escape");
             await page.Keyboard.PressAsync("Escape");
             await Expect(page.Locator(".video-player-modal-backdrop")).ToHaveCountAsync(0);
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {
@@ -95,7 +95,7 @@ public class MoviesPlaylistKeysFlowTests
             await page.Keyboard.PressAsync("f");
 
             await Expect(code).Not.ToHaveTextAsync(first);
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

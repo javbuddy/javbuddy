@@ -16,9 +16,6 @@ public interface IApexMediaService
     /// <summary>Whether the image cache's mode keeps this variant at all.</summary>
     bool ServesVariant(string variant);
 
-    /// <summary>Whether the image cache's mode keeps previews at all.</summary>
-    bool ServesPreview { get; }
-
     bool IsCurrent(CachedImage row, SceneMediaWindow window);
 
     /// <summary>Queues every apex of the movie that lacks current media.</summary>
@@ -40,7 +37,7 @@ public static class ClipMediaExtensions
     /// queue generation. In Thumbnails mode there is never a preview, and in Disabled mode nothing is kept, so a
     /// missing version isn't a reason to ask (generation would enqueue nothing).</summary>
     public static bool IsMissingMedia(this IApexMediaService media, long? thumbVersion, long? previewVersion) =>
-        IsMissing(variant => variant == SceneMediaService.VariantPreview ? media.ServesPreview : media.ServesVariant(variant), thumbVersion, previewVersion);
+        IsMissing(media.ServesVariant, thumbVersion, previewVersion);
 
     /// <inheritdoc cref="IsMissingMedia(IApexMediaService, long?, long?)"/>
     public static bool IsMissingMedia(this ISceneMediaService media, long? thumbVersion, long? previewVersion) =>
@@ -72,16 +69,12 @@ public class ApexMediaService(
     /// <summary>The clip runs this long either side of the apex, inside the movie.</summary>
     public const double HalfSpanSeconds = 2;
 
-    private static readonly string[] Variants = [SceneMediaService.VariantThumb, SceneMediaService.VariantPreview];
-
     private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
 
     public static SceneMediaWindow Window(double seconds, ClipMediaSource source) =>
         new(SceneMediaService.StartMs(seconds), SceneMediaService.StartMs(seconds), source);
 
-    public bool ServesVariant(string variant) => Variants.Contains(variant) && generator.EnabledVariants.Contains(variant);
-
-    public bool ServesPreview => ServesVariant(SceneMediaService.VariantPreview);
+    public bool ServesVariant(string variant) => generator.EnabledVariants.Contains(variant);
 
     public bool IsCurrent(CachedImage row, SceneMediaWindow window) => generator.IsCurrent(row, window);
 
@@ -116,7 +109,7 @@ public class ApexMediaService(
     public async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
         if (movieIds.Count == 0) return;
-        var variants = Variants.Where(ServesVariant).ToList();
+        var variants = generator.EnabledVariants;
         if (variants.Count == 0) return;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -156,7 +149,7 @@ public class ApexMediaService(
         var end = apex.Seconds + HalfSpanSeconds;
         if (duration is > 0 and var d) end = Math.Min(end, d);
         var window = Window(apex.Seconds, source);
-        var outcome = await generator.GenerateAsync(Role, apexId, apex.MovieId, start, end, window, rows, ct, Variants);
+        var outcome = await generator.GenerateAsync(Role, apexId, apex.MovieId, start, end, window, rows, ct);
         if (outcome.FailedAny) queue.MarkApexFailed(apexId, window);
         return outcome.WroteAny ? apex.MovieId : null;
     }

@@ -118,38 +118,32 @@ public class VrMergeJobTrackerTests
     public async Task GetOrStart_MergeThrows_LogsTheException()
     {
         using var metrics = TestServices.JavbuddyMetrics();
-        var logger = Substitute.For<ILogger<VrMergeJobTracker>>();
+        var logger = new ListLogger<VrMergeJobTracker>();
         var tracker = TestServices.VrMergeJobTracker(metrics, logger: logger);
         var failure = new IOException("output already exists");
 
         var job = tracker.GetOrStart(1, "DEVR-041", (IProgress<FfmpegProgress> _, CancellationToken _) => Task.FromException<VrMergeResult>(failure));
         await Assert.ThrowsAsync<IOException>(() => job.Task!);
 
-        var call = Assert.Single(logger.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ILogger.Log));
-        Assert.Equal(LogLevel.Error, call.GetArguments()[0]);
-        Assert.Same(failure, call.GetArguments()[3]);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Same(failure, entry.Exception);
     }
 
     [Fact]
     public async Task GetOrStart_MergeReportsFailure_LogsAWarning()
     {
         using var metrics = TestServices.JavbuddyMetrics();
-        var logger = Substitute.For<ILogger<VrMergeJobTracker>>();
+        var logger = new ListLogger<VrMergeJobTracker>();
         var tracker = TestServices.VrMergeJobTracker(metrics, logger: logger);
 
         await tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Failed("disk full"))).Task!;
 
-        var call = Assert.Single(logger.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ILogger.Log));
-        Assert.Equal(LogLevel.Warning, call.GetArguments()[0]);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
     }
 
     private static VrMergeJobTracker CreateTracker() => TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics());
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        for (var i = 0; i < 1000 && !condition(); i++) await Task.Delay(10);
-        Assert.True(condition());
-    }
 
     [Fact]
     public async Task FinishedJob_IsRetiredFromTheTracker_AndItsCancellationSourceDisposed()
@@ -158,7 +152,7 @@ public class VrMergeJobTrackerTests
         var job = tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Ok("/merged.mp4")));
         await job.Task!;
 
-        await WaitUntilAsync(() => tracker.Get(1) is null);
+        await Poll.UntilAsync(() => tracker.Get(1) is null);
 
         Assert.Throws<ObjectDisposedException>(() => job.Cts.Cancel());
     }
@@ -172,7 +166,7 @@ public class VrMergeJobTrackerTests
             await tracker.GetOrStart(id, (_, _) => Task.FromResult(VrMergeResult.Ok("/m.mp4"))).Task!;
         }
 
-        await WaitUntilAsync(() => Enumerable.Range(1, 50).All(id => tracker.Get(id) is null));
+        await Poll.UntilAsync(() => Enumerable.Range(1, 50).All(id => tracker.Get(id) is null));
     }
 
     [Fact]
@@ -191,7 +185,7 @@ public class VrMergeJobTrackerTests
 
         gate.SetResult();
         await job.Task!;
-        await WaitUntilAsync(() => tracker.Get(1) is null);
+        await Poll.UntilAsync(() => tracker.Get(1) is null);
     }
 
     [Fact]
@@ -200,7 +194,7 @@ public class VrMergeJobTrackerTests
         var tracker = CreateTracker();
         var job = tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Ok("/merged.mp4")));
         await job.Task!;
-        await WaitUntilAsync(() => tracker.Get(1) is null);
+        await Poll.UntilAsync(() => tracker.Get(1) is null);
 
         tracker.Cancel(1);
     }
@@ -211,7 +205,7 @@ public class VrMergeJobTrackerTests
         var tracker = CreateTracker();
         var first = tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Ok("/a.mp4")));
         await first.Task!;
-        await WaitUntilAsync(() => tracker.Get(1) is null);
+        await Poll.UntilAsync(() => tracker.Get(1) is null);
 
         var second = tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Ok("/b.mp4")));
 

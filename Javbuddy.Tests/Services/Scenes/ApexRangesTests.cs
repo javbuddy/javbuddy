@@ -39,13 +39,13 @@ public class ApexRangesTests
         Assert.Equal((start, end), ApexRanges.ClipFor(apex, new ApexWindow(leadIn, tail), duration));
 
     [Fact]
-    public void TotalClipSeconds_SumsEachApexsClip_CutAtTheStartAndEndOfTheMovie()
+    public void Group_SpansEachApexsClip_CutAtTheStartAndEndOfTheMovie()
     {
         var window = new ApexWindow(5, 5);
         ApexItem[] apexes = [new(1, 1, 100, []) { Window = window }, new(2, 2, 2, []) { Window = window }, new(3, 3, 118, []) { Window = window }];
 
-        Assert.Equal(10 + 7 + 7, ApexRanges.TotalClipSeconds(apexes, 120));
-        Assert.Equal(0, ApexRanges.TotalClipSeconds([], 120));
+        Assert.Equal([(0d, 7d), (95d, 105d), (113d, 120d)], ApexRanges.Group(apexes, 120).Select(g => (g.StartSeconds, g.EndSeconds)));
+        Assert.Empty(ApexRanges.Group([], 120));
     }
 
     [Theory]
@@ -213,9 +213,6 @@ public class ApexRangesTests
                 Assert.Equal([5], g.Members.Select(m => m.Id));
                 Assert.Equal((195d, 205d), (g.StartSeconds, g.EndSeconds));
             });
-
-        // TotalClipSeconds deduplicates grouped overlaps (28 s), while ungrouped overlaps count separately (10 + 10 s).
-        Assert.Equal(28d + 10d + 10d, ApexRanges.TotalClipSeconds(apexes, 500));
     }
 
     [Fact]

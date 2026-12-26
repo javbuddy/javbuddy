@@ -144,11 +144,7 @@ public class DatabaseCopierTests
     public async Task CopyAll_ThrowsWhenAnInsertDidNotReachTheTarget()
     {
         using var source = SqliteFactory();
-        await using (var db = source.CreateDbContext())
-        {
-            db.Tags.AddRange(new Tag { Name = "One" }, new Tag { Name = "Two" });
-            await db.SaveChangesAsync();
-        }
+        await source.AddRangeAsync(new Tag { Name = "One" }, new Tag { Name = "Two" });
         using var target = SqliteFactory();
         var options = JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite, target.ConnectionString)
             .AddInterceptors(new LoseOneInsert());
@@ -298,13 +294,10 @@ public class DatabaseCopierTests
     public async Task ThrowIfIncompatible_NamesANulCharacterPostgresRefuses()
     {
         using var sqlite = SqliteFactory();
-        await using (var db = sqlite.CreateDbContext())
-        {
+        await sqlite.AddRangeAsync(
             // SQLite stores a NUL in text; Postgres can't.
-            db.Movies.Add(new Movie { Code = "NUL-1", Title = "a\0b" });
-            db.Tags.Add(new Tag { Name = "Fine" });
-            await db.SaveChangesAsync();
-        }
+            new Movie { Code = "NUL-1", Title = "a\0b" },
+            new Tag { Name = "Fine" });
         var postgres = TestPostgres.CreateMigratedDatabase();
         try
         {

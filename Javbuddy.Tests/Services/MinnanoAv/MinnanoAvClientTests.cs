@@ -3,7 +3,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging;
-using NSubstitute;
 
 namespace Javbuddy.Tests.Services.MinnanoAv;
 
@@ -89,7 +88,8 @@ public class MinnanoAvClientTests
                 RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://www.minnano-av.com/actress148426.html")
             });
         });
-        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), new TestDbContextFactory());
+        using var dbFactory = new TestDbContextFactory();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
 
         var match = Assert.Single(await client.SearchPerformersAsync("通野未帆"));
         var detail = await client.GetPerformerDetailAsync(match.PathOrUrl);
@@ -114,7 +114,8 @@ public class MinnanoAvClientTests
                 Content = new StringContent(SampleDetailHtml),
                 RequestMessage = request
             }));
-        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), new TestDbContextFactory());
+        using var dbFactory = new TestDbContextFactory();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
 
         var results = await client.SearchPerformersAsync(query);
 
@@ -164,11 +165,7 @@ public class MinnanoAvClientTests
         });
         var clientFactory = new FakeHttpClientFactory(handler);
         using var dbFactory = new TestDbContextFactory();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MinnanoAvSettings.Add(new MinnanoAvSettings { RequestDelayMs = 150 });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new MinnanoAvSettings { RequestDelayMs = 150 });
 
         var client = TestServices.MinnanoAvClient(clientFactory, dbFactory);
 
@@ -234,18 +231,13 @@ public class MinnanoAvClientTests
     public async Task HttpRequestException_PropagatesFromSearchAndDetail_AndReturnsFalseOnTestConnection()
     {
         using var dbFactory = new TestDbContextFactory();
-        var logger = Substitute.For<ILogger<MinnanoAvClient>>();
+        var logger = new ListLogger<MinnanoAvClient>();
         var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.Throwing(new HttpRequestException("connection refused"))), dbFactory, logger);
 
         Assert.False(await client.TestConnectionAsync());
         await Assert.ThrowsAsync<HttpRequestException>(() => client.SearchPerformersAsync("Yua Mikami"));
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPerformerDetailAsync("/performer/1"));
 
-        logger.Received().Log(
-            LogLevel.Warning,
-            Arg.Any<EventId>(),
-            Arg.Any<object>(),
-            Arg.Is<Exception?>(ex => ex == null),
-            Arg.Any<Func<object, Exception?, string>>());
+        Assert.Contains(logger.Entries, e => e is { Level: LogLevel.Warning, Exception: null });
     }
 }

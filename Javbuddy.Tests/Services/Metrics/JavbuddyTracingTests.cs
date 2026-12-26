@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Exporter;
 
@@ -9,11 +8,6 @@ namespace Javbuddy.Tests.Services.Metrics;
 
 public class JavbuddyTracingTests
 {
-    private static IConfiguration Config(params (string Key, string? Value)[] values) =>
-        new ConfigurationBuilder()
-            .AddInMemoryCollection(values.ToDictionary(v => v.Key, v => v.Value))
-            .Build();
-
     [Theory]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317", true)]
     [InlineData("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://vt:10428/insert/opentelemetry/v1/traces", true)]
@@ -21,13 +15,13 @@ public class JavbuddyTracingTests
     [InlineData("OTEL_SERVICE_NAME", "javbuddy", false)]
     public void IsOtlpEndpointConfigured_OnlyForAnEndpointVariable(string key, string value, bool expected)
     {
-        Assert.Equal(expected, JavbuddyTracing.IsOtlpEndpointConfigured(Config((key, value))));
+        Assert.Equal(expected, JavbuddyTracing.IsOtlpEndpointConfigured(TestConfig.Of((key, value))));
     }
 
     [Fact]
     public void TracesExporterOverrides_ApplyEveryTracesVariable_AndKeepTheEndpointAsGiven()
     {
-        var config = Config(
+        var config = TestConfig.Of(
             ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://vt:10428/insert/opentelemetry/v1/traces"),
             ("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/protobuf"),
             ("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "Authorization=Bearer abc"),
@@ -50,7 +44,7 @@ public class JavbuddyTracingTests
         var options = new OtlpExporterOptions { Protocol = OtlpExportProtocol.Grpc, TimeoutMilliseconds = 1234 };
         var endpoint = options.Endpoint;
 
-        JavbuddyTracing.ReadTracesExporterOverrides(Config()).ApplyTo(options);
+        JavbuddyTracing.ReadTracesExporterOverrides(TestConfig.Empty).ApplyTo(options);
 
         Assert.Equal(endpoint, options.Endpoint);
         Assert.Equal(OtlpExportProtocol.Grpc, options.Protocol);
@@ -66,7 +60,7 @@ public class JavbuddyTracingTests
     public void TracesExporterOverrides_UnusableValue_FailsWithTheVariableName(string suffix, string value)
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
-            JavbuddyTracing.ReadTracesExporterOverrides(Config(($"OTEL_EXPORTER_OTLP_TRACES_{suffix}", value))));
+            JavbuddyTracing.ReadTracesExporterOverrides(TestConfig.Of(($"OTEL_EXPORTER_OTLP_TRACES_{suffix}", value))));
 
         Assert.Contains($"OTEL_EXPORTER_OTLP_TRACES_{suffix}", error.Message);
     }

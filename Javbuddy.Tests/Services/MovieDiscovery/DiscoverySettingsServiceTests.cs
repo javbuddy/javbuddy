@@ -88,11 +88,7 @@ public class DiscoverySettingsServiceTests
         Assert.False(await tab1.IsAnyEnabledAsync());
 
         // A change behind the service's back isn't seen: the answer comes from memory.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.DiscoverySourceSettings.Add(new Javbuddy.Models.DiscoverySourceSetting { SourceName = "S1", Enabled = true });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Javbuddy.Models.DiscoverySourceSetting { SourceName = "S1", Enabled = true });
         Assert.False(await tab2.IsAnyEnabledAsync());
 
         // A save through any scope's service (another tab) invalidates it for all of them.

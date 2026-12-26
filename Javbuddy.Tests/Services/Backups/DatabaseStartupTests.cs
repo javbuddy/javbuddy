@@ -6,7 +6,6 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -140,7 +139,7 @@ public sealed class DatabaseStartupTests : IDisposable
     [PostgresFact]
     public async Task Postgres_EveryReleasedOlderSchema_IsBackedUpAsItWas_ThenMigrated()
     {
-        var migrations = MigrationsOf(OpenPostgres(TestPostgres.ServerConnectionString!));
+        var migrations = MigrationsOf(TestPostgres.Open(TestPostgres.ServerConnectionString!));
         var olderSchemas = migrations.SkipWhile(m => m != OldestReleasedPostgresMigration).SkipLast(1).ToList();
         Assert.NotEmpty(olderSchemas);
 
@@ -174,7 +173,7 @@ public sealed class DatabaseStartupTests : IDisposable
     [PostgresFact]
     public async Task Postgres_UpgradeWithAStagedRestore_KeepsOnlyThePreUpgradeBackup()
     {
-        var migrations = MigrationsOf(OpenPostgres(TestPostgres.ServerConnectionString!));
+        var migrations = MigrationsOf(TestPostgres.Open(TestPostgres.ServerConnectionString!));
         var (location, service, factory) = await CreatePostgresAtAsync(migrations[^2]);
         await AddTagsAsync(factory, "Current", 2);
         using (var sqlite = new BackupTestEnvironment())
@@ -435,7 +434,7 @@ public sealed class DatabaseStartupTests : IDisposable
     [PostgresFact]
     public async Task Postgres_UnchangedDatabase_ReusesItsBackup_AndAChangedOneDoesNot()
     {
-        var migrations = MigrationsOf(OpenPostgres(TestPostgres.ServerConnectionString!));
+        var migrations = MigrationsOf(TestPostgres.Open(TestPostgres.ServerConnectionString!));
         var (location, service, factory) = await CreatePostgresAtAsync(migrations[^2]);
         await AddTagsAsync(factory, "Before upgrade", 300);
 
@@ -512,13 +511,13 @@ public sealed class DatabaseStartupTests : IDisposable
         {
             connectionString = TestPostgres.CreateEmptyDatabase();
             databases.Add(connectionString);
-            await using var db = OpenPostgres(connectionString);
+            await using var db = TestPostgres.Open(connectionString);
             await db.GetService<IMigrator>().MigrateAsync(migration);
         }
 
         var location = new BackupLocation(Path.Combine(root.FullName, $"backups-{databases.Count}"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
-        var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory);
     }
 
@@ -529,13 +528,6 @@ public sealed class DatabaseStartupTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private static PostgresAppDbContext OpenPostgres(string connectionString)
-    {
-        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
-        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
-        return new PostgresAppDbContext(options.Options);
-    }
-
     public void Dispose()
     {
         foreach (var database in databases)
@@ -544,10 +536,5 @@ public sealed class DatabaseStartupTests : IDisposable
         }
         SqliteConnection.ClearAllPools();
         root.Delete(recursive: true);
-    }
-
-    private sealed class PostgresFactory(string connectionString) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext() => OpenPostgres(connectionString);
     }
 }

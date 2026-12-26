@@ -37,7 +37,7 @@ public class JavinizerDestinationAccessServiceTests
             values[$"Javinizer:DestinationAliases:{i}:Name"] = aliases[i].Name;
             values[$"Javinizer:DestinationAliases:{i}:Path"] = aliases[i].Path;
         }
-        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        return TestConfig.Of(values);
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public class JavinizerDestinationAccessServiceTests
     public async Task CheckAsync_NoAliases_DoesNotCallJavinizer()
     {
         var client = Substitute.For<IJavinizerClient>();
-        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+        var service = new JavinizerDestinationAccessService(client, Mappings(), TestConfig.Empty);
 
         var report = await service.CheckAsync();
 
@@ -153,7 +153,7 @@ public class JavinizerDestinationAccessServiceTests
     {
         var client = Substitute.For<IJavinizerClient>();
         client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/library"]), null));
-        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+        var service = new JavinizerDestinationAccessService(client, Mappings(), TestConfig.Empty);
 
         var result = await service.AllowDirectoryAsync("/library/vr");
 
@@ -168,7 +168,7 @@ public class JavinizerDestinationAccessServiceTests
         client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/library/jav"]), null));
         client.UpdateSecurityConfigAsync(Arg.Any<JavinizerSecurityConfigDto>(), Arg.Any<CancellationToken>())
             .Returns(new JavinizerSecurityConfigResult(false, null, "javinizer-go returned 400: bad"));
-        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+        var service = new JavinizerDestinationAccessService(client, Mappings(), TestConfig.Empty);
 
         var result = await service.AllowDirectoryAsync("/library2/vr");
 
@@ -180,11 +180,7 @@ public class JavinizerDestinationAccessServiceTests
     public async Task Client_GetAndUpdateSecurityConfig_UseRealEndpointsAndFieldNames()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "t" });
 
         string? putBody = null;
         var handler = new FakeHttpMessageHandler(async (req, ct) =>
@@ -206,7 +202,7 @@ public class JavinizerDestinationAccessServiceTests
                 Content = new StringContent("""{"security":{"allowed_directories":["/library/jav","/library/vr"],"denied_directories":[],"allow_unc":false,"allowed_unc_servers":[]}}""")
             };
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var get = await client.GetSecurityConfigAsync();
         Assert.True(get.Success);
@@ -234,7 +230,7 @@ public class JavinizerDestinationAccessServiceTests
     {
         var client = Substitute.For<IJavinizerClient>();
         client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/media"]), null));
-        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+        var service = new JavinizerDestinationAccessService(client, Mappings(), TestConfig.Empty);
 
         var issue = await service.CheckScanPathAsync(scanPath, savePath);
 
@@ -247,7 +243,7 @@ public class JavinizerDestinationAccessServiceTests
     {
         var client = Substitute.For<IJavinizerClient>();
         client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/downloads"], ["/downloads/x"]), null));
-        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+        var service = new JavinizerDestinationAccessService(client, Mappings(), TestConfig.Empty);
 
         var issue = await service.CheckScanPathAsync("/downloads/x/ABC-123", "/downloads");
 

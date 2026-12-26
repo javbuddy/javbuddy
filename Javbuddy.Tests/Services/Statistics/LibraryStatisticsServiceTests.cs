@@ -70,11 +70,7 @@ public class LibraryStatisticsServiceTests
     public async Task Get_ListsConfiguredRootsWithNoMovies_AndFlagsLocalMoviesWithNoRecordedRoot()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-004", Status = MovieStatus.Got, LocalFileSizeBytes = 10 });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "AAA-004", Status = MovieStatus.Got, LocalFileSizeBytes = 10 });
 
         var library = Substitute.For<ITestLocalLibrary>();
         var stats = await Service(factory, library).GetAsync();
@@ -163,12 +159,8 @@ public class LibraryStatisticsServiceTests
     public async Task Get_CodecsAndRoots_BreakTiesByName()
     {
         using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.AddRange(new[] { ("/vr", "HEVC"), ("/b", "AV1"), ("/a", "VP9"), ("/jav", "AVC"), ("/vr", "HEVC") }
-                .Select((m, i) => new Movie { Code = $"TIE-{i:D3}", LocalFileSizeBytes = 1, LocalRootPath = m.Item1, MediaVideoCodec = m.Item2 }));
-            await db.SaveChangesAsync();
-        }
+        await factory.AddRangeAsync(new[] { ("/vr", "HEVC"), ("/b", "AV1"), ("/a", "VP9"), ("/jav", "AVC"), ("/vr", "HEVC") }
+            .Select((m, i) => new Movie { Code = $"TIE-{i:D3}", LocalFileSizeBytes = 1, LocalRootPath = m.Item1, MediaVideoCodec = m.Item2 }));
 
         var stats = await Service(factory).GetAsync();
 
@@ -223,11 +215,7 @@ public class LibraryStatisticsServiceTests
         var service = Service(factory, time: time);
 
         var first = await service.GetAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "AAA-005" });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new Movie { Code = "AAA-005" });
 
         time.Advance(TimeSpan.FromMinutes(5));
         Assert.Same(first, await service.GetAsync());

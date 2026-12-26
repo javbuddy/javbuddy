@@ -18,31 +18,7 @@ namespace Javbuddy.Tests.Startup;
 /// 409 while one is running.</summary>
 public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAppFactory factory) : IClassFixture<FakeIntegrationsApiAppFactory>
 {
-    private HttpClient Client()
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
-        return client;
-    }
-
     private static HttpContent Body(object value) => new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
-
-    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        using var document = JsonDocument.Parse(body);
-        return document.RootElement.Clone();
-    }
-
-    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
-    {
-        var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        using var problem = JsonDocument.Parse(body);
-        return problem.RootElement.Clone();
-    }
 
     private async Task<Movie> SeedMovieAsync(Movie movie)
     {
@@ -64,9 +40,9 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APIJF-1", MetaTitle = "APIJF-1 Old Title", MetaStudio = "Old Studio" });
         ConfigureJavinizer("APIJF-1", new JavinizerScrapeResult(true, new MovieViewDto { Id = "APIJF-1", Title = "New Title", Maker = "New Studio" }, null));
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var fetch = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null));
+        var fetch = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null)).JsonAsync();
         var fetchId = fetch.GetProperty("fetchId").GetString();
         var diff = fetch.GetProperty("diff").EnumerateArray().ToDictionary(d => d.GetProperty("field").GetString()!);
 
@@ -78,7 +54,7 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         Assert.True(diff["studio"].GetProperty("changed").GetBoolean());
         Assert.False(diff["label"].GetProperty("changed").GetBoolean());
 
-        var applied = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/apply", Body(new { fetchId, fields = new[] { "title" } })));
+        var applied = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/apply", Body(new { fetchId, fields = new[] { "title" } }))).JsonAsync();
 
         Assert.Equal("APIJF-1 New Title", applied.GetProperty("title").GetString());
         Assert.Equal("Old Studio", applied.GetProperty("studio").GetString());
@@ -90,10 +66,10 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         var fetched = await SeedMovieAsync(new Movie { Code = "APIJF-2" });
         var other = await SeedMovieAsync(new Movie { Code = "APIJF-3", MetaTitle = "Untouched" });
         ConfigureJavinizer("APIJF-2", new JavinizerScrapeResult(true, new MovieViewDto { Id = "APIJF-2", Title = "Scraped" }, null));
-        var client = Client();
+        var client = factory.CreateApiClient();
 
-        var fetchId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{fetched.Id}/metadata/javinizer/fetch", null))).GetProperty("fetchId").GetString();
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{other.Id}/metadata/javinizer/apply", Body(new { fetchId, fields = new[] { "title" } })), HttpStatusCode.Gone);
+        var fetchId = (await (await client.PostAsync($"/api/v1/movies/{fetched.Id}/metadata/javinizer/fetch", null)).JsonAsync()).GetProperty("fetchId").GetString();
+        await (await client.PostAsync($"/api/v1/movies/{other.Id}/metadata/javinizer/apply", Body(new { fetchId, fields = new[] { "title" } }))).ProblemAsync(HttpStatusCode.Gone);
 
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var db = await dbFactory.CreateDbContextAsync();
@@ -106,7 +82,7 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         var movie = await SeedMovieAsync(new Movie { Code = "APIJF-4" });
         ConfigureJavinizer("APIJF-4", new JavinizerScrapeResult(false, null, "Couldn't read /srv/javinizer/cache/APIJF-4.json"));
 
-        var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null), HttpStatusCode.BadGateway);
+        var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null)).ProblemAsync(HttpStatusCode.BadGateway);
 
         Assert.Equal("Couldn't read …", problem.GetProperty("detail").GetString());
     }
@@ -118,7 +94,7 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         factory.Javinizer.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         try
         {
-            await ProblemAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null), HttpStatusCode.ServiceUnavailable);
+            await (await factory.CreateApiClient().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null)).ProblemAsync(HttpStatusCode.ServiceUnavailable);
         }
         finally
         {
@@ -134,18 +110,18 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         factory.NfoSync.PushNfoDriftAsync(Arg.Any<IReadOnlyList<int>>(), Arg.Any<bool>(), Arg.Any<IProgress<TaskProgress>?>(), Arg.Any<CancellationToken>())
             .Returns(release.Task);
         var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
-        var client = Client();
+        var client = factory.CreateApiClient();
 
         try
         {
-            await JsonAsync(await client.PostAsync("/api/v1/nfo/push", Body(new { movieIds = new[] { movie.Id }, includeExternal = true })), HttpStatusCode.Accepted);
-            await ProblemAsync(await client.PostAsync("/api/v1/nfo/push", Body(new { movieIds = new[] { movie.Id } })), HttpStatusCode.Conflict);
+            await (await client.PostAsync("/api/v1/nfo/push", Body(new { movieIds = new[] { movie.Id }, includeExternal = true }))).JsonAsync(HttpStatusCode.Accepted);
+            await (await client.PostAsync("/api/v1/nfo/push", Body(new { movieIds = new[] { movie.Id } }))).ProblemAsync(HttpStatusCode.Conflict);
         }
         finally
         {
             release.SetResult(new NfoDriftPushResult(0, 0, 0, 0));
         }
-        for (var i = 0; i < 200 && launcher.IsRunning; i++) await Task.Delay(50);
+        await Poll.UntilAsync(() => !launcher.IsRunning, intervalMs: 50);
         Assert.False(launcher.IsRunning);
         await factory.NfoSync.Received(1).PushNfoDriftAsync(
             Arg.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { movie.Id })), true, Arg.Any<IProgress<TaskProgress>?>(), Arg.Any<CancellationToken>());

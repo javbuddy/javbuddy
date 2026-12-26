@@ -98,7 +98,7 @@ public class ActorPhotoGallerySwapFlowTests(E2EFixture fixture)
             // The last frame checked every photo, so "nothing went blank" isn't said of a gallery that wasn't there.
             Assert.Equal(loadedCount, await page.EvaluateAsync<int>("() => window.__swap.checked"));
             Assert.True(blank.Length == 0, $"Already-shown photos went blank: {string.Join("; ", blank.Distinct().Take(5))}");
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

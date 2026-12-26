@@ -76,11 +76,7 @@ public sealed class ClipWallFilterTests : IDisposable
     public async Task HighlightView_TagFilter_MatchesTagsOfApexesInside()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieApexes.Add(new MovieApex { MovieId = movieId, Seconds = 350, ApexTags = { new ApexTag { TagId = rough } } });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieApex { MovieId = movieId, Seconds = 350, ApexTags = { new ApexTag { TagId = rough } } });
 
         Assert.Equal([outside], await HighlightIdsAsync(new SceneWallFilter(TagIds: [rough])));
         Assert.Equal([crossing], await HighlightIdsAsync(new SceneWallFilter(TagIds: [squirt])));
@@ -104,16 +100,11 @@ public sealed class ClipWallFilterTests : IDisposable
     public async Task SceneWithoutActors_InheritsTheCast_AndPassesItOn()
     {
         await SeedAsync();
-        int bare, inBare;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            // No actors of its own: it inherits the cast.
-            var scene = new Scene { MovieId = movieId, StartSeconds = 500, EndSeconds = 600 };
-            var apex = new MovieApex { MovieId = movieId, Seconds = 550 };
-            db.AddRange(scene, apex);
-            await db.SaveChangesAsync();
-            (bare, inBare) = (scene.Id, apex.Id);
-        }
+        // No actors of its own: it inherits the cast.
+        var scene = new Scene { MovieId = movieId, StartSeconds = 500, EndSeconds = 600 };
+        var apex = new MovieApex { MovieId = movieId, Seconds = 550 };
+        await factory.AddRangeAsync(scene, apex);
+        var (bare, inBare) = (scene.Id, apex.Id);
 
         Assert.Equal([scene2, bare], await SceneIdsAsync(new SceneWallFilter(ActorIds: [cora])));
         var card = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.SceneId == bare);
@@ -194,11 +185,7 @@ public sealed class ClipWallFilterTests : IDisposable
     public async Task SceneCards_DoNotRepeatAnOwnTagAsRolledUp()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.SceneTags.Add(new SceneTag { SceneId = scene1, TagId = squirt });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new SceneTag { SceneId = scene1, TagId = squirt });
 
         var card = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards.Single(c => c.SceneId == scene1);
         Assert.Equal([squirt], card.Tags.Select(t => t.TagId));
@@ -209,11 +196,7 @@ public sealed class ClipWallFilterTests : IDisposable
     public async Task HighlightCards_ShowTagsRolledUpFromTheirApexes()
     {
         await SeedAsync();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.MovieApexes.Add(new MovieApex { MovieId = movieId, Seconds = 350, ApexTags = { new ApexTag { TagId = rough } } });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new MovieApex { MovieId = movieId, Seconds = 350, ApexTags = { new ApexTag { TagId = rough } } });
 
         var cards = (await wall.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards;
         var outsideCard = cards.Single(c => c.HighlightId == outside);

@@ -97,7 +97,6 @@ public interface IActorPhotoService
     Task<IReadOnlyList<GlobalActorPhotoItem>> GetGlobalPhotosAsync(GlobalPhotoFilter filter, CancellationToken ct = default);
 
     Task<IReadOnlyList<ActorWithPhotoCountSummary>> GetActorsWithPhotosAsync(CancellationToken ct = default);
-    Task<int> GetTotalPhotoCountAsync(CancellationToken ct = default);
     Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default);
     Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<ActorPhotoUploadItem> items, int? albumId, IProgress<int>? progress = null, CancellationToken ct = default);
     Task<(OperationResult Result, ActorPhotoAlbumSummary? Album)> CreateAlbumAsync(int actorId, string name, CancellationToken ct = default);
@@ -289,12 +288,6 @@ public sealed class ActorPhotoService(
                 g.Count))
             .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
-
-    public async Task<int> GetTotalPhotoCountAsync(CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.ActorPhotos.CountAsync(ct);
     }
 
     public Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default)

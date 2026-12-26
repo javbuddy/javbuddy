@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using Microsoft.JSInterop.Infrastructure;
@@ -116,8 +117,10 @@ public class ImageLightboxModalTests : BunitContext
         Assert.Equal("Original photo", cut.Find(".image-lightbox-badge").TextContent);
     }
 
-    [Fact]
-    public void ClickingCloseButton_InvokesOnClose()
+    [Theory]
+    [InlineData(".image-lightbox-close-btn")]
+    [InlineData(".image-lightbox-backdrop")]
+    public void ClickingTheCloseButtonOrBackdrop_InvokesOnClose(string selector)
     {
         var closed = false;
         var cut = Render<ImageLightboxModal>(p => p
@@ -126,21 +129,7 @@ public class ImageLightboxModalTests : BunitContext
             .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
             .Add(x => x.OnClose, () => closed = true));
 
-        cut.Find(".image-lightbox-close-btn").Click();
-        Assert.True(closed);
-    }
-
-    [Fact]
-    public void ClickingBackdrop_InvokesOnClose()
-    {
-        var closed = false;
-        var cut = Render<ImageLightboxModal>(p => p
-            .Add(x => x.Show, true)
-            .Add(x => x.Title, "Yua Mikami")
-            .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
-            .Add(x => x.OnClose, () => closed = true));
-
-        cut.Find(".image-lightbox-backdrop").Click();
+        cut.Find(selector).Click();
         Assert.True(closed);
     }
 
@@ -200,7 +189,7 @@ public class ImageLightboxModalTests : BunitContext
         importTcs.SetResult(module);
 
         // The rest of OnAfterRenderAsync runs on the renderer's dispatcher once the import resolves.
-        for (var i = 0; i < 1000 && !module.ReceivedCalls().Any(); i++) await Task.Delay(10);
+        await Poll.UntilAsync(() => module.ReceivedCalls().Any());
 
         _ = module.Received(1).DisposeAsync();
 #pragma warning disable BL0016 // NSubstitute verification, not a real JS interop call

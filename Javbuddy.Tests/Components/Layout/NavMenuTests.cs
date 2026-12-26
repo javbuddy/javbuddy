@@ -150,19 +150,15 @@ public class NavMenuTests : BunitContext
     public async Task RunningTask_ShowsNameStageAndProgressInSeparateActiveTaskStatusElements()
     {
         using var factory = SetUpServices(tasks: new FakeTask("Jellyfin Link Sync"));
-        await using (var db = await factory.CreateDbContextAsync())
+        await factory.AddAsync(new ScheduledTaskRun
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
-            {
-                TaskName = "Jellyfin Link Sync",
-                QueuedAt = DateTime.UtcNow,
-                StartedAt = DateTime.UtcNow,
-                ProgressCurrent = 3,
-                ProgressTotal = 10,
-                ProgressStage = "Linking movies",
-            });
-            await db.SaveChangesAsync();
-        }
+            TaskName = "Jellyfin Link Sync",
+            QueuedAt = DateTime.UtcNow,
+            StartedAt = DateTime.UtcNow,
+            ProgressCurrent = 3,
+            ProgressTotal = 10,
+            ProgressStage = "Linking movies",
+        });
 
         var cut = Render<NavMenu>();
 
@@ -175,11 +171,7 @@ public class NavMenuTests : BunitContext
     public async Task RunningTaskHiddenFromTasksUi_IsExcludedFromTheActiveTaskStatus()
     {
         using var factory = SetUpServices(tasks: new FakeTask("QBittorrent Sync", showInTasksUi: false));
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "QBittorrent Sync", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ScheduledTaskRun { TaskName = "QBittorrent Sync", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
 
         var cut = Render<NavMenu>();
 
@@ -195,11 +187,7 @@ public class NavMenuTests : BunitContext
         var cut = Render<NavMenu>();
         Assert.Empty(cut.FindAll(".active-task-status"));
 
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Jellyfin Link Sync", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new ScheduledTaskRun { TaskName = "Jellyfin Link Sync", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
 
         await cut.InvokeAsync(taskNotifier.NotifyChanged);
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".active-task-status")));
@@ -210,14 +198,9 @@ public class NavMenuTests : BunitContext
     {
         var taskNotifier = TestServices.ScheduledTaskChangeNotifier();
         using var factory = SetUpServices(taskNotifier: taskNotifier, tasks: new FakeTask("Image Cache"));
-        int runId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var run = new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 };
-            db.ScheduledTaskRuns.Add(run);
-            await db.SaveChangesAsync();
-            runId = run.Id;
-        }
+        var run = new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 };
+        await factory.AddAsync(run);
+        var runId = run.Id;
         var cut = Render<NavMenu>();
         cut.WaitForAssertion(() => Assert.Contains("(1/10)", cut.Find(".active-task-status").TextContent));
 

@@ -25,14 +25,10 @@ public class ConnectionSecretsTests : BunitContext
     private async Task<(TestDbContextFactory Db, IProwlarrClient Client)> ArrangeProwlarrAsync(Dictionary<string, string?>? env = null, string? storedKey = StoredSecret)
     {
         var dbFactory = TestDbContextFactory.ForComponents();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = storedKey });
-            await db.SaveChangesAsync();
-        }
+        await dbFactory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = storedKey });
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(env ?? []));
         var client = Substitute.For<IProwlarrClient>();
         Services.AddSingleton(client);
         return (dbFactory, client);
@@ -211,21 +207,16 @@ public class ConnectionSecretsTests : BunitContext
     [Fact]
     public async Task Javinizer_QBittorrent_Jellyfin_NeverRenderStoredOrEnvSecrets()
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://j:1", ApiToken = "jav-stored" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://q:1", ApiKey = "qb-stored" });
-            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://f:1", ApiKey = "jf-stored" });
-            await db.SaveChangesAsync();
-        }
+        using var dbFactory = TestDbContextFactory.ForComponents();
+        await dbFactory.AddRangeAsync(
+            new JavinizerSettings { BaseUrl = "http://j:1", ApiToken = "jav-stored" },
+            new QBittorrentSettings { BaseUrl = "http://q:1", ApiKey = "qb-stored" },
+            new JellyfinSettings { BaseUrl = "http://f:1", ApiKey = "jf-stored" });
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Javinizer:ApiToken"] = "jav-env",
-            ["QBittorrent:ApiKey"] = "qb-env",
-        }).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(
+            ("Javinizer:ApiToken", "jav-env"),
+            ("QBittorrent:ApiKey", "qb-env")));
         Services.AddSingleton(Substitute.For<IJavinizerClient>());
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton(Substitute.For<IJellyfinClient>());

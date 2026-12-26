@@ -134,11 +134,7 @@ public sealed class ActorTagFilterTests : IDisposable
         Assert.Equal(0, await grid.CountAsync(new MovieGridFilter(ActorTagIds: [blonde, brunette], MatchAllActorTags: true)));
 
         // Aika blonde in the scene, with her brunette from the apex.
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.SceneActorTags.Add(new SceneActorTag { SceneId = scene, MovieId = movieId, ActorId = aika, TagId = blonde });
-            await db.SaveChangesAsync();
-        }
+        await factory.AddAsync(new SceneActorTag { SceneId = scene, MovieId = movieId, ActorId = aika, TagId = blonde });
         Assert.Equal([scene], await SceneIdsAsync(both with { MatchAllActorTags = true }));
         Assert.Empty(await SceneIdsAsync(both with { MatchAllActorTags = true, ActorIds = [bea] }));
         Assert.Equal(1, await grid.CountAsync(new MovieGridFilter(ActorTagIds: [blonde, brunette], MatchAllActorTags: true)));

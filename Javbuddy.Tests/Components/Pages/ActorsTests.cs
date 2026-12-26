@@ -372,8 +372,10 @@ public class ActorsTests : BunitContext
         });
     }
 
-    [Fact]
-    public void MovieFilter_CyclesBetweenActorsWithAndWithoutMovies()
+    [Theory]
+    [InlineData("Has Movies", "No Movies")]
+    [InlineData("Has Photo", "Missing Photo")]
+    public void PresenceFilter_CyclesBetweenActorsWithAndWithout(string withLabel, string withoutLabel)
     {
         var items = new List<ActorCardModel>
         {
@@ -385,55 +387,22 @@ public class ActorsTests : BunitContext
 
         var cut = Render<Actors>();
 
-        // Click 1: All -> Has Movies (Mikami Yua only)
-        ToggleFilter(cut, "Has Movies");
+        // Click 1: all -> with (Mikami Yua only)
+        ToggleFilter(cut, withLabel);
 
         var cards = cut.FindAll(".actor-card .actor-name");
         Assert.Single(cards);
         Assert.Equal("Mikami Yua", cards[0].TextContent.Trim());
 
-        // Click 2: Has Movies -> No Movies (Remu only)
-        ToggleFilter(cut, "Has Movies");
+        // Click 2: with -> without (Remu only)
+        ToggleFilter(cut, withLabel);
 
         cards = cut.FindAll(".actor-card .actor-name");
         Assert.Single(cards);
         Assert.Equal("Remu", cards[0].TextContent.Trim());
 
-        // Click 3: No Movies -> All (all actors)
-        ToggleFilter(cut, "No Movies");
-
-        Assert.Equal(2, cut.FindAll(".actor-card").Count);
-    }
-
-    [Fact]
-    public void PhotoFilter_CyclesBetweenActorsWithAndWithoutPhoto()
-    {
-        var items = new List<ActorCardModel>
-        {
-            new(1, "Mikami Yua", 5, true),
-            new(2, "Remu", 0, false),
-        };
-
-        ServeCards(items);
-
-        var cut = Render<Actors>();
-
-        // Click 1: All -> Has Photo (Mikami Yua only)
-        ToggleFilter(cut, "Has Photo");
-
-        var cards = cut.FindAll(".actor-card .actor-name");
-        Assert.Single(cards);
-        Assert.Equal("Mikami Yua", cards[0].TextContent.Trim());
-
-        // Click 2: Has Photo -> Missing Photo (Remu only)
-        ToggleFilter(cut, "Has Photo");
-
-        cards = cut.FindAll(".actor-card .actor-name");
-        Assert.Single(cards);
-        Assert.Equal("Remu", cards[0].TextContent.Trim());
-
-        // Click 3: Missing Photo -> All (all actors)
-        ToggleFilter(cut, "Missing Photo");
+        // Click 3: without -> all
+        ToggleFilter(cut, withoutLabel);
 
         Assert.Equal(2, cut.FindAll(".actor-card").Count);
     }
