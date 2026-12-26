@@ -142,8 +142,7 @@
     private ElementReference squareCanvasRef;
     private CropToolbar? toolbar;
 
-    private IJSObjectReference? jsModule;
-    private DotNetObjectReference<ActorImageUploadModal>? selfRef;
+    private readonly CropperSession cropper = new("./Components/Shared/ActorImageUploadModal.razor.js");
 
     protected override async Task OnParametersSetAsync()
     {
@@ -176,23 +175,11 @@
             shouldInitCropper = false;
             try
             {
-                jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ActorImageUploadModal.razor.js");
-                // Stream the bytes to the browser as a blob URL instead of rendering a base64
-                // data: URL, which kept a multi-MB string in the render tree and SignalR frame.
-                using var streamRef = new DotNetStreamReference(new MemoryStream(selectedImageBytes, writable: false));
-                await jsModule.InvokeVoidAsync("setImageSource", viewport!.Image, streamRef, selectedImageContentType);
-                selfRef ??= DotNetObjectReference.Create(this);
-                await jsModule.InvokeVoidAsync("setHost", selfRef);
-                await jsModule.InvokeVoidAsync("initCropper", viewport!.Container, viewport.Image, circleCanvasRef, squareCanvasRef);
-                await jsModule.InvokeVoidAsync("bindControls", toolbar!.ZoomInput, toolbar.ZoomReadout, null, null);
-                if (currentAspectRatio.HasValue)
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", currentAspectRatio.Value);
-                }
-                else
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", (object?)null);
-                }
+                await cropper.ImportAsync(JS);
+                await cropper.SetImageAsync(this, viewport!.Image, selectedImageBytes, selectedImageContentType);
+                await cropper.InitAsync(viewport!, circleCanvasRef, squareCanvasRef);
+                await cropper.BindControlsAsync(toolbar!.ZoomInput, toolbar.ZoomReadout);
+                await cropper.StartAspectRatioAsync(currentAspectRatio);
                 cropperReady = true;
                 StateHasChanged();
             }
@@ -237,37 +224,10 @@
     private async Task SetAspectRatio(double? ratio)
     {
         currentAspectRatio = ratio;
-        if (jsModule is not null)
-        {
-            try
-            {
-                if (ratio.HasValue)
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", ratio.Value);
-                }
-                else
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", (object?)null);
-                }
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
+        await cropper.SetAspectRatioAsync(ratio);
     }
 
-    private async Task ResetCrop()
-    {
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("setZoom", 1.0);
-                await jsModule.InvokeVoidAsync("resetCrop");
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
-    }
+    private Task ResetCrop() => cropper.ResetAsync();
 
     private void ResetSelection()
     {
@@ -287,23 +247,20 @@
         return new(result.Success ? result.Bytes : null, result.ContentType, result.ErrorMessage);
     }
 
-    private record CropRectDto(double x, double y, double width, double height);
-
     private async Task SaveCroppedAsync()
     {
-        if (selectedImageBytes is null || jsModule is null) return;
+        if (selectedImageBytes is null || !cropper.IsLoaded) return;
         saving = true;
         errorMessage = null;
 
         try
         {
-            var dto = await jsModule.InvokeAsync<CropRectDto?>("getCropRect");
-            if (dto is null)
+            var cropRect = await cropper.GetCropRectAsync();
+            if (cropRect is null)
             {
                 errorMessage = "The image is still loading. Try again in a moment.";
                 return;
             }
-            var cropRect = new NormalizedCropRect(dto.x, dto.y, dto.width, dto.height);
             await ActorImageCacheService.SaveCustomImageAsync(ActorId, selectedImageBytes, cropRect);
             await OnPhotoChanged.InvokeAsync();
             await CloseAsync();
@@ -365,30 +322,9 @@
     private async Task CloseAsync()
     {
         ResetSelection();
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("destroyCropper");
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
+        await cropper.DestroyAsync();
         await OnClose.InvokeAsync();
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        selfRef?.Dispose();
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("destroyCropper");
-                await jsModule.DisposeAsync();
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
-    }
+    public ValueTask DisposeAsync() => cropper.DisposeAsync();
 }

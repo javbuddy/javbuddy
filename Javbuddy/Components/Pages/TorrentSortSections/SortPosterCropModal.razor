@@ -64,9 +64,6 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnCropped { get; set; }
 
-    /// <summary>The cropper script's normalized (0-1) crop rectangle.</summary>
-    public record CropRectDto(double x, double y, double width, double height);
-
     private PosterCropSource? source;
     private bool loading;
     private bool saving;
@@ -75,8 +72,7 @@
     private bool prevShow;
     private CropperViewport? viewport;
     private ElementReference previewCanvasRef;
-    private IJSObjectReference? jsModule;
-    private DotNetObjectReference<SortPosterCropModal>? selfRef;
+    private readonly CropperSession cropper = new("./Components/Shared/MovieCoverCropModal.razor.js");
     // Save stays off until the cropper script has the image; it still refuses while the image is loading.
     private bool cropperStarted;
 
@@ -90,7 +86,7 @@
         else if (!Show && prevShow)
         {
             prevShow = false;
-            await DestroyCropperAsync();
+            await cropper.DestroyAsync();
             source = null;
             cropperStarted = false;
             errorMessage = null;
@@ -135,14 +131,10 @@
         shouldInitCropper = false;
         try
         {
-            jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/MovieCoverCropModal.razor.js");
-            // Stream the bytes to the browser as a blob URL rather than a base64 data: URL in the render tree.
-            using var streamRef = new DotNetStreamReference(new MemoryStream(source.Bytes, writable: false));
-            await jsModule.InvokeVoidAsync("setImageSource", viewport.Image, streamRef, source.ContentType);
-            selfRef ??= DotNetObjectReference.Create(this);
-            await jsModule.InvokeVoidAsync("setHost", selfRef);
-            await jsModule.InvokeVoidAsync("initCropper", viewport.Container, viewport.Image, previewCanvasRef);
-            await jsModule.InvokeVoidAsync("setAspectRatio", 2.0 / 3.0);
+            await cropper.ImportAsync(JS);
+            await cropper.SetImageAsync(this, viewport.Image, source.Bytes, source.ContentType);
+            await cropper.InitAsync(viewport, previewCanvasRef);
+            await cropper.StartAspectRatioAsync(2.0 / 3.0);
             cropperStarted = true;
             StateHasChanged();
         }
@@ -155,18 +147,18 @@
 
     private async Task SaveAsync()
     {
-        if (source is null || jsModule is null) return;
+        if (source is null || !cropper.IsLoaded) return;
         saving = true;
         errorMessage = null;
         try
         {
-            var rect = await jsModule.InvokeAsync<CropRectDto?>("getCropRect");
+            var rect = await cropper.GetCropRectAsync();
             if (rect is null)
             {
                 errorMessage = "The image is still loading. Try again in a moment.";
                 return;
             }
-            var result = await SortService.CropPosterAsync(TorrentDownloadId, ResultId, new NormalizedCropRect(rect.x, rect.y, rect.width, rect.height), source.Width, source.Height);
+            var result = await SortService.CropPosterAsync(TorrentDownloadId, ResultId, rect, source.Width, source.Height);
             if (!result.Success)
             {
                 errorMessage = result.ErrorMessage ?? "Could not save the crop.";
@@ -202,31 +194,9 @@
 
     private async Task CloseAsync()
     {
-        await DestroyCropperAsync();
+        await cropper.DestroyAsync();
         await OnClose.InvokeAsync();
     }
 
-    private async Task DestroyCropperAsync()
-    {
-        if (jsModule is null) return;
-        try
-        {
-            await jsModule.InvokeVoidAsync("destroyCropper");
-        }
-        catch (JSDisconnectedException) { }
-        catch (InvalidOperationException) { }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        selfRef?.Dispose();
-        if (jsModule is null) return;
-        try
-        {
-            await jsModule.InvokeVoidAsync("destroyCropper");
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException) { }
-        catch (InvalidOperationException) { }
-    }
+    public ValueTask DisposeAsync() => cropper.DisposeAsync();
 }

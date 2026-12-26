@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages.TorrentSortSections;
+using Javbuddy.Components.Shared;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Torrents;
@@ -19,7 +20,7 @@ public class SortPosterCropModalTests : BunitContext
     {
         var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
         module.Mode = JSRuntimeMode.Loose;
-        module.Setup<SortPosterCropModal.CropRectDto>("getCropRect").SetResult(new SortPosterCropModal.CropRectDto(0.1, 0.2, 0.3, 0.4));
+        module.Setup<CropRectDto>("getCropRect").SetResult(new CropRectDto(0.1, 0.2, 0.3, 0.4));
         var svc = Substitute.For<ITorrentSortService>();
         svc.GetPosterCropSourceAsync(7, "ABC-123", Arg.Any<CancellationToken>())
             .Returns((new PosterCropSource([1, 2], "image/jpeg", 800, 538), (string?)null));
@@ -66,7 +67,7 @@ public class SortPosterCropModalTests : BunitContext
     {
         var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
         module.Mode = JSRuntimeMode.Loose;
-        module.Setup<SortPosterCropModal.CropRectDto>("getCropRect").SetResult(new SortPosterCropModal.CropRectDto(0, 0, 1, 1));
+        module.Setup<CropRectDto>("getCropRect").SetResult(new CropRectDto(0, 0, 1, 1));
         var svc = Substitute.For<ITorrentSortService>();
         svc.GetPosterCropSourceAsync(7, "ABC-123", Arg.Any<CancellationToken>())
             .Returns((new PosterCropSource([1, 2], "image/jpeg", 800, 538), (string?)null));
@@ -127,7 +128,7 @@ public class SortPosterCropModalTests : BunitContext
     {
         var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");
         module.Mode = JSRuntimeMode.Loose;
-        module.Setup<SortPosterCropModal.CropRectDto>("getCropRect").SetException(new Microsoft.JSInterop.JSException("cropper gone"));
+        module.Setup<CropRectDto>("getCropRect").SetException(new Microsoft.JSInterop.JSException("cropper gone"));
         var svc = Substitute.For<ITorrentSortService>();
         svc.GetPosterCropSourceAsync(7, "ABC-123", Arg.Any<CancellationToken>())
             .Returns((new PosterCropSource([1, 2], "image/jpeg", 800, 538), (string?)null));
@@ -148,7 +149,7 @@ public class SortPosterCropModalTests : BunitContext
         module.Mode = JSRuntimeMode.Loose;
         // The cropper session returns null until the poster has loaded and has a crop box; the old
         // full-image fallback used to be saved as the crop.
-        module.Setup<SortPosterCropModal.CropRectDto>("getCropRect").SetResult(null!);
+        module.Setup<CropRectDto>("getCropRect").SetResult(null!);
         var svc = Substitute.For<ITorrentSortService>();
         svc.GetPosterCropSourceAsync(7, "ABC-123", Arg.Any<CancellationToken>())
             .Returns((new PosterCropSource([1, 2], "image/jpeg", 800, 538), (string?)null));

@@ -167,8 +167,7 @@
     private ElementReference previewPosterCanvasRef;
     private CropToolbar? toolbar;
 
-    private IJSObjectReference? jsModule;
-    private DotNetObjectReference<MovieCoverCropModal>? selfRef;
+    private readonly CropperSession cropper = new("./Components/Shared/MovieCoverCropModal.razor.js");
 
     protected override async Task OnParametersSetAsync()
     {
@@ -193,27 +192,15 @@
             shouldInitCropper = false;
             try
             {
-                jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/MovieCoverCropModal.razor.js");
-                // Stream the bytes to the browser as a blob URL instead of rendering a base64
-                // data: URL, which kept a multi-MB string in the render tree and SignalR frame.
-                using var streamRef = new DotNetStreamReference(new MemoryStream(selectedImageBytes, writable: false));
-                await jsModule.InvokeVoidAsync("setImageSource", viewport!.Image, streamRef, selectedImageContentType);
-                selfRef ??= DotNetObjectReference.Create(this);
-                await jsModule.InvokeVoidAsync("setHost", selfRef);
-                await jsModule.InvokeVoidAsync("initCropper", viewport!.Container, viewport.Image, previewPosterCanvasRef);
-                await jsModule.InvokeVoidAsync("bindControls", toolbar!.ZoomInput, toolbar.ZoomReadout, toolbar.StraightenInput, toolbar.StraightenReadout);
+                await cropper.ImportAsync(JS);
+                await cropper.SetImageAsync(this, viewport!.Image, selectedImageBytes, selectedImageContentType);
+                await cropper.InitAsync(viewport!, previewPosterCanvasRef);
+                await cropper.BindControlsAsync(toolbar!.ZoomInput, toolbar.ZoomReadout, toolbar.StraightenInput, toolbar.StraightenReadout);
                 if (straightenDegrees != 0)
                 {
-                    await jsModule.InvokeVoidAsync("setRotation", straightenDegrees);
+                    await cropper.StartRotationAsync(straightenDegrees);
                 }
-                if (currentAspectRatio.HasValue)
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", currentAspectRatio.Value);
-                }
-                else
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", (object?)null);
-                }
+                await cropper.StartAspectRatioAsync(currentAspectRatio);
             }
             catch (JSException ex)
             {
@@ -280,7 +267,7 @@
             selectedImageBytes = null;
             originalImageBytes = null;
             originalImageContentType = null;
-            await DestroyCropperAsync();
+            await cropper.DestroyAsync();
             return;
         }
 
@@ -338,22 +325,7 @@
     private async Task SetAspectRatio(double? ratio)
     {
         currentAspectRatio = ratio;
-        if (jsModule is not null)
-        {
-            try
-            {
-                if (ratio.HasValue)
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", ratio.Value);
-                }
-                else
-                {
-                    await jsModule.InvokeVoidAsync("setAspectRatio", (object?)null);
-                }
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
+        await cropper.SetAspectRatioAsync(ratio);
     }
 
     private async Task RotateAsync(bool clockwise)
@@ -392,16 +364,7 @@
 
     // The straighten slider is driven in the browser, so .NET asks for the angle only when it needs it (saving, or
     // carrying it across a 90° turn). Without a live cropper the last value .NET applied is still the right one.
-    private async Task<double> ReadStraightenAsync()
-    {
-        if (jsModule is null) return straightenDegrees;
-        try
-        {
-            return await jsModule.InvokeAsync<double>("getRotation");
-        }
-        catch (JSDisconnectedException) { return straightenDegrees; }
-        catch (InvalidOperationException) { return straightenDegrees; }
-    }
+    private async Task<double> ReadStraightenAsync() => await cropper.GetRotationAsync() ?? straightenDegrees;
 
     private static string SourceCaption(MovieCropSource src) =>
         src.Key.StartsWith("extrafanart-", StringComparison.Ordinal) && int.TryParse(src.Key["extrafanart-".Length..], out var index)
@@ -421,17 +384,7 @@
         }
 
         straightenDegrees = 0;
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("setRotation", 0.0);
-                await jsModule.InvokeVoidAsync("setZoom", 1.0);
-                await jsModule.InvokeVoidAsync("resetCrop");
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
+        await cropper.ResetAsync(straighten: true);
     }
 
     private void ResetSelection()
@@ -453,23 +406,20 @@
         return new(result.Success ? result.Bytes : null, result.ContentType, result.ErrorMessage);
     }
 
-    public record CropRectDto(double x, double y, double width, double height);
-
     private async Task SaveCroppedAsync()
     {
-        if (selectedImageBytes is null || jsModule is null) return;
+        if (selectedImageBytes is null || !cropper.IsLoaded) return;
         saving = true;
         errorMessage = null;
 
         try
         {
-            var dto = await jsModule.InvokeAsync<CropRectDto?>("getCropRect");
-            if (dto is null)
+            var cropRect = await cropper.GetCropRectAsync();
+            if (cropRect is null)
             {
                 errorMessage = "The image is still loading. Try again in a moment.";
                 return;
             }
-            var cropRect = new NormalizedCropRect(dto.x, dto.y, dto.width, dto.height);
             var straighten = await ReadStraightenAsync();
             var result = await CoverCropService.SaveCroppedCoverAsync(Code, selectedImageBytes, cropRect, straighten);
             if (!result.Success)
@@ -491,36 +441,12 @@
         }
     }
 
-    private async Task DestroyCropperAsync()
-    {
-        if (jsModule is null) return;
-        try
-        {
-            await jsModule.InvokeVoidAsync("destroyCropper");
-        }
-        catch (JSDisconnectedException) { }
-        catch (InvalidOperationException) { }
-    }
-
     private async Task CloseAsync()
     {
         ResetSelection();
-        await DestroyCropperAsync();
+        await cropper.DestroyAsync();
         await OnClose.InvokeAsync();
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        selfRef?.Dispose();
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("destroyCropper");
-                await jsModule.DisposeAsync();
-            }
-            catch (JSDisconnectedException) { }
-            catch (InvalidOperationException) { }
-        }
-    }
+    public ValueTask DisposeAsync() => cropper.DisposeAsync();
 }
