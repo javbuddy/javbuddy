@@ -227,7 +227,7 @@ public class DatabaseCopierTests
                 _ when type == typeof(byte[]) => new byte[] { 0, 1, 255, (byte)row },
                 _ when type.IsEnum => Enum.GetValues(type).GetValue(row % Enum.GetValues(type).Length),
                 _ when type == typeof(List<string>) => new List<string> { $"a {number}", "b ' \"" },
-                _ when type == typeof(List<SeedRule>) => new List<SeedRule> { new() { Tracker = $"a {number}", Ratio = 1.5, Days = 7 }, new() { Tracker = "b ' \"" } },
+                _ when type == typeof(List<SeedRule>) => new List<SeedRule> { new() { Tracker = $"a {number} ' \"", Ratio = 1.0 / 3 + row, Days = number } },
                 _ => throw new NotSupportedException($"Give {property.DeclaringType.DisplayName()}.{property.Name} ({type}) a value here."),
             };
         }
