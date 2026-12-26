@@ -3,8 +3,48 @@
 
 <StatisticsPanel TStats="ActorStatistics" Load="StatisticsService.GetActorsAsync">
     <Cards Context="stats">
-        <StatCard Title="Top actors (movies)" Wide="true">
-            <BarList LoadingRows="10" Rows="@stats?.TopActors.Select(a => ChartRow.Count(a) with { Href = $"/actors/{Uri.EscapeDataString(a.Label)}" }).ToList()" />
+        <StatCard Title="Top actors" Options="TopOptions" Wide="true" Context="option"
+                  Note="Movies includes wanted ones. A movie counts in full for each of its actors.">
+            <ActorRanking Actors="@Ranked(stats?.Top, option)" Format="@(value => Format(value, option))" />
+        </StatCard>
+        <StatCard Title="Age at release" Note="Only actors with a known birth date. Includes wanted movies.">
+            <ColumnChart Label="Age at release" Points="@Points(stats?.AgeAtRelease)" />
+        </StatCard>
+        <StatCard Title="Height" Note="In cm. Only actors with a known height.">
+            <ColumnChart Label="Height in cm" Points="@Points(stats?.Height)" />
+        </StatCard>
+        <StatCard Title="Cup size" Note="Only actors with a known cup size.">
+            <ColumnChart Label="Cup size" Points="@Points(stats?.CupSize)" />
+        </StatCard>
+        <StatCard Title="Actors with one movie" Note="Share of the actors with at least one movie, wanted ones included.">
+            <ShareMeters Rows="@stats?.ByMovieCount" Total="@(stats?.ByMovieCount.Sum(r => r.Count) ?? 0)" />
         </StatCard>
     </Cards>
 </StatisticsPanel>
+
+@code {
+    private const string Runtime = "Runtime";
+    private const string Size = "Size";
+    private const string Apexes = "Apexes";
+    private const string Highlights = "Highlights";
+    private static readonly string[] TopOptions = ["Movies", Runtime, Size, Apexes, Highlights];
+
+    private static IReadOnlyList<ActorStat>? Ranked(TopActors? top, string option) => option switch
+    {
+        Runtime => top?.ByRuntime,
+        Size => top?.BySize,
+        Apexes => top?.ByApexes,
+        Highlights => top?.ByHighlights,
+        _ => top?.ByMovies,
+    };
+
+    private static string Format(double value, string option) => option switch
+    {
+        Runtime => $"{value / 3600:N0}\u00a0h",
+        Size => ByteSizeFormatter.Format((long)value),
+        _ => value.ToString("N0"),
+    };
+
+    private static List<ChartPoint>? Points(IReadOnlyList<StatRow>? groups) =>
+        groups?.Select(g => new ChartPoint(g.Label, g.Count, g.Count.ToString("N0"))).ToList();
+}

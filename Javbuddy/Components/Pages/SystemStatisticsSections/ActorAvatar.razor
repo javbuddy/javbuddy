@@ -1,0 +1,20 @@
+@using Javbuddy.Components.Pages.MovieDetailSections
+@using Javbuddy.Services.Actors
+@using Javbuddy.Services.Statistics
+
+@* An actor's round photo, or their initials without one, next to their name. *@
+<span class="stat-avatar" aria-hidden="true">
+    @if (Actor.ImageVersion is not null)
+    {
+        @* Keyed, so a switch never shows one actor's photo under another's name while the next one loads. *@
+        <img @key="Actor.Id" src="@MovieDetailText.ActorThumbUrl(Actor.Id, Actor.ImageVersion)" alt="" loading="lazy" decoding="async" />
+    }
+    else
+    {
+        @ActorMatching.Initials(Actor.Name)
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired] public ActorStat Actor { get; set; } = default!;
+}

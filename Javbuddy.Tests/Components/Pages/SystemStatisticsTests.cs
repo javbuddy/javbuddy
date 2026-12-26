@@ -38,7 +38,12 @@ public class SystemStatisticsTests : BunitContext
             new FileAverages([new FileAverage("4K", 18 * Gb, 24.04), new FileAverage("Unknown", Gb, null)], [new FileAverage("HEVC", 14 * Gb, 21)]),
             [new MonthStat(new DateTime(2026, 11, 1), 0), new MonthStat(new DateTime(2026, 12, 1), 2, 7 * Gb)],
             [new StatRow("Indexer A", 3)]));
-        service.GetActorsAsync(Arg.Any<CancellationToken>()).Returns(new ActorStatistics([new StatRow("Sample Actor", 4)]));
+        service.GetActorsAsync(Arg.Any<CancellationToken>()).Returns(new ActorStatistics(
+            new TopActors(
+                [.. Enumerable.Range(1, 5).Select(i => new ActorStat(i, $"Sample Actor{i}", i == 2 ? 77 : null, 60 - i * 10))],
+                [new ActorStat(2, "Sample Actor2", 77, 131.2 * 3600)], [new ActorStat(1, "Sample Actor1", null, 910 * Gb)], [], [new ActorStat(3, "Sample Actor3", null, 9)]),
+            [new StatRow("20–24", 4)], [new StatRow("150–154", 3)], [new StatRow("H+", 2)],
+            [new StatRow("One movie", 1), new StatRow("Two to four", 2), new StatRow("Five or more", 1)]));
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(new SceneStatistics([new TagStat("Long hair", "Hair › Long hair", 6)]));
     }
 
@@ -251,11 +256,72 @@ public class SystemStatisticsTests : BunitContext
     }
 
     [Fact]
-    public void Actors_LinkToTheirPages()
+    public void Actors_TheTopThreeStandAboveTheRest_WhichCompareWithTheFirst()
+    {
+        var cut = RenderAt("/system/statistics?view=actors");
+        var places = cut.WaitForElements(".actor-podium-place", 3);
+
+        Assert.Equal(["50", "40", "30"], places.Select(p => p.QuerySelector(".actor-podium-value")!.TextContent));
+        Assert.Equal("/actors/Sample%20Actor1", places[0].QuerySelector("a")!.GetAttribute("href"));
+        // Only the second one has a photo.
+        Assert.Equal(["SA", "", "SA"], places.Select(p => p.QuerySelector(".stat-avatar")!.TextContent.Trim()));
+        Assert.Equal("/actor-image/2/thumb?v=77", Assert.Single(cut.FindAll(".stat-avatar img")).GetAttribute("src"));
+
+        var rows = cut.FindAll(".stat-card-wide .bar-list-row");
+        Assert.Equal(["/actors/Sample%20Actor4", "/actors/Sample%20Actor5"], rows.Select(r => r.QuerySelector("a")!.GetAttribute("href")));
+        Assert.Equal(["20", "10"], rows.Select(r => r.QuerySelector(".bar-list-value")!.TextContent));
+        Assert.Equal(["width:40%", "width:20%"], rows.Select(r => r.QuerySelector(".bar-list-fill")!.GetAttribute("style")));
+        Assert.All(rows, r => Assert.NotNull(r.QuerySelector(".stat-avatar")));
+    }
+
+    [Theory]
+    [InlineData(1, "Sample Actor2", "131\u00a0h")]
+    [InlineData(2, "Sample Actor1", "910 GB")]
+    [InlineData(4, "Sample Actor3", "9")]
+    public void Actors_SwitchWhatTheyAreRankedBy(int option, string name, string value)
+    {
+        var cut = RenderAt("/system/statistics?view=actors");
+        cut.WaitForElement(".actor-podium-place a");
+
+        cut.FindAll(".stat-card-switch button")[option].Click();
+
+        var place = Assert.Single(cut.FindAll(".actor-podium-place"));
+        Assert.EndsWith(name, place.QuerySelector("a")!.TextContent.Trim());
+        Assert.Equal(value, place.QuerySelector(".actor-podium-value")!.TextContent);
+        Assert.Empty(cut.FindAll(".stat-card-wide .bar-list, .bar-list-empty"));
+    }
+
+    [Fact]
+    public void Actors_WithoutAnyOfTheValue_SayNoData()
+    {
+        var cut = RenderAt("/system/statistics?view=actors");
+        cut.WaitForElement(".actor-podium-place a");
+
+        cut.FindAll(".stat-card-switch button")[3].Click();
+
+        Assert.Empty(cut.FindAll(".actor-podium"));
+        Assert.Contains("No data.", cut.Find(".stat-card-wide").TextContent);
+    }
+
+    [Fact]
+    public void Actors_ShowTheirAgesHeightsCupSizesAndMovieCounts()
     {
         var cut = RenderAt("/system/statistics?view=actors");
 
-        cut.WaitForAssertion(() => Assert.Equal("/actors/Sample%20Actor", cut.Find("a.bar-list-label").GetAttribute("href")));
+        cut.WaitForAssertion(() => Assert.Equal(["20–24: 4", "150–154: 3", "H+: 2"], cut.FindAll(".chart-hit").Select(h => h.GetAttribute("data-tip"))));
+        Assert.Equal(["1 · 25%", "2 · 50%", "1 · 25%"], cut.FindAll(".stat-card")[^1].QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
+    }
+
+    [Fact]
+    public void Actors_WhileLoading_LeaveRoomForTen()
+    {
+        service.GetActorsAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<ActorStatistics>().Task);
+
+        var cut = RenderAt("/system/statistics?view=actors");
+
+        Assert.Equal(3, cut.FindAll(".actor-podium-place .skeleton-circle").Count);
+        Assert.Equal(7, cut.FindAll(".actor-ranking-slot .skeleton").Count);
+        Assert.DoesNotContain("No data.", cut.Markup);
     }
 
     [Fact]
@@ -279,7 +345,7 @@ public class SystemStatisticsTests : BunitContext
 
         cut.Find("#stats-tab-actors").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("Sample Actor", cut.Find("#stats-panel-actors .bar-list-label").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("#stats-panel-actors .actor-podium-place a").Count));
         Assert.Empty(cut.FindAll("#stats-panel-actors [role=alert]"));
     }
 }

@@ -101,12 +101,18 @@ public sealed partial class LibraryStatisticsService
             .Take(TopCount)
             .Select(r => new StatRow(r.Name, r.Count))];
 
-    private async Task<ReleaseYears> ComputeReleaseYearsAsync(IQueryable<Movie> movies, CancellationToken ct)
+    /// <summary>The movies with a usable release date. One outside these years is a mistake (year 1 is a scraper's empty date),
+    /// and would stretch a chart to thousands of years.</summary>
+    private IQueryable<Movie> Released(IQueryable<Movie> movies)
     {
-        // A date outside these is a mistake (year 1 is a scraper's empty date), and would stretch the chart to thousands of years.
         var from = new DateTime(1950, 1, 1);
         var before = new DateTime(timeProvider.GetUtcNow().Year + 2, 1, 1);
-        var released = movies.Where(m => m.MetaReleaseDate >= from && m.MetaReleaseDate < before);
+        return movies.Where(m => m.MetaReleaseDate >= from && m.MetaReleaseDate < before);
+    }
+
+    private async Task<ReleaseYears> ComputeReleaseYearsAsync(IQueryable<Movie> movies, CancellationToken ct)
+    {
+        var released = Released(movies);
 
         var counts = await released
             .GroupBy(m => m.MetaReleaseDate!.Value.Year)

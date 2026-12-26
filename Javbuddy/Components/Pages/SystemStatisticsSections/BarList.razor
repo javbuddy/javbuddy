@@ -19,15 +19,15 @@ else
             <li class="bar-list-row">
                 @if (row.Href is not null)
                 {
-                    <a class="bar-list-label data-table-link" href="@row.Href">@row.Label</a>
+                    <a class="bar-list-label data-table-link" href="@row.Href">@Label(row)</a>
                 }
                 else if (row.OnOpen is not null)
                 {
-                    <button type="button" class="bar-list-label bar-list-button data-table-link" @onclick="row.OnOpen">@row.Label</button>
+                    <button type="button" class="bar-list-label bar-list-button data-table-link" @onclick="row.OnOpen">@Label(row)</button>
                 }
                 else
                 {
-                    <span class="bar-list-label">@row.Label</span>
+                    <span class="bar-list-label">@Label(row)</span>
                 }
                 <span class="bar-list-track @(ShowTrack ? "bar-list-track-shown" : null)"><span class="bar-list-fill" style="width:@ChartFormat.Percent(row.Value, max)"></span></span>
                 <span class="bar-list-value">@row.Text</span>
@@ -48,4 +48,8 @@ else
 
     /// <summary>Draws the rest of each bar too, for rows that are shares of a total.</summary>
     [Parameter] public bool ShowTrack { get; set; }
+
+    private static RenderFragment Label(ChartRow row) => row.Actor is null
+        ? @<text>@row.Label</text>
+        : @<span class="bar-list-actor"><ActorAvatar Actor="row.Actor" /><span>@row.Label</span></span>;
 }
