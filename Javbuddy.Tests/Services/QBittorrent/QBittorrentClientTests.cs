@@ -1,5 +1,6 @@
 using System.Net;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
@@ -122,8 +123,8 @@ public class QBittorrentClientTests
         using var factory = await SeededFactoryAsync(category: "javbuddy");
         var client = CreateClient(new FakeQBittorrent { AddStatus = HttpStatusCode.Conflict }, factory);
 
-        Assert.Equal(new QBittorrentAddResult(false, QBittorrentClient.NotAddedMessage), await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc"));
-        Assert.Equal(new QBittorrentAddResult(false, QBittorrentClient.NotAddedMessage), await client.AddTorrentFileAsync("ABC-123", "abc.torrent", [1, 2, 3]));
+        Assert.Equal(new OperationResult(false, QBittorrentClient.NotAddedMessage), await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc"));
+        Assert.Equal(new OperationResult(false, QBittorrentClient.NotAddedMessage), await client.AddTorrentFileAsync("ABC-123", "abc.torrent", [1, 2, 3]));
     }
 
     // Before 5.2.0, reachable without an API key when its authentication is bypassed for Javbuddy's address.
@@ -135,7 +136,7 @@ public class QBittorrentClientTests
         using var factory = await SeededFactoryAsync(category: "javbuddy");
         var client = CreateClient(new FakeQBittorrent { AddBody = body }, factory);
 
-        Assert.Equal(new QBittorrentAddResult(added, added ? null : QBittorrentClient.NotAddedMessage), await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc"));
+        Assert.Equal(new OperationResult(added, added ? null : QBittorrentClient.NotAddedMessage), await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc"));
     }
 
     [Theory]

@@ -192,6 +192,38 @@ public sealed class McpResolversTests
         Assert.Equal(ApiErrorKind.Invalid, (await McpResolvers.ResolveTagAsync(4, "Drama", approvedOnly: false, tags, default)).Error!.Kind);
     }
 
+    // ---- list filters ----
+
+    [Fact]
+    public async Task ResolveFilter_LooksUpNames_ATagAwaitingReviewIncluded()
+    {
+        actors.GetByRouteNameAsync("Lena", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 7 });
+        tags.GetTagsAsync("Drama", TagSortOrder.NameAsc, Arg.Any<CancellationToken>()).Returns([TagItem(4, "Drama", needsReview: true)]);
+
+        var outcome = await McpResolvers.ResolveFilterAsync(null, "Lena", null, "Drama", actors, tags, default);
+
+        Assert.Equal(new ResolvedFilter(7, 4), outcome.Value);
+    }
+
+    [Fact]
+    public async Task ResolveFilter_PassesIdsOn_WithoutLookingThemUp()
+    {
+        var outcome = await McpResolvers.ResolveFilterAsync(7, null, null, null, actors, tags, default);
+
+        Assert.Equal(new ResolvedFilter(7, null), outcome.Value);
+        Assert.Empty(actors.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task ResolveFilter_AnErrorIsTheOneItsResolverGives_TheActorsFirst()
+    {
+        var both = await McpResolvers.ResolveFilterAsync(7, "Lena", 4, "Drama", actors, tags, default);
+        var tagOnly = await McpResolvers.ResolveFilterAsync(7, null, 4, "Drama", actors, tags, default);
+
+        Assert.Equal("Send either actorId or the actor's name, not both.", both.Error!.Message);
+        Assert.Equal("Send either tagId or the tag's name, not both.", tagOnly.Error!.Message);
+    }
+
     [Fact]
     public async Task CheckApprovedTag_RefusesAsResolvingByIdDoes_WithoutCountingItsUses()
     {

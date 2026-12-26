@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Tags;
@@ -232,7 +233,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
         using var f = factory;
 
         sortService.SetPosterFromUrlAsync(torrentDownloadId, "res-1", Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerPosterFromUrlResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
         // Display order is [shot2, shot1] — the last-built tile always leads.
@@ -249,7 +250,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
         using var f = factory;
 
         sortService.UpdateResultAsync(torrentDownloadId, "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
         // Display order is [shot2, shot1] — tile [1] is shot1.jpg.
@@ -269,7 +270,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
         using var f = factory;
 
         sortService.UpdateResultAsync(torrentDownloadId, "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
         // Display order is [shot2, shot1] — tile [0] is shot2.jpg.

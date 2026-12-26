@@ -84,28 +84,19 @@ public static class MediaEndpoints
 
         // A scene's generated screenshot ("thumb") or hover preview video ("preview"),.
         // 404 while it's missing or stale; that request also queues its (re)generation.
-        images.MapGet("/scene-image/{sceneId:int}/{variant}", async (
+        images.MapGet("/scene-image/{sceneId:int}/{variant}", (
             HttpContext http, int sceneId, string variant, ISceneMediaService sceneMedia, CancellationToken ct) =>
-        {
-            var path = await sceneMedia.GetFilePathAsync(sceneId, variant, ct);
-            return path is null ? Results.NotFound() : ImageFile(http, path, "private, max-age=86400");
-        });
+            ClipImageAsync(http, sceneMedia.GetFilePathAsync(sceneId, variant, ct)));
 
         // A highlight's generated screenshot or hover preview; same contract as /scene-image.
-        images.MapGet("/highlight-image/{highlightId:int}/{variant}", async (
+        images.MapGet("/highlight-image/{highlightId:int}/{variant}", (
             HttpContext http, int highlightId, string variant, IHighlightMediaService highlightMedia, CancellationToken ct) =>
-        {
-            var path = await highlightMedia.GetFilePathAsync(highlightId, variant, ct);
-            return path is null ? Results.NotFound() : ImageFile(http, path, "private, max-age=86400");
-        });
+            ClipImageAsync(http, highlightMedia.GetFilePathAsync(highlightId, variant, ct)));
 
         // An apex's generated screenshot or hover preview; same contract as /highlight-image.
-        images.MapGet("/apex-image/{apexId:int}/{variant}", async (
+        images.MapGet("/apex-image/{apexId:int}/{variant}", (
             HttpContext http, int apexId, string variant, IApexMediaService apexMedia, CancellationToken ct) =>
-        {
-            var path = await apexMedia.GetFilePathAsync(apexId, variant, ct);
-            return path is null ? Results.NotFound() : ImageFile(http, path, "private, max-age=86400");
-        });
+            ClipImageAsync(http, apexMedia.GetFilePathAsync(apexId, variant, ct)));
 
         // Serves one image from a movie's local "extrafanart" subfolder out of the local WebP image
         // cache, by natural-sort index (not filename — see CachedImage.Index). No remote fallback here:
@@ -165,6 +156,10 @@ public static class MediaEndpoints
             entityTag: new EntityTagHeaderValue($"\"{info.LastWriteTimeUtc.Ticks:x}-{info.Length:x}\""),
             enableRangeProcessing: true);
     }
+
+    // A clip's generated file, or a 404 while there is none.
+    private static async Task<IResult> ClipImageAsync(HttpContext http, Task<string?> filePath) =>
+        await filePath is { } path ? ImageFile(http, path, "private, max-age=86400") : Results.NotFound();
 
     // The same for an image in a durable object store: streamed, with the store's
     // Last-Modified/ETag. The result disposes the stream once it's sent.

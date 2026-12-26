@@ -284,10 +284,10 @@
     private IReadOnlyList<MovieVersionOption> versions = [];
     private int? playingFileId;
     private double? resumeAtSeconds;
-    private IJSObjectReference? videoModule;
+    private readonly JsModule videoModule = new("./Components/Shared/ClipEditor.razor.js");
     // The backdrop's key handling lives in the browser (VideoPlayerShell.razor.js); this is what it
     // was last given, and whether it listens on the current backdrop.
-    private IJSObjectReference? keysModule;
+    private readonly JsModule keysModule = new("./Components/Shared/VideoPlayerShell.razor.js");
     private DotNetObjectReference<VideoPlayerShell>? selfRef;
     private bool keysBound;
     private KeyOptions? sentKeys;
@@ -475,15 +475,8 @@
         TrickplayGeneration.Changed -= OnTrickplayGenerationChanged;
         try
         {
-            if (keysModule is not null)
-            {
-                if (keysBound) await keysModule.InvokeVoidAsync("dispose", backdropRef);
-                await keysModule.DisposeAsync();
-            }
-            if (videoModule is not null) await videoModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
+            await (keysBound ? keysModule.DisposeAsync("dispose", backdropRef) : keysModule.DisposeAsync());
+            await videoModule.DisposeAsync();
         }
         catch (JSException)
         {
@@ -502,8 +495,8 @@
         double? at = null;
         try
         {
-            videoModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipEditor.razor.js");
-            at = await videoModule.InvokeAsync<double?>("currentTime", "video.video-player-video");
+            var module = await videoModule.ImportAsync(JS);
+            at = await module.InvokeAsync<double?>("currentTime", "video.video-player-video");
         }
         catch (JSException)
         {
@@ -625,15 +618,15 @@
 
         try
         {
-            keysModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VideoPlayerShell.razor.js");
+            var module = await keysModule.ImportAsync(JS);
             if (keysBound)
             {
-                await keysModule.InvokeVoidAsync("update", backdropRef, options);
+                await module.InvokeVoidAsync("update", backdropRef, options);
             }
             else
             {
                 selfRef ??= DotNetObjectReference.Create(this);
-                await keysModule.InvokeVoidAsync("init", backdropRef, selfRef, options);
+                await module.InvokeVoidAsync("init", backdropRef, selfRef, options);
                 keysBound = true;
             }
             sentKeys = options;

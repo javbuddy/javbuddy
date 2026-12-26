@@ -49,6 +49,9 @@ public sealed record ApiError(
     public static ApiError Invalid(string field, string message) =>
         Invalid(new Dictionary<string, string[]> { [field] = [message] });
 
+    /// <summary>A setter's body (<see cref="FlagRequest"/>) without its flag.</summary>
+    public static ApiError FlagRequired() => Invalid("value", "value must be true or false.");
+
     public static ApiError NotFound(string message) => new(ApiErrorKind.NotFound, message);
 
     public static ApiError Conflict(string message, IReadOnlyDictionary<string, object?>? extensions = null) =>

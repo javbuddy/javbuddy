@@ -17,17 +17,6 @@
     border-radius: 999px;
 }
 
-.clip-tag-chip-remove {
-    appearance: none;
-    padding: 0;
-    background: transparent;
-    border: none;
-    color: inherit;
-    cursor: pointer;
-    font-size: 0.85rem;
-    line-height: 1;
-}
-
 .clip-tag-chips-error {
     margin: 0;
     color: #fa5252;

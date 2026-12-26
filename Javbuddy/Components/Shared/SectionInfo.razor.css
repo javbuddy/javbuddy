@@ -12,7 +12,7 @@
     background: transparent;
     border: none;
     border-radius: 4px;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     cursor: help;
     transition: color 0.15s ease, background-color 0.15s ease;
 }
@@ -31,7 +31,7 @@
     right: 0;
     z-index: 20;
     padding: 0.6rem 0.75rem;
-    background: var(--scene-editor-dialog-bg, #1f2430);
+    background: var(--scene-editor-dialog-bg);
     border: 1px solid var(--scene-editor-border, rgba(255, 255, 255, 0.14));
     border-radius: 6px;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);

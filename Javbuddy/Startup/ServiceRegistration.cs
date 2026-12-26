@@ -140,16 +140,16 @@ public static class ServiceRegistration
         });
 
         builder.Services
-            .AddJavbuddyHttpClients(builder.Configuration)
-            .AddIntegrationAndMovieServices(builder.Configuration)
+            .AddJavbuddyHttpClients()
+            .AddIntegrationAndMovieServices()
             .AddImageServices(builder.Configuration)
-            .AddMetadataServices(builder.Configuration)
-            .AddBackgroundServices(builder.Configuration)
+            .AddMetadataServices()
+            .AddBackgroundServices()
             .AddJavbuddyApi(builder.Configuration)
             .AddJavbuddyObservability(builder.Configuration);
     }
 
-    public static IServiceCollection AddJavbuddyHttpClients(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddJavbuddyHttpClients(this IServiceCollection services)
     {
         // Sent by every outgoing HttpClient registered below unless a specific call overrides it (a request
         // that already sets its own User-Agent header wins; ConfigureHttpClient below only fills in the
@@ -192,7 +192,7 @@ public static class ServiceRegistration
         return services;
     }
 
-    public static IServiceCollection AddIntegrationAndMovieServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddIntegrationAndMovieServices(this IServiceCollection services)
     {
         services.AddScoped<IJavinizerClient, JavinizerClient>();
         services.AddScoped<IJavinizerDestinationAccessService, JavinizerDestinationAccessService>();
@@ -327,7 +327,7 @@ public static class ServiceRegistration
         return services;
     }
 
-    public static IServiceCollection AddMetadataServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddMetadataServices(this IServiceCollection services)
     {
         services.AddScoped<IR18DevSettingsService, R18DevSettingsService>();
         services.AddScoped<IR18DevDumpService, R18DevDumpService>();
@@ -404,7 +404,7 @@ public static class ServiceRegistration
         return services;
     }
 
-    public static IServiceCollection AddBackgroundServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddBackgroundServices(this IServiceCollection services)
     {
         services.AddSingleton<MovieChangeNotifier>();
         services.AddSingleton<MovieFilterNavigationState>();

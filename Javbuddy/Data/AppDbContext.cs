@@ -372,20 +372,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<SceneActor>(entity =>
-        {
-            entity.HasKey(sceneActor => new { sceneActor.SceneId, sceneActor.ActorId });
-            entity.HasIndex(sceneActor => new { sceneActor.MovieId, sceneActor.ActorId });
-            entity.HasOne(sceneActor => sceneActor.Scene)
-                .WithMany(scene => scene.SceneActors)
-                .HasForeignKey(sceneActor => sceneActor.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            // Points at the movie's cast link, so leaving the cast leaves the scenes (DB cascade).
-            entity.HasOne(sceneActor => sceneActor.MovieActor)
-                .WithMany()
-                .HasForeignKey(sceneActor => new { sceneActor.MovieId, sceneActor.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-        });
+        HasClipActors<SceneActor, Scene>(modelBuilder, nameof(SceneActor.Scene), nameof(Scene.SceneActors));
 
         modelBuilder.Entity<SceneSuggestion>(entity =>
         {
@@ -397,213 +384,26 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<SceneTag>(entity =>
-        {
-            entity.HasKey(sceneTag => new { sceneTag.SceneId, sceneTag.TagId });
-            entity.HasIndex(sceneTag => sceneTag.TagId);
-            entity.HasOne(sceneTag => sceneTag.Scene)
-                .WithMany(scene => scene.SceneTags)
-                .HasForeignKey(sceneTag => sceneTag.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(sceneTag => sceneTag.Tag)
-                .WithMany()
-                .HasForeignKey(sceneTag => sceneTag.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexTag>(entity =>
-        {
-            entity.HasKey(apexTag => new { apexTag.ApexId, apexTag.TagId });
-            entity.HasIndex(apexTag => apexTag.TagId);
-            entity.HasOne(apexTag => apexTag.Apex)
-                .WithMany(apex => apex.ApexTags)
-                .HasForeignKey(apexTag => apexTag.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(apexTag => apexTag.Tag)
-                .WithMany()
-                .HasForeignKey(apexTag => apexTag.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexActor>(entity =>
-        {
-            entity.HasKey(apexActor => new { apexActor.ApexId, apexActor.ActorId });
-            entity.HasIndex(apexActor => new { apexActor.MovieId, apexActor.ActorId });
-            entity.HasOne(apexActor => apexActor.Apex)
-                .WithMany(apex => apex.ApexActors)
-                .HasForeignKey(apexActor => apexActor.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            // Points at the movie's cast link, so leaving the cast leaves the apexes (DB cascade).
-            entity.HasOne(apexActor => apexActor.MovieActor)
-                .WithMany()
-                .HasForeignKey(apexActor => new { apexActor.MovieId, apexActor.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightTag>(entity =>
-        {
-            entity.HasKey(highlightTag => new { highlightTag.HighlightId, highlightTag.TagId });
-            entity.HasIndex(highlightTag => highlightTag.TagId);
-            entity.HasOne(highlightTag => highlightTag.Highlight)
-                .WithMany(highlight => highlight.HighlightTags)
-                .HasForeignKey(highlightTag => highlightTag.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(highlightTag => highlightTag.Tag)
-                .WithMany()
-                .HasForeignKey(highlightTag => highlightTag.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightActor>(entity =>
-        {
-            entity.HasKey(highlightActor => new { highlightActor.HighlightId, highlightActor.ActorId });
-            entity.HasIndex(highlightActor => new { highlightActor.MovieId, highlightActor.ActorId });
-            entity.HasOne(highlightActor => highlightActor.Highlight)
-                .WithMany(highlight => highlight.HighlightActors)
-                .HasForeignKey(highlightActor => highlightActor.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            // Points at the movie's cast link, so leaving the cast leaves the highlights (DB cascade).
-            entity.HasOne(highlightActor => highlightActor.MovieActor)
-                .WithMany()
-                .HasForeignKey(highlightActor => new { highlightActor.MovieId, highlightActor.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-        });
+        HasClipTags<SceneTag, Scene>(modelBuilder, nameof(SceneTag.Scene), nameof(Scene.SceneTags));
+        HasClipTags<ApexTag, MovieApex>(modelBuilder, nameof(ApexTag.Apex), nameof(MovieApex.ApexTags));
+        HasClipActors<ApexActor, MovieApex>(modelBuilder, nameof(ApexActor.Apex), nameof(MovieApex.ApexActors));
+        HasClipTags<HighlightTag, MovieHighlight>(modelBuilder, nameof(HighlightTag.Highlight), nameof(MovieHighlight.HighlightTags));
+        HasClipActors<HighlightActor, MovieHighlight>(modelBuilder, nameof(HighlightActor.Highlight), nameof(MovieHighlight.HighlightActors));
 
         // Stored effective actors, keyed like the own-actor links; the (ActorId, owner) index
         // serves the wall's Actor filter, EF's (MovieId, ActorId) FK index the actress-attribute options.
-        modelBuilder.Entity<SceneEffectiveActor>(entity =>
-        {
-            entity.HasKey(row => new { row.SceneId, row.ActorId });
-            entity.HasIndex(row => new { row.ActorId, row.SceneId });
-            entity.HasOne(row => row.Scene)
-                .WithMany()
-                .HasForeignKey(row => row.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightEffectiveActor>(entity =>
-        {
-            entity.HasKey(row => new { row.HighlightId, row.ActorId });
-            entity.HasIndex(row => new { row.ActorId, row.HighlightId });
-            entity.HasOne(row => row.Highlight)
-                .WithMany()
-                .HasForeignKey(row => row.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexEffectiveActor>(entity =>
-        {
-            entity.HasKey(row => new { row.ApexId, row.ActorId });
-            entity.HasIndex(row => new { row.ActorId, row.ApexId });
-            entity.HasOne(row => row.Apex)
-                .WithMany()
-                .HasForeignKey(row => row.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-        });
+        HasClipEffectiveActors<SceneEffectiveActor, Scene>(modelBuilder, nameof(SceneEffectiveActor.Scene));
+        HasClipEffectiveActors<HighlightEffectiveActor, MovieHighlight>(modelBuilder, nameof(HighlightEffectiveActor.Highlight));
+        HasClipEffectiveActors<ApexEffectiveActor, MovieApex>(modelBuilder, nameof(ApexEffectiveActor.Apex));
 
         // Tags passed down (ClipTagInheritance): a clip's opt-outs, and the stored inherited tags ClipActorSync keeps
         // for the wall's filters. MovieId indexes serve the per-movie refresh, (TagId, owner) the filters.
-        modelBuilder.Entity<SceneTagExclusion>(entity =>
-        {
-            entity.HasKey(row => new { row.SceneId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.SceneId });
-            entity.HasIndex(row => row.MovieId);
-            entity.HasOne(row => row.Scene)
-                .WithMany()
-                .HasForeignKey(row => row.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightTagExclusion>(entity =>
-        {
-            entity.HasKey(row => new { row.HighlightId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.HighlightId });
-            entity.HasIndex(row => row.MovieId);
-            entity.HasOne(row => row.Highlight)
-                .WithMany()
-                .HasForeignKey(row => row.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexTagExclusion>(entity =>
-        {
-            entity.HasKey(row => new { row.ApexId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ApexId });
-            entity.HasIndex(row => row.MovieId);
-            entity.HasOne(row => row.Apex)
-                .WithMany()
-                .HasForeignKey(row => row.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<SceneInheritedTag>(entity =>
-        {
-            entity.HasKey(row => new { row.SceneId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.SceneId });
-            entity.HasIndex(row => row.MovieId);
-            entity.HasOne(row => row.Scene)
-                .WithMany()
-                .HasForeignKey(row => row.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightInheritedTag>(entity =>
-        {
-            entity.HasKey(row => new { row.HighlightId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.HighlightId });
-            entity.HasIndex(row => row.MovieId);
-            entity.HasOne(row => row.Highlight)
-                .WithMany()
-                .HasForeignKey(row => row.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexInheritedTag>(entity =>
-        {
-            entity.HasKey(row => new { row.ApexId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ApexId });
-            entity.HasIndex(row => row.MovieId);
-            entity.HasOne(row => row.Apex)
-                .WithMany()
-                .HasForeignKey(row => row.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
+        HasClipTagsByMovie<SceneTagExclusion, Scene>(modelBuilder, nameof(SceneTagExclusion.Scene));
+        HasClipTagsByMovie<HighlightTagExclusion, MovieHighlight>(modelBuilder, nameof(HighlightTagExclusion.Highlight));
+        HasClipTagsByMovie<ApexTagExclusion, MovieApex>(modelBuilder, nameof(ApexTagExclusion.Apex));
+        HasClipTagsByMovie<SceneInheritedTag, Scene>(modelBuilder, nameof(SceneInheritedTag.Scene));
+        HasClipTagsByMovie<HighlightInheritedTag, MovieHighlight>(modelBuilder, nameof(HighlightInheritedTag.Highlight));
+        HasClipTagsByMovie<ApexInheritedTag, MovieApex>(modelBuilder, nameof(ApexInheritedTag.Apex));
 
         // Actor-scoped tags: a tag on one actor within a movie, scene, highlight or apex (Tag.IsActorTag), and the
         // stored effective ones ClipActorSync keeps for the wall's filters. The (TagId, ...) index serves those filters.
@@ -621,113 +421,12 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<SceneActorTag>(entity =>
-        {
-            entity.HasKey(row => new { row.SceneId, row.ActorId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ActorId, row.SceneId });
-            entity.HasOne(row => row.Scene)
-                .WithMany()
-                .HasForeignKey(row => row.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightActorTag>(entity =>
-        {
-            entity.HasKey(row => new { row.HighlightId, row.ActorId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ActorId, row.HighlightId });
-            entity.HasOne(row => row.Highlight)
-                .WithMany()
-                .HasForeignKey(row => row.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexActorTag>(entity =>
-        {
-            entity.HasKey(row => new { row.ApexId, row.ActorId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ActorId, row.ApexId });
-            entity.HasOne(row => row.Apex)
-                .WithMany()
-                .HasForeignKey(row => row.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<SceneEffectiveActorTag>(entity =>
-        {
-            entity.HasKey(row => new { row.SceneId, row.ActorId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ActorId, row.SceneId });
-            entity.HasOne(row => row.Scene)
-                .WithMany()
-                .HasForeignKey(row => row.SceneId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<HighlightEffectiveActorTag>(entity =>
-        {
-            entity.HasKey(row => new { row.HighlightId, row.ActorId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ActorId, row.HighlightId });
-            entity.HasOne(row => row.Highlight)
-                .WithMany()
-                .HasForeignKey(row => row.HighlightId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<ApexEffectiveActorTag>(entity =>
-        {
-            entity.HasKey(row => new { row.ApexId, row.ActorId, row.TagId });
-            entity.HasIndex(row => new { row.TagId, row.ActorId, row.ApexId });
-            entity.HasOne(row => row.Apex)
-                .WithMany()
-                .HasForeignKey(row => row.ApexId)
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.MovieActor)
-                .WithMany()
-                .HasForeignKey(row => new { row.MovieId, row.ActorId })
-                .OnDelete(DeleteBehavior.Cascade);
-            entity.HasOne(row => row.Tag)
-                .WithMany()
-                .HasForeignKey(row => row.TagId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
+        HasClipActorTags<SceneActorTag, Scene>(modelBuilder, nameof(SceneActorTag.Scene));
+        HasClipActorTags<HighlightActorTag, MovieHighlight>(modelBuilder, nameof(HighlightActorTag.Highlight));
+        HasClipActorTags<ApexActorTag, MovieApex>(modelBuilder, nameof(ApexActorTag.Apex));
+        HasClipActorTags<SceneEffectiveActorTag, Scene>(modelBuilder, nameof(SceneEffectiveActorTag.Scene));
+        HasClipActorTags<HighlightEffectiveActorTag, MovieHighlight>(modelBuilder, nameof(HighlightEffectiveActorTag.Highlight));
+        HasClipActorTags<ApexEffectiveActorTag, MovieApex>(modelBuilder, nameof(ApexEffectiveActorTag.Apex));
 
         modelBuilder.Entity<TagReplacementRule>(entity =>
         {
@@ -760,6 +459,73 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
         RegisterDbFunctions(modelBuilder);
         base.OnModelCreating(modelBuilder);
     }
+
+    /// <summary>A clip's own actors (<typeparamref name="TLink"/>), listed by the clip's <paramref name="links"/>. This and the
+    /// helpers below configure one kind of link table for a scene, highlight or apex: <paramref name="clip"/> names the link's
+    /// navigation to its clip, whose foreign key is that name plus "Id"; the other columns are named the same in every table.</summary>
+    private static void HasClipActors<TLink, TClip>(ModelBuilder modelBuilder, string clip, string links) where TLink : class where TClip : class =>
+        modelBuilder.Entity<TLink>(entity =>
+        {
+            entity.HasKey(clip + "Id", nameof(SceneActor.ActorId));
+            entity.HasIndex(nameof(SceneActor.MovieId), nameof(SceneActor.ActorId));
+            BelongsToClip<TLink, TClip>(entity, clip, links);
+            BelongsToCast(entity);
+        });
+
+    /// <summary>A clip's stored effective actors.</summary>
+    private static void HasClipEffectiveActors<TLink, TClip>(ModelBuilder modelBuilder, string clip) where TLink : class where TClip : class =>
+        modelBuilder.Entity<TLink>(entity =>
+        {
+            entity.HasKey(clip + "Id", nameof(SceneEffectiveActor.ActorId));
+            entity.HasIndex(nameof(SceneEffectiveActor.ActorId), clip + "Id");
+            BelongsToClip<TLink, TClip>(entity, clip);
+            BelongsToCast(entity);
+        });
+
+    /// <summary>A clip's own tags, listed by the clip's <paramref name="links"/>.</summary>
+    private static void HasClipTags<TLink, TClip>(ModelBuilder modelBuilder, string clip, string links) where TLink : class where TClip : class =>
+        modelBuilder.Entity<TLink>(entity =>
+        {
+            entity.HasKey(clip + "Id", nameof(SceneTag.TagId));
+            entity.HasIndex(nameof(SceneTag.TagId));
+            BelongsToClip<TLink, TClip>(entity, clip, links);
+            BelongsToTag(entity);
+        });
+
+    /// <summary>A clip's tags that also carry the movie's id: its opt-outs and its inherited tags.</summary>
+    private static void HasClipTagsByMovie<TLink, TClip>(ModelBuilder modelBuilder, string clip) where TLink : class where TClip : class =>
+        modelBuilder.Entity<TLink>(entity =>
+        {
+            entity.HasKey(clip + "Id", nameof(SceneInheritedTag.TagId));
+            entity.HasIndex(nameof(SceneInheritedTag.TagId), clip + "Id");
+            entity.HasIndex(nameof(SceneInheritedTag.MovieId));
+            BelongsToClip<TLink, TClip>(entity, clip);
+            BelongsToTag(entity);
+        });
+
+    /// <summary>The tags on one actor within a clip, own or effective.</summary>
+    private static void HasClipActorTags<TLink, TClip>(ModelBuilder modelBuilder, string clip) where TLink : class where TClip : class =>
+        modelBuilder.Entity<TLink>(entity =>
+        {
+            entity.HasKey(clip + "Id", nameof(SceneActorTag.ActorId), nameof(SceneActorTag.TagId));
+            entity.HasIndex(nameof(SceneActorTag.TagId), nameof(SceneActorTag.ActorId), clip + "Id");
+            BelongsToClip<TLink, TClip>(entity, clip);
+            BelongsToCast(entity);
+            BelongsToTag(entity);
+        });
+
+    private static void BelongsToClip<TLink, TClip>(EntityTypeBuilder<TLink> entity, string clip, string? links = null) where TLink : class where TClip : class =>
+        entity.HasOne<TClip>(clip).WithMany(links).HasForeignKey(clip + "Id").OnDelete(DeleteBehavior.Cascade);
+
+    /// <summary>Points at the movie's cast link, so leaving the cast leaves the movie's clips (DB cascade).</summary>
+    private static void BelongsToCast<TLink>(EntityTypeBuilder<TLink> entity) where TLink : class =>
+        entity.HasOne<MovieActor>(nameof(SceneActor.MovieActor))
+            .WithMany()
+            .HasForeignKey(nameof(SceneActor.MovieId), nameof(SceneActor.ActorId))
+            .OnDelete(DeleteBehavior.Cascade);
+
+    private static void BelongsToTag<TLink>(EntityTypeBuilder<TLink> entity) where TLink : class =>
+        entity.HasOne<Tag>(nameof(SceneTag.Tag)).WithMany().HasForeignKey(nameof(SceneTag.TagId)).OnDelete(DeleteBehavior.Cascade);
 
     /// <summary>Makes a column compare case-insensitively, so its unique index rejects a case-only duplicate and an equality
     /// lookup can seek it. SQLite: the NOCASE collation (ASCII case only).</summary>

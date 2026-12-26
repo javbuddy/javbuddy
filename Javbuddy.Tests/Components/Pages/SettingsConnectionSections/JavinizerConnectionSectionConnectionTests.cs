@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages.SettingsConnectionSections;
 using Javbuddy.Data;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
@@ -44,7 +45,7 @@ public class JavinizerConnectionSectionConnectionTests : BunitContext
     {
         var javinizerClient = SetUpServices();
         javinizerClient.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully.", "1.5.1"));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", "1.5.1"));
 
         var cut = Render<JavinizerConnectionSection>();
         var testButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection");
@@ -64,7 +65,7 @@ public class JavinizerConnectionSectionConnectionTests : BunitContext
     {
         var javinizerClient = SetUpServices();
         javinizerClient.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(true, "Connected successfully."));
+            .Returns(new ConnectionTestResult(true, "Connected successfully."));
 
         var cut = Render<JavinizerConnectionSection>();
         var testButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection");
@@ -83,7 +84,7 @@ public class JavinizerConnectionSectionConnectionTests : BunitContext
     {
         var javinizerClient = SetUpServices();
         javinizerClient.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new JavinizerTestResult(false, "Reached the server, but the API token was rejected."));
+            .Returns(new ConnectionTestResult(false, "Reached the server, but the API token was rejected."));
 
         var cut = Render<JavinizerConnectionSection>();
         var testButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection");

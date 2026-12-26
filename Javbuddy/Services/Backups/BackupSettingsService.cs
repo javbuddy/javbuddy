@@ -38,7 +38,7 @@ public interface IBackupSettingsService
 
 public sealed class BackupSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IBackupSettingsService
 {
-    private readonly SingleRowSettingsRepository<BackupSettings> repository = new(dbFactory, db => db.BackupSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<BackupSettings> repository = new(dbFactory,
         (existing, form) =>
         {
             existing.Enabled = form.Enabled;

@@ -90,22 +90,12 @@ public sealed class McpMovieTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
     {
-        if (actorName is not null)
-        {
-            var actor = await McpResolvers.ResolveActorAsync(actorId, actorName, actors, ct);
-            if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
-            actorId = actor.Value.Id;
-        }
-        if (tagName is not null)
-        {
-            var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
-            if (!tag.IsSuccess) return McpToolResults.Error(tag.Error);
-            tagId = tag.Value.Id;
-        }
+        var filter = await McpResolvers.ResolveFilterAsync(actorId, actorName, tagId, tagName, actors, tags, ct);
+        if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return await McpPaging.PageAsync(
             take,
             t => ApiMovieOperations.ListAsync(
-                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, actorId, tagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, PathBase, ct),
+                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, PathBase, ct),
             "movies");
     }
 
@@ -171,21 +161,11 @@ public sealed class McpMovieTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
     {
-        if (actorName is not null)
-        {
-            var actor = await McpResolvers.ResolveActorAsync(actorId, actorName, actors, ct);
-            if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
-            actorId = actor.Value.Id;
-        }
-        if (tagName is not null)
-        {
-            var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
-            if (!tag.IsSuccess) return McpToolResults.Error(tag.Error);
-            tagId = tag.Value.Id;
-        }
+        var filter = await McpResolvers.ResolveFilterAsync(actorId, actorName, tagId, tagName, actors, tags, ct);
+        if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return await McpPaging.PageAsync(
             take,
-            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), actorId, tagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, PathBase, ct),
+            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), filter.Value.ActorId, filter.Value.TagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, PathBase, ct),
             "clips");
     }
 

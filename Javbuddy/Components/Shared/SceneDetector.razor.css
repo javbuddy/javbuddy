@@ -24,7 +24,7 @@
 .scene-detector-status,
 .scene-detector-note,
 .scene-detector-source {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .scene-detector-opening-actions {
@@ -84,7 +84,7 @@
     background: transparent;
     border: none;
     border-radius: 4px;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     cursor: pointer;
     font-size: 0.9rem;
 }

@@ -40,7 +40,7 @@ public static class ApiActorOperations
     {
         if (isFavorite is not { } value)
         {
-            return ApiError.Invalid("value", "value must be true or false.");
+            return ApiError.FlagRequired();
         }
         if (!await actors.ExistsAsync(id, ct))
         {

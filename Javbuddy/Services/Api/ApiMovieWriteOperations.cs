@@ -125,7 +125,7 @@ public static class ApiMovieWriteOperations
     {
         if (isFavorite is not { } value)
         {
-            return ApiError.Invalid("value", "value must be true or false.");
+            return ApiError.FlagRequired();
         }
         return await SetFlagAsync(id, () => movies.SetFavoriteAsync(id, value, ct), details, pathBase, ct);
     }
@@ -150,7 +150,7 @@ public static class ApiMovieWriteOperations
     {
         if (value is not { } flag)
         {
-            return ApiError.Invalid("value", "value must be true or false.");
+            return ApiError.FlagRequired();
         }
         if (!await details.ExistsAsync(id, ct))
         {
@@ -166,7 +166,7 @@ public static class ApiMovieWriteOperations
     {
         if (value is not { } flag)
         {
-            return ApiError.Invalid("value", "value must be true or false.");
+            return ApiError.FlagRequired();
         }
         return await WriteAsync(id, details, pathBase, null, () => flag ? cleanup.BlacklistAsync(id, ct) : cleanup.UnblacklistAsync(id, ct), ct);
     }

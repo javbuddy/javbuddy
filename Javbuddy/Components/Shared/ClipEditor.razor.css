@@ -44,7 +44,7 @@
 
 .scene-editor-empty {
     margin: 0;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     font-size: 0.8rem;
 }
 
@@ -96,14 +96,14 @@
 .scene-editor-pos {
     flex: none;
     min-width: 1.1rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     font-variant-numeric: tabular-nums;
 }
 
 .scene-editor-range {
     flex: none;
     font-variant-numeric: tabular-nums;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .scene-editor-name {
@@ -116,7 +116,7 @@
 
 .scene-editor-name-default {
     font-style: italic;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 /* Actors and tags of a scene: a second line in the row, chips while editing. */
@@ -127,7 +127,7 @@
     align-items: baseline;
     gap: 0.25rem 0.35rem;
     font-size: 0.75rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .scene-editor-meta-actors {
@@ -150,7 +150,7 @@
 .scene-editor-links-hint {
     margin: 0.35rem 0 0;
     font-size: 0.75rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 /* Scene screenshot / hover preview, or the trickplay tile standing in for it. */
@@ -164,7 +164,7 @@
     position: relative;
     border-radius: 3px;
     overflow: hidden;
-    background-color: var(--scene-editor-btn-bg, rgba(255, 255, 255, 0.08));
+    background-color: var(--scene-editor-btn-bg);
 }
 
 /* The scene cards' dark frame under the generating shimmer, so it shows in either theme. */
@@ -185,7 +185,7 @@
 .scene-editor-hidden-badge {
     display: inline-flex;
     align-self: center;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .scene-editor-hidden-toggle {
@@ -221,7 +221,7 @@
     align-items: center;
     gap: 0.5rem;
     font-size: 0.75rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     white-space: nowrap;
 }
 
@@ -278,7 +278,7 @@
     margin: 0.3rem 0 0;
     font-size: 0.8rem;
     font-weight: 600;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 /* Highlight and apex list items (the former HighlightEditor and ApexEditor lists). */
@@ -352,7 +352,7 @@
     padding: 0 0.35rem;
     border-radius: 999px;
     background-color: var(--scene-editor-hover-bg, rgba(255, 255, 255, 0.08));
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     font-size: 0.7rem;
     white-space: nowrap;
 }

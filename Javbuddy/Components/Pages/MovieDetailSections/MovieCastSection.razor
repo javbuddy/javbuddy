@@ -177,7 +177,7 @@
     }
     // The one cast member whose add-tag search is open, if any.
     private int? addingActorId;
-    private IJSObjectReference? module;
+    private readonly JsModule jsModule = new("./Components/Pages/MovieDetailSections/MovieCastSection.razor.js");
     private IJSObjectReference? dismissBinding;
     private DotNetObjectReference<MovieCastSection>? selfRef;
     private bool disposed;
@@ -215,7 +215,7 @@
         {
             if (addingActorId is not null && dismissBinding is null)
             {
-                module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/MovieDetailSections/MovieCastSection.razor.js");
+                var module = await jsModule.ImportAsync(JS);
                 selfRef ??= DotNetObjectReference.Create(this);
                 dismissBinding = await module.InvokeAsync<IJSObjectReference>("bindDismiss", selfRef);
             }
@@ -243,7 +243,7 @@
                 await dismissBinding.InvokeVoidAsync("unbind");
                 await dismissBinding.DisposeAsync();
             }
-            if (module is not null) await module.DisposeAsync();
+            await jsModule.DisposeAsync();
         }
         catch (JSDisconnectedException)
         {

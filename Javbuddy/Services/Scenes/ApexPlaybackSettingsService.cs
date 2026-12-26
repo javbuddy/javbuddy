@@ -48,7 +48,7 @@ public sealed class ApexPlaybackSettingsService(IDbContextFactory<AppDbContext> 
     // So that two saves can't both find the table empty and each insert a row.
     private static readonly SemaphoreSlim SaveLock = new(1, 1);
 
-    private readonly SingleRowSettingsRepository<ApexPlaybackSettings> repository = new(dbFactory, db => db.ApexPlaybackSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<ApexPlaybackSettings> repository = new(dbFactory,
         (existing, form) =>
         {
             existing.LeadInSeconds = form.LeadInSeconds;

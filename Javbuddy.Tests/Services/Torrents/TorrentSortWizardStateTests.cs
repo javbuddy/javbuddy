@@ -320,7 +320,7 @@ public class TorrentSortWizardStateTests
         sortService.RescrapeAsync(Arg.Any<int>(), "res-1", "ABC-123", Arg.Any<CancellationToken>())
             .Returns(new OperationResult(true, null));
         sortService.ExcludeResultAsync(Arg.Any<int>(), "res-2", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerExcludeResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
@@ -400,7 +400,7 @@ public class TorrentSortWizardStateTests
         Assert.True(state.EditModal.IsDirty);
 
         MovieViewDto? sent = null;
-        var gate = new TaskCompletionSource<JavinizerUpdateResult>();
+        var gate = new TaskCompletionSource<OperationResult>();
         sortService.UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Do<MovieViewDto>(m => sent = m), Arg.Any<CancellationToken>())
             .Returns(_ => gate.Task);
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
@@ -408,7 +408,7 @@ public class TorrentSortWizardStateTests
 
         var first = state.EditModal.SaveEditedMovieAsync();
         await state.EditModal.SaveEditedMovieAsync(); // Ctrl+Enter while the first save is in flight
-        gate.SetResult(new JavinizerUpdateResult(true, null));
+        gate.SetResult(new OperationResult(true, null));
         await first;
 
         await sortService.Received(1).UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>());
@@ -436,7 +436,7 @@ public class TorrentSortWizardStateTests
         Assert.True(state.EditModal.AddGenre("VR"));
         MovieViewDto? sent = null;
         sortService.UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Do<MovieViewDto>(m => sent = m), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(true, null));
+            .Returns(new OperationResult(true, null));
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-123" }, null));
 
@@ -499,7 +499,7 @@ public class TorrentSortWizardStateTests
         sortService.UpdateResultAsync(default, default!, default!, default, default).ReturnsForAnyArgs(ci =>
         {
             sent = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4);
-            return new JavinizerUpdateResult(false, "javinizer-go returned 409: result revision stale");
+            return new OperationResult(false, "javinizer-go returned 409: result revision stale");
         });
 
         if (fromReviewCard)
@@ -523,7 +523,7 @@ public class TorrentSortWizardStateTests
         using var factory = new TestDbContextFactory();
         var (state, sortService, _, _) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
-        sortService.UpdateResultAsync(default, default!, default!, default).ReturnsForAnyArgs(new JavinizerUpdateResult(false, "javinizer-go returned 409: busy"));
+        sortService.UpdateResultAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(false, "javinizer-go returned 409: busy"));
 
         await state.EditModal.SaveEditedMovieAsync();
 
@@ -541,7 +541,7 @@ public class TorrentSortWizardStateTests
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Genres = [new GenreViewDto { Name = "Sample" }, new GenreViewDto { Name = "VR" }] });
         MovieViewDto? sent = null;
         sortService.UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Do<MovieViewDto>(m => sent = m), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(false, "javinizer-go returned 409: busy"));
+            .Returns(new OperationResult(false, "javinizer-go returned 409: busy"));
 
         await state.EditModal.SaveEditedMovieAsync();
 
@@ -700,7 +700,7 @@ public class TorrentSortWizardStateTests
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
         sortService.PreviewWithEditsAsync(default, default!, default!, default!, default)
             .ReturnsForAnyArgs(new JavinizerOrganizePreviewResult(false, null, "javinizer-go returned 502: down"));
-        sortService.UpdateResultAsync(default, default!, default!, default).ReturnsForAnyArgs(new JavinizerUpdateResult(true, null));
+        sortService.UpdateResultAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(true, null));
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
 
         var preview = state.EditModal.SchedulePreviewAsync();
@@ -855,7 +855,7 @@ public class TorrentSortWizardStateTests
         {
             sent = ci.ArgAt<MovieViewDto>(2);
             revisions = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4);
-            return new JavinizerUpdateResult(true, null);
+            return new OperationResult(true, null);
         });
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
 
@@ -1199,7 +1199,7 @@ public class TorrentSortWizardStateTests
         SeedJobDataWithMovie(state, original);
 
         sortService.SetPosterFromUrlAsync(Arg.Any<int>(), "res-1", "shot2.jpg", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerPosterFromUrlResult(true, null));
+            .Returns(new OperationResult(true, null));
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-456" }, null));
 
@@ -1226,7 +1226,7 @@ public class TorrentSortWizardStateTests
             .Returns(callInfo =>
             {
                 sentClone = callInfo.Arg<MovieViewDto>();
-                return new JavinizerUpdateResult(true, null);
+                return new OperationResult(true, null);
             });
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-456" }, null));
@@ -1256,7 +1256,7 @@ public class TorrentSortWizardStateTests
         SeedJobDataWithMovie(state, original);
 
         sortService.SetPosterFromUrlAsync(Arg.Any<int>(), "res-1", "shot2.jpg", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerPosterFromUrlResult(true, null));
+            .Returns(new OperationResult(true, null));
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-456" }, null));
 
@@ -1282,7 +1282,7 @@ public class TorrentSortWizardStateTests
             .Returns(callInfo =>
             {
                 sentClone = callInfo.Arg<MovieViewDto>();
-                return new JavinizerUpdateResult(true, null);
+                return new OperationResult(true, null);
             });
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-456" }, null));
@@ -1307,7 +1307,7 @@ public class TorrentSortWizardStateTests
             .Returns(callInfo =>
             {
                 sentClone = callInfo.Arg<MovieViewDto>();
-                return new JavinizerUpdateResult(true, null);
+                return new OperationResult(true, null);
             });
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-456" }, null));
@@ -1331,7 +1331,7 @@ public class TorrentSortWizardStateTests
         SeedJobDataWithMovie(state, original);
 
         sortService.SetPosterFromUrlAsync(Arg.Any<int>(), "res-1", "shot1.jpg", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerPosterFromUrlResult(false, "javinizer-go rejected the update"));
+            .Returns(new OperationResult(false, "javinizer-go rejected the update"));
 
         await state.Review.SetPosterFromScreenshotAsync("res-1", "shot1.jpg");
 
@@ -1351,7 +1351,7 @@ public class TorrentSortWizardStateTests
         SeedJobDataWithMovie(state, original);
 
         sortService.UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(false, null));
+            .Returns(new OperationResult(false, null));
 
         await state.Review.RemoveScreenshotAsync("res-1", "shot1.jpg");
 
@@ -1368,7 +1368,7 @@ public class TorrentSortWizardStateTests
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg"] };
         SeedJobDataWithMovie(state, original);
 
-        var tcs = new TaskCompletionSource<JavinizerPosterFromUrlResult>();
+        var tcs = new TaskCompletionSource<OperationResult>();
         sortService.SetPosterFromUrlAsync(Arg.Any<int>(), "res-1", "shot1.jpg", Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
@@ -1378,7 +1378,7 @@ public class TorrentSortWizardStateTests
 
         Assert.Contains("res-1:shot1.jpg", state.Review.UpdatingScreenshots);
 
-        tcs.SetResult(new JavinizerPosterFromUrlResult(true, null));
+        tcs.SetResult(new OperationResult(true, null));
         await actionTask;
 
         Assert.Empty(state.Review.UpdatingScreenshots);

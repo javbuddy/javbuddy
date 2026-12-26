@@ -29,21 +29,21 @@ public interface IConnectionSettingsSaveService
 /// library-selection save, which only touches that one field.</summary>
 public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes) : IConnectionSettingsSaveService
 {
-    private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory, db => db.JavinizerSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory,
             (existing, form) =>
             {
                 existing.BaseUrl = form.BaseUrl;
                 existing.ExternalUrl = form.ExternalUrl;
                 existing.ApiToken = form.ApiToken;
             });
-    private readonly SingleRowSettingsRepository<ProwlarrSettings> prowlarr = new SingleRowSettingsRepository<ProwlarrSettings>(dbFactory, db => db.ProwlarrSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<ProwlarrSettings> prowlarr = new SingleRowSettingsRepository<ProwlarrSettings>(dbFactory,
             (existing, form) =>
             {
                 existing.BaseUrl = form.BaseUrl;
                 existing.ExternalUrl = form.ExternalUrl;
                 existing.ApiKey = form.ApiKey;
             });
-    private readonly SingleRowSettingsRepository<JellyfinSettings> jellyfin = new SingleRowSettingsRepository<JellyfinSettings>(dbFactory, db => db.JellyfinSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<JellyfinSettings> jellyfin = new SingleRowSettingsRepository<JellyfinSettings>(dbFactory,
             (existing, form) =>
             {
                 existing.Enabled = form.Enabled;
@@ -51,9 +51,9 @@ public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFac
                 existing.ExternalUrl = form.ExternalUrl;
                 existing.ApiKey = form.ApiKey;
             });
-    private readonly SingleRowSettingsRepository<LocalLibrarySettings> localLibrary = new SingleRowSettingsRepository<LocalLibrarySettings>(dbFactory, db => db.LocalLibrarySettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<LocalLibrarySettings> localLibrary = new SingleRowSettingsRepository<LocalLibrarySettings>(dbFactory,
             (existing, form) => existing.RootPaths = form.RootPaths);
-    private readonly SingleRowSettingsRepository<QBittorrentSettings> qbittorrent = new SingleRowSettingsRepository<QBittorrentSettings>(dbFactory, db => db.QBittorrentSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<QBittorrentSettings> qbittorrent = new SingleRowSettingsRepository<QBittorrentSettings>(dbFactory,
             (existing, form) =>
             {
                 existing.BaseUrl = form.BaseUrl;
@@ -62,7 +62,7 @@ public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFac
                 existing.Category = form.Category;
             });
 
-    private readonly SingleRowSettingsRepository<FlareSolverrSettings> flareSolverr = new SingleRowSettingsRepository<FlareSolverrSettings>(dbFactory, db => db.FlareSolverrSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<FlareSolverrSettings> flareSolverr = new SingleRowSettingsRepository<FlareSolverrSettings>(dbFactory,
             (existing, form) =>
             {
                 existing.BaseUrl = form.BaseUrl;

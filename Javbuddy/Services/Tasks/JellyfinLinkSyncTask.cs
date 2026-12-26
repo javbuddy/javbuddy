@@ -30,7 +30,7 @@ public class JellyfinLinkSyncTask(
     private static readonly TimeSpan RetrySlack = TimeSpan.FromMinutes(5);
 
     /// <summary>Writes only this task's stats; the connection fields belong to the Settings form.</summary>
-    private readonly SingleRowSettingsRepository<JellyfinSettings> syncStats = new(dbFactory, db => db.JellyfinSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<JellyfinSettings> syncStats = new(dbFactory,
         (existing, run) =>
         {
             existing.LastLinkSyncAt = run.LastLinkSyncAt;

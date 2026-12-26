@@ -13,8 +13,8 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
 {
     private readonly PlayheadShortcuts<ClipEditor> shortcuts = new(editor, shortcutBindings);
     private readonly string topFitKey = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
-    private IJSObjectReference? hoverModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ClipEditor.razor.js");
+    private readonly JsModule hoverModule = new("./Components/Shared/ClipCard.razor.js");
     private IJSObjectReference? hoverPreviews;
 
     /// <summary>The editor's parameters of the same names, kept current by it.</summary>
@@ -32,8 +32,8 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
         {
             await module.InvokeVoidAsync("watchTopFit", topBlock, topFitKey);
             // A hovered scene row plays its preview in the browser, so hovering costs no round trip.
-            hoverModule = await js.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipCard.razor.js");
-            hoverPreviews = await hoverModule.InvokeAsync<IJSObjectReference>("bindHoverPreviews", editorElement, ".scene-editor-item");
+            var clipCard = await hoverModule.ImportAsync(js);
+            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", editorElement, ".scene-editor-item");
         }
         catch (JSDisconnectedException)
         {
@@ -97,7 +97,7 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
     {
         try
         {
-            return jsModule ??= await js.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipEditor.razor.js");
+            return await jsModule.ImportAsync(js);
         }
         catch (Exception ex) when (ex is JSDisconnectedException or JSException)
         {
@@ -115,12 +115,8 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
                 await hoverPreviews.InvokeVoidAsync("unbind");
                 await hoverPreviews.DisposeAsync();
             }
-            if (hoverModule is not null) await hoverModule.DisposeAsync();
-            if (jsModule is not null)
-            {
-                await jsModule.InvokeVoidAsync("unwatchTopFit", topFitKey);
-                await jsModule.DisposeAsync();
-            }
+            await hoverModule.DisposeAsync();
+            await jsModule.DisposeAsync("unwatchTopFit", topFitKey);
         }
         catch (JSDisconnectedException)
         {

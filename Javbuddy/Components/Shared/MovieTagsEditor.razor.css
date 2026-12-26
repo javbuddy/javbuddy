@@ -1,5 +1,5 @@
 /* Colors come from the host's --scene-editor-* custom properties (ClipEditor's pattern);
-   the fallbacks are the player modal's dark look. */
+   the defaults in app.css are the player modal's dark look. */
 .movie-tags-editor {
     display: flex;
     flex-direction: column;
@@ -31,7 +31,7 @@
 }
 
 .movie-tags-hint {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .movie-tags-error {
@@ -53,17 +53,6 @@
     background-color: rgba(47, 143, 214, 0.18);
     border: 1px solid var(--jb-accent);
     border-radius: 999px;
-}
-
-.movie-tags-chip-remove {
-    appearance: none;
-    padding: 0;
-    background: transparent;
-    border: none;
-    color: inherit;
-    cursor: pointer;
-    font-size: 0.85rem;
-    line-height: 1;
 }
 
 /* The ↓ "pass down to every clip" toggle: faint while off, lit while on (as ClipTagChips'). */

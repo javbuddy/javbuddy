@@ -1,4 +1,5 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.Prowlarr
 @inject IProwlarrClient ProwlarrClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
@@ -11,17 +12,17 @@
                          AllFieldsLocked="form.AllLocked"
                          Settings="form.Settings"
                          FormName="prowlarr-settings"
-                         OnSave="Save"
-                         OnTest="TestConnection"
-                         Testing="testing"
-                         TestResult="TestResultTuple"
-                         Saved="saved"
+                         OnSave="connection.SaveAsync"
+                         OnTest="connection.TestAsync"
+                         Testing="connection.Testing"
+                         TestResult="connection.TestSummary"
+                         Saved="connection.Saved"
                          Error="@form.UrlError">
     <TestResultDetails>
-        @if (!string.IsNullOrWhiteSpace(testResult?.Version))
+        @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version))
         {
             <div class="mt-2 pt-2 border-top border-success-subtle small">
-                <div><strong>Server version:</strong> @testResult.Version</div>
+                <div><strong>Server version:</strong> @connection.TestResult.Version</div>
             </div>
         }
     </TestResultDetails>
@@ -46,42 +47,15 @@
 
 @code {
     private EnvFieldForm<ProwlarrSettings> form = null!;
-    private ProwlarrTestResult? testResult;
-    private bool testing;
-    private bool saved;
-
-    private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
+    private ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult> connection = null!;
 
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration, new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        form.Load(await ConnectionSettingsSaveService.GetProwlarrAsync());
-    }
-
-    private async Task<bool> Save()
-    {
-        saved = false;
-        testResult = null;
-        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetProwlarrAsync(), row => ConnectionSettingsSaveService.SaveProwlarrAsync(row));
-        return saved;
-    }
-
-    private async Task TestConnection()
-    {
-        testing = true;
-        testResult = null;
-        try
-        {
-            // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked && !await Save())
-            {
-                return;
-            }
-            testResult = await ProwlarrClient.TestConnectionAsync();
-        }
-        finally
-        {
-            testing = false;
-        }
+        connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(form,
+            () => ConnectionSettingsSaveService.GetProwlarrAsync(),
+            row => ConnectionSettingsSaveService.SaveProwlarrAsync(row),
+            () => ProwlarrClient.TestConnectionAsync());
+        await connection.LoadAsync();
     }
 }

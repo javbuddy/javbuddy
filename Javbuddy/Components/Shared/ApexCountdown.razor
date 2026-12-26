@@ -17,29 +17,26 @@
 
     private readonly string key = Guid.NewGuid().ToString("N");
     private ElementReference element;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ApexCountdown.razor.js");
     private double[]? sent;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         try
         {
-            if (firstRender)
-            {
-                jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ApexCountdown.razor.js");
-            }
-            if (jsModule is null) return;
+            if (!firstRender && !jsModule.IsLoaded) return;
+            var module = await jsModule.ImportAsync(JS);
 
             var seconds = Apexes?.Select(a => a.Seconds).Order().ToArray() ?? [];
             if (firstRender)
             {
                 sent = seconds;
-                await jsModule.InvokeVoidAsync("init", key, element, VideoSelector, seconds);
+                await module.InvokeVoidAsync("init", key, element, VideoSelector, seconds);
             }
             else if (sent is null || !sent.AsSpan().SequenceEqual(seconds))
             {
                 sent = seconds;
-                await jsModule.InvokeVoidAsync("update", key, seconds);
+                await module.InvokeVoidAsync("update", key, seconds);
             }
         }
         catch (JSDisconnectedException)
@@ -47,17 +44,5 @@
         }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
 }

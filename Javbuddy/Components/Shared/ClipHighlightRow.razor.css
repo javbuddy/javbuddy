@@ -24,7 +24,7 @@
 
 .highlight-editor-pos {
     min-width: 1.1rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     font-variant-numeric: tabular-nums;
 }
 
@@ -37,7 +37,7 @@
 
 .highlight-editor-name-default {
     font-style: italic;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .highlight-editor-meta {
@@ -47,7 +47,7 @@
     align-items: baseline;
     gap: 0.25rem 0.35rem;
     font-size: 0.75rem;
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     font-variant-numeric: tabular-nums;
 }
 

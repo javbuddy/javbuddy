@@ -31,7 +31,7 @@ public interface ITrickplaySettingsService
 
 public sealed class TrickplaySettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ITrickplaySettingsService
 {
-    private readonly SingleRowSettingsRepository<TrickplaySettings> repository = new(dbFactory, db => db.TrickplaySettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<TrickplaySettings> repository = new(dbFactory,
         (existing, form) =>
         {
             existing.GenerateForNewFiles = form.GenerateForNewFiles;

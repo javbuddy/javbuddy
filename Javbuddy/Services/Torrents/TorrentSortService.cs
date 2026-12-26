@@ -63,12 +63,12 @@ public interface ITorrentSortService
     /// noticing (a restart, javinizer-go out of reach, or a wait that timed out).</summary>
     Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default);
-    Task<JavinizerExcludeResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default);
+    Task<OperationResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default);
     /// <summary>PATCHes the whole movie, for all its parts. <paramref name="expectedResultRevisions"/> (from
     /// <see cref="TorrentSortEditingHelper.MovieRevisions"/>) makes javinizer-go refuse the save when the
     /// movie was edited elsewhere, and is required when the cast changes.</summary>
-    Task<JavinizerUpdateResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
-    Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(int torrentDownloadId, string resultId, string url, CancellationToken ct = default);
+    Task<OperationResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
+    Task<OperationResult> SetPosterFromUrlAsync(int torrentDownloadId, string resultId, string url, CancellationToken ct = default);
 
     /// <summary>Re-scrape limited to <paramref name="scrapers"/> (the editor's "Re-scrape with").</summary>
     Task<OperationResult> RescrapeWithScrapersAsync(int torrentDownloadId, string resultId, string manualSearchInput, IReadOnlyList<string> scrapers, CancellationToken ct = default);
@@ -132,6 +132,8 @@ public class TorrentSortService(
     DatabaseMaintenanceGate maintenanceGate,
     ILogger<TorrentSortService> logger) : ITorrentSortService
 {
+    private const string NoActiveJobMessage = "This torrent has no active sorting job.";
+
     private static readonly TimeSpan OrganizePollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan OrganizePollTimeout = TimeSpan.FromMinutes(45);
 
@@ -210,7 +212,7 @@ public class TorrentSortService(
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new JavinizerBatchJobResult(false, null, "This torrent has no active sorting job.");
+            return new JavinizerBatchJobResult(false, null, NoActiveJobMessage);
         }
 
         var job = await javinizerClient.GetBatchJobAsync(jobId, includeData, ct);
@@ -291,27 +293,22 @@ public class TorrentSortService(
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new JavinizerOrganizePreviewResult(false, null, "This torrent has no active sorting job.");
+            return new JavinizerOrganizePreviewResult(false, null, NoActiveJobMessage);
         }
 
         var request = NewOrganizeRequest(destination);
         return await javinizerClient.PreviewOrganizeAsync(jobId, resultId, request, ct);
     }
 
-    public async Task<OperationResult> FixLayoutAsync(int torrentDownloadId, IReadOnlyCollection<string> settings, CancellationToken ct = default)
-    {
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        return jobId is null
-            ? new OperationResult(false, "This torrent has no active sorting job.")
-            : await layoutProfile.FixAsync(jobId, settings, ct);
-    }
+    public Task<OperationResult> FixLayoutAsync(int torrentDownloadId, IReadOnlyCollection<string> settings, CancellationToken ct = default) =>
+        WithJobAsync(torrentDownloadId, jobId => layoutProfile.FixAsync(jobId, settings, ct), ct);
 
     public async Task<JavinizerOrganizePreviewResult> PreviewWithEditsAsync(int torrentDownloadId, string resultId, string destination, MovieViewDto movie, CancellationToken ct = default)
     {
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new JavinizerOrganizePreviewResult(false, null, "This torrent has no active sorting job.");
+            return new JavinizerOrganizePreviewResult(false, null, NoActiveJobMessage);
         }
 
         var request = NewOrganizeRequest(destination, movie);
@@ -339,7 +336,7 @@ public class TorrentSortService(
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new OperationResult(false, "This torrent has no active sorting job.");
+            return new OperationResult(false, NoActiveJobMessage);
         }
 
         var batchJob = await javinizerClient.GetBatchJobAsync(jobId, includeData: true, ct);
@@ -492,69 +489,29 @@ public class TorrentSortService(
         return errors.Count == 0 ? fallback : $"{fallback} {string.Join("; ", errors)}";
     }
 
-    public async Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default)
-    {
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        if (jobId is null)
-        {
-            return new OperationResult(false, "This torrent has no active sorting job.");
-        }
+    public Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default) =>
+        WithJobAsync(torrentDownloadId, jobId => javinizerClient.RescrapeAsync(jobId, resultId,
+            new BatchRescrapeRequestDto { ManualSearchInput = manualSearchInput, Force = true }, ct), ct);
 
-        var request = new BatchRescrapeRequestDto { ManualSearchInput = manualSearchInput, Force = true };
-        return await javinizerClient.RescrapeAsync(jobId, resultId, request, ct);
-    }
+    public Task<OperationResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default) =>
+        WithJobAsync(torrentDownloadId, jobId => javinizerClient.ExcludeResultAsync(jobId, resultId, ct), ct);
 
-    public async Task<JavinizerExcludeResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default)
-    {
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        if (jobId is null)
-        {
-            return new JavinizerExcludeResult(false, "This torrent has no active sorting job.");
-        }
+    public Task<OperationResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null) =>
+        WithJobAsync(torrentDownloadId, jobId => javinizerClient.UpdateResultAsync(jobId, resultId, movie, ct, expectedResultRevisions), ct);
 
-        return await javinizerClient.ExcludeResultAsync(jobId, resultId, ct);
-    }
+    public Task<OperationResult> SetPosterFromUrlAsync(int torrentDownloadId, string resultId, string url, CancellationToken ct = default) =>
+        WithJobAsync(torrentDownloadId, jobId => javinizerClient.SetPosterFromUrlAsync(jobId, resultId, url, ct), ct);
 
-    public async Task<JavinizerUpdateResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
-    {
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        if (jobId is null)
-        {
-            return new JavinizerUpdateResult(false, "This torrent has no active sorting job.");
-        }
-
-        return await javinizerClient.UpdateResultAsync(jobId, resultId, movie, ct, expectedResultRevisions);
-    }
-
-    public async Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(int torrentDownloadId, string resultId, string url, CancellationToken ct = default)
-    {
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        if (jobId is null)
-        {
-            return new JavinizerPosterFromUrlResult(false, "This torrent has no active sorting job.");
-        }
-
-        return await javinizerClient.SetPosterFromUrlAsync(jobId, resultId, url, ct);
-    }
-
-    public async Task<OperationResult> RescrapeWithScrapersAsync(int torrentDownloadId, string resultId, string manualSearchInput, IReadOnlyList<string> scrapers, CancellationToken ct = default)
-    {
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        if (jobId is null)
-        {
-            return new OperationResult(false, "This torrent has no active sorting job.");
-        }
-
-        var request = new BatchRescrapeRequestDto { ManualSearchInput = manualSearchInput, Force = true, SelectedScrapers = scrapers.ToList() };
-        return await javinizerClient.RescrapeAsync(jobId, resultId, request, ct);
-    }
+    public Task<OperationResult> RescrapeWithScrapersAsync(int torrentDownloadId, string resultId, string manualSearchInput, IReadOnlyList<string> scrapers, CancellationToken ct = default) =>
+        WithJobAsync(torrentDownloadId, jobId => javinizerClient.RescrapeAsync(jobId, resultId,
+            new BatchRescrapeRequestDto { ManualSearchInput = manualSearchInput, Force = true, SelectedScrapers = scrapers.ToList() }, ct), ct);
 
     public async Task<JavinizerSourcesResult> GetResultSourcesAsync(int torrentDownloadId, string resultId, CancellationToken ct = default)
     {
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new JavinizerSourcesResult(false, null, "This torrent has no active sorting job.");
+            return new JavinizerSourcesResult(false, null, NoActiveJobMessage);
         }
 
         return await javinizerClient.GetResultSourcesAsync(jobId, resultId, ct);
@@ -565,7 +522,7 @@ public class TorrentSortService(
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new JavinizerFieldOverrideResult(false, null, "This torrent has no active sorting job.");
+            return new JavinizerFieldOverrideResult(false, null, NoActiveJobMessage);
         }
 
         return await javinizerClient.OverrideFieldAsync(jobId, resultId, field, source, ct);
@@ -579,7 +536,7 @@ public class TorrentSortService(
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return (null, "This torrent has no active sorting job.");
+            return (null, NoActiveJobMessage);
         }
 
         var fetched = await javinizerClient.GetTempPosterAsync(jobId, movieId, fullSize: true, ct);
@@ -613,7 +570,7 @@ public class TorrentSortService(
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
-            return new JavinizerPosterCropResult(false, null, "This torrent has no active sorting job.");
+            return new JavinizerPosterCropResult(false, null, NoActiveJobMessage);
         }
 
         var x = Math.Clamp((int)Math.Round(rect.X * sourceWidth), 0, sourceWidth - 1);
@@ -969,6 +926,13 @@ public class TorrentSortService(
                 await Task.Delay(LibraryRefreshRetryDelay, ct);
             }
         }
+    }
+
+    /// <summary>Runs <paramref name="operation"/> on the torrent's javinizer-go job, or fails when it has none.</summary>
+    private async Task<OperationResult> WithJobAsync(int torrentDownloadId, Func<string, Task<OperationResult>> operation, CancellationToken ct)
+    {
+        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
+        return jobId is null ? new OperationResult(false, NoActiveJobMessage) : await operation(jobId);
     }
 
     private async Task<string?> GetJobIdAsync(int torrentDownloadId, CancellationToken ct)

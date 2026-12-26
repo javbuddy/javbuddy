@@ -42,7 +42,7 @@ public interface IR18DevSettingsService
 /// The form and the import each write only their own fields.</summary>
 public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
 {
-    private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory, db => db.R18DevSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory,
         (existing, form) =>
         {
             existing.Enabled = form.Enabled;

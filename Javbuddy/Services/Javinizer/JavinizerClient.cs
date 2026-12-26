@@ -10,7 +10,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Javinizer;
 
 public record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage);
-public record JavinizerTestResult(bool Success, string Message, string? Version = null);
 
 public record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
 public record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
@@ -18,9 +17,6 @@ public record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? D
 public record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
 public record JavinizerJobOperationsResult(bool Success, JobOperationsResponseDto? Data, string? ErrorMessage);
 public record JavinizerOrganizePreviewResult(bool Success, OrganizePreviewResponseDto? Data, string? ErrorMessage);
-public record JavinizerExcludeResult(bool Success, string? ErrorMessage);
-public record JavinizerUpdateResult(bool Success, string? ErrorMessage);
-public record JavinizerPosterFromUrlResult(bool Success, string? ErrorMessage);
 public record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>? Results, string? ErrorMessage);
 public record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDto? Data, string? ErrorMessage);
 public record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
@@ -65,7 +61,7 @@ public interface IJavinizerClient
     Task<string?> GetBaseUrlAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
     Task<JavinizerScrapeResult> ScrapeAsync(string code, CancellationToken ct = default);
-    Task<JavinizerTestResult> TestConnectionAsync(CancellationToken ct = default);
+    Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     Task<JavinizerScanResult> ScanAsync(string path, bool recursive, CancellationToken ct = default);
     Task<JavinizerBatchScrapeResult> BatchScrapeAsync(BatchScrapeRequestDto request, CancellationToken ct = default);
@@ -76,9 +72,9 @@ public interface IJavinizerClient
     Task<JavinizerOrganizePreviewResult> PreviewOrganizeAsync(string jobId, string resultId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> OrganizeAsync(string jobId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(string jobId, string resultId, BatchRescrapeRequestDto request, CancellationToken ct = default);
-    Task<JavinizerExcludeResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default);
-    Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
-    Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default);
+    Task<OperationResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default);
+    Task<OperationResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
+    Task<OperationResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default);
     Task<JavinizerSourcesResult> GetResultSourcesAsync(string jobId, string resultId, CancellationToken ct = default);
     Task<JavinizerFieldOverrideResult> OverrideFieldAsync(string jobId, string resultId, string field, string source, CancellationToken ct = default);
     Task<JavinizerScrapersResult> GetScrapersAsync(CancellationToken ct = default);
@@ -103,20 +99,11 @@ public interface IJavinizerClient
 }
 
 public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-    : ApiClientBase<JavinizerSettings>(httpClientFactory, dbFactory, configuration), IJavinizerClient
+    : ApiClientBase<JavinizerSettings>(httpClientFactory, dbFactory, configuration, JavinizerEnvConfig.Fields, JavinizerEnvConfig.HasRequiredFields), IJavinizerClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly EffectiveSettingsResolver<JavinizerSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        JavinizerEnvConfig.Fields,
-        (db, ct) => db.JavinizerSettings.ReadSingleRowAsync(ct),
-        JavinizerEnvConfig.HasRequiredFields);
-
     protected override string ServiceName => "javinizer-go";
-
-    protected override Task<JavinizerSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<JavinizerScrapeResult> ScrapeAsync(string code, CancellationToken ct = default)
     {
@@ -154,16 +141,9 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
             message => new JavinizerScrapeResult(false, null, message));
     }
 
-    public async Task<JavinizerTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new JavinizerTestResult(false, "Set a base URL and API token first.");
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync("Set a base URL and API token first.",
+            async (settings, client, token) =>
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/version"));
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiToken);
@@ -175,7 +155,7 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
                     var status = await ReadJsonLenientAsync<JavinizerVersionResponseDto>(response, token);
                     version = status?.EffectiveVersion;
 
-                    return new JavinizerTestResult(true, "Connected successfully.", version);
+                    return new ConnectionTestResult(true, "Connected successfully.", version);
                 }
 
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -187,20 +167,20 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
                     using var fallbackResponse = await client.SendAsync(fallbackRequest, token);
                     if (fallbackResponse.IsSuccessStatusCode)
                     {
-                        return new JavinizerTestResult(true, "Connected successfully.");
+                        return new ConnectionTestResult(true, "Connected successfully.");
                     }
                 }
 
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
                 {
-                    return new JavinizerTestResult(false, "Reached the server, but the API token was rejected.");
+                    return new ConnectionTestResult(false, "Reached the server, but the API token was rejected.");
                 }
 
                 var errorMessage = await ReadErrorAsync(response, token);
-                return new JavinizerTestResult(false, $"Server returned {(int)response.StatusCode}: {errorMessage}");
+                return new ConnectionTestResult(false, $"Server returned {(int)response.StatusCode}: {errorMessage}");
             },
-            message => new JavinizerTestResult(false, message));
-    }
+            message => new ConnectionTestResult(false, message),
+            ct);
 
     public async Task<JavinizerScanResult> ScanAsync(string path, bool recursive, CancellationToken ct = default)
     {
@@ -250,27 +230,27 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
         return new OperationResult(success, error);
     }
 
-    public async Task<JavinizerExcludeResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default)
+    public async Task<OperationResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}/exclude";
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Post, path, null, ct);
-        return new JavinizerExcludeResult(success, error);
+        return new OperationResult(success, error);
     }
 
-    public async Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
+    public async Task<OperationResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}";
         var request = new UpdateMovieRequestDto { Movie = movie, ExpectedResultRevisions = expectedResultRevisions };
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Patch, path, request, ct);
-        return new JavinizerUpdateResult(success, error);
+        return new OperationResult(success, error);
     }
 
-    public async Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default)
+    public async Task<OperationResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}/poster-from-url";
         var request = new PosterFromUrlRequestDto { Url = url };
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Post, path, request, ct);
-        return new JavinizerPosterFromUrlResult(success, error);
+        return new OperationResult(success, error);
     }
 
     public async Task<JavinizerSourcesResult> GetResultSourcesAsync(string jobId, string resultId, CancellationToken ct = default)

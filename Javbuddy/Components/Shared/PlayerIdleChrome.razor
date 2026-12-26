@@ -14,33 +14,14 @@
     [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
 
     private readonly string key = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/PlayerIdleChrome.razor.js");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
 
-        try
-        {
-            jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/PlayerIdleChrome.razor.js");
-            await jsModule.InvokeVoidAsync("init", key, Root, VideoSelector);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidAsync(JS, "init", () => [key, Root, VideoSelector]);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
 }

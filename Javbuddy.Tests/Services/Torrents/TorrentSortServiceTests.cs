@@ -503,7 +503,7 @@ public sealed class TorrentSortServiceTests : IDisposable
                 }
             }, null));
         javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyDictionary<string, ulong>?>())
-            .Returns(new JavinizerUpdateResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         var service = CreateService(factory, javinizerClient, localLibraryClient);
         var result = await service.OrganizeAsync(torrentId, "/media/dest");
@@ -546,16 +546,16 @@ public sealed class TorrentSortServiceTests : IDisposable
             var scrapedId = ci.ArgAt<MovieViewDto>(2).Id;
             if (!Same(scrapedId, target.MovieId) && parts.Any(p => (Same(p.MovieId, scrapedId) || Same(p.Movie?.Id, scrapedId)) && !Same(p.MovieId, target.MovieId)))
             {
-                return new JavinizerUpdateResult(false, "javinizer-go returned 409: target movie ID already belongs to a different family");
+                return new OperationResult(false, "javinizer-go returned 409: target movie ID already belongs to a different family");
             }
             var sent = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4)!;
             if (!sent.Keys.Order().SequenceEqual(family.Order()) || sent.Any(r => stored[r.Key] != r.Value))
             {
-                return new JavinizerUpdateResult(false, "javinizer-go returned 409: result set changed");
+                return new OperationResult(false, "javinizer-go returned 409: result set changed");
             }
             family.ForEach(id => stored[id]++);
             edits.Add(target.ResultId);
-            return new JavinizerUpdateResult(true, null);
+            return new OperationResult(true, null);
         });
 
         return (await CreateService(factory, javinizerClient, localLibraryClient).OrganizeAsync(torrentId, "/media/dest"), edits, javinizerClient);
@@ -658,7 +658,7 @@ public sealed class TorrentSortServiceTests : IDisposable
                 }
             }, null));
         javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         var service = CreateService(factory, javinizerClient, localLibraryClient);
         var result = await service.OrganizeAsync(torrentId, "/media/dest");
@@ -736,7 +736,7 @@ public sealed class TorrentSortServiceTests : IDisposable
                 }
             }, null));
         javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerUpdateResult(false, "javinizer-go rejected the update."));
+            .Returns(new OperationResult(false, "javinizer-go rejected the update."));
 
         var service = CreateService(factory, javinizerClient, localLibraryClient);
         var result = await service.OrganizeAsync(torrentId, "/media/dest");

@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages.SettingsConnectionSections;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Prowlarr;
@@ -170,7 +171,7 @@ public class ConnectionSecretsTests : BunitContext
     {
         var (db, client) = await ArrangeProwlarrAsync();
         using var _ = db;
-        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ProwlarrTestResult(true, "Connected successfully."));
+        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionTestResult(true, "Connected successfully."));
 
         var cut = Render<ProwlarrConnectionSection>();
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection").Click();

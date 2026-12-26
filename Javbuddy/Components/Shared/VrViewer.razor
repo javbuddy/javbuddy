@@ -29,33 +29,14 @@
 
     private ElementReference root;
     private readonly string key = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/VrViewer.razor.js");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
 
-        try
-        {
-            jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VrViewer.razor.js");
-            await jsModule.InvokeVoidAsync("init", root, VideoSelector, key);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidAsync(JS, "init", () => [root, VideoSelector, key]);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
 }

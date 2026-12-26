@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages.SettingsConnectionSections;
 using Javbuddy.Data;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
@@ -37,7 +38,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     {
         var prowlarrClient = SetUpServices();
         prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new ProwlarrTestResult(true, "Connected successfully.", "1.24.3.4754"));
+            .Returns(new ConnectionTestResult(true, "Connected successfully.", "1.24.3.4754"));
 
         var cut = Render<ProwlarrConnectionSection>();
         var testButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection");
@@ -57,7 +58,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     {
         var prowlarrClient = SetUpServices();
         prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new ProwlarrTestResult(true, "Connected successfully."));
+            .Returns(new ConnectionTestResult(true, "Connected successfully."));
 
         var cut = Render<ProwlarrConnectionSection>();
         var testButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection");
@@ -76,7 +77,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     {
         var prowlarrClient = SetUpServices();
         prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>())
-            .Returns(new ProwlarrTestResult(false, "Reached the server, but the API key was rejected."));
+            .Returns(new ConnectionTestResult(false, "Reached the server, but the API key was rejected."));
 
         var cut = Render<ProwlarrConnectionSection>();
         var testButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection");
@@ -99,7 +100,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
             ("Prowlarr:BaseUrl", "http://env:9696"),
             ("Prowlarr:ApiKey", "env-secret")));
         var prowlarrClient = Substitute.For<IProwlarrClient>();
-        prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ProwlarrTestResult(true, "Connected successfully.", "1.0"));
+        prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionTestResult(true, "Connected successfully.", "1.0"));
         Services.AddSingleton(prowlarrClient);
 
         var cut = Render<ProwlarrConnectionSection>();
@@ -138,7 +139,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     public void WhenTheClientThrows_TestingIsCleared()
     {
         var prowlarrClient = SetUpServices();
-        prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns<ProwlarrTestResult>(_ => throw new InvalidOperationException("boom"));
+        prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns<ConnectionTestResult>(_ => throw new InvalidOperationException("boom"));
 
         var cut = Render<ProwlarrConnectionSection>();
         try { cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection").Click(); } catch (InvalidOperationException) { }

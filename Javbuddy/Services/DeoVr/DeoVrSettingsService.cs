@@ -34,7 +34,7 @@ public interface IDeoVrSettingsService
 
 public sealed class DeoVrSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IDeoVrSettingsService
 {
-    private readonly SingleRowSettingsRepository<DeoVrSettings> repository = new(dbFactory, db => db.DeoVrSettings, x => x.Id,
+    private readonly SingleRowSettingsRepository<DeoVrSettings> repository = new(dbFactory,
         (existing, form) => existing.Enabled = form.Enabled);
 
     public async Task<DeoVrSettings> GetEffectiveAsync(CancellationToken ct = default)

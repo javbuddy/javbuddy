@@ -305,7 +305,7 @@
     private ElementReference shelfRef;
     private ElementReference timelineRef;
     private readonly string timelineKey = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? module;
+    private readonly JsModule module = new(ModulePath);
     private DotNetObjectReference<MovieScenesSection>? selfRef;
     private TrickplayLayout? trickplay;
     private int? trickplayMovieId;
@@ -326,7 +326,7 @@
     // The actors' tags per clip, shown in a popover on hovering an actor.
     private ClipActorTagsResult actorTags = new(new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>());
     private DetailSection section = null!;
-    private IJSObjectReference? clipCardModule;
+    private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
     private IJSObjectReference? hoverPreviews;
     private PlayerClip? playingClip;
     private Playlist<PlayerClip>? playlist;
@@ -456,8 +456,8 @@
     {
         try
         {
-            clipCardModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipCard.razor.js");
-            hoverPreviews = await clipCardModule.InvokeAsync<IJSObjectReference>("bindHoverPreviews", section.Element,
+            var clipCard = await clipCardModule.ImportAsync(JS);
+            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", section.Element,
                 ".movie-scenes-card, .movie-scenes-timeline-apex-host");
         }
         catch (JSDisconnectedException)
@@ -487,15 +487,8 @@
     {
         await previous;
         if (disposed) return;
-        try
-        {
-            module ??= await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
-            selfRef ??= DotNetObjectReference.Create(this);
-            await module.InvokeVoidAsync("initTimeline", timeline, layout, highlightLayouts, duration, selfRef, timelineKey);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await module.InvokeVoidAsync(JS, "initTimeline",
+            () => [timeline, layout, highlightLayouts, duration, selfRef ??= DotNetObjectReference.Create(this), timelineKey]);
     }
 
     /// <summary>A click on the timeline bar outside any scene segment.</summary>
@@ -638,17 +631,8 @@
         await OnHighlightsChanged.InvokeAsync(Highlights.Select(h => h.Id == highlight.Id ? h with { IsFavorite = isFavorite } : h).ToList());
     }, Logger, e => actionError = e, "Could not change the favorite");
 
-    private async Task ScrollShelfAsync(int direction)
-    {
-        try
-        {
-            module ??= await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
-            await module.InvokeVoidAsync("scrollShelf", shelfRef, direction);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    private Task ScrollShelfAsync(int direction) =>
+        module.InvokeVoidAsync(JS, "scrollShelf", () => [shelfRef, direction]);
 
     public async ValueTask DisposeAsync()
     {
@@ -664,20 +648,12 @@
                 await hoverPreviews.InvokeVoidAsync("unbind");
                 await hoverPreviews.DisposeAsync();
             }
-            if (clipCardModule is not null) await clipCardModule.DisposeAsync();
+            await clipCardModule.DisposeAsync();
         }
         catch (JSDisconnectedException)
         {
         }
-        if (module is null) return;
-        try
-        {
-            if (timelineInitialisedWith is not null) await module.InvokeVoidAsync("disposeTimeline", timelineKey);
-            await module.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await (timelineInitialisedWith is not null ? module.DisposeAsync("disposeTimeline", timelineKey) : module.DisposeAsync());
         selfRef?.Dispose();
     }
 

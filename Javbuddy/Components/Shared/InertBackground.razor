@@ -10,33 +10,14 @@
     [Parameter, EditorRequired] public ElementReference Root { get; set; }
 
     private readonly string key = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/InertBackground.razor.js");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
 
-        try
-        {
-            jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/InertBackground.razor.js");
-            await jsModule.InvokeVoidAsync("init", key, Root);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidAsync(JS, "init", () => [key, Root]);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
 }

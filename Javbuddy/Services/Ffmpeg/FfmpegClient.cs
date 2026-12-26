@@ -152,22 +152,8 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
     /// <summary>Runs ffprobe with JSON output and returns its stdout, or null when it exits with an error.</summary>
     private static async Task<string?> RunFfprobeAsync(FfmpegRunScope scope, string ffprobePath, IReadOnlyList<string> arguments, CancellationToken ct)
     {
-        var startInfo = new ProcessStartInfo(ffprobePath)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
         // "error" rather than "quiet" so a failure's reason (moov atom not found, ...) reaches stderr for the failure metric; stdout is unaffected.
-        startInfo.ArgumentList.Add("-v");
-        startInfo.ArgumentList.Add("error");
-        startInfo.ArgumentList.Add("-print_format");
-        startInfo.ArgumentList.Add("json");
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
+        var startInfo = CreateStartInfo(ffprobePath, ["-v", "error", "-print_format", "json", .. arguments], readStdout: true);
 
         using var process = new Process { StartInfo = startInfo };
         scope.StartAtLowPriority(process);
@@ -297,43 +283,14 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             await File.WriteAllTextAsync(concatListPath, VrMerge.VrPartDetector.BuildConcatList(request.Parts.Select(p => p.AbsolutePath).ToList()), ct);
             await File.WriteAllTextAsync(metadataPath, VrMerge.VrPartDetector.BuildFfMetadata(request.Parts.Select(p => (p.ChapterTitle, p.DurationMicroseconds)).ToList()), ct);
 
-            var startInfo = new ProcessStartInfo(ffmpegPath)
-            {
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (var arg in new[]
-                     {
-                         "-hide_banner", "-nostdin", "-y", "-fflags", "+genpts",
-                         "-f", "concat", "-safe", "0", "-i", concatListPath,
-                         "-i", metadataPath, "-c", "copy", "-map_metadata", "1",
-                         "-avoid_negative_ts", "make_zero", request.OutputPath,
-                     })
-            {
-                startInfo.ArgumentList.Add(arg);
-            }
-
-            using var process = new Process { StartInfo = startInfo };
-            scope.StartAtLowPriority(process);
-
-            var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct);
-
-            try
-            {
-                await process.WaitForExitAsync(ct);
-            }
-            catch (OperationCanceledException)
-            {
-                scope.Kill(process);
-                throw;
-            }
-
-            await stderrTask;
-
-            return process.ExitCode == 0
-                ? FfmpegRunResult.Ok()
-                : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode}.");
+            string[] arguments =
+            [
+                "-hide_banner", "-nostdin", "-y", "-fflags", "+genpts",
+                "-f", "concat", "-safe", "0", "-i", concatListPath,
+                "-i", metadataPath, "-c", "copy", "-map_metadata", "1",
+                "-avoid_negative_ts", "make_zero", request.OutputPath,
+            ];
+            return await RunWithProgressAsync(scope, ffmpegPath, arguments, totalDuration, progress, ct);
         }
         finally
         {
@@ -400,40 +357,19 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return await RunInstrumentedAsync("remux_chapters", null, totalDuration, new RunIo([inputPath], outputPath), ct, scope => RemuxChaptersCoreAsync(scope, ffmpegPath, inputPath, ffMetadata, outputPath, totalDuration, progress, ct), r => r.Success);
     }
 
-    private async Task<FfmpegRunResult> RemuxChaptersCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string ffMetadata, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
+    private Task<FfmpegRunResult> RemuxChaptersCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string ffMetadata, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct) =>
+        WithChapterMetadataAsync(ffMetadata, ct, metadataPath =>
+            RunWithProgressAsync(scope, ffmpegPath, BuildChapterRemuxArguments(inputPath, metadataPath, outputPath), totalDuration, progress, ct, activity: " while writing chapters"));
+
+    /// <summary>Writes the chapter metadata to a file in the OS temp directory for <paramref name="run"/>, and deletes it
+    /// afterwards regardless of outcome.</summary>
+    private static async Task<FfmpegRunResult> WithChapterMetadataAsync(string ffMetadata, CancellationToken ct, Func<string, Task<FfmpegRunResult>> run)
     {
         var metadataPath = Path.Combine(Path.GetTempPath(), $"javbuddy-chapters-{Guid.NewGuid():N}.metadata.txt");
         try
         {
             await File.WriteAllTextAsync(metadataPath, ffMetadata, ct);
-            var startInfo = new ProcessStartInfo(ffmpegPath)
-            {
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (var argument in BuildChapterRemuxArguments(inputPath, metadataPath, outputPath))
-            {
-                startInfo.ArgumentList.Add(argument);
-            }
-
-            using var process = new Process { StartInfo = startInfo };
-            scope.StartAtLowPriority(process);
-            var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct);
-            try
-            {
-                await process.WaitForExitAsync(ct);
-            }
-            catch (OperationCanceledException)
-            {
-                scope.Kill(process);
-                throw;
-            }
-
-            await stderrTask;
-            return process.ExitCode == 0
-                ? FfmpegRunResult.Ok()
-                : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode} while writing chapters.");
+            return await run(metadataPath);
         }
         finally
         {
@@ -490,47 +426,17 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         // The whole input, not what is kept of it: ffmpeg reads on through the removed stretches, and its time= is that of the
         // packets before the filter moves them (checked with ffmpeg 9.1).
         var total = TimeSpan.FromSeconds(request.InputInfo.DurationSeconds);
-        return await RunInstrumentedAsync("cut", null, total, new RunIo([request.InputPath], request.OutputPath), ct, async scope =>
+        return await RunInstrumentedAsync("cut", null, total, new RunIo([request.InputPath], request.OutputPath), ct, scope =>
+            request.ChapterMetadata is { } metadata
+                ? WithChapterMetadataAsync(metadata, ct, metadataPath => CutCoreAsync(scope, metadataPath))
+                : CutCoreAsync(scope, null), r => r.Success);
+
+        async Task<FfmpegRunResult> CutCoreAsync(FfmpegRunScope scope, string? metadataPath)
         {
-            var metadataPath = request.ChapterMetadata is null ? null : Path.Combine(Path.GetTempPath(), $"javbuddy-chapters-{Guid.NewGuid():N}.metadata.txt");
-            try
-            {
-                if (metadataPath is not null) await File.WriteAllTextAsync(metadataPath, request.ChapterMetadata, ct);
-                var startInfo = new ProcessStartInfo(ffmpegPath)
-                {
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                foreach (var argument in BuildCutArguments(request, metadataPath))
-                {
-                    startInfo.ArgumentList.Add(argument);
-                }
-
-                using var process = new Process { StartInfo = startInfo };
-                scope.StartAtLowPriority(process);
-                var stderrTask = ReadStderrForProgressAsync(scope, process, total, progress, ct, CopyProgressParser());
-                try
-                {
-                    await process.WaitForExitAsync(ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    scope.Kill(process);
-                    throw;
-                }
-
-                await stderrTask;
-                if (process.ExitCode == 0) progress?.Report(Copied(total));
-                return process.ExitCode == 0
-                    ? FfmpegRunResult.Ok()
-                    : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode} while cutting the file.");
-            }
-            finally
-            {
-                if (metadataPath is not null) BestEffortFile.TryDeleteFile(metadataPath);
-            }
-        }, r => r.Success);
+            var result = await RunWithProgressAsync(scope, ffmpegPath, BuildCutArguments(request, metadataPath), total, progress, ct, CopyProgressParser(), " while cutting the file");
+            if (result.Success) progress?.Report(Copied(total));
+            return result;
+        }
     }
 
     /// <summary>Like <see cref="ParseProgressLine"/>, and <see cref="FfmpegProgress.Finishing"/> from the moment ffmpeg has copied
@@ -620,18 +526,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         var from = Math.Max(fromSeconds, 0);
         return await RunInstrumentedAsync("cut_check", null, TimeSpan.Zero, RunIo.None, ct, async scope =>
         {
-            var startInfo = new ProcessStartInfo(ffmpegPath)
-            {
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (var argument in BuildFrameTimesArguments(path, from, toSeconds))
-            {
-                startInfo.ArgumentList.Add(argument);
-            }
-
-            using var process = new Process { StartInfo = startInfo };
+            using var process = new Process { StartInfo = CreateStartInfo(ffmpegPath, BuildFrameTimesArguments(path, from, toSeconds)) };
             scope.StartAtLowPriority(process);
             var times = new List<double>();
             try
@@ -671,18 +566,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
     private static async Task<FfmpegSceneSignals?> DetectSceneSignalsCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, IFfmpegSceneSignalSink? sink, CancellationToken ct)
     {
-        var startInfo = new ProcessStartInfo(ffmpegPath)
-        {
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in BuildSceneDetectionArguments(inputPath))
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = new Process { StartInfo = startInfo };
+        using var process = new Process { StartInfo = CreateStartInfo(ffmpegPath, BuildSceneDetectionArguments(inputPath)) };
         scope.StartAtLowPriority(process);
 
         var blacks = new List<FfmpegBlackStretch>();
@@ -854,37 +738,8 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             request.StartSeconds is null ? null : timeouts.ForClip(request.LengthSeconds ?? 0), inputPath, TimedOutResult);
     }
 
-    private async Task<FfmpegRunResult> GenerateTrickplayCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
-    {
-        var startInfo = new ProcessStartInfo(ffmpegPath)
-        {
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in BuildTrickplayArguments(inputPath, request, outputDirectory))
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = new Process { StartInfo = startInfo };
-        scope.StartAtLowPriority(process);
-        var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct, ParseShowinfoLine);
-        try
-        {
-            await process.WaitForExitAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-            scope.Kill(process);
-            throw;
-        }
-        await stderrTask;
-
-        return process.ExitCode == 0
-            ? FfmpegRunResult.Ok()
-            : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode}.");
-    }
+    private Task<FfmpegRunResult> GenerateTrickplayCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct) =>
+        RunWithProgressAsync(scope, ffmpegPath, BuildTrickplayArguments(inputPath, request, outputDirectory), totalDuration, progress, ct, ParseShowinfoLine);
 
     /// <summary>Parses one showinfo filter line (e.g. "[Parsed_showinfo_2 @ 0x…] n:  54 pts:     54
     /// pts_time:540 duration: …") into a percent-complete against the known total duration, like
@@ -968,33 +823,11 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
     private static async Task<FfmpegRunResult> RunCoreAsync(FfmpegRunScope scope, string ffmpegPath, IReadOnlyList<string> arguments, CancellationToken ct)
     {
-        var startInfo = new ProcessStartInfo(ffmpegPath)
-        {
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
         // Nothing reads progress here, only the final error line: keep stderr to errors so it stays small.
-        startInfo.ArgumentList.Add("-loglevel");
-        startInfo.ArgumentList.Add("error");
-        startInfo.ArgumentList.Add("-nostats");
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = new Process { StartInfo = startInfo };
+        using var process = new Process { StartInfo = CreateStartInfo(ffmpegPath, ["-loglevel", "error", "-nostats", .. arguments]) };
         scope.StartAtLowPriority(process);
         var stderrTask = process.StandardError.ReadToEndAsync(ct);
-        try
-        {
-            await process.WaitForExitAsync(ct);
-        }
-        catch (OperationCanceledException)
-        {
-            scope.Kill(process);
-            throw;
-        }
+        await WaitForExitOrKillAsync(scope, process, ct);
 
         var stderr = await stderrTask;
         scope.Observe(stderr);
@@ -1196,22 +1029,31 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
     private async Task<FfmpegRunResult> RemuxDts2PtsCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfprobeMediaInfo inputInfo, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
     {
-        var startInfo = new ProcessStartInfo(ffmpegPath)
+        var result = await RunWithProgressAsync(scope, ffmpegPath, BuildDts2PtsRemuxArguments(inputPath, inputInfo, outputPath), totalDuration, progress, ct, CopyProgressParser());
+        if (result.Success) progress?.Report(Copied(totalDuration));
+        return result;
+    }
+
+    /// <summary>What every ffmpeg and ffprobe process starts with. stderr is always redirected, so the caller has to read it.</summary>
+    private static ProcessStartInfo CreateStartInfo(string binaryPath, IEnumerable<string> arguments, bool readStdout = false)
+    {
+        var startInfo = new ProcessStartInfo(binaryPath)
         {
+            RedirectStandardOutput = readStdout,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in BuildDts2PtsRemuxArguments(inputPath, inputInfo, outputPath))
+        foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
+        return startInfo;
+    }
 
-        using var process = new Process { StartInfo = startInfo };
-        scope.StartAtLowPriority(process);
-
-        var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct, CopyProgressParser());
-
+    /// <summary>Waits for the process to exit; when <paramref name="ct"/> is cancelled first, kills it and rethrows.</summary>
+    private static async Task WaitForExitOrKillAsync(FfmpegRunScope scope, Process process, CancellationToken ct)
+    {
         try
         {
             await process.WaitForExitAsync(ct);
@@ -1221,13 +1063,23 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             scope.Kill(process);
             throw;
         }
+    }
 
+    /// <summary>Runs one ffmpeg process from start to exit, reporting the progress <paramref name="parseLine"/> (by default
+    /// <see cref="ParseProgressLine"/>) finds in its stderr. <paramref name="activity"/> ends the message of a failed run, after
+    /// the exit code.</summary>
+    private async Task<FfmpegRunResult> RunWithProgressAsync(FfmpegRunScope scope, string ffmpegPath, IEnumerable<string> arguments, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct,
+        Func<string, TimeSpan, FfmpegProgress?>? parseLine = null, string activity = "")
+    {
+        using var process = new Process { StartInfo = CreateStartInfo(ffmpegPath, arguments) };
+        scope.StartAtLowPriority(process);
+        var stderrTask = ReadStderrForProgressAsync(scope, process, totalDuration, progress, ct, parseLine);
+        await WaitForExitOrKillAsync(scope, process, ct);
         await stderrTask;
-        if (process.ExitCode == 0) progress?.Report(Copied(totalDuration));
 
         return process.ExitCode == 0
             ? FfmpegRunResult.Ok()
-            : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode}.");
+            : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode}{activity}.");
     }
 
     private async Task ReadStderrForProgressAsync(FfmpegRunScope scope, Process process, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct,

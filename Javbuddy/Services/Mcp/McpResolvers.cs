@@ -9,6 +9,9 @@ namespace Javbuddy.Services.Mcp;
 /// <summary>A movie a tool argument named, and the code a fuzzy code match resolved to (null for an id).</summary>
 public sealed record ResolvedMovie(Movie Movie, string? MatchedCode);
 
+/// <summary>The actor and tag a list is filtered by; null for no filter.</summary>
+public sealed record ResolvedFilter(int? ActorId, int? TagId);
+
 /// <summary>Turns the tools' "id or name/code" arguments into library items, the way the REST routes match them: a
 /// code through <see cref="ILibraryCodeMatcher"/> (any case, hyphens, zero-padding, distributor prefixes), an actor
 /// by the name their page is addressed by (display name or alias), else by a search with exactly one hit, and a tag by
@@ -109,6 +112,25 @@ public static class McpResolvers
             return AwaitingReview(tag.ParentTagName, tag.Name);
         }
         return ApiOutcome.Ok(tag);
+    }
+
+    /// <summary>The ids a list's actor and tag filters name, each given by id or by name (not both), or left out. An id
+    /// is passed on unchecked: only a name is looked up.</summary>
+    public static async Task<ApiOutcome<ResolvedFilter>> ResolveFilterAsync(int? actorId, string? actorName, int? tagId, string? tagName, IActorService actors, ITagService tags, CancellationToken ct)
+    {
+        if (actorName is not null)
+        {
+            var actor = await ResolveActorAsync(actorId, actorName, actors, ct);
+            if (!actor.IsSuccess) return actor.Error;
+            actorId = actor.Value.Id;
+        }
+        if (tagName is not null)
+        {
+            var tag = await ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
+            if (!tag.IsSuccess) return tag.Error;
+            tagId = tag.Value.Id;
+        }
+        return ApiOutcome.Ok(new ResolvedFilter(actorId, tagId));
     }
 
     /// <summary>Why the tag can't be put on a movie (no such tag, an actor tag, or one awaiting review), else null. As

@@ -6,7 +6,7 @@
 }
 
 .movie-delete-files-note {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
 }
 
 .movie-delete-files-error,
@@ -53,7 +53,7 @@
 
 .movie-delete-files-size,
 .movie-delete-files-total {
-    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+    color: var(--scene-editor-muted);
     white-space: nowrap;
 }
 

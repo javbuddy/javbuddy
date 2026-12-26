@@ -137,7 +137,7 @@ public sealed class SystemStatusServiceTests : IDisposable
     [Fact]
     public async Task GetSubServiceHealthAsync_ConfiguredIsPingedAndItsResultAndUrlReturned()
     {
-        prowlarr.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ProwlarrTestResult(true, "Connected successfully", "1.2.3"));
+        prowlarr.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionTestResult(true, "Connected successfully", "1.2.3"));
         prowlarr.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("https://prowlarr.example");
 
         var rows = await CreateService().GetSubServiceHealthAsync(ConfiguredIntegrations.None with { Prowlarr = true });
@@ -154,7 +154,7 @@ public sealed class SystemStatusServiceTests : IDisposable
     [Fact]
     public async Task GetSubServiceHealthAsync_ConfiguredChallengeSolverIsPingedAndItsResultAndUrlReturned()
     {
-        challengeSolver.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new SolverTestResult(true, "Connected to the challenge solver.", "3.4.5"));
+        challengeSolver.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ConnectionTestResult(true, "Connected to the challenge solver.", "3.4.5"));
         challengeSolver.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("http://solver:8191");
 
         var rows = await CreateService().GetSubServiceHealthAsync(ConfiguredIntegrations.None with { ChallengeSolver = true });

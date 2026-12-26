@@ -79,26 +79,17 @@ public static class JellyfinEnvConfig
 }
 
 public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-    : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration), IJellyfinClient
+    : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration, JellyfinEnvConfig.Fields, JellyfinEnvConfig.HasRequiredFields), IJellyfinClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>For all requests of <see cref="GetLinkedItemAsync"/> together: a rescan waits for them after its search.</summary>
     private static readonly TimeSpan LinkCheckTimeout = TimeSpan.FromSeconds(15);
 
-    private readonly EffectiveSettingsResolver<JellyfinSettings> settingsResolver = new(
-        dbFactory,
-        configuration,
-        JellyfinEnvConfig.Fields,
-        (db, ct) => db.JellyfinSettings.ReadSingleRowAsync(ct),
-        JellyfinEnvConfig.HasRequiredFields);
-
     private string? cachedServerId;
     private string? cachedServerIdBaseUrl;
 
     protected override string ServiceName => "Jellyfin";
-
-    protected override Task<JellyfinSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<bool> IsEnabledAsync(CancellationToken ct = default) => await GetLookupSettingsAsync(ct) is not null;
 
@@ -106,7 +97,7 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
     {
         if (JellyfinEnvConfig.GetEnabled(Configuration) == false) return null;
 
-        var settings = await settingsResolver.ResolveMergedAsync(ct);
+        var settings = await GetMergedSettingsAsync(ct);
         return settings.Enabled && JellyfinEnvConfig.HasRequiredFields(settings) ? settings : null;
     }
 
@@ -284,16 +275,9 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
             _ => new JellyfinPersonLookupResult(false, null));
     }
 
-    public async Task<MediaServerTestResult> TestConnectionAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new MediaServerTestResult(false, "Set a base URL and API key first.");
-        }
-
-        return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
-            async (client, token) =>
+    public Task<MediaServerTestResult> TestConnectionAsync(CancellationToken ct = default) =>
+        RunConnectionTestAsync("Set a base URL and API key first.",
+            async (settings, client, token) =>
             {
                 var url = CombineUrl(settings.BaseUrl!, "/System/Info");
                 using var response = await GetAsync(client, url, settings.ApiKey!, token);
@@ -324,6 +308,6 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
 
                 return new MediaServerTestResult(false, $"Server returned {(int)response.StatusCode}: {response.ReasonPhrase}");
             },
-            message => new MediaServerTestResult(false, message));
-    }
+            message => new MediaServerTestResult(false, message),
+            ct);
 }

@@ -344,7 +344,7 @@
     private ClipEditor? clipEditor;
     private MovieTagsEditor? movieTagsEditor;
     private bool disposed;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Pages/MovieCleanup.razor.js");
     private bool acting;
     private string? actionError;
     // A failure outside the card (building the queue, starting a batch repair), shown above it.
@@ -508,20 +508,8 @@
     {
         if (!firstRender) return;
 
-        try
-        {
-            await (await ModuleAsync()).InvokeVoidAsync("initReviewShortcuts");
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidAsync(JS, "initReviewShortcuts");
     }
-
-    // Every caller catches JSDisconnectedException.
-#pragma warning disable BL0016
-    private async Task<IJSObjectReference> ModuleAsync() =>
-        jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/MovieCleanup.razor.js");
-#pragma warning restore BL0016
 
     public async ValueTask DisposeAsync()
     {
@@ -529,16 +517,7 @@
         MovieChangeNotifier.Changed -= OnMoviesChanged;
         Nav.LocationChanged -= OnLocationChanged;
 
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("disposeReviewShortcuts");
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.DisposeAsync("disposeReviewShortcuts");
     }
 
     private async Task ReloadQueueAsync()
@@ -619,10 +598,7 @@
         {
             try
             {
-                await (await ModuleAsync()).InvokeVoidAsync("releaseVideo", "video.cleanup-video");
-            }
-            catch (JSDisconnectedException)
-            {
+                await jsModule.InvokeVoidAsync(JS, "releaseVideo", () => ["video.cleanup-video"]);
             }
             catch (JSException)
             {

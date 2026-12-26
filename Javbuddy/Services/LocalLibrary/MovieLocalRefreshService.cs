@@ -422,7 +422,21 @@ public class MovieLocalRefreshService(
     public Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default) =>
         MovieConcurrency.RunAsync(() => RefreshFolderStateCoreAsync(movieId, ct));
 
-    private async Task<OperationResult> RefreshFolderStateCoreAsync(int movieId, CancellationToken ct)
+    private Task<OperationResult> RefreshFolderStateCoreAsync(int movieId, CancellationToken ct) =>
+        WithMovieFolderAsync(movieId, async (db, movie, folder) =>
+        {
+            ApplySubtitleFlag(movie, folder);
+            ApplyTrailerFlag(movie, folder);
+            // The nfo and image checks below only save when they change something themselves.
+            await db.SaveChangesAsync(ct);
+            var nfo = await SyncNfoCoreAsync(db, movie, folder, ct);
+            var images = await SyncImagesCoreAsync(db, movie, folder, ct);
+            return nfo.Success ? images : nfo;
+        }, ct);
+
+    /// <summary>Loads the movie, finds its folder once and runs <paramref name="run"/> with both, or fails when either is
+    /// missing.</summary>
+    private async Task<OperationResult> WithMovieFolderAsync(int movieId, Func<AppDbContext, Movie, string, Task<OperationResult>> run, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
@@ -431,20 +445,13 @@ public class MovieLocalRefreshService(
             return new OperationResult(false, "Movie not found.");
         }
 
-        // Resolved once for all four checks.
         var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
         if (folder is null)
         {
             return new OperationResult(false, "No local folder found for this code.");
         }
 
-        ApplySubtitleFlag(movie, folder);
-        ApplyTrailerFlag(movie, folder);
-        // The nfo and image checks below only save when they change something themselves.
-        await db.SaveChangesAsync(ct);
-        var nfo = await SyncNfoCoreAsync(db, movie, folder, ct);
-        var images = await SyncImagesCoreAsync(db, movie, folder, ct);
-        return nfo.Success ? images : nfo;
+        return await run(db, movie, folder);
     }
 
     private async Task<OperationResult> SyncNfoCoreAsync(AppDbContext db, Movie movie, string folder, CancellationToken ct)
@@ -525,23 +532,8 @@ public class MovieLocalRefreshService(
         return new OperationResult(true, null);
     }
 
-    public async Task<OperationResult> SyncImagesSignatureAsync(int movieId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
-        if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
-        {
-            return new OperationResult(false, "Movie not found.");
-        }
-
-        var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
-        if (folder is null)
-        {
-            return new OperationResult(false, "No local folder found for this code.");
-        }
-
-        return await SyncImagesCoreAsync(db, movie, folder, ct);
-    }
+    public Task<OperationResult> SyncImagesSignatureAsync(int movieId, CancellationToken ct = default) =>
+        WithMovieFolderAsync(movieId, (db, movie, folder) => SyncImagesCoreAsync(db, movie, folder, ct), ct);
 
     private async Task<OperationResult> SyncImagesCoreAsync(AppDbContext db, Movie movie, string folder, CancellationToken ct)
     {

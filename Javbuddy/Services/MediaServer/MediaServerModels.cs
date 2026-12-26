@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.MediaServer;
 
@@ -23,4 +24,5 @@ public class MediaServerItemDto
 }
 
 public record MediaServerLookupResult(bool Success, IReadOnlyList<MediaServerItemDto>? Items, string? ErrorMessage);
-public record MediaServerTestResult(bool Success, string Message, string? Version = null, string? ServerId = null);
+public record MediaServerTestResult(bool Success, string Message, string? Version = null, string? ServerId = null)
+    : ConnectionTestResult(Success, Message, Version);

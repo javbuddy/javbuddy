@@ -81,7 +81,7 @@
     private readonly string titleId = "modal-shell-title-" + Guid.NewGuid().ToString("N");
 
     private ElementReference backdrop;
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/ModalShell.razor.js");
     private DotNetObjectReference<ModalShell>? selfRef;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -95,8 +95,7 @@
             // dialog opens (DeleteConfirmDialog's Cancel), and an Escape pressed then must already be heard.
             selfRef = DotNetObjectReference.Create(this);
             await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", backdrop, selfRef, new { stopPropagation = StopPropagation });
-            jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ModalShell.razor.js");
-            await jsModule.InvokeVoidAsync("focusUnlessInside", backdrop);
+            await jsModule.InvokeVoidAsync(JS, "focusUnlessInside", () => [backdrop]);
         }
         catch (JSDisconnectedException)
         {
@@ -106,15 +105,7 @@
     public async ValueTask DisposeAsync()
     {
         selfRef?.Dispose();
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.DisposeAsync();
     }
 
     private async Task CloseAsync()

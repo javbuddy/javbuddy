@@ -209,101 +209,30 @@ public class NfoSyncService(
         {
             if (string.IsNullOrWhiteSpace(movie.Code)) continue;
 
-            var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
-            if (nfoPath is null || !File.Exists(nfoPath))
-            {
-                previews.Add(new ActorNfoMoviePreview(
-                    movie.Id,
-                    movie.Code,
-                    movie.Title ?? movie.MetaTitle,
-                    null,
-                    ActorNfoMovieStatus.NoNfoFound,
-                    [],
-                    canonicalName));
-                continue;
-            }
-
+            var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
+            ActorNfoCheck check;
             try
             {
-                var fileInfo = new FileInfo(nfoPath);
-                if (fileInfo.IsReadOnly)
-                {
-                    previews.Add(new ActorNfoMoviePreview(
-                        movie.Id,
-                        movie.Code,
-                        movie.Title ?? movie.MetaTitle,
-                        nfoPath,
-                        ActorNfoMovieStatus.ReadOnly,
-                        [],
-                        canonicalName,
-                        "File is marked read-only."));
-                    continue;
-                }
-
-                var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
-
-                var root = doc.Root;
-                if (root is null)
-                {
-                    previews.Add(new ActorNfoMoviePreview(
-                        movie.Id,
-                        movie.Code,
-                        movie.Title ?? movie.MetaTitle,
-                        nfoPath,
-                        ActorNfoMovieStatus.InvalidXml,
-                        [],
-                        canonicalName,
-                        "Missing root element."));
-                    continue;
-                }
-
-                var match = MatchActor(root, nameMatcher, canonicalName);
-                if (match.Elements.Count == 0)
-                {
-                    previews.Add(new ActorNfoMoviePreview(
-                        movie.Id,
-                        movie.Code,
-                        movie.Title ?? movie.MetaTitle,
-                        nfoPath,
-                        ActorNfoMovieStatus.NoMatchingActorInNfo,
-                        [],
-                        canonicalName));
-                    continue;
-                }
-
-                previews.Add(new ActorNfoMoviePreview(
-                    movie.Id,
-                    movie.Code,
-                    movie.Title ?? movie.MetaTitle,
-                    nfoPath,
-                    match.IsUpToDate ? ActorNfoMovieStatus.UpToDate : ActorNfoMovieStatus.WillUpdate,
-                    match.CurrentNames,
-                    canonicalName));
+                check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
             }
             catch (XmlException ex)
             {
-                previews.Add(new ActorNfoMoviePreview(
-                    movie.Id,
-                    movie.Code,
-                    movie.Title ?? movie.MetaTitle,
-                    nfoPath,
-                    ActorNfoMovieStatus.InvalidXml,
-                    [],
-                    canonicalName,
-                    ex.Message));
+                check = new ActorNfoCheck(ActorNfoMovieStatus.InvalidXml, ex.Message);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                previews.Add(new ActorNfoMoviePreview(
-                    movie.Id,
-                    movie.Code,
-                    movie.Title ?? movie.MetaTitle,
-                    nfoPath,
-                    ActorNfoMovieStatus.Error,
-                    [],
-                    canonicalName,
-                    ex.Message));
+                check = new ActorNfoCheck(ActorNfoMovieStatus.Error, ex.Message);
             }
+
+            previews.Add(new ActorNfoMoviePreview(
+                movie.Id,
+                movie.Code,
+                movie.Title ?? movie.MetaTitle,
+                nfoPath,
+                check.Status,
+                check.Match?.CurrentNames ?? [],
+                canonicalName,
+                check.Message));
         }
 
         return new ActorNfoSyncPreviewResult(actorId, canonicalName, previews);
@@ -357,46 +286,17 @@ public class NfoSyncService(
                 continue;
             }
 
-            var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
-            if (nfoPath is null || !File.Exists(nfoPath))
-            {
-                skippedCount++;
-                results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, null, ActorNfoMovieStatus.NoNfoFound));
-                continue;
-            }
+            var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
 
             try
             {
-                var fileInfo = new FileInfo(nfoPath);
-                if (fileInfo.IsReadOnly)
+                var check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+                if (nfoPath is null || check is not { Status: ActorNfoMovieStatus.WillUpdate, Match: { } match, Document: { Root: { } root } doc })
                 {
-                    failedCount++;
-                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.ReadOnly, "File is marked read-only."));
-                    continue;
-                }
-
-                var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
-
-                var root = doc.Root;
-                if (root is null)
-                {
-                    failedCount++;
-                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.InvalidXml, "Missing root element."));
-                    continue;
-                }
-
-                var match = MatchActor(root, nameMatcher, canonicalName);
-                if (match.Elements.Count == 0)
-                {
-                    skippedCount++;
-                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.NoMatchingActorInNfo));
-                    continue;
-                }
-
-                if (match.IsUpToDate)
-                {
-                    upToDateCount++;
-                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.UpToDate));
+                    if (check.Status is ActorNfoMovieStatus.UpToDate) upToDateCount++;
+                    else if (check.Status is ActorNfoMovieStatus.NoNfoFound or ActorNfoMovieStatus.NoMatchingActorInNfo) skippedCount++;
+                    else failedCount++;
+                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, check.Status, check.Message));
                     continue;
                 }
 
@@ -701,6 +601,10 @@ public class NfoSyncService(
             .ThenInclude(mt => mt.Tag)
             .ThenInclude(t => t.ParentTag);
 
+    /// <summary>The path of the movie's .nfo, or null when it has none or the file is gone.</summary>
+    private async Task<string?> ResolveExistingNfoPathAsync(string code, CancellationToken ct) =>
+        await nfoStore.ResolveNfoFilePathAsync(code, ct) is { } nfoPath && File.Exists(nfoPath) ? nfoPath : null;
+
     /// <summary>Parses the .nfo from the file rather than from text, so a declared non-UTF-8 encoding is honoured. A
     /// caller that writes the document back passes PreserveWhitespace, to keep the file's formatting.</summary>
     private static async Task<XDocument> LoadNfoXmlAsync(string nfoPath, LoadOptions options, CancellationToken ct)
@@ -730,8 +634,8 @@ public class NfoSyncService(
             return false;
         }
 
-        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
-        if (nfoPath is null || !File.Exists(nfoPath))
+        var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
+        if (nfoPath is null)
         {
             return false;
         }
@@ -811,8 +715,8 @@ public class NfoSyncService(
 
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code)) return null;
 
-        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
-        if (nfoPath is null || !File.Exists(nfoPath)) return null;
+        var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
+        if (nfoPath is null) return null;
 
         XDocument doc;
         try
@@ -891,6 +795,28 @@ public class NfoSyncService(
         return new ActorNfoMatch(elements, currentNames, upToDate);
     }
 
+    /// <summary>Where one movie's .nfo stands for an actor name sync. <c>Match</c> and <c>Document</c> are set once the
+    /// file was read and lists the actor.</summary>
+    private sealed record ActorNfoCheck(
+        ActorNfoMovieStatus Status, string? Message = null, ActorNfoMatch? Match = null, XDocument? Document = null);
+
+    /// <summary>Classifies a movie's .nfo for <see cref="PreviewSyncActorAsync"/> and <see cref="SyncActorAsync"/> without
+    /// writing anything. A file that can't be read or parsed throws: the two handle different exceptions.</summary>
+    private static async Task<ActorNfoCheck> CheckActorInNfoAsync(
+        string? nfoPath, HashSet<string> nameMatcher, string canonicalName, CancellationToken ct)
+    {
+        if (nfoPath is null) return new(ActorNfoMovieStatus.NoNfoFound);
+        if (new FileInfo(nfoPath).IsReadOnly) return new(ActorNfoMovieStatus.ReadOnly, "File is marked read-only.");
+
+        var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
+        if (doc.Root is not { } root) return new(ActorNfoMovieStatus.InvalidXml, "Missing root element.");
+
+        var match = MatchActor(root, nameMatcher, canonicalName);
+        if (match.Elements.Count == 0) return new(ActorNfoMovieStatus.NoMatchingActorInNfo);
+
+        return new(match.IsUpToDate ? ActorNfoMovieStatus.UpToDate : ActorNfoMovieStatus.WillUpdate, Match: match, Document: doc);
+    }
+
     public async Task<NfoDriftPushResult> PushNfoDriftAsync(
         IReadOnlyList<int> movieIds,
         bool includeExternal,
@@ -917,8 +843,8 @@ public class NfoSyncService(
 
             try
             {
-                var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
-                if (nfoPath is null || !File.Exists(nfoPath))
+                var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
+                if (nfoPath is null)
                 {
                     failed++;
                     continue;

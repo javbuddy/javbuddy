@@ -59,7 +59,7 @@ public class TorrentGrabService(
 
         // Refused before qBittorrent gets the torrent when the row that tracks it couldn't be saved.
         using var access = maintenanceGate.EnterSharedOrThrow();
-        QBittorrentAddResult addResult;
+        OperationResult addResult;
 
         if (url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
         {

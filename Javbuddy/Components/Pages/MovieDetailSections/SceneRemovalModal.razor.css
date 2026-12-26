@@ -20,15 +20,6 @@
     display: flex;
 }
 
-.scene-removal-thumb {
-    background-color: #000;
-    overflow: hidden;
-    border: 2px solid #fff;
-    border-radius: 4px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-    box-sizing: content-box;
-}
-
 .scene-removal-preview-removed .scene-removal-thumb {
     border-color: var(--jb-danger);
 }

@@ -24,7 +24,7 @@
     [Parameter] public IReadOnlyList<double> ApexTargets { get; set; } = [];
 
     private readonly string key = Guid.NewGuid().ToString("N");
-    private IJSObjectReference? jsModule;
+    private readonly JsModule jsModule = new("./Components/Shared/VideoSeekKeys.razor.js");
     // What the listener was last set up with; it's set up again when any of it changes (a playlist's
     // next clip, a highlight added in the editor).
     private (string Selector, double? Min, double? Max, IReadOnlyList<double> Highlights, IReadOnlyList<double> Apexes)? sent;
@@ -35,27 +35,8 @@
             && last.Highlights.SequenceEqual(HighlightTargets) && last.Apexes.SequenceEqual(ApexTargets)) return;
 
         sent = (VideoSelector, MinSeconds, MaxSeconds, HighlightTargets, ApexTargets);
-        try
-        {
-            jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VideoSeekKeys.razor.js");
-            await jsModule.InvokeVoidAsync("init", key, VideoSelector, MinSeconds, MaxSeconds, HighlightTargets, ApexTargets);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.InvokeVoidAsync(JS, "init", () => [key, VideoSelector, MinSeconds, MaxSeconds, HighlightTargets, ApexTargets]);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is null) return;
-
-        try
-        {
-            await jsModule.InvokeVoidAsync("dispose", key);
-            await jsModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
 }

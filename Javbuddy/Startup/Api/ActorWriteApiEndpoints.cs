@@ -92,11 +92,7 @@ public static class ActorWriteApiEndpoints
         {
             return ApiError.ActorNotFound(id).ToProblem();
         }
-        if (await MovieWriteApiEndpoints.ReadJsonBodyAsync(http, ct) is not { } body)
-        {
-            return MovieWriteApiEndpoints.NotJson();
-        }
-        return await ApiActorOperations.PatchAsync(current, body, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+        return await ApiPatchBody.ApplyAsync(http, body => ApiActorOperations.PatchAsync(current, body, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok), ct);
     }
 
     public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IActorService actors, CancellationToken ct) =>
