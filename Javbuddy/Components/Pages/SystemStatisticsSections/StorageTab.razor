@@ -1,0 +1,31 @@
+@using Javbuddy.Services.Statistics
+@inject ILibraryStatisticsService StatisticsService
+
+<StatisticsPanel TStats="StorageStatistics" Load="StatisticsService.GetStorageAsync">
+    <Tiles Context="stats">
+        <StatTile Value="@Size(stats?.SceneRemovals.Bytes)">Saved by removing scenes</StatTile>
+        <StatTile Value="@stats?.SceneRemovals.Movies.ToString("N0")">Movies trimmed</StatTile>
+        <StatTile Value="@stats?.SceneRemovals.Scenes.ToString("N0")">Scenes removed</StatTile>
+        <StatTile Value="@(stats is null ? null : $"{stats.SceneRemovals.Hours:0.#}\u00a0h")">Length removed</StatTile>
+        <StatTile Value="@Size(stats?.SceneRemovals.BytesPerMovie)">Average per trimmed movie (<StatValue Text="@(stats is null ? null : $"{stats.SceneRemovals.PercentOfOriginal:0.#}%")" Width="1.5em" /> of its size)</StatTile>
+        <StatTile Value="@(stats is null ? null : $"+{stats.PercentSavedByRemovals:0.#}%")">Library size without removals</StatTile>
+    </Tiles>
+    <Cards Context="stats">
+        <StatCard Title="Saved per month" Wide="true">
+            <ColumnChart Label="Saved per month" Points="@stats?.SceneRemovals.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList()" />
+        </StatCard>
+        <StatCard Title="Biggest savings">
+            <BarList Rows="@stats?.SceneRemovals.TopMovies.Select(m => ChartRow.Bytes(m) with { Href = $"/movies/{Uri.EscapeDataString(m.Label)}" }).ToList()" />
+        </StatCard>
+        <StatCard Title="By library root">
+            <BarList Rows="@stats?.ByRoot.Select(ToRootRow).ToList()" />
+        </StatCard>
+    </Cards>
+</StatisticsPanel>
+
+@code {
+    private static string? Size(long? bytes) => bytes is { } known ? ByteSizeFormatter.Format(known) : null;
+
+    private static ChartRow ToRootRow(StatRow root) =>
+        ChartRow.Bytes(root) with { Text = $"{root.Count:N0} movie{(root.Count == 1 ? "" : "s")} · {ByteSizeFormatter.Format(root.Bytes)}" };
+}

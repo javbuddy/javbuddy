@@ -1,0 +1,15 @@
+@using Javbuddy.Services.Statistics
+
+@* Each row's share of a total. *@
+<BarList Rows="@Rows?.Select(ToShare).ToList()" Max="Total" ShowTrack="true" />
+
+@code {
+    /// <summary>The parts, or null while they load.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<StatRow>? Rows { get; set; }
+
+    /// <summary>What a full meter stands for.</summary>
+    [Parameter, EditorRequired] public int Total { get; set; }
+
+    private ChartRow ToShare(StatRow row) =>
+        new(row.Label, row.Count, $"{row.Count:N0} · {(Total == 0 ? 0 : row.Count * 100.0 / Total):0}%");
+}

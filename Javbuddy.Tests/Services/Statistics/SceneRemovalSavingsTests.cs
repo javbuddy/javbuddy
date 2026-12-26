@@ -50,7 +50,8 @@ public class SceneRemovalSavingsTests
             new TrimmedMovie("C", 800, [Removal(3, 1000, 800)]));
 
         Assert.Equal(["B", "C"], saved.TopMovies.Select(r => r.Label));
-        Assert.Equal([("2026-01", 200), ("2026-02", 400)], saved.PerMonth.Select(r => (r.Label, r.Bytes)));
+        Assert.Equal([new(Since, 1, 200), new(Since.AddMonths(1), 1, 400), new(Since.AddMonths(2), 0)], saved.PerMonth.Take(3));
+        Assert.Equal(12, saved.PerMonth.Count);
         Assert.Equal(700, saved.Bytes);
     }
 

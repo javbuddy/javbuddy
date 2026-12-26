@@ -1,0 +1,30 @@
+.stats-stack {
+    display: flex;
+    height: 0.9rem;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--stats-track);
+}
+
+.stats-stack-got {
+    background: var(--jb-status-got);
+}
+
+.stats-stack-missing {
+    background: var(--jb-status-wanted);
+}
+
+.stats-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+}
+
+.stats-swatch {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 2px;
+}

@@ -1,0 +1,66 @@
+.stat-card {
+    min-width: 0;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--stats-border);
+    border-radius: 4px;
+    background: var(--stats-surface);
+}
+
+.stat-card-wide {
+    grid-column: 1 / -1;
+}
+
+.stat-card-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+}
+
+.stat-card-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.stat-card-switch {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--stats-border);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.stat-card-switch button {
+    padding: 0.2rem 0.55rem;
+    border: 0;
+    background: none;
+    color: var(--stats-muted);
+    font-size: 0.75rem;
+}
+
+.stat-card-switch button[aria-pressed="true"] {
+    background: var(--jb-accent);
+    color: #fff;
+}
+
+:root[data-theme="dark"] .stat-card-switch button[aria-pressed="true"] {
+    color: var(--jb-dark-deep);
+}
+
+.stat-card-switch button:focus-visible {
+    outline: 2px solid var(--jb-accent);
+    outline-offset: -2px;
+}
+
+.stat-card-switch button[aria-pressed="true"]:focus-visible {
+    outline-color: currentColor;
+}
+
+.stat-card-note {
+    margin: 0.6rem 0 0;
+    font-size: 0.75rem;
+    color: var(--stats-muted);
+}

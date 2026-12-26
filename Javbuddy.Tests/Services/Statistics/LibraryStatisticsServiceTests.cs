@@ -47,7 +47,8 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var stats = await Service(factory).GetAsync();
+        var service = Service(factory);
+        var stats = await service.GetOverviewAsync();
 
         Assert.Equal(3, stats.Movies);
         Assert.Equal(2, stats.MoviesGot);
@@ -59,12 +60,24 @@ public class LibraryStatisticsServiceTests
         Assert.Equal((1, 1, 1), (stats.Scenes, stats.Highlights, stats.Apexes));
         Assert.Equal((1, 1), (stats.Actors, stats.ActorsFavorite));
         Assert.Equal((1, 1), (stats.Tags, stats.TagsNeedingReview));
-        Assert.Equal(new[] { "4K", "1080p" }, stats.ByResolution.Select(r => r.Label));
-        Assert.Equal(new[] { "AVC", "HEVC" }, stats.ByCodec.Select(r => r.Label).Order());
-        Assert.Equal("Drama", Assert.Single(stats.TopTags).Label);
-        Assert.Equal("Yumeno Aika", Assert.Single(stats.TopActors).Label);
-        Assert.Equal(1000, stats.ByRoot.Single(r => r.Label == "/jav").Bytes);
-        Assert.Equal(3000, stats.ByRoot.Single(r => r.Label == "/vr").Bytes);
+        var library = await service.GetLibraryAsync();
+        Assert.Equal(new[] { "4K", "1080p" }, library.ByResolution.Select(r => r.Label));
+        Assert.Equal(new[] { "AVC", "HEVC" }, library.ByCodec.Select(r => r.Label).Order());
+        Assert.Equal(new TagStat("Drama", "Drama", 1), Assert.Single((await service.GetScenesAsync()).TopTags));
+        Assert.Equal("Yumeno Aika", Assert.Single((await service.GetActorsAsync()).TopActors).Label);
+        Assert.Equal([("/vr", 3000), ("/jav", 1000)], (await service.GetStorageAsync()).ByRoot.Select(r => (r.Label, r.Bytes)));
+    }
+
+    [Fact]
+    public async Task Get_OnAnEmptyDatabase_IsAllZero()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = Service(factory);
+
+        var overview = await service.GetOverviewAsync();
+        Assert.Equal((0, 0L, 0.0), (overview.Movies, overview.TotalBytes, overview.TotalRuntimeHours));
+        Assert.All((await service.GetLibraryAsync()).AddedPerMonth, m => Assert.Equal(0, m.Count));
+        Assert.Equal(0, (await service.GetStorageAsync()).PercentSavedByRemovals);
     }
 
     [Fact]
@@ -74,7 +87,7 @@ public class LibraryStatisticsServiceTests
         await factory.AddAsync(new Movie { Code = "AAA-004", Status = MovieStatus.Got, LocalFileSizeBytes = 10 });
 
         var library = Substitute.For<ITestLocalLibrary>();
-        var stats = await Service(factory, library).GetAsync();
+        var stats = await Service(factory, library).GetStorageAsync();
 
         Assert.Equal(0, stats.ByRoot.Single(r => r.Label == "/jav").Count);
         Assert.Equal(1, stats.ByRoot.Single(r => r.Label == "(unknown)").Count);
@@ -98,9 +111,9 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var stats = await Service(factory).GetAsync();
+        var stats = await Service(factory).GetScenesAsync();
 
-        Assert.Equal([("Hair › Long hair", 3), ("Skirt › Long skirt", 2), ("Hair", 1)], stats.TopTags.Select(r => (r.Label, r.Count)));
+        Assert.Equal([new("Long hair", "Hair › Long hair", 3), new("Long skirt", "Skirt › Long skirt", 2), new("Hair", "Hair", 1)], stats.TopTags);
     }
 
     [Fact]
@@ -117,7 +130,7 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var stats = await Service(factory).GetAsync();
+        var stats = await Service(factory).GetActorsAsync();
 
         Assert.Equal([("Aika", 3), ("Aika", 2)], stats.TopActors.Select(r => (r.Label, r.Count)));
     }
@@ -149,11 +162,11 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var stats = await Service(factory).GetAsync();
+        var service = Service(factory);
 
         var tied = Enumerable.Range(0, 9).Select(i => 11 - i).ToList();
-        Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], stats.TopActors.Select(r => r.Label));
-        Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], stats.TopTags.Select(r => r.Label));
+        Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], (await service.GetActorsAsync()).TopActors.Select(r => r.Label));
+        Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], (await service.GetScenesAsync()).TopTags.Select(r => r.Label));
     }
 
     [Fact]
@@ -163,10 +176,10 @@ public class LibraryStatisticsServiceTests
         await factory.AddRangeAsync(new[] { ("/vr", "HEVC"), ("/b", "AV1"), ("/a", "VP9"), ("/jav", "AVC"), ("/vr", "HEVC") }
             .Select((m, i) => new Movie { Code = $"TIE-{i:D3}", LocalFileSizeBytes = 1, LocalRootPath = m.Item1, MediaVideoCodec = m.Item2 }));
 
-        var stats = await Service(factory).GetAsync();
+        var service = Service(factory);
 
-        Assert.Equal(["HEVC", "AV1", "AVC", "VP9"], stats.ByCodec.Select(r => r.Label));
-        Assert.Equal(["/vr", "/a", "/b", "/jav"], stats.ByRoot.Select(r => r.Label));
+        Assert.Equal(["HEVC", "AV1", "AVC", "VP9"], (await service.GetLibraryAsync()).ByCodec.Select(r => r.Label));
+        Assert.Equal(["/vr", "/a", "/b", "/jav"], (await service.GetStorageAsync()).ByRoot.Select(r => r.Label));
     }
 
     private static Movie[] Movies(int count) => [.. Enumerable.Range(0, count).Select(i => new Movie { Code = $"TOP-{i:D3}" })];
@@ -199,13 +212,12 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var stats = await Service(factory).GetAsync();
+        var stats = await Service(factory).GetLibraryAsync();
 
-        // The start of month -11 is in, the instant before it and a file dated next month are out.
-        var expected = new List<(string, int)> { (monthStart.AddMonths(-11).ToString("yyyy-MM"), 1) };
-        expected.Add((now.AddMonths(-3).ToString("yyyy-MM"), 1));
-        expected.Add((now.ToString("yyyy-MM"), 2));
-        Assert.Equal(expected.OrderBy(e => e.Item1), stats.AddedPerMonth.Select(r => (r.Label, r.Count)));
+        // The start of month -11 is in, the instant before it and a file dated next month are out. The months between
+        // are there with a zero.
+        var expected = Enumerable.Range(0, 12).Select(i => new MonthStat(monthStart.AddMonths(i - 11), i switch { 0 => 1, 8 => 1, 11 => 2, _ => 0 }));
+        Assert.Equal(expected, stats.AddedPerMonth);
     }
 
     [Fact]
@@ -231,27 +243,28 @@ public class LibraryStatisticsServiceTests
             await db.Movies.Where(m => m.Id == deleted.MovieId).ExecuteDeleteAsync();
         }
 
-        var saved = (await Service(factory).GetAsync()).SceneRemovals;
+        var saved = (await Service(factory).GetStorageAsync()).SceneRemovals;
 
         // Without the one whose file is gone, the deleted one and the one downloaded again.
         Assert.Equal((400, 1000, 1, 2, 1.0), (saved.Bytes, saved.OriginalBytes, saved.Movies, saved.Scenes, saved.Hours));
         Assert.Equal(new StatRow("CUT-001", 1, 400), Assert.Single(saved.TopMovies));
-        Assert.Equal(new StatRow(now.ToString("yyyy-MM"), 1, 400), Assert.Single(saved.PerMonth));
+        Assert.Equal(new MonthStat(new DateTime(now.Year, now.Month, 1), 1, 400), saved.PerMonth[^1]);
     }
 
     [Fact]
-    public async Task Get_CachesTheResultForFiveMinutes()
+    public async Task Get_CachesEachTabForFiveMinutes_ApartFromTheOthers()
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
         var service = Service(factory, time: time);
 
-        var first = await service.GetAsync();
-        await factory.AddAsync(new Movie { Code = "AAA-005" });
+        var first = await service.GetOverviewAsync();
+        await factory.AddAsync(new Movie { Code = "AAA-005", LocalFileSizeBytes = 1 });
 
         time.Advance(TimeSpan.FromMinutes(5));
-        Assert.Same(first, await service.GetAsync());
+        Assert.Same(first, await service.GetOverviewAsync());
+        Assert.Single((await service.GetLibraryAsync()).ByCodec);
         time.Advance(TimeSpan.FromSeconds(1));
-        Assert.Equal(1, (await service.GetAsync()).Movies);
+        Assert.Equal(1, (await service.GetOverviewAsync()).Movies);
     }
 }

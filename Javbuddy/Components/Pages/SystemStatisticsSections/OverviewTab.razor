@@ -1,0 +1,37 @@
+@using Javbuddy.Services.Statistics
+@inject ILibraryStatisticsService StatisticsService
+
+<StatisticsPanel TStats="OverviewStatistics" Load="StatisticsService.GetOverviewAsync">
+    <Tiles Context="stats">
+        <StatTile Value="@stats?.Movies.ToString("N0")">Movies</StatTile>
+        <StatTile Value="@(stats is null ? null : ByteSizeFormatter.Format(stats.TotalBytes))">Library size</StatTile>
+        <StatTile Value="@(stats is null ? null : $"{stats.TotalRuntimeHours:N0}\u00a0h")">Runtime</StatTile>
+        <StatTile Value="@stats?.Actors.ToString("N0")">Actors (<StatValue Text="@stats?.ActorsFavorite.ToString("N0")" Width="1.5em" /> ♥)</StatTile>
+        <StatTile Value="@stats?.Scenes.ToString("N0")">Scenes</StatTile>
+        <StatTile Value="@stats?.Highlights.ToString("N0")">Highlights</StatTile>
+        <StatTile Value="@stats?.Apexes.ToString("N0")">Apexes</StatTile>
+        <StatTile Value="@stats?.Tags.ToString("N0")">Tags (<StatValue Text="@stats?.TagsNeedingReview.ToString("N0")" Width="1.5em" /> to review)</StatTile>
+    </Tiles>
+    <Cards Context="stats">
+        <StatCard Title="Status">
+            @if (stats is null)
+            {
+                <div class="stats-stack"></div>
+                <div class="stats-legend"><Skeleton Width="18rem" /></div>
+            }
+            else
+            {
+                <div class="stats-stack" role="img" aria-label="Got @stats.MoviesGot, wanted @stats.MoviesMissing">
+                    <span class="stats-stack-got" style="width:@ChartFormat.Percent(stats.MoviesGot, stats.Movies)"></span>
+                    <span class="stats-stack-missing" style="width:@ChartFormat.Percent(stats.MoviesMissing, stats.Movies)"></span>
+                </div>
+                <div class="stats-legend">
+                    <span><i class="stats-swatch stats-stack-got"></i> Got @stats.MoviesGot.ToString("N0")</span>
+                    <span><i class="stats-swatch stats-stack-missing"></i> Wanted @stats.MoviesMissing.ToString("N0")</span>
+                    <span>VR @stats.MoviesVr.ToString("N0")</span>
+                    <span>Favorites @stats.MoviesFavorite.ToString("N0")</span>
+                </div>
+            }
+        </StatCard>
+    </Cards>
+</StatisticsPanel>

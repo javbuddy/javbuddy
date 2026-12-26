@@ -1,0 +1,40 @@
+@* A titled card, with a switch between several versions of its content when it has Options. *@
+<section class="stat-card @(Wide ? "stat-card-wide" : null)">
+    <div class="stat-card-header">
+        <h2 class="stat-card-title">@Title</h2>
+        @if (Options.Count > 0)
+        {
+            <div class="stat-card-switch" role="group" aria-label="@Title">
+                @foreach (var option in Options)
+                {
+                    <button type="button" aria-pressed="@(option == Selected ? "true" : "false")" @onclick="() => chosen = option">@option</button>
+                }
+            </div>
+        }
+    </div>
+    @ChildContent(Selected)
+    @if (Note is not null)
+    {
+        <p class="stat-card-note">@Note</p>
+    }
+</section>
+
+@code {
+    private string? chosen;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>The switch's choices; the first is on to begin with.</summary>
+    [Parameter] public IReadOnlyList<string> Options { get; set; } = [];
+
+    /// <summary>Takes the full width instead of one column.</summary>
+    [Parameter] public bool Wide { get; set; }
+
+    /// <summary>A line of small print under the content.</summary>
+    [Parameter] public string? Note { get; set; }
+
+    /// <summary>The content for the chosen option (empty without a switch).</summary>
+    [Parameter, EditorRequired] public RenderFragment<string> ChildContent { get; set; } = default!;
+
+    private string Selected => chosen ?? Options.FirstOrDefault() ?? string.Empty;
+}

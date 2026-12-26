@@ -1,0 +1,51 @@
+.chart-hits {
+    position: absolute;
+    inset: 0;
+    display: flex;
+}
+
+.chart-hit {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.chart-hit:hover,
+.chart-hit:focus {
+    background: var(--stats-track);
+}
+
+.chart-hit:focus {
+    outline: none;
+}
+
+.chart-hit:focus-visible {
+    outline: 2px solid var(--jb-accent);
+    outline-offset: -2px;
+}
+
+/* :focus, not :focus-visible, so that a tap shows it too. */
+.chart-hit:hover::after,
+.chart-hit:focus::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    z-index: 10;
+    padding: 0.35rem 0.55rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    white-space: pre;
+    color: #cfd3de;
+    background-color: var(--jb-dark-deep);
+    border: 1px solid var(--jb-dark-border-strong);
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+/* In the right half it opens to the left, so it stays on the page. */
+.chart-hit-end:hover::after,
+.chart-hit-end:focus::after {
+    left: auto;
+    right: 0;
+}

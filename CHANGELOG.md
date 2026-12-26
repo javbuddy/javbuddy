@@ -13,7 +13,11 @@ Conventions:
 
 ### Added
 
-- **Statistics shows what removing scenes has saved.** (#559) The new section has the disk space, movies, scenes and length, the average per movie, how much larger the library would be otherwise, the movies that saved the most, and the space saved per month. Only movies that are still trimmed count: one that was deleted, lost its file or was replaced by a full-length file saves nothing. Counting starts with this version; scenes removed earlier weren't recorded.
+- **Statistics shows what removing scenes has saved.** (#559) The Storage tab has the disk space, movies, scenes and length, the average per movie, how much larger the library would be otherwise, the movies that saved the most, and the space saved per month. Only movies that are still trimmed count: one that was deleted, lost its file or was replaced by a full-length file saves nothing. Counting starts with this version; scenes removed earlier weren't recorded.
+
+### Changed
+
+- **Statistics has tabs.** (#560) Overview, Library, Storage, Actors and Scenes each load when you first open them, and the address remembers which one is open. Movies added and space saved per month are now column charts that also show the months with nothing. Top actors, top tags and the biggest savings link to the actor, the movies with that tag and the movie. The library roots are compared by size instead of by number of movies.
 
 ## [0.19.3] - 2026-12-26
 

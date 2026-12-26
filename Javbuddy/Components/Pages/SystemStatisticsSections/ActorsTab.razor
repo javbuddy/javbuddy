@@ -1,0 +1,10 @@
+@using Javbuddy.Services.Statistics
+@inject ILibraryStatisticsService StatisticsService
+
+<StatisticsPanel TStats="ActorStatistics" Load="StatisticsService.GetActorsAsync">
+    <Cards Context="stats">
+        <StatCard Title="Top actors (movies)" Wide="true">
+            <BarList Rows="@stats?.TopActors.Select(a => ChartRow.Count(a) with { Href = $"/actors/{Uri.EscapeDataString(a.Label)}" }).ToList()" />
+        </StatCard>
+    </Cards>
+</StatisticsPanel>

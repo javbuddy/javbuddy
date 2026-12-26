@@ -146,6 +146,7 @@ var highlightTrickplay = Service<IHighlightTrickplayService>();
 var filmography = Service<IActorDetailQueryService>();
 var cleanup = Service<IMovieCleanupService>();
 var folders = Service<ILibraryFolderResolver>();
+LibraryStatisticsService Statistics() => new(factory, folders, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 var clipMovie = (await detail.GetByIdAsync(clipMovieId))!;
 var byAdded = new MovieGridSort("added", true, 0);
 
@@ -182,7 +183,11 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Actor page: first window of 60", () => filmography.GetWindowAsync(busyActorId, 0, 60)),
     ("Actor page: whole filmography", () => filmography.GetMoviesAsync(busyActorId)),
     ("Cleanup: build the queue", () => cleanup.BuildQueueAsync(CleanupOrder.OldestAdded)),
-    ("Statistics", () => new LibraryStatisticsService(factory, folders, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System).GetAsync()),
+    ("Statistics: overview", () => Statistics().GetOverviewAsync()),
+    ("Statistics: library", () => Statistics().GetLibraryAsync()),
+    ("Statistics: storage", () => Statistics().GetStorageAsync()),
+    ("Statistics: actors", () => Statistics().GetActorsAsync()),
+    ("Statistics: scenes", () => Statistics().GetScenesAsync()),
     ("Task: actor names for matching", async () => { await using var db = CreateContext(); await ActorMatching.LoadActorLookupsAsync(db); }),
     ("Task: every movie's main file (trickplay)", async () => { await using var db = CreateContext(); await TrickplayMainFiles.LoadAllWithLocalVideoAsync(db); }),
 };

@@ -1,0 +1,38 @@
+namespace Javbuddy.Services.Statistics;
+
+/// <summary>Holds each tab's last computed statistics for a few minutes. Singleton, because the service itself is scoped.</summary>
+public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
+{
+    private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
+
+    public Entry<OverviewStatistics> Overview { get; } = new(timeProvider);
+    public Entry<LibraryTabStatistics> Library { get; } = new(timeProvider);
+    public Entry<StorageStatistics> Storage { get; } = new(timeProvider);
+    public Entry<ActorStatistics> Actors { get; } = new(timeProvider);
+    public Entry<SceneStatistics> Scenes { get; } = new(timeProvider);
+
+    public sealed class Entry<T>(TimeProvider timeProvider) where T : class
+    {
+        private readonly SemaphoreSlim gate = new(1, 1);
+        private T? value;
+        private long computedAt;
+
+        public async Task<T> GetOrComputeAsync(Func<Task<T>> compute, CancellationToken ct)
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (value is null || timeProvider.GetElapsedTime(computedAt) > Ttl)
+                {
+                    value = await compute();
+                    computedAt = timeProvider.GetTimestamp();
+                }
+                return value;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+    }
+}

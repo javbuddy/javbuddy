@@ -1,0 +1,93 @@
+.line-chart {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 0.5rem;
+}
+
+.line-chart-scale {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    /* Centres the first and last value on their lines. */
+    margin: -0.5rem 0;
+    font-size: 0.66rem;
+    line-height: 1rem;
+    text-align: right;
+    color: var(--stats-muted);
+    white-space: nowrap;
+}
+
+.line-chart-plot {
+    position: relative;
+    height: 180px;
+    /* Room for half the end dot. */
+    margin-right: 5px;
+}
+
+.line-chart-plot svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.line-chart-plot path {
+    vector-effect: non-scaling-stroke;
+    fill: none;
+}
+
+.line-chart-grid {
+    stroke: var(--stats-border);
+}
+
+.line-chart-plot .line-chart-area {
+    fill: var(--jb-accent);
+    opacity: 0.12;
+}
+
+.line-chart-line {
+    stroke: var(--jb-accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.line-chart-end {
+    position: absolute;
+    right: -5px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--stats-surface);
+    border-radius: 50%;
+    background: var(--jb-accent);
+    transform: translateY(-50%);
+}
+
+.line-chart-axis {
+    grid-column: 2;
+    position: relative;
+    height: 1.2rem;
+    margin-right: 5px;
+    font-size: 0.66rem;
+    color: var(--stats-muted);
+}
+
+.line-chart-axis span {
+    position: absolute;
+    top: 0.3rem;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+.line-chart-axis .line-chart-axis-first {
+    transform: none;
+}
+
+.line-chart-axis .line-chart-axis-last {
+    transform: translateX(-100%);
+}
+
+.line-chart-empty {
+    color: var(--stats-muted);
+    font-size: 0.85rem;
+    margin: 0;
+}

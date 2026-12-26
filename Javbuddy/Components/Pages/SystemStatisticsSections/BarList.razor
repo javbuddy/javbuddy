@@ -1,38 +1,50 @@
-@using Javbuddy.Services.Statistics
-
-@if (Rows.Count == 0)
+@* Horizontal bars, scaled to the largest row or to Max. *@
+@if (Rows is null)
+{
+    @for (var i = 0; i < LoadingRowCount; i++)
+    {
+        <Skeleton Block="true" Height="1.2rem" CssClass="mb-1" />
+    }
+}
+else if (Rows.Count == 0)
 {
     <p class="bar-list-empty">No data.</p>
 }
 else
 {
-    var max = Math.Max(1, Rows.Max(Size));
+    var max = Max ?? Rows.Max(r => r.Value);
     <ul class="bar-list">
         @foreach (var row in Rows)
         {
             <li class="bar-list-row">
-                <span class="bar-list-label" title="@row.Label">@row.Label</span>
-                <span class="bar-list-track"><span class="bar-list-fill" style="width:@((Size(row) * 100.0 / max).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></span></span>
-                <span class="bar-list-value">@Text(row)</span>
+                @if (row.Href is not null)
+                {
+                    <a class="bar-list-label data-table-link" href="@row.Href">@row.Label</a>
+                }
+                else if (row.OnOpen is not null)
+                {
+                    <button type="button" class="bar-list-label bar-list-button data-table-link" @onclick="row.OnOpen">@row.Label</button>
+                }
+                else
+                {
+                    <span class="bar-list-label">@row.Label</span>
+                }
+                <span class="bar-list-track @(ShowTrack ? "bar-list-track-shown" : null)"><span class="bar-list-fill" style="width:@ChartFormat.Percent(row.Value, max)"></span></span>
+                <span class="bar-list-value">@row.Text</span>
             </li>
         }
     </ul>
 }
 
 @code {
-    /// <summary>Horizontal bars scaled to the largest row — the dependency-free chart for categorical breakdowns.</summary>
-    [Parameter, EditorRequired] public IReadOnlyList<StatRow> Rows { get; set; } = [];
+    private const int LoadingRowCount = 3;
 
-    /// <summary>Append each row's byte total next to its count.</summary>
-    [Parameter] public bool ShowBytes { get; set; }
+    /// <summary>The bars, or null while they load.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ChartRow>? Rows { get; set; }
 
-    /// <summary>Compare the rows by their byte totals, and show those in place of the counts.</summary>
-    [Parameter] public bool ByBytes { get; set; }
+    /// <summary>The value of a full bar, when that isn't the largest row.</summary>
+    [Parameter] public double? Max { get; set; }
 
-    private long Size(StatRow row) => ByBytes ? row.Bytes : row.Count;
-
-    private string Text(StatRow row) =>
-        ByBytes ? ByteSizeFormatter.Format(row.Bytes)
-        : ShowBytes ? $"{row.Count} · {ByteSizeFormatter.Format(row.Bytes)}"
-        : row.Count.ToString();
+    /// <summary>Draws the rest of each bar too, for rows that are shares of a total.</summary>
+    [Parameter] public bool ShowTrack { get; set; }
 }
