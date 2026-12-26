@@ -112,6 +112,8 @@ public sealed class TorrentSortServiceTests : IDisposable
         Assert.True(result.Success);
         Assert.True(torrentNotified);
         Assert.True(movieNotified);
+        // Otherwise a folder index from just before wouldn't have the movie's new folder.
+        localLibraryClient.Received().ForgetFolderIndexes();
 
         await using var readDb = await factory.CreateDbContextAsync();
         var updatedTorrent = await readDb.TorrentDownloads.FindAsync(torrentId);

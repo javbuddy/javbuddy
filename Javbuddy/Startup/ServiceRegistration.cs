@@ -228,6 +228,9 @@ public static class ServiceRegistration
         services.AddSingleton<IVrMergeJobTracker, VrMergeJobTracker>();
         services.AddSingleton<SortQueueSignal>();
         services.AddScoped<ISortQueueService, SortQueueService>();
+        services.AddSingleton<SortReadinessTracker>();
+        services.AddScoped<ISortReadinessService, SortReadinessService>();
+        services.AddScoped<ISortQueueOverviewService, SortQueueOverviewService>();
         services.AddScoped<IVideoRepairService, VideoRepairService>();
         services.AddSingleton<IVideoRepairJobTracker, VideoRepairJobTracker>();
         // Journal of staging/backup files next to users' videos, so a run the process didn't survive
@@ -239,6 +242,7 @@ public static class ServiceRegistration
         services.AddHostedService<LibraryStagingRecoveryService>();
         // After the recovery, which removes what an interrupted merge left behind.
         services.AddHostedService<SortQueueWorker>();
+        services.AddHostedService<SortReadinessWorker>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();

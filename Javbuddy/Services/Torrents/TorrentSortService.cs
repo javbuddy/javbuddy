@@ -997,6 +997,8 @@ public sealed class TorrentSortService(
         {
             try
             {
+                // The movie's folder is new: an index from just before (the previous sort's, a poster's) doesn't have it.
+                folderResolver.ForgetFolderIndexes();
                 var refreshResult = await localRefresh.RefreshLocalMetadataAsync(movieId, ct);
                 if (refreshResult.IsConflict && attempt < LibraryRefreshAttempts)
                 {

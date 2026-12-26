@@ -1,0 +1,123 @@
+.queue-row {
+    display: grid;
+    grid-template-columns: 1.5rem 38px minmax(0, 1.4fr) minmax(0, 1.1fr) 15.5rem;
+    align-items: center;
+    gap: 0.85rem;
+    min-height: 3.75rem;
+    padding: 0.55rem 0.25rem;
+    border-bottom: 1px solid #eee;
+}
+
+:root[data-theme="dark"] .queue-row {
+    border-bottom-color: var(--jb-dark-border);
+}
+
+.queue-row-lead {
+    line-height: 1;
+}
+
+.queue-row-poster {
+    width: 38px;
+    height: 54px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--jb-border);
+}
+
+.queue-row-poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+:root[data-theme="dark"] .queue-row-poster {
+    background: var(--jb-dark-raised);
+}
+
+.queue-row-title {
+    margin-left: 0.35rem;
+}
+
+.queue-row-movie {
+    overflow-wrap: anywhere;
+}
+
+.queue-row-status {
+    font-size: 0.9rem;
+}
+
+.queue-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+
+.queue-row-delete {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.2rem;
+    font-size: 0.8rem;
+    color: var(--jb-muted);
+}
+
+:root[data-theme="dark"] .queue-row-delete {
+    color: var(--jb-dark-muted);
+}
+
+.queue-progress {
+    margin-top: 0.3rem;
+    max-width: 220px;
+    height: 5px;
+    border-radius: 3px;
+    background-color: #e9ecef;
+    overflow: hidden;
+}
+
+:root[data-theme="dark"] .queue-progress {
+    background-color: var(--jb-dark-border);
+}
+
+.queue-progress > div {
+    height: 100%;
+    background-color: var(--jb-info);
+    transition: width 0.3s ease;
+}
+
+/* The status and the buttons go below the movie. */
+@media (max-width: 900px) {
+    .queue-row {
+        grid-template-columns: 1.5rem 38px minmax(0, 1fr);
+        gap: 0.4rem 0.75rem;
+    }
+
+    .queue-row-lead,
+    .queue-row-poster {
+        grid-row: 1 / span 3;
+        align-self: start;
+    }
+
+    .queue-row-movie,
+    .queue-row-status,
+    .queue-row-actions {
+        grid-column: 3;
+    }
+
+    .queue-row-actions {
+        justify-content: flex-start;
+    }
+
+    .queue-row-actions:empty {
+        display: none;
+    }
+}
+
+/* Touch screens: a checkbox big enough for a finger. */
+@media (hover: none) {
+    input[type="checkbox"] {
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+}

@@ -26,6 +26,25 @@ public class TorrentSortFlowTests(E2EFixture fixture)
     }
 
     [Fact]
+    public async Task FromTheQueuePage_ADownloadIsLookedUp_AndSortedWithoutOpeningIt()
+    {
+        fixture.ResetFakes();
+        const string code = "EFLW-053", folder = $"/synthetic-downloads/{code}";
+        fixture.FakeJavinizer.Folders[folder] = [Video(folder, $"{code}.mp4", 2_900_000_000, code)];
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code);
+        await DbSeeding.SeedTorrentDownloadAsync(fixture.DbFactory, movie, TorrentDownloadStatus.Completed, contentPath: folder);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync("/activity/queue");
+        ILocator RowIn(string group) => page.Locator($".queue-group-{group} .queue-row", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = code, Exact = true }) });
+
+        await RowIn("notready").GetByRole(AriaRole.Button, new() { Name = "Look up" }).ClickAsync();
+        await RowIn("ready").GetByRole(AriaRole.Button, new() { NameRegex = new("Quick sort|Add to queue") }).ClickAsync(new() { Timeout = 20_000 });
+
+        await Expect(RowIn("sortedtoday")).ToContainTextAsync("Download kept", new() { Timeout = 20_000 });
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
     public async Task UnclearDownload_ShowsItsFiles_WhichCanBeBrowsedAndChosen()
     {
         fixture.ResetFakes();

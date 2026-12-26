@@ -190,7 +190,7 @@ public class PageLayoutFlowTests(E2EFixture fixture)
     {
         var page = await OpenAsync("/activity/queue", 1440, "0px");
 
-        await Expect(page.Locator("a.activity-toolbar-btn")).ToHaveCSSAsync("text-decoration-line", "none");
+        await Expect(page.Locator("a.page-toolbar-btn")).ToHaveCSSAsync("text-decoration-line", "none");
     }
 
     [Fact]

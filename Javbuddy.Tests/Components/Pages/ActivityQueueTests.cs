@@ -2,11 +2,16 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
+using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -15,82 +20,93 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-/// <summary>Covers the Sort icon link's per-row visibility on Activity &gt; Queue:
-/// it must show for a torrent that's Completed (regression guard) or still Seeding, but not for
-/// one still actively Downloading.</summary>
+/// <summary>Activity &gt; Queue: which group a download is in, what its row offers, and the bulk actions.</summary>
 public class ActivityQueueTests : InteractiveBunitContext
 {
-    private readonly FakeTimeProvider clock = new();
-    private IQBittorrentClient qbittorrent = null!;
+    private readonly FakeTimeProvider clock = new(DateTimeOffset.UtcNow);
+    private readonly IQBittorrentClient qbittorrent = Substitute.For<IQBittorrentClient>();
+    private readonly ISortQueueService sortQueue = Substitute.For<ISortQueueService>();
+    private readonly ISortReadinessService readiness = Substitute.For<ISortReadinessService>();
+    private readonly SortReadinessTracker tracker = TestServices.SortReadinessTracker();
 
-    private TestDbContextFactory SetUpServices()
+    private TestDbContextFactory SetUpServices(ITorrentQueueService? queue = null)
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(TestServices.TorrentChangeNotifier());
-
         Services.AddSingleton<TimeProvider>(clock);
-        qbittorrent = Substitute.For<IQBittorrentClient>();
         Services.AddSingleton(qbittorrent);
         Services.AddSingleton<ScheduledTaskRunTracker>();
         Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
         Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
-        Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
-
+        Services.AddSingleton(sortQueue);
+        Services.AddSingleton(readiness);
+        Services.AddSingleton(tracker);
+        Services.AddSingleton(Substitute.For<IVrMergeJobTracker>());
+        Services.AddScoped<ISortQueueOverviewService, SortQueueOverviewService>();
+        if (queue is null) Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
+        else Services.AddSingleton(queue);
         return factory;
     }
 
-    private static TorrentDownload SeedTorrent(TestDbContextFactory factory, TorrentDownloadStatus status, string? hash = null)
+    // Deliberately no Hash by default: the live-poll loop skips qBittorrent entirely when no row has one.
+    private static TorrentDownload SeedTorrent(TestDbContextFactory factory, TorrentDownloadStatus status, string? hash = null, string? code = null, string? jobId = null, SortStage? stage = null, Action<QueuedSort>? configure = null)
     {
         using var db = factory.CreateDbContext();
-        var movie = new Movie { Code = $"AAA-{status}", Status = MovieStatus.Missing };
-        db.Movies.Add(movie);
-        db.SaveChanges();
-
+        code ??= $"AAA-{status}";
         var download = new TorrentDownload
         {
-            MovieId = movie.Id,
-            MovieCode = movie.Code,
+            Movie = new Movie { Code = code, Status = MovieStatus.Missing },
+            MovieCode = code,
             ReleaseTitle = $"{status} Release",
             Status = status,
             Hash = hash,
-            // Deliberately no Hash: the live-poll loop (OnAfterRender) skips calling
-            // IQBittorrentClient.GetTorrentsAsync entirely when no row has a Hash, so these tests
-            // don't need to coordinate with that background timer.
+            JavinizerBatchJobId = jobId,
         };
         db.TorrentDownloads.Add(download);
+        if (stage is not null)
+        {
+            var sort = new QueuedSort { TorrentDownload = download, Stage = stage.Value, JavinizerJobId = jobId ?? "job", Destination = "/media" };
+            configure?.Invoke(sort);
+            db.QueuedSorts.Add(sort);
+        }
+
         db.SaveChanges();
         return download;
     }
 
+    private static AngleSharp.Dom.IElement Group(IRenderedComponent<ActivityQueue> cut, SortQueueGroup group) =>
+        cut.Find($".queue-group-{group.ToString().ToLowerInvariant()}");
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<ActivityQueue> cut, string text) =>
+        cut.FindAll("button").First(b => b.TextContent.Trim() == text);
+
     [Fact]
-    public void UntilTheQueueLoads_TheTableStandsWithSlots_NotQueueIsEmpty()
+    public void UntilTheQueueLoads_RowsStandAsSlots_NotQueueIsEmpty()
     {
         using var factory = SetUpServices();
-        var pending = new TaskCompletionSource<List<TorrentDownload>>();
-        var queue = Substitute.For<ITorrentQueueService>();
-        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
-        Services.AddSingleton(queue);
+        var pending = new TaskCompletionSource<List<SortQueueRow>>();
+        var overview = Substitute.For<ISortQueueOverviewService>();
+        overview.GetAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(overview);
 
         var cut = Render<ActivityQueue>();
 
-        Assert.Contains("Release", cut.Find(".activity-table[aria-busy] .activity-header").TextContent);
-        Assert.NotEmpty(cut.FindAll(".activity-table[aria-busy] .skeleton"));
-        Assert.True(cut.Find(".activity-toolbar-btn").HasAttribute("disabled"));
+        Assert.NotEmpty(cut.FindAll(".queue-groups[aria-busy] .skeleton"));
+        Assert.True(Button(cut, "Refresh").HasAttribute("disabled"));
         Assert.DoesNotContain("Queue is empty", cut.Markup);
-        Assert.DoesNotContain("Loading…", cut.Markup);
 
         pending.SetResult([]);
 
         cut.WaitForAssertion(() => Assert.Contains("Queue is empty", cut.Markup));
         Assert.Empty(cut.FindAll(".skeleton"));
-        Assert.False(cut.Find(".activity-toolbar-btn").HasAttribute("disabled"));
+        Assert.False(Button(cut, "Refresh").HasAttribute("disabled"));
     }
 
     [Fact]
-    public void ThePrerender_HandsOverTheRows_WithOnlyWhatTheTableAndLivePollUse()
+    public void ThePrerender_HandsOverTheRows_WithOnlyWhatThePageAndLivePollUse()
     {
         Interactive = false;
         using var factory = SetUpServices();
@@ -108,42 +124,126 @@ public class ActivityQueueTests : InteractiveBunitContext
         var handedOver = cut.Instance.PrerenderedFirstScreen;
         Assert.NotNull(handedOver);
         Assert.Equal("http://qbit.local:8080", handedOver.QBittorrentUrl);
-        var row = Assert.Single(handedOver.Rows);
+        var row = Assert.Single(handedOver.Rows).Download;
         Assert.Equal(("abc", TorrentDownloadStatus.Downloading, "Downloading Release"), (row.Hash, row.Status, row.ReleaseTitle));
         Assert.Null(row.ErrorMessage);
     }
 
     [Fact]
-    public void SeedingTorrent_ShowsSortLink()
+    public void EachDownload_IsInTheGroupOfWhatHasToHappenNext()
     {
         using var factory = SetUpServices();
-        SeedTorrent(factory, TorrentDownloadStatus.Seeding);
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001", jobId: "j1", stage: SortStage.Organizing, configure: s => s.Position = 1);
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-002", jobId: "j2", stage: SortStage.Waiting, configure: s => s.Position = 2);
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-003", jobId: "j3", stage: SortStage.Failed, configure: s => s.Error = "disk full");
+        var unclear = SeedTorrent(factory, TorrentDownloadStatus.Seeding, code: "ABCD-004", jobId: "j4");
+        var ready = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-005", jobId: "j5");
+        SeedTorrent(factory, TorrentDownloadStatus.Downloading, code: "ABCD-006");
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-007");
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-008", jobId: "j8", stage: SortStage.Sorted, configure: s =>
+        {
+            s.FinishedAt = clock.GetUtcNow().UtcDateTime;
+            s.KeptReason = "bonus.mp4 isn't in your library";
+        });
+        tracker.Set(unclear.Id, SortReadiness.NeedsYou("j4", "No actresses.", "No maker / studio."));
+        tracker.Set(ready.Id, new SortReadiness("j5", SortReadinessState.Ready, []));
 
         var cut = Render<ActivityQueue>();
 
-        Assert.NotNull(cut.Find("a.activity-sort-link"));
+        var sorting = Group(cut, SortQueueGroup.Sorting).TextContent;
+        Assert.True(sorting.IndexOf("ABCD-001", StringComparison.Ordinal) < sorting.IndexOf("ABCD-002", StringComparison.Ordinal));
+        Assert.Contains("Moving the files", sorting);
+        Assert.Contains("Next", sorting);
+        var needsYou = Group(cut, SortQueueGroup.NeedsYou).TextContent;
+        Assert.Contains("disk full", needsYou);
+        Assert.Contains("No actresses.", needsYou);
+        Assert.Contains("and 1 more", needsYou);
+        Assert.Contains("ABCD-005", Group(cut, SortQueueGroup.Ready).TextContent);
+        Assert.Contains("Add to queue", Group(cut, SortQueueGroup.Ready).TextContent);
+        var notReady = Group(cut, SortQueueGroup.NotReady);
+        Assert.Contains("ABCD-006", notReady.TextContent);
+        // Only the finished one can be looked up or opened.
+        Assert.Single(notReady.QuerySelectorAll("button"), b => b.TextContent == "Look up");
+        Assert.Single(notReady.QuerySelectorAll("a.btn"));
+        Assert.Contains("Download kept: bonus.mp4 isn't in your library", Group(cut, SortQueueGroup.SortedToday).TextContent);
     }
 
     [Fact]
-    public void CompletedTorrent_ShowsSortLink()
+    public async Task OpeningThePage_ChecksTheLookedUpDownloads_AndShowsTheResultAsItArrives()
     {
         using var factory = SetUpServices();
-        SeedTorrent(factory, TorrentDownloadStatus.Completed);
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001");
+        var lookedUp = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-002", jobId: "j2");
 
         var cut = Render<ActivityQueue>();
 
-        Assert.NotNull(cut.Find("a.activity-sort-link"));
+        Assert.Contains("Checking…", Group(cut, SortQueueGroup.NotReady).TextContent);
+        Assert.Equal(lookedUp.Id, await tracker.NextAsync(new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token));
+        tracker.Set(lookedUp.Id, new SortReadiness("j2", SortReadinessState.Ready, []));
+        cut.WaitForAssertion(() => Assert.Contains("ABCD-002", Group(cut, SortQueueGroup.Ready).TextContent));
+        Assert.Contains("Quick sort", Group(cut, SortQueueGroup.Ready).TextContent);
     }
 
     [Fact]
-    public void DownloadingTorrent_DoesNotShowSortLink()
+    public async Task SortSelected_QueuesOnlyTheReadyOnes_AndSaysWhyOneWasRefused()
     {
         using var factory = SetUpServices();
-        SeedTorrent(factory, TorrentDownloadStatus.Downloading);
+        var first = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001", jobId: "j1");
+        var second = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-002", jobId: "j2");
+        var downloading = SeedTorrent(factory, TorrentDownloadStatus.Downloading, code: "ABCD-003");
+        foreach (var (id, job) in new[] { (first.Id, "j1"), (second.Id, "j2") }) tracker.Set(id, new SortReadiness(job, SortReadinessState.Ready, []));
+        readiness.SortAsync(first.Id, false, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        readiness.SortAsync(second.Id, false, Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("No actresses."));
+        var cut = Render<ActivityQueue>();
+        Assert.True(Button(cut, "Sort selected").HasAttribute("disabled"));
 
+        await cut.Find("input[aria-label='Select all: Ready to sort']").ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.Find("input[aria-label='Select ABCD-003']").ChangeAsync(new ChangeEventArgs { Value = true });
+        await Button(cut, "Sort 2 selected").ClickAsync();
+
+        await readiness.Received(1).SortAsync(first.Id, false, Arg.Any<CancellationToken>());
+        await readiness.DidNotReceive().SortAsync(downloading.Id, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        Assert.Contains("ABCD-002: No actresses.", cut.Find("div.alert-danger").TextContent);
+    }
+
+    [Fact]
+    public async Task AnActorConflictThatIsTheOnlyQuestion_IsAnsweredInTheRow()
+    {
+        using var factory = SetUpServices();
+        var download = SeedTorrent(factory, TorrentDownloadStatus.Completed, jobId: "j1");
+        var conflict = new SortActorConflict(7, "abcd00123", "ABCD-123", false, "B. Example", "B. Sample", [JavinizerConflictResolution.AddAlias]);
+        tracker.Set(download.Id, SortReadiness.NeedsYou("j1", "Is B. Example the same person as B. Sample?") with { ActorConflict = conflict });
+        readiness.ConfirmSamePersonAsync(download.Id, conflict, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         var cut = Render<ActivityQueue>();
 
-        Assert.Empty(cut.FindAll("a.activity-sort-link"));
+        await Button(cut, "Same person").ClickAsync();
+
+        await readiness.Received(1).ConfirmSamePersonAsync(download.Id, conflict, Arg.Any<CancellationToken>());
+        Assert.Empty(cut.FindAll("div.alert-danger"));
+    }
+
+    [Fact]
+    public async Task QueuedSorts_CanBeReordered_TakenOut_AndSetToDelete()
+    {
+        using var factory = SetUpServices();
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001", jobId: "j1", stage: SortStage.Merging, configure: s => s.Position = 1);
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-002", jobId: "j2", stage: SortStage.Waiting, configure: s => s.Position = 2);
+        var last = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-003", jobId: "j3", stage: SortStage.Waiting, configure: s => s.Position = 3);
+        sortQueue.MoveAsync(default, default).ReturnsForAnyArgs(OperationResult.Ok());
+        sortQueue.RemoveAsync(default).ReturnsForAnyArgs(OperationResult.Fail("This download is being sorted right now."));
+        sortQueue.SetDeleteAfterwardsAsync(default, default).ReturnsForAnyArgs(OperationResult.Ok());
+        var cut = Render<ActivityQueue>();
+
+        // The running sort stays first.
+        Assert.True(cut.Find("button[aria-label='Move ABCD-002 up']").HasAttribute("disabled"));
+        Assert.True(cut.Find("button[aria-label='Move ABCD-003 down']").HasAttribute("disabled"));
+        await cut.Find("button[aria-label='Move ABCD-003 up']").ClickAsync();
+        await cut.FindAll(".queue-row-delete input")[2].ChangeAsync(new ChangeEventArgs { Value = true });
+        await cut.FindAll("button").Last(b => b.TextContent == "Take out").ClickAsync();
+
+        await sortQueue.Received(1).MoveAsync(last.Id, -1, Arg.Any<CancellationToken>());
+        await sortQueue.Received(1).SetDeleteAfterwardsAsync(last.Id, true, Arg.Any<CancellationToken>());
+        Assert.Contains("being sorted right now", cut.Find("div.alert-danger").TextContent);
     }
 
     [Theory]
@@ -195,62 +295,52 @@ public class ActivityQueueTests : InteractiveBunitContext
         await cut.WaitForAssertionAsync(() => qbittorrent.Received(1).GetTorrentsAsync(Arg.Any<CancellationToken>()));
     }
 
-    private ITorrentQueueService SetUpFailingQueue()
+    private static ITorrentQueueService FailingQueue()
     {
         var queue = Substitute.For<ITorrentQueueService>();
-        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
-            Task.FromResult(new List<TorrentDownload> { new() { Id = 1, MovieCode = "AAA-001", ReleaseTitle = "Release", Status = TorrentDownloadStatus.Completed } }),
-            Task.FromException<List<TorrentDownload>>(new InvalidOperationException("reload failed")));
+        queue.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("reload failed")));
         queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<TorrentQueueRemovalResult>(new InvalidOperationException("remove failed")));
-        Services.AddSingleton(TestServices.TorrentChangeNotifier());
-        Services.AddSingleton<TimeProvider>(clock);
-        Services.AddSingleton(Substitute.For<IQBittorrentClient>());
-        Services.AddSingleton(queue);
         return queue;
     }
 
     [Fact]
-    public async Task Refresh_ThatThrows_ReleasesTheRefreshingFlag()
+    public async Task Refresh_ThatThrows_ReleasesTheButton()
     {
-        SetUpFailingQueue();
+        using var factory = SetUpServices(FailingQueue());
         var cut = Render<ActivityQueue>();
-        var refresh = cut.Find("button.activity-toolbar-btn");
 
-        await Record.ExceptionAsync(() => refresh.ClickAsync());
+        await Button(cut, "Refresh").ClickAsync();
 
-        refresh = cut.Find("button.activity-toolbar-btn");
-        Assert.False(refresh.HasAttribute("disabled"));
-        Assert.Contains("Refresh", refresh.TextContent);
-        Assert.DoesNotContain("Refreshing", refresh.TextContent);
+        Assert.False(Button(cut, "Refresh").HasAttribute("disabled"));
+        Assert.Contains("reload failed", cut.Find("div.alert-danger").TextContent);
     }
 
     [Fact]
-    public async Task RemoveSelected_ThatThrows_ReleasesTheRemovingFlag()
+    public async Task RemoveSelected_ThatThrows_ReleasesTheButton()
     {
-        SetUpFailingQueue();
+        using var factory = SetUpServices(FailingQueue());
+        SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001");
         var cut = Render<ActivityQueue>();
-        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
-        var remove = cut.Find("button.activity-toolbar-btn-danger");
-        Assert.False(remove.HasAttribute("disabled"));
+        await cut.Find("input[aria-label='Select ABCD-001']").ChangeAsync(new ChangeEventArgs { Value = true });
 
-        await Record.ExceptionAsync(() => remove.ClickAsync());
+        await Button(cut, "Remove selected").ClickAsync();
 
-        Assert.False(cut.Find("button.activity-toolbar-btn-danger").HasAttribute("disabled"));
+        Assert.False(Button(cut, "Remove selected").HasAttribute("disabled"));
     }
 
     [Fact]
     public async Task RemoveSelected_WhenQBittorrentDidNotRemoveATorrent_ShowsTheError()
     {
-        var queue = SetUpFailingQueue();
-        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
-            new List<TorrentDownload> { new() { Id = 1, MovieCode = "AAA-001", ReleaseTitle = "Release", Status = TorrentDownloadStatus.Completed } });
+        var queue = FailingQueue();
+        using var factory = SetUpServices(queue);
+        var download = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001");
         queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(new TorrentQueueRemovalResult([], [new TorrentQueueRemovalFailure(1, "timed out")]));
+            .Returns(new TorrentQueueRemovalResult([], [new TorrentQueueRemovalFailure(download.Id, "timed out")]));
         var cut = Render<ActivityQueue>();
-        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+        await cut.Find("input[aria-label='Select ABCD-001']").ChangeAsync(new ChangeEventArgs { Value = true });
 
-        await Record.ExceptionAsync(() => cut.Find("button.activity-toolbar-btn-danger").ClickAsync());
+        await Button(cut, "Remove selected").ClickAsync();
 
         Assert.Contains("didn't remove 1 of 1", cut.Find("div.alert-danger").TextContent);
     }
@@ -258,12 +348,14 @@ public class ActivityQueueTests : InteractiveBunitContext
     [Fact]
     public void TheHandedOverFirstScreen_RoundTripsThroughJson()
     {
+        var download = new TorrentDownload { Id = 4, MovieId = 5, MovieCode = "ABCD-001", ReleaseTitle = "ABCD-001 4K", Status = TorrentDownloadStatus.Queued, Progress = 0.5 };
         var screen = new ActivityQueue.QueueFirstScreen("http://qbittorrent:8080",
-            [new TorrentDownload { Id = 4, MovieId = 5, MovieCode = "SSIS-001", ReleaseTitle = "SSIS-001 4K", Status = TorrentDownloadStatus.Queued, Progress = 0.5 }]);
+            [new SortQueueRow(download, "Title", "v1", new QueuedSort { TorrentDownloadId = 4, Stage = SortStage.Waiting })]);
 
         var back = HandoverJson.RoundTrip(screen);
 
         Assert.Equal("http://qbittorrent:8080", back.QBittorrentUrl);
-        Assert.Equal(("SSIS-001 4K", 0.5), (Assert.Single(back.Rows).ReleaseTitle, back.Rows[0].Progress));
+        var row = Assert.Single(back.Rows);
+        Assert.Equal(("ABCD-001 4K", 0.5, "Title", SortStage.Waiting), (row.Download.ReleaseTitle, row.Download.Progress, row.Title, row.Sort!.Stage));
     }
 }

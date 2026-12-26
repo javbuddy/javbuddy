@@ -27,6 +27,7 @@ public sealed class SortQueueTests : IDisposable
     private readonly VrMergeJobTracker mergeJobs;
     private readonly SortQueueService queue;
     private readonly SortQueueWorker worker;
+    private readonly SortQueueOverviewService overview;
 
     public SortQueueTests()
     {
@@ -35,6 +36,7 @@ public sealed class SortQueueTests : IDisposable
         jobRunner = new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance, gate);
         mergeJobs = new VrMergeJobTracker(TestServices.JavbuddyMetrics(), TestServices.TaskActivityTracker(), jobRunner, NullLogger<VrMergeJobTracker>.Instance);
         queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), TimeProvider.System);
+        overview = new SortQueueOverviewService(factory, TimeProvider.System);
         worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, TestServices.TaskActivityTracker(),
             TestServices.TorrentChangeNotifier(), gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
 
@@ -67,7 +69,7 @@ public sealed class SortQueueTests : IDisposable
         foreach (var id in ids) Assert.True((await queue.AddAsync(Request(id))).Success);
 
         Assert.True((await queue.MoveAsync(ids[2], -2)).Success);
-        Assert.Equal([ids[2], ids[0], ids[1]], (await queue.GetAsync()).Select(s => s.TorrentDownloadId));
+        Assert.Equal([ids[2], ids[0], ids[1]], (await overview.GetAsync()).Select(r => r.Id));
 
         var organized = new List<int>();
         sortService.OrganizeAsync(Arg.Do<int>(organized.Add), "/media", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
@@ -76,7 +78,7 @@ public sealed class SortQueueTests : IDisposable
         }
 
         Assert.Equal([ids[2], ids[0], ids[1]], organized);
-        Assert.All(await queue.GetAsync(), s => Assert.Equal(SortStage.Sorted, s.Stage));
+        Assert.All(await overview.GetAsync(), r => Assert.Equal(SortStage.Sorted, r.Sort!.Stage));
     }
 
     [Fact]

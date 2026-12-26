@@ -1,148 +1,62 @@
 .activity-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
     margin-bottom: 1rem;
 }
 
-.activity-toolbar-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    background: none;
-    border: 1px solid #ced4da;
-    color: #495057;
-    font-size: 0.85rem;
-    font-weight: 500;
-    padding: 0.4rem 0.75rem;
-    border-radius: 4px;
-    text-decoration: none;
-    cursor: pointer;
-}
-
-    .activity-toolbar-btn:hover:not(:disabled) {
-        background-color: #eef0f2;
-        border-color: var(--jb-info);
-        color: var(--jb-info);
-    }
-
-    .activity-toolbar-btn:disabled {
-        opacity: 0.5;
-        cursor: default;
-    }
-
-.activity-toolbar-btn-danger:hover:not(:disabled) {
-    background-color: #fbe9ea;
-    border-color: var(--jb-danger);
-    color: var(--jb-danger);
-}
-
-.activity-table {
+.queue-groups {
     max-width: 1200px;
 }
 
-.activity-row-queue {
-    grid-template-columns: 2rem 1.1fr 1.7fr 0.9fr 0.7fr 1.3fr 0.8fr 0.7fr 4.5rem;
-}
-
-.activity-sort-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    color: var(--jb-info);
-    background-color: #e6f5f9;
-    border: 1px solid var(--jb-info);
-    border-radius: 5px;
-    padding: 0.25rem 0.55rem;
-    font-size: 0.78rem;
-    font-weight: 500;
-    text-decoration: none;
-}
-
-    .activity-sort-link:hover {
-        background-color: var(--jb-info);
-        color: #ffffff;
-    }
-
-.activity-status {
+.queue-group-head {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 1.1rem 0.25rem 0.5rem;
+    border-bottom: 2px solid var(--jb-border);
+    font-size: 1rem;
+    font-weight: 700;
 }
 
-.activity-progress {
-    margin-top: 0.3rem;
-    width: 100%;
-    max-width: 120px;
-    height: 5px;
-    border-radius: 3px;
-    background-color: #e9ecef;
-    overflow: hidden;
+:root[data-theme="dark"] .queue-group-head {
+    border-bottom-color: var(--jb-dark-border-strong);
 }
 
-.activity-progress-bar {
-    height: 100%;
+.queue-group-note {
+    margin-left: auto;
+    font-size: 0.85rem;
+    font-weight: 400;
+}
+
+.queue-group-count {
+    min-width: 1.5rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    text-align: center;
+    color: #ffffff;
+    background-color: var(--jb-muted);
+}
+
+.queue-group-sorting .queue-group-count {
     background-color: var(--jb-info);
-    transition: width 0.3s ease;
 }
 
-:root[data-theme="dark"] .activity-toolbar-btn {
-    border-color: #4a5062;
-    color: var(--jb-dark-text-dim);
+.queue-group-needsyou .queue-group-count {
+    color: #212529;
+    background-color: #ffc107;
 }
 
-    :root[data-theme="dark"] .activity-toolbar-btn:hover:not(:disabled) {
-        background-color: var(--jb-dark-hover);
-        border-color: #4fc3e0;
-        color: #4fc3e0;
-    }
-
-:root[data-theme="dark"] .activity-progress {
-    background-color: var(--jb-dark-border);
+.queue-group-ready .queue-group-count,
+.queue-group-sortedtoday .queue-group-count {
+    background-color: var(--jb-status-got);
 }
 
-:root[data-theme="dark"] .activity-sort-link {
-    color: #4fc3e0;
-    background-color: #2a3742;
-    border-color: #4fc3e0;
-}
-
-    :root[data-theme="dark"] .activity-sort-link:hover {
-        background-color: #4fc3e0;
-        color: var(--jb-dark-bg);
-    }
-
-@media (max-width: 900px) {
-    .activity-row-queue {
-        grid-template-columns: 1fr;
-    }
-}
-
-.activity-select-all-text {
-    display: none;
-}
-
-/* Narrow windows: the header comes back as just the select-all checkbox. The three classes outrank the
-   shared rule in app.css that hides stacked headers. */
-@media (max-width: 900px) {
-    .activity-row-queue.activity-header.data-table-header {
-        display: flex;
-        padding: 0 0.25rem 0.5rem;
-    }
-
-    .activity-header > :not(:first-child) {
-        display: none;
-    }
-
-    .activity-select-all {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-    }
-
-    .activity-select-all-text {
-        display: inline;
-    }
+.queue-loading-row {
+    display: grid;
+    grid-template-columns: 1.5rem 38px minmax(0, 1.4fr) minmax(0, 1.1fr);
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.55rem 0.25rem;
 }
 
 /* Touch screens: a checkbox big enough for a finger. */

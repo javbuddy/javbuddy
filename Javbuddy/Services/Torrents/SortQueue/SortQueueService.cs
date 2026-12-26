@@ -18,9 +18,6 @@ public interface ISortQueueService
     /// refuses while one is waiting or running.</summary>
     Task<OperationResult> AddAsync(SortRequest request, CancellationToken ct = default);
 
-    /// <summary>Every sort with its download: the running one, then the waiting ones in order, then the rest, latest first.</summary>
-    Task<List<QueuedSort>> GetAsync(CancellationToken ct = default);
-
     Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default);
 
     /// <summary>Takes a sort that isn't running out of the queue. The download, the looked-up movie and its planned merges are
@@ -115,18 +112,6 @@ public sealed class SortQueueService(
                 Parts = [.. merge.Parts.Select((p, i) => new TorrentMergePart { Position = i, Path = p.Path, Size = p.SizeBytes })],
             });
         }
-    }
-
-    public async Task<List<QueuedSort>> GetAsync(CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var sorts = await db.QueuedSorts.AsNoTracking().Include(s => s.TorrentDownload).ToListAsync(ct);
-        return
-        [
-            .. sorts.Where(s => RunningStages.Contains(s.Stage)),
-            .. sorts.Where(s => s.Stage == SortStage.Waiting).OrderBy(s => s.Position),
-            .. sorts.Where(s => s.Stage is SortStage.Failed or SortStage.Sorted).OrderByDescending(s => s.FinishedAt),
-        ];
     }
 
     public async Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default)

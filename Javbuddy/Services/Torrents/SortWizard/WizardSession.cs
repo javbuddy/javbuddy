@@ -24,6 +24,25 @@ public sealed record SortMatch(IReadOnlyList<BatchFileResultDto> Results, bool I
     public BatchFileResultDto First => Results[0];
     public string Id => First.ResultId;
     public MovieViewDto? Movie => First.Movie;
+
+    /// <summary>The job's movies, each once however many files it has. Files without a match come first: they need the
+    /// user.</summary>
+    /// <param name="sortFailed">After a sort that failed, javinizer-go calls every file it couldn't organize "failed", also those
+    /// whose movie it found.</param>
+    public static IReadOnlyList<SortMatch> Of(BatchJobResponseDto? job, bool sortFailed)
+    {
+        bool IsMatched(BatchFileResultDto result) => result.IsMatched || (result.Movie is not null && sortFailed);
+
+        return
+        [
+            .. (job?.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+                .Where(r => !job!.IsExcluded(r))
+                .OrderBy(r => r.PartNumber ?? 0).ThenBy(r => r.FilePath, StringComparer.Ordinal)
+                .GroupBy(r => IsMatched(r) ? r.Movie!.Code ?? r.Movie.Id ?? r.ResultId : r.ResultId)
+                .Select(g => new SortMatch([.. g], IsMatched(g.First())))
+                .OrderBy(m => m.IsMatched),
+        ];
+    }
 }
 
 /// <summary>The data every part of the sort page shares — the torrent being sorted, its javinizer-go job and queue entry, and
@@ -63,21 +82,8 @@ public sealed class WizardSession(TaskActivityTracker activities)
 
     public bool IsExcluded(BatchFileResultDto? result) => result is not null && JobData?.IsExcluded(result) == true;
 
-    /// <summary>After a sort that failed, javinizer-go calls every file it couldn't organize "failed", also those whose movie it
-    /// found.</summary>
-    private bool IsMatched(BatchFileResultDto result) =>
-        result.IsMatched || (result.Movie is not null && Queued?.Stage == SortStage.Failed);
-
-    /// <summary>The job's movies, each once however many files it has. Files without a match come first: they need the user.</summary>
-    public IReadOnlyList<SortMatch> Matches =>
-    [
-        .. (JobData?.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
-            .Where(r => !IsExcluded(r))
-            .OrderBy(r => r.PartNumber ?? 0).ThenBy(r => r.FilePath, StringComparer.Ordinal)
-            .GroupBy(r => IsMatched(r) ? r.Movie!.Code ?? r.Movie.Id ?? r.ResultId : r.ResultId)
-            .Select(g => new SortMatch([.. g], IsMatched(g.First())))
-            .OrderBy(m => m.IsMatched),
-    ];
+    /// <summary>The job's movies and files without a match.</summary>
+    public IReadOnlyList<SortMatch> Matches => SortMatch.Of(JobData, Queued?.Stage == SortStage.Failed);
 
     public long StartActivity(string message) =>
         activities.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message);

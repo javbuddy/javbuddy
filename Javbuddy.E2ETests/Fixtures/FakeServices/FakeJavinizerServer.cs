@@ -81,6 +81,10 @@ public sealed class FakeJavinizerServer : FakeHttpServer
             return Results.Ok(new { message = "Organization started" });
         });
 
+        app.MapGet("/api/v1/jobs/{jobId}/operations", (string jobId) => BatchResponses.TryGetValue(jobId, out var job)
+            ? Results.Ok(new JobOperationsResponseDto { JobStatus = job.Status, Operations = [] })
+            : Results.NotFound());
+
         app.MapPost("/api/v1/batch/{jobId}/results/{resultId}/preview", (string jobId, string resultId) =>
             BatchResponses.TryGetValue(jobId, out var job) && job.Results?.Values.Any(r => r.ResultId == resultId) == true
                 ? Results.Ok(new OrganizePreviewResponseDto { FolderName = resultId, FileName = $"{resultId}.mp4" })

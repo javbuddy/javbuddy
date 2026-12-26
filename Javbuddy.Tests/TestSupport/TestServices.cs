@@ -755,7 +755,8 @@ public static class TestServices
         IVrMergeJobTracker? vrMergeJobTracker = null,
         TaskActivityTracker? activities = null,
         TimeProvider? timeProvider = null,
-        ISortEditorLookupService? sortEditorLookup = null) =>
+        ISortEditorLookupService? sortEditorLookup = null,
+        SortReadinessTracker? readiness = null) =>
         new(
             torrentSortService,
             planService ?? SortPageFixture.CreatePlanService(),
@@ -767,7 +768,10 @@ public static class TestServices
             vrMergeJobTracker ?? Substitute.For<IVrMergeJobTracker>(),
             activities ?? TaskActivityTracker(),
             timeProvider ?? TimeProvider.System,
-            sortEditorLookup ?? NullSortEditorLookup.Instance);
+            sortEditorLookup ?? NullSortEditorLookup.Instance,
+            readiness ?? SortReadinessTracker());
+
+    public static SortReadinessTracker SortReadinessTracker() => new(NullLogger<SortReadinessTracker>.Instance);
 
     public static TrickplayQueue TrickplayQueue(
         IServiceScopeFactory scopeFactory,

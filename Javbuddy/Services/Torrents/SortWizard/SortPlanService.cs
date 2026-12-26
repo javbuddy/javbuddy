@@ -24,6 +24,10 @@ public interface ISortPlanService
     /// <summary>The planned merges among a job's files, by the file's path as javinizer-go sees it.</summary>
     Task<IReadOnlyDictionary<string, TorrentMerge>> GetPlannedMergesAsync(int torrentDownloadId, IEnumerable<string> filePaths, CancellationToken ct = default);
 
+    /// <summary>Why the destination can't take this much from where the file is (both as javinizer-go sees them); null when
+    /// there is room, when both are on one volume, so nothing is copied, or when Javbuddy can't open the destination.</summary>
+    Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, CancellationToken ct = default);
+
     Task<SortMergeCheck> CheckMergeAsync(string outputPath, string chapterName, IReadOnlyList<VrFileEntry> parts, CancellationToken ct = default);
 }
 
@@ -143,6 +147,17 @@ public sealed class SortPlanService(
         }
 
         return byFile;
+    }
+
+    public async Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, CancellationToken ct = default)
+    {
+        var target = await ToAppFolderAsync(destination, ct);
+        if (!Directory.Exists(target)) return null;
+
+        var source = await ToAppFolderAsync(FolderOf(filePath), ct);
+        return Directory.Exists(source) && DiskSpaceGuard.VolumeOf(source).Root == DiskSpaceGuard.VolumeOf(target).Root
+            ? null
+            : DiskSpaceGuard.CheckFreeSpace(target, size, $"The library needs {ByteSizeFormatter.Format(size)} for this movie, and there isn't enough free space.");
     }
 
     public async Task<SortMergeCheck> CheckMergeAsync(string outputPath, string chapterName, IReadOnlyList<VrFileEntry> parts, CancellationToken ct = default)

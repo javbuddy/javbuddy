@@ -90,6 +90,26 @@ public sealed class SortSelection
         }
     }
 
+    /// <summary>The folder to scan for a download, which can be a single file.</summary>
+    public static string FolderToScan(string downloadPath) =>
+        MediaFileTypes.IsReleaseVideo(downloadPath) ? downloadPath[..Math.Max(0, downloadPath.LastIndexOfAny(['/', '\\']))] : downloadPath;
+
+    /// <summary>Adds what the scan of a download found and selects its movies. The folder of a single file is shared with other
+    /// downloads, which neither get suggested nor say what this file is.</summary>
+    public void SuggestDownload(string downloadPath, IReadOnlyList<FileInfoDto> files)
+    {
+        if (MediaFileTypes.IsReleaseVideo(downloadPath))
+        {
+            AddScanned(files.Where(f => f.Path == downloadPath));
+            Set(downloadPath, true);
+        }
+        else
+        {
+            AddScanned(files);
+            Suggest(_ => true);
+        }
+    }
+
     public void Set(string path, bool isSelected)
     {
         if (!videos.ContainsKey(path)) return;

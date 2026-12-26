@@ -23,6 +23,7 @@ public sealed class TorrentSortWizardState
     private readonly IPathMappingService pathMappingService;
     private readonly ILibraryFolderResolver folderResolver;
     private readonly IDbContextFactory<AppDbContext> dbFactory;
+    private readonly SortReadinessTracker readiness;
 
     public TorrentSortWizardState(
         ITorrentSortService torrentSortService,
@@ -35,12 +36,14 @@ public sealed class TorrentSortWizardState
         IVrMergeJobTracker vrMergeJobTracker,
         TaskActivityTracker activities,
         TimeProvider timeProvider,
-        ISortEditorLookupService sortEditorLookup)
+        ISortEditorLookupService sortEditorLookup,
+        SortReadinessTracker readiness)
     {
         this.torrentSortService = torrentSortService;
         this.pathMappingService = pathMappingService;
         this.folderResolver = folderResolver;
         this.dbFactory = dbFactory;
+        this.readiness = readiness;
 
         Session = new WizardSession(activities);
         Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration);
@@ -122,5 +125,7 @@ public sealed class TorrentSortWizardState
     {
         await Lookup.DisposeAsync();
         EditModal.CancelPreview();
+        // The Queue page's result is from before the visit.
+        if (JobData is not null) readiness.Request(TorrentDownloadId);
     }
 }

@@ -268,7 +268,7 @@ public sealed class FilesStep(
 
     private bool IsSingleFile => MediaFileTypes.IsReleaseVideo(DownloadPath);
 
-    private string FolderOfDownload => IsSingleFile ? DownloadPath[..Math.Max(0, DownloadPath.LastIndexOfAny(['/', '\\']))] : DownloadPath;
+    private string FolderOfDownload => SortSelection.FolderToScan(DownloadPath);
 
     private bool IsInDownload(string path) => PathMappingService.IsUnderPrefix(path, DownloadPath);
 
@@ -289,11 +289,8 @@ public sealed class FilesStep(
         var files = await ScanAsync(folder, recursive: !IsSingleFile, ct);
         if (files is null) return false;
 
-        // The folder of a single file is shared with other downloads, which neither get suggested nor say what this file is.
-        Selection.AddScanned(IsSingleFile ? files.Where(f => f.Path == DownloadPath) : files);
         Selection.MergeUnavailableReason = await planService.GetMergeUnavailableReasonAsync(folder, ct);
-        if (IsSingleFile) Selection.Set(DownloadPath, true);
-        else Selection.Suggest(_ => true);
+        Selection.SuggestDownload(DownloadPath, files);
         if (!IsSingleFile) scannedTrees.Add(folder);
         Scanned = true;
         return true;

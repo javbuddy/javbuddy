@@ -29,11 +29,11 @@ public class ActivityQueueInteractionTests
         var page = await fixture.NewPageAsync();
 
         await page.GotoInteractiveAsync("/activity/queue");
-        var row = page.Locator(".activity-row-queue", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = movie.Code }) });
+        var row = page.Locator(".queue-row", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = movie.Code }) });
         await Expect(row).ToBeVisibleAsync();
 
         await row.Locator("input[type=checkbox]").CheckAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Remove Selected" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove selected" }).ClickAsync();
 
         await Expect(row).ToBeHiddenAsync();
         Assert.Contains(hash, fixture.FakeQBittorrent.DeletedHashes);

@@ -51,7 +51,7 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 
 ## Sorting a finished download
 
-**Torrent sort** turns a finished download into a library folder. Open **Activity**, find the download and press **Sort**. Everything is on one page with three sections, and nothing moves until you press the button at the end:
+**Torrent sort** turns a finished download into a library folder. Open **Activity**, find the download and press **Review**, or [sort it from the list](#sorting-from-the-queue-page). Everything is on one page with three sections, and nothing moves until you press the button at the end:
 
 1. **Files**: Javbuddy has javinizer-go scan the download and picks the movies in it. Small videos that look like ads or samples are left out. If nothing is unclear, the movie is looked up right away and this section is a single line; **Change** opens the files again. Otherwise tick what you want to sort. The file browser shows folders as *javinizer-go* sees them; ticking a folder selects its videos, and **Auto-select** picks every movie in the open folder. The selected files are listed by movie. For VR parts you can change the order, the merge name (which names the chapters) or keep them separate, and a video without a code in its name can be given one.
 2. **Match**: every movie once, with its metadata, poster and screenshots. **Edit metadata** changes them, **Wrong movie?** looks it up under another code, and **Leave out** keeps its files in the download. If javinizer-go isn't sure who somebody in the cast is, Javbuddy asks here.
@@ -75,6 +75,18 @@ environment:
 
 The `Path` is the folder **as javinizer-go sees it**, and it should be one of the library roots Javbuddy scans (as *Javbuddy* sees it), so the sorted movie shows up in your library. With the same mount paths in every container, those two are the same string.
 
+### Sorting from the Queue page
+
+**Activity > Queue** sorts downloads without opening each one. **Look up** finds a finished download's movie, which moves nothing. Javbuddy then checks whether anything needs your attention:
+
+- every file has a match, and it is the movie you downloaded
+- no actor is unclear, and the title, date, cast and maker are there
+- Javbuddy can read the planned folder
+- VR parts have a clear order and the same codec and resolution
+- there is enough disk space
+
+A download that passes is listed under **Ready to sort**. **Quick sort** adds it to the sort queue with the destination it was looked up for; **Sort selected** adds every ticked one that is ready. Anything else is under **Needs you** with the reason. If the only question is whether two names are the same actor, **Same person** answers it there; for the rest press **Review**.
+
 ## When the services see different paths
 
 Javbuddy, javinizer-go and qBittorrent each talk about files by the paths in *their own* container. If a download is `/downloads/complete/ABCD-123` to qBittorrent but `/data/torrents/ABCD-123` to javinizer-go, passing the first path along fails.
@@ -95,4 +107,4 @@ A torrent sorted from another qBittorrent category (Activity > Torrents) sits ne
 
 With environment variables you can set a single mapping (`PathMapping__QBittorrentPrefix`, `PathMapping__JavinizerPrefix`, `PathMapping__AppPrefix`). When set, it overrides the ones in the UI.
 
-If Torrent sort's **Scan** step comes back empty, the path is the first thing to check: edit it to the folder as javinizer-go sees it, then add a mapping so future downloads pre-fill correctly.
+If Torrent sort finds no files, the path is the first thing to check: edit it to the folder as javinizer-go sees it, then add a mapping so future downloads pre-fill correctly.
