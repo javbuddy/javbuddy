@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-26
+
+**Updating from 0.19.2** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first.
+
 ### Added
 
 - **Torrent Sort settles actor conflicts instead of failing at the last step.** javinizer-go refuses to organize a movie whose scraped cast differs from its own actor list, with the error "apply blocked by an open credit collision". Javbuddy now decides from your actors: a name that is an alias of the same actor is added as an alias in javinizer-go, a name only Javbuddy knows replaces the one javinizer-go has, and a different photo no longer matters. If your actors don't settle it, the Review step asks who it is before you continue.
@@ -1271,7 +1275,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.19.2...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...HEAD
+[0.19.3]: https://github.com/javbuddy/javbuddy/compare/v0.19.2...v0.19.3
 [0.19.2]: https://github.com/javbuddy/javbuddy/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/javbuddy/javbuddy/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/javbuddy/javbuddy/compare/v0.18.0...v0.19.0
