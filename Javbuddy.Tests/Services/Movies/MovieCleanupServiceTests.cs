@@ -241,6 +241,7 @@ public class MovieCleanupServiceTests
         var history = await readDb.DeletedMovies.SingleAsync();
         Assert.Equal("DEL-123", history.Code);
         Assert.Equal(MovieStatus.Got, history.PreviousStatus);
+        Assert.Equal("video bytes".Length + "poster bytes".Length, (await readDb.MovieFileDeletions.SingleAsync()).FreedBytes);
     }
 
     [Fact]

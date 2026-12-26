@@ -9,13 +9,17 @@
         <StatTile Value="@(stats is null ? null : $"{stats.SceneRemovals.Hours:0.#}\u00a0h")">Length removed</StatTile>
         <StatTile Value="@Size(stats?.SceneRemovals.BytesPerMovie)">Average per trimmed movie (<StatValue Text="@(stats is null ? null : $"{stats.SceneRemovals.PercentOfOriginal:0.#}%")" Width="1.5em" /> of its size)</StatTile>
         <StatTile Value="@(stats is null ? null : $"+{stats.PercentSavedByRemovals:0.#}%")">Library size without removals</StatTile>
+        <StatTile Value="@Size(stats?.Deletions.Bytes)">Freed by deleting <StatValue Text="@stats?.Deletions.Movies.ToString("N0")" Width="1.5em" /> movie@(stats?.Deletions.Movies == 1 ? "" : "s")</StatTile>
     </Tiles>
     <Cards Context="stats">
-        <StatCard Title="Saved per month" Wide="true">
-            <ColumnChart Label="Saved per month" Points="@stats?.SceneRemovals.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList()" />
+        <StatCard Title="Space freed per month" Wide="true"
+                  Note="Without movies you downloaded again, and without anything removed or deleted in Javbuddy 0.19.3 and earlier.">
+            <ColumnChart Label="Space freed per month"
+                         Name="@RemovingScenes" Points="@BytesPerMonth(stats?.SceneRemovals.PerMonth)"
+                         SecondName="@DeletingMovies" SecondPoints="@BytesPerMonth(stats?.Deletions.PerMonth)" />
         </StatCard>
-        <StatCard Title="Biggest savings">
-            <BarList LoadingRows="10" Rows="@stats?.SceneRemovals.TopMovies.Select(m => ChartRow.Bytes(m) with { Href = $"/movies/{Uri.EscapeDataString(m.Label)}" }).ToList()" />
+        <StatCard Title="Biggest savings" Options="SavingOptions" Context="option">
+            <BarList LoadingRows="10" Rows="@SavingRows(stats, option)" />
         </StatCard>
         <StatCard Title="Space hogs" Options="HogOptions" Context="option"
                   Note="@($"All versions of a movie together. {PerHour} leaves out movies shorter than {SpaceHogs.MinMinutes} minutes or of unknown length.")">
@@ -31,7 +35,7 @@
             <BarList Rows="@stats?.ByRoot.Select(ToRootRow).ToList()" />
         </StatCard>
         <StatCard Title="Grabbed per month" Note="Grabs of movies deleted since then are not counted.">
-            <ColumnChart Label="Grabbed per month" Points="@stats?.GrabbedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList()" />
+            <ColumnChart Label="Grabbed per month" Points="@BytesPerMonth(stats?.GrabbedPerMonth)" />
         </StatCard>
         <StatCard Title="Grabs per indexer" Note="All grabs so far, except those of movies deleted since then.">
             <BarList Rows="@stats?.GrabsPerIndexer.Select(ChartRow.Count).ToList()" />
@@ -40,10 +44,21 @@
 </StatisticsPanel>
 
 @code {
+    private const string RemovingScenes = "Removing scenes";
+    private const string DeletingMovies = "Deleting movies";
     private const string PerHour = "GB per hour";
     private const string Codec = "Codec";
+    private static readonly string[] SavingOptions = [RemovingScenes, DeletingMovies];
     private static readonly string[] HogOptions = ["Biggest", PerHour];
     private static readonly string[] GroupOptions = ["Resolution", Codec];
+
+    private static List<ChartPoint>? BytesPerMonth(IReadOnlyList<MonthStat>? months) =>
+        months?.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList();
+
+    // A deleted movie has no page to link to.
+    private static List<ChartRow>? SavingRows(StorageStatistics? stats, string option) => option == DeletingMovies
+        ? stats?.Deletions.TopMovies.Select(ChartRow.Bytes).ToList()
+        : stats?.SceneRemovals.TopMovies.Select(m => ChartRow.Bytes(m) with { Href = $"/movies/{Uri.EscapeDataString(m.Label)}" }).ToList();
 
     private static List<ChartRow>? HogRows(SpaceHogs? hogs, string option)
     {

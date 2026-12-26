@@ -16,6 +16,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
 {
     public DbSet<Movie> Movies => Set<Movie>();
     public DbSet<DeletedMovie> DeletedMovies => Set<DeletedMovie>();
+    public DbSet<MovieFileDeletion> MovieFileDeletions => Set<MovieFileDeletion>();
     public DbSet<MovieFile> MovieFiles => Set<MovieFile>();
     public DbSet<Actor> Actors => Set<Actor>();
     public DbSet<ActorAlias> ActorAliases => Set<ActorAlias>();

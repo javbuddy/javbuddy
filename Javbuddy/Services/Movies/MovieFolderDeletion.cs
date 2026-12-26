@@ -65,21 +65,41 @@ public static class MovieFolderDeletion
 
     /// <summary>Resolves the movie's folder (see <see cref="ResolveAsync"/>) and deletes it
     /// recursively, retrying a "Directory not empty" failure for a few seconds (see
-    /// <see cref="RetryingDirectoryDelete"/>). Returns the error to show, or null on success —
-    /// including when no folder resolves, since there's then nothing on disk to delete.</summary>
-    public static async Task<string?> DeleteAsync(
+    /// <see cref="RetryingDirectoryDelete"/>). Returns the size of the files that were in it, or the
+    /// error to show. No folder resolving is a success too, since there's then nothing on disk to delete.</summary>
+    public static async Task<(long FreedBytes, string? Error)> DeleteAsync(
         ILibraryFolderResolver folderResolver, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
     {
         var (folder, error) = await ResolveAsync(folderResolver, db, movieId, code, ct);
-        if (error is not null || folder is null) return error;
+        if (error is not null || folder is null) return (0, error);
+        var bytes = MeasureFiles(folder);
         try
         {
             await RetryingDirectoryDelete.DeleteAsync(folder, RetryingDirectoryDelete.DefaultRetryDelays, ct: ct);
-            return null;
+            return (bytes, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Could not delete the movie's folder: {ex.Message}";
+            return (0, $"Could not delete the movie's folder: {ex.Message}");
+        }
+    }
+
+    /// <summary>The files that deleting <paramref name="folder"/> removes. Hidden dotfiles (.actors/, a
+    /// lingering .nfsXXXX) go too, so they're in it. A symlinked subfolder is skipped: the recursive
+    /// delete removes only the link, never what it points at.</summary>
+    public static IEnumerable<FileInfo> EnumerateFiles(string folder) =>
+        new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint });
+
+    // Only for the statistics, so failing to measure must not keep the folder from being deleted.
+    private static long MeasureFiles(string folder)
+    {
+        try
+        {
+            return EnumerateFiles(folder).Sum(f => f.Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
         }
     }
 
