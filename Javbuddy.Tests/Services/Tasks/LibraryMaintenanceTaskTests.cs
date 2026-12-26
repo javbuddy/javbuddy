@@ -62,7 +62,7 @@ public class LibraryMaintenanceTaskTests
         using var factory = new TestDbContextFactory();
         var stores = new InMemoryObjectStoreProvider();
         var objects = stores.Get(ObjectStoreArea.MovieCovers);
-        var covers = new MovieCoverStore(stores);
+        var covers = new MovieCoverStore(stores, TimeProvider.System);
         await covers.SaveAsync("ABC-123", [1]);
         await covers.SaveCacheCopyAsync("ABC-124", [1]);
         await covers.SaveAsync("GONE-1", [1]);
@@ -113,5 +113,5 @@ public class LibraryMaintenanceTaskTests
     }
 
     private static LibraryMaintenanceTask CreateTask(TestDbContextFactory factory, InMemoryObjectStoreProvider stores, ActorImageDataStore dataStore, string tempPath) =>
-        new(factory, dataStore, new MovieCoverStore(stores), new TempFolders(null, tempPath), NullLogger<LibraryMaintenanceTask>.Instance);
+        new(factory, dataStore, new MovieCoverStore(stores, TimeProvider.System), new TempFolders(null, tempPath), NullLogger<LibraryMaintenanceTask>.Instance, TimeProvider.System);
 }

@@ -135,7 +135,7 @@
         adding = true;
 
         MovieAddResult? result = null;
-        if (!await UiGuard.RunAsync(async () => result = await MovieAddService.AddAsync(newMovie.Code!),
+        if (!await UiGuard.RunAsync(async () => result = await MovieAddService.AddAsync(newMovie.Code),
             Logger, e => addError = e, "Could not add the movie"))
         {
             adding = false;
@@ -151,6 +151,6 @@
             return;
         }
 
-        Nav.NavigateTo($"/movies/{Uri.EscapeDataString(result.Movie.Code ?? string.Empty)}");
+        Nav.NavigateTo($"/movies/{Uri.EscapeDataString(result.Movie.Code)}");
     }
 }

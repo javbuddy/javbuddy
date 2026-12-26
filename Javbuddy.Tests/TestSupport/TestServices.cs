@@ -76,7 +76,8 @@ public static class TestServices
             sources,
             dbFactory,
             imageCacheService ?? Substitute.For<IActorImageCacheService>(),
-            logger ?? NullLogger<ActorEnrichmentService>.Instance);
+            logger ?? NullLogger<ActorEnrichmentService>.Instance,
+            TimeProvider.System);
 
     public static ActorImageCacheService ActorImageCacheService(
         ILocalLibraryClient localLibraryClient,
@@ -101,10 +102,11 @@ public static class TestServices
             uploadSettings ?? ImageUploadSettings.Default,
             inFlightConversions ?? new InFlightImageConversions(),
             missingPortraits ?? new MissingActorPortraits(TimeProvider.System),
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate(),
+            TimeProvider.System);
 
     public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null) =>
-        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>());
+        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), TimeProvider.System);
 
     public static ActorMergeService ActorMergeService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -117,7 +119,8 @@ public static class TestServices
             imageCacheService ?? Substitute.For<IActorImageCacheService>(),
             nfoSyncService ?? StandIns.NfoSync(),
             movieChangeNotifier ?? MovieChangeNotifier(),
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate(),
+            TimeProvider.System);
 
     public static ActorPhotoService ActorPhotoService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -134,7 +137,8 @@ public static class TestServices
             uploadSettings ?? ImageUploadSettings.Default,
             cacheMaintenance ?? Substitute.For<IImageCacheMaintenanceService>(),
             ffmpeg ?? StandIns.NoFfmpeg(),
-            logger ?? NullLogger<ActorPhotoService>.Instance);
+            logger ?? NullLogger<ActorPhotoService>.Instance,
+            TimeProvider.System);
 
     public static ActorService ActorService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -151,7 +155,8 @@ public static class TestServices
             actorPhotoService ?? Substitute.For<IActorPhotoService>(),
             dataStore ?? ActorImageDataStore(),
             jellyfinClient ?? Substitute.For<IJellyfinClient>(),
-            movieChangeNotifier ?? MovieChangeNotifier());
+            movieChangeNotifier ?? MovieChangeNotifier(),
+            TimeProvider.System);
 
     public static ActorTagService ActorTagService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -160,7 +165,8 @@ public static class TestServices
         new(
             dbFactory,
             clipTags ?? Substitute.For<IClipTagSyncService>(),
-            driftChecks ?? Substitute.For<INfoDriftCheckQueue>());
+            driftChecks ?? Substitute.For<INfoDriftCheckQueue>(),
+            TimeProvider.System);
 
     public static BackgroundJobRunner BackgroundJobRunner(
         IServiceScopeFactory? scopeFactory = null,
@@ -251,7 +257,8 @@ public static class TestServices
             imageCache,
             cacheMaintenance,
             queue,
-            highlightTrickplay ?? Substitute.For<IHighlightTrickplayService>());
+            highlightTrickplay ?? Substitute.For<IHighlightTrickplayService>(),
+            TimeProvider.System);
 
     public static ImageCacheTask ImageCacheTask(
         ILibraryFolderResolver folderResolver,
@@ -280,12 +287,13 @@ public static class TestServices
             deoVrSettingsService ?? StandIns.DeoVrOff(),
             deoVrThumbnailService ?? Substitute.For<IDeoVrThumbnailService>(),
             deoVrTimelineService ?? Substitute.For<IDeoVrTimelineService>(),
-            cacheOnlyImages ?? CacheOnlyImageCopier(dbFactory, imageCache));
+            cacheOnlyImages ?? CacheOnlyImageCopier(dbFactory, imageCache),
+            TimeProvider.System);
 
     public static CacheOnlyImageCopier CacheOnlyImageCopier(IDbContextFactory<AppDbContext> dbFactory, ILocalImageCache imageCache, IObjectStoreProvider? stores = null)
     {
         stores ??= new InMemoryObjectStoreProvider();
-        return new(dbFactory, imageCache, ActorImageDataStore(stores), new MovieCoverStore(stores), NullLogger<CacheOnlyImageCopier>.Instance);
+        return new(dbFactory, imageCache, ActorImageDataStore(stores), new MovieCoverStore(stores, TimeProvider.System), NullLogger<CacheOnlyImageCopier>.Instance);
     }
 
     public static ImageCacheMaintenanceService ImageCacheMaintenanceService(
@@ -293,16 +301,17 @@ public static class TestServices
         IDbContextFactory<AppDbContext> dbFactory,
         ImageCacheSizeTracker sizeTracker,
         IObjectStoreProvider? stores = null) =>
-        new(imageCache, dbFactory, sizeTracker, CacheOnlyImageCopier(dbFactory, imageCache, stores));
+        new(imageCache, dbFactory, sizeTracker, CacheOnlyImageCopier(dbFactory, imageCache, stores), TimeProvider.System);
 
     public static MovieCoverCropCache MovieCoverCropCache(IDbContextFactory<AppDbContext> dbFactory, ILocalImageCache imageCache, IObjectStoreProvider? stores = null) =>
         new(
-            new MovieCoverStore(stores ?? new InMemoryObjectStoreProvider()),
+            new MovieCoverStore(stores ?? new InMemoryObjectStoreProvider(), TimeProvider.System),
             imageCache,
             dbFactory,
             Substitute.For<IImageCacheMaintenanceService>(),
             new InFlightImageConversions(),
-            NullLogger<MovieCoverCropCache>.Instance);
+            NullLogger<MovieCoverCropCache>.Instance,
+            TimeProvider.System);
 
     public static JavbuddyMetrics JavbuddyMetrics(TimeProvider? time = null) =>
         new(time ?? TimeProvider.System);
@@ -316,7 +325,8 @@ public static class TestServices
             jellyfinClient,
             dbFactory,
             configuration,
-            movieChangeNotifier ?? MovieChangeNotifier());
+            movieChangeNotifier ?? MovieChangeNotifier(),
+            TimeProvider.System);
 
     public static LibraryFolderIndexCache LibraryFolderIndexCache(TimeProvider? timeProvider = null) =>
         new(timeProvider ?? TimeProvider.System);
@@ -340,6 +350,7 @@ public static class TestServices
             nfoSyncService ?? StandIns.NfoSync(),
             movieChangeNotifier ?? MovieChangeNotifier(),
             newMovieArtworkSignal ?? new NewMovieArtworkSignal(),
+            TimeProvider.System,
             movieChangeNotifyInterval);
 
     /// <summary>Keeps originals in memory; uploads are staged in a folder of its own.</summary>
@@ -349,7 +360,7 @@ public static class TestServices
     /// <summary>Without a directory, one the whole test run shares: entries have unique names and only a recovery reads
     /// them back.</summary>
     public static LibraryStagingJournal LibraryStagingJournal(string? directory = null, ILogger<LibraryStagingJournal>? logger = null) =>
-        new(directory ?? Path.Combine(SharedDirectory.Value, "journal"), logger ?? NullLogger<LibraryStagingJournal>.Instance);
+        new(directory ?? Path.Combine(SharedDirectory.Value, "journal"), logger ?? NullLogger<LibraryStagingJournal>.Instance, TimeProvider.System);
 
     public static MediaProbeGate MediaProbeGate(int maxOutstanding = Javbuddy.Services.MediaInfo.MediaProbeGate.DefaultMaxOutstanding, ILogger<MediaProbeGate>? logger = null) =>
         new(logger ?? NullLogger<MediaProbeGate>.Instance, maxOutstanding);
@@ -378,7 +389,8 @@ public static class TestServices
             logger ?? NullLogger<MinnanoAvClient>.Instance,
             challengeSolver ?? Substitute.For<IChallengeSolverClient>(),
             configuration ?? TestConfig.Empty,
-            throttle ?? new ScrapeThrottle(TimeProvider.System));
+            throttle ?? new ScrapeThrottle(TimeProvider.System),
+            TimeProvider.System);
 
     public static MovieApexService MovieApexService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -391,7 +403,8 @@ public static class TestServices
             apexMedia ?? Substitute.For<IApexMediaService>(),
             clipTags ?? Substitute.For<IClipTagSyncService>(),
             playbackSettings ?? StandIns.DefaultApexWindow(),
-            clipActors ?? new ClipActorRefreshSignal());
+            clipActors ?? new ClipActorRefreshSignal(),
+            TimeProvider.System);
 
     public static MovieBulkEditService MovieBulkEditService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -424,7 +437,8 @@ public static class TestServices
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
             coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate(),
+            TimeProvider.System);
 
     public static MovieCleanupSessionTracker MovieCleanupSessionTracker(TimeProvider? timeProvider = null) =>
         new(timeProvider ?? TimeProvider.System);
@@ -454,10 +468,11 @@ public static class TestServices
             uploadSettings ?? ImageUploadSettings.Default,
             movieChangeNotifier ?? MovieChangeNotifier(),
             logger ?? NullLogger<MovieCoverCropService>.Instance,
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate(),
+            TimeProvider.System);
 
     public static MovieDetailQueryService MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient? mediaServer = null) =>
-        new(dbFactory, mediaServer ?? StandIns.NoMediaServer());
+        new(dbFactory, mediaServer ?? StandIns.NoMediaServer(), TimeProvider.System);
 
     public static MovieDiscoveryService MovieDiscoveryService(
         IEnumerable<IStudioDiscoverySource> sources,
@@ -516,7 +531,7 @@ public static class TestServices
         new(timeProvider ?? TimeProvider.System);
 
     public static MovieGridQueryService MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache? optionsCache = null) =>
-        new(dbFactory, optionsCache ?? new MovieLibraryOptionsCache(TimeProvider.System, MovieChangeNotifier()));
+        new(dbFactory, optionsCache ?? new MovieLibraryOptionsCache(TimeProvider.System, MovieChangeNotifier()), TimeProvider.System);
 
     public static MovieHighlightService MovieHighlightService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -527,7 +542,8 @@ public static class TestServices
             dbFactory,
             highlightMedia ?? StandIns.HighlightMedia(),
             clipTags ?? Substitute.For<IClipTagSyncService>(),
-            clipActors ?? new ClipActorRefreshSignal());
+            clipActors ?? new ClipActorRefreshSignal(),
+            TimeProvider.System);
 
     public static MovieSceneService MovieSceneService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -538,7 +554,8 @@ public static class TestServices
             dbFactory,
             sceneMedia ?? StandIns.SceneMedia(),
             clipTags ?? Substitute.For<IClipTagSyncService>(),
-            clipActors ?? new ClipActorRefreshSignal());
+            clipActors ?? new ClipActorRefreshSignal(),
+            TimeProvider.System);
 
     public static MovieService MovieService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -563,7 +580,8 @@ public static class TestServices
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
             coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate(),
+            TimeProvider.System);
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(
         IServiceScopeFactory scopeFactory,
@@ -666,7 +684,8 @@ public static class TestServices
             sceneService,
             highlightMedia ?? StandIns.HighlightMedia(),
             apexService ?? MovieApexService(dbFactory),
-            highlightService ?? MovieHighlightService(dbFactory));
+            highlightService ?? MovieHighlightService(dbFactory),
+            TimeProvider.System);
 
     public static ScheduledTaskChangeNotifier ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier>? logger = null) =>
         new(logger ?? NullLogger<ScheduledTaskChangeNotifier>.Instance);
@@ -686,7 +705,8 @@ public static class TestServices
             cancellationRegistry,
             tracker,
             logger,
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate(),
+            TimeProvider.System);
 
     public static TagRuleService TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActorRefreshSignal? clipActors = null) =>
         new(dbFactory, clipActors ?? new ClipActorRefreshSignal());
@@ -700,7 +720,8 @@ public static class TestServices
             dbFactory,
             nfoSyncService,
             driftChecks ?? Substitute.For<INfoDriftCheckQueue>(),
-            clipActors ?? new ClipActorRefreshSignal());
+            clipActors ?? new ClipActorRefreshSignal(),
+            TimeProvider.System);
 
     public static TaskActivityTracker TaskActivityTracker(ScheduledTaskChangeNotifier? changeNotifier = null, TimeProvider? timeProvider = null) =>
         new(changeNotifier ?? ScheduledTaskChangeNotifier(), timeProvider ?? TimeProvider.System);
@@ -755,7 +776,8 @@ public static class TestServices
         new(
             activities ?? TaskActivityTracker(),
             logger ?? NullLogger<VideoRepairJobTracker>.Instance,
-            jobRunner ?? BackgroundJobRunner());
+            jobRunner ?? BackgroundJobRunner(),
+            TimeProvider.System);
 
     public static VideoRepairService VideoRepairService(
         IDbContextFactory<AppDbContext> dbFactory,

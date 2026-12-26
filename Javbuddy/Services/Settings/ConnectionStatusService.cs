@@ -15,7 +15,7 @@ namespace Javbuddy.Services.Settings;
 /// derived from settings presence (env var or DB row with required fields set) — this is not a
 /// live connectivity check, which stays a deliberate "Test connection" click inside each
 /// integration's own form.</summary>
-public record ConnectionStatus(string Key, bool Configured, bool EnvConfigured, string Summary);
+public sealed record ConnectionStatus(string Key, bool Configured, bool EnvConfigured, string Summary);
 
 public interface IConnectionStatusService
 {
@@ -29,7 +29,7 @@ public interface IConnectionStatusService
 /// <summary>Backs the Settings &gt; Connections status grid: one read-only status per
 /// integration tile, reusing each integration's XxxEnvConfig field set and required-fields check
 /// rather than re-deriving "is this configured" logic.</summary>
-public class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IPathMappingService pathMappingService) : IConnectionStatusService
+public sealed class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IPathMappingService pathMappingService) : IConnectionStatusService
 {
     public async Task<List<ConnectionStatus>> GetStatusesAsync(CancellationToken ct = default)
     {

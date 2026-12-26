@@ -45,7 +45,7 @@ public interface IImageServingService
 /// movie's stored cover crop, else a locally-cropped remote cover for a Missing movie or an untracked code previewed from the r18.dev
 /// dump, else a redirect to the raw remote metadata image, else not found. See the
 /// "/image-cache/{code}/{role}/{variant}" endpoint in Program.cs for why this shape exists.</summary>
-public class ImageServingService(
+public sealed class ImageServingService(
     ILocalImageCacheService imageCacheService,
     ILocalImageCache imageCache,
     IMovieCoverCropCache coverCropCache,

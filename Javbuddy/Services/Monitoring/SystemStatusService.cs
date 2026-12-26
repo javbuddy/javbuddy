@@ -35,7 +35,7 @@ public interface ISystemStatusService
 /// <summary>System &gt; Status' checks: migration state, which integrations are configured (from
 /// <see cref="IConnectionStatusService"/>, so "configured" has one definition) and a live
 /// connection test of each configured one.</summary>
-public class SystemStatusService(
+public sealed class SystemStatusService(
     IDbContextFactory<AppDbContext> dbFactory,
     IConnectionStatusService connectionStatusService,
     IJavinizerClient javinizerClient,

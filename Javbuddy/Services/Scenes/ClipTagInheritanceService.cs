@@ -23,7 +23,7 @@ public interface IClipTagInheritanceService
     Task<SceneOperationResult> SetExcludedAsync(ClipKind kind, int clipId, int tagId, bool excluded, CancellationToken ct = default);
 }
 
-public class ClipTagInheritanceService(IDbContextFactory<AppDbContext> dbFactory) : IClipTagInheritanceService
+public sealed class ClipTagInheritanceService(IDbContextFactory<AppDbContext> dbFactory) : IClipTagInheritanceService
 {
     public async Task<IReadOnlyList<SceneTagItem>> GetPropagatingMovieTagsAsync(int movieId, CancellationToken ct = default)
     {

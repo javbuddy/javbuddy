@@ -22,7 +22,7 @@ public sealed record MovieListQuery(
     int? Take = null);
 
 /// <summary>The library's movies, read: the operations behind the REST movie routes and the MCP movie tools, so both
-/// filter, sort, page, match codes and report errors the same way. URLs are built on <c>pathBase</c>.</summary>
+/// filter, sort, page, match codes and report errors the same way.</summary>
 public static class ApiMovieOperations
 {
     public const int MaxStatusCodes = 500;
@@ -35,7 +35,7 @@ public static class ApiMovieOperations
     };
 
     /// <summary>The library status of each code, in order (1 to <see cref="MaxStatusCodes"/> codes, none null).</summary>
-    public static async Task<ApiOutcome<CodeStatusResponse>> GetStatusesAsync(IReadOnlyList<string>? codes, ILibraryCodeStatusService statuses, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<CodeStatusResponse>> GetStatusesAsync(IReadOnlyList<string>? codes, ILibraryCodeStatusService statuses, CancellationToken ct)
     {
         if (codes is not { Count: > 0 } || codes.Count > MaxStatusCodes || codes.Any(c => c is null))
         {
@@ -43,12 +43,12 @@ public static class ApiMovieOperations
         }
 
         var results = await statuses.GetStatusesAsync(codes, ct);
-        return ApiOutcome.Ok(new CodeStatusResponse([.. results.Select(s => ApiMappers.ToCodeStatus(s, pathBase))]));
+        return ApiOutcome.Ok(new CodeStatusResponse([.. results.Select(s => ApiMappers.ToCodeStatus(s))]));
     }
 
     /// <summary>One page of the movies matching <paramref name="query"/>. A tag filters as the grid's genre filter
     /// does, or an actor tag as its actor-tag filter. An actor or tag id nothing has is invalid.</summary>
-    public static async Task<ApiOutcome<Page<MovieSummary>>> ListAsync(MovieListQuery query, IMovieGridQueryService grid, IActorService actors, ITagService tags, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<MovieSummary>>> ListAsync(MovieListQuery query, IMovieGridQueryService grid, IActorService actors, ITagService tags, CancellationToken ct)
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
         MovieStatus? status = null;
@@ -101,7 +101,7 @@ public static class ApiMovieOperations
         {
             return ApiError.Invalid(errors);
         }
-        return ApiOutcome.Ok(await PageAsync(grid, filter, sort, skip, take, pathBase, ct));
+        return ApiOutcome.Ok(await PageAsync(grid, filter, sort, skip, take, ct));
     }
 
     /// <summary>The message for ids a filter names that nothing has.</summary>
@@ -143,11 +143,11 @@ public static class ApiMovieOperations
         }
     }
 
-    public static async Task<Page<MovieSummary>> PageAsync(IMovieGridQueryService grid, MovieGridFilter filter, MovieGridSort sort, int skip, int take, string pathBase, CancellationToken ct)
+    public static async Task<Page<MovieSummary>> PageAsync(IMovieGridQueryService grid, MovieGridFilter filter, MovieGridSort sort, int skip, int take, CancellationToken ct)
     {
         var total = await grid.CountAsync(filter, ct);
         var movies = skip < total ? await grid.GetRangeAsync(filter, sort, skip, take, ct) : [];
-        return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m, pathBase))], total, skip, take);
+        return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m))], total, skip, take);
     }
 
     /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), adding an error for one
@@ -165,18 +165,18 @@ public static class ApiMovieOperations
     }
 
     /// <summary>One page of the wanted movies by release date (oldest first unless <paramref name="desc"/>).</summary>
-    public static async Task<ApiOutcome<Page<MissingMovie>>> GetMissingAsync(bool? desc, int? skip, int? take, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<MissingMovie>>> GetMissingAsync(bool? desc, int? skip, int? take, IMovieGridQueryService grid, CancellationToken ct)
     {
         if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
         {
             return ApiError.Invalid(errors);
         }
         var page = await grid.GetMissingPageAsync(desc ?? false, resolvedSkip, resolvedTake, ct);
-        return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m, pathBase))], page.TotalCount, resolvedSkip, resolvedTake));
+        return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 
     /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go.</summary>
-    public static async Task<ApiOutcome<MovieLookup>> LookupAsync(string? code, IMovieLookupService lookup, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieLookup>> LookupAsync(string? code, IMovieLookupService lookup, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(code))
         {
@@ -186,7 +186,7 @@ public static class ApiMovieOperations
         var outcome = await lookup.LookupAsync(code.Trim(), ct);
         if (outcome.Result is { } result)
         {
-            return ApiOutcome.Ok(ApiMappers.ToMovieLookup(result, pathBase));
+            return ApiOutcome.Ok(ApiMappers.ToMovieLookup(result));
         }
         return ApiError.NotFound(outcome.JavinizerError is { } error
             ? $"r18.dev doesn't know {code.Trim()}, and javinizer-go found nothing: {ApiMappers.RedactPaths(error)}"
@@ -195,32 +195,32 @@ public static class ApiMovieOperations
 
     /// <summary>The movie as the API answers it: with its cast and Jellyfin link, and the code a fuzzy match resolved
     /// to.</summary>
-    public static async Task<MovieDetail> ToDetailAsync(Movie movie, string? matchedCode, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<MovieDetail> ToDetailAsync(Movie movie, string? matchedCode, IMovieDetailQueryService details, CancellationToken ct)
     {
         var cast = await details.GetCastAsync(movie, ct);
         var jellyfinUrl = await details.GetJellyfinUrlAsync(movie, ct);
-        return ApiMappers.ToMovieDetail(movie, cast, jellyfinUrl, matchedCode, pathBase);
+        return ApiMappers.ToMovieDetail(movie, cast, jellyfinUrl, matchedCode);
     }
 
-    public static async Task<ApiOutcome<MovieDetail>> GetDetailAsync(int id, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+    public static async Task<ApiOutcome<MovieDetail>> GetDetailAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
         await details.GetByIdAsync(id, ct) is { } movie
-            ? ApiOutcome.Ok(await ToDetailAsync(movie, null, details, pathBase, ct))
+            ? ApiOutcome.Ok(await ToDetailAsync(movie, null, details, ct))
             : ApiError.MovieNotFound(id);
 
     /// <summary>The tracked movie <paramref name="code"/> matches (ignoring case, hyphens, zero-padding and
     /// distributor prefixes), with <c>matchedCode</c> set.</summary>
-    public static async Task<ApiOutcome<MovieDetail>> GetByCodeAsync(string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieDetail>> GetByCodeAsync(string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct)
     {
         var match = await matcher.MatchAsync(code, ct);
         if (match.Tracked?.Code is not { } matchedCode || await details.GetByCodeAsync(matchedCode, ct) is not { } movie)
         {
             return ApiError.NotFound($"The library has no movie matching {code}.");
         }
-        return ApiOutcome.Ok(await ToDetailAsync(movie, matchedCode, details, pathBase, ct));
+        return ApiOutcome.Ok(await ToDetailAsync(movie, matchedCode, details, ct));
     }
 
     /// <summary>One page of the movies matching any of the grid's filters.</summary>
-    public static async Task<ApiOutcome<Page<MovieSummary>>> QueryAsync(MovieQueryRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<MovieSummary>>> QueryAsync(MovieQueryRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, CancellationToken ct)
     {
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
@@ -230,7 +230,7 @@ public static class ApiMovieOperations
         {
             return ApiError.Invalid(errors);
         }
-        return ApiOutcome.Ok(await PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, pathBase, ct));
+        return ApiOutcome.Ok(await PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, ct));
     }
 
     public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> GetVersionsAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
@@ -238,14 +238,14 @@ public static class ApiMovieOperations
             ? ApiOutcome.Ok(ApiMappers.ToMovieVersions(files))
             : ApiError.MovieNotFound(id);
 
-    public static async Task<ApiOutcome<IReadOnlyList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<IReadOnlyList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
         var cast = await details.GetCastAsync(id, ct);
-        return ApiOutcome.Ok<IReadOnlyList<CastMember>>([.. cast.Select(c => ApiMappers.ToCastMember(c, pathBase))]);
+        return ApiOutcome.Ok<IReadOnlyList<CastMember>>([.. cast.Select(c => ApiMappers.ToCastMember(c))]);
     }
 
     /// <summary>What deleting the movie's folder would remove. Deletes nothing.</summary>

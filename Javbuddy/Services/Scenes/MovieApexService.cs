@@ -119,12 +119,13 @@ public interface IMovieApexService
 /// apexMedia reports each apex's hover preview and deletes it with the apex. clipTags refreshes the
 /// movie's clip tags after each change. playbackSettings gives the default apex window. clipActors
 /// wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public class MovieApexService(
+public sealed class MovieApexService(
     IDbContextFactory<AppDbContext> dbFactory,
     IApexMediaService apexMedia,
     IClipTagSyncService clipTags,
     IApexPlaybackSettingsService playbackSettings,
-    ClipActorRefreshSignal clipActors) : IMovieApexService
+    ClipActorRefreshSignal clipActors,
+    TimeProvider timeProvider) : IMovieApexService
 {
     public async Task<IReadOnlyList<ApexItem>> GetApexesAsync(int movieId, CancellationToken ct = default) =>
         (await GetApexesForMoviesAsync([movieId], ct))[movieId];
@@ -236,7 +237,7 @@ public class MovieApexService(
             LeadInSeconds = window.LeadInSeconds,
             TailSeconds = window.TailSeconds,
             GroupWithPrevious = groupWithPrevious,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
         foreach (var tagId in distinctTagIds)
         {
@@ -369,7 +370,7 @@ public class MovieApexService(
         if (apex is null) return false;
 
         apex.IsFavorite = !apex.IsFavorite;
-        apex.FavoritedAt = apex.IsFavorite ? DateTime.UtcNow : null;
+        apex.FavoritedAt = apex.IsFavorite ? timeProvider.GetUtcNow().UtcDateTime : null;
         await db.SaveChangesAsync(ct);
         return apex.IsFavorite;
     }

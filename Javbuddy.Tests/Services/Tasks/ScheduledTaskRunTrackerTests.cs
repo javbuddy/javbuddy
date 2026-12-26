@@ -11,7 +11,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public void TryBegin_SecondClaimFailsUntilEnded()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
 
         Assert.True(tracker.TryBegin("a"));
         Assert.False(tracker.TryBegin("a"));
@@ -25,7 +25,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public void End_KeepsTheLatestCompletion()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var newer = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
 
         tracker.End("a", Ran(newer));
@@ -38,7 +38,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public void End_KeepsTheLastSuccessApartFromALaterFailure()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var succeeded = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
 
         tracker.End("a", Ran(succeeded));
@@ -51,7 +51,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public void Merge_PrefersTheNewerOfPersistedHistoryAndThisProcess()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var t0 = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
         var persisted = new ScheduledTaskLastRuns(t0, Ran(t0));
 
@@ -71,7 +71,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public void Merge_ANewerRunFromThisProcess_MakesTheHistorysLatestRunThePreviousOne()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var t0 = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
         var persisted = new ScheduledTaskLastRuns(null, Ran(t0, ScheduledTaskOutcome.Interrupted), ScheduledTaskOutcome.Failed);
 
@@ -86,7 +86,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public async Task WaitUntilIdleAsync_ReturnsOnceTheTaskEnds()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         tracker.TryBegin("a");
 
         var wait = tracker.WaitUntilIdleAsync("a");
@@ -100,7 +100,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public void Release_FreesTheClaimWithoutRecordingACompletion()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         tracker.TryBegin("a");
 
         tracker.Release("a");
@@ -112,7 +112,7 @@ public class ScheduledTaskRunTrackerTests
     [Fact]
     public async Task WaitUntilIdleAsync_AlsoEndsOnRelease_AndCanBeCancelled()
     {
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         tracker.TryBegin("a");
         using var cts = new CancellationTokenSource();
         var cancelled = tracker.WaitUntilIdleAsync("a", cts.Token);

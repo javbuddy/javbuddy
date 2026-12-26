@@ -535,7 +535,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal("MCPADD-100", second.GetProperty("matchedCode").GetString());
         var id = first.GetProperty("movie").GetProperty("id").GetInt32();
         Assert.Equal(id, second.GetProperty("movie").GetProperty("id").GetInt32());
-        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code!.StartsWith("MCPADD"))));
+        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code.StartsWith("MCPADD"))));
 
         var updated = Structured(await CallAsync(client, "set_movie_status", new() { ["movieId"] = id, ["status"] = "got" }));
 

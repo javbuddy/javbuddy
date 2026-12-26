@@ -13,11 +13,11 @@ public sealed record ScheduledTaskCompletion(DateTime StartedUtc, DateTime Ended
 /// (<see cref="IScheduledTask.RecordRunHistory"/> false), which have no database row to derive them from; they are
 /// also kept for every other task, where the persisted history covers what happened before a restart and these cover
 /// a run whose final row update failed.</summary>
-public sealed class ScheduledTaskRunTracker
+public sealed class ScheduledTaskRunTracker(TimeProvider timeProvider)
 {
     /// <summary>When this process (this tracker) started: what a task that has never run measures its first due time
     /// from until the scheduler has stored its first-seen time (<see cref="ScheduledTaskBaseline"/>).</summary>
-    public DateTime StartedUtc { get; } = DateTime.UtcNow;
+    public DateTime StartedUtc { get; } = timeProvider.GetUtcNow().UtcDateTime;
 
     // Each claim's source completes when the claim is released.
     private readonly ConcurrentDictionary<string, TaskCompletionSource> running = new(StringComparer.Ordinal);

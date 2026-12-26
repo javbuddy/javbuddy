@@ -15,10 +15,8 @@ namespace Javbuddy.Services.Mcp;
 /// touched. Deleting a photo or an album and removing the portrait are in
 /// <see cref="McpActorPhotoDestructiveTools"/>.</summary>
 [McpServerToolType]
-public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
+public sealed class McpActorPhotoTools(IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
 {
-    private string PathBase => http.PathBase();
-
     [McpServerTool(Name = "get_actor_photos", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpActorGallery))]
     [Description("An actor's photo gallery: all their albums (id, name, photo count) and one page of their photos, newest first (id, album, when uploaded, aspect ratio, kind: still, animated or video, and links to the images).")]
@@ -37,7 +35,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         {
             return McpToolResults.Error(ApiError.Invalid("skip", "skip must be 0 or more."));
         }
-        var gallery = await ApiActorPhotoOperations.GetGalleryAsync(actorId, actors, photos, PathBase, ct);
+        var gallery = await ApiActorPhotoOperations.GetGalleryAsync(actorId, actors, photos, ct);
         if (!gallery.IsSuccess)
         {
             return McpToolResults.Error(gallery.Error);
@@ -58,7 +56,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         [Description("The id of one of the actor's albums to put it in; leave out for none.")] int? albumId = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorPhotoOperations.AddPhotoFromUrlAsync(actorId, url, albumId, actors, photos, images, PathBase, ct),
+            await ApiActorPhotoOperations.AddPhotoFromUrlAsync(actorId, url, albumId, actors, photos, images, ct),
             added => $"Added photo {string.Join(", ", added.Photos.Select(p => p.Id))} to actor {actorId}'s gallery.");
 
     // Destructive: it replaces any portrait uploaded before, which can't be got back.
@@ -71,7 +69,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         [Description("The id of one of the actor's gallery photos, from get_actor_photos.")] int? photoId = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorPhotoOperations.SetPortraitAsync(actorId, url, photoId, actors, photos, images, PathBase, ct),
+            await ApiActorPhotoOperations.SetPortraitAsync(actorId, url, photoId, actors, photos, images, ct),
             a => $"Set the portrait of {a.Name} (id {a.Id}).");
 
     [McpServerTool(Name = "create_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -118,7 +116,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
                 new Dictionary<string, string[]> { ["albumId"] = [problem], ["removeFromAlbum"] = [problem] }));
         }
         return McpToolResults.From(
-            await ApiActorPhotoOperations.MovePhotoAsync(actorId, photoId, albumId, actors, photos, PathBase, ct),
+            await ApiActorPhotoOperations.MovePhotoAsync(actorId, photoId, albumId, actors, photos, ct),
             p => p.AlbumId is { } album ? $"Moved photo {p.Id} into album {album}." : $"Moved photo {p.Id} out of its album.");
     }
 }

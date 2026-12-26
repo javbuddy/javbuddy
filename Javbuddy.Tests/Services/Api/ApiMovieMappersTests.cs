@@ -18,10 +18,10 @@ public class ApiMovieMappersTests
             new MovieFile { FileName = "ABP-1.mp4", Width = 1920, Height = 1080, VideoCodec = "HEVC", OverallBitRateKbps = 5200, FileSizeBytes = 99, VrType = null },
             2);
 
-        var mapped = ApiMappers.ToCodeStatus(status, "/jb");
+        var mapped = ApiMappers.ToCodeStatus(status);
 
         Assert.Equal(CodeLibraryStatus.Got, mapped.Status);
-        Assert.Equal("/jb/movies/ABP-1", mapped.WebUrl);
+        Assert.Equal("/movies/ABP-1", mapped.WebUrl);
         Assert.Equal(new CodeStatusVersion("ABP-1.mp4", "1920x1080", 1920, 1080, "HEVC", 5200, 99, null), mapped.Primary);
         Assert.Equal(2, mapped.VersionCount);
     }
@@ -29,9 +29,9 @@ public class ApiMovieMappersTests
     [Fact]
     public void ToCodeStatus_UntrackedCode_LinksItsPreviewPage_AndABlankCodeLinksNothing()
     {
-        var untracked = ApiMappers.ToCodeStatus(new LibraryCodeStatus(" FC2-PPV-1234567 ", null, LibraryCodeState.Untracked), "");
-        var deleted = ApiMappers.ToCodeStatus(new LibraryCodeStatus("IPX-1", "IPX-001", LibraryCodeState.Deleted), "");
-        var blank = ApiMappers.ToCodeStatus(new LibraryCodeStatus("  ", null, LibraryCodeState.Untracked), "");
+        var untracked = ApiMappers.ToCodeStatus(new LibraryCodeStatus(" FC2-PPV-1234567 ", null, LibraryCodeState.Untracked));
+        var deleted = ApiMappers.ToCodeStatus(new LibraryCodeStatus("IPX-1", "IPX-001", LibraryCodeState.Deleted));
+        var blank = ApiMappers.ToCodeStatus(new LibraryCodeStatus("  ", null, LibraryCodeState.Untracked));
 
         Assert.Equal("/movies/FC2-PPV-1234567", untracked.WebUrl);
         Assert.Null(untracked.Primary);
@@ -77,13 +77,13 @@ public class ApiMovieMappersTests
             PosterVersion = "123",
         };
 
-        var summary = ApiMappers.ToMovieSummary(movie, "/jb");
+        var summary = ApiMappers.ToMovieSummary(movie);
         var json = JsonSerializer.Serialize(summary, WebJson);
 
         Assert.Equal(new DateOnly(2024, 5, 1), summary.ReleaseDate);
         Assert.True(summary.IsVr);
-        Assert.Equal("/jb/image-cache/UNC-001/poster/thumb?v=123", summary.PosterUrl);
-        Assert.Equal("/jb/movies/UNC-001", summary.WebUrl);
+        Assert.Equal("/image-cache/UNC-001/poster/thumb?v=123", summary.PosterUrl);
+        Assert.Equal("/movies/UNC-001", summary.WebUrl);
         Assert.Contains("\"releaseDate\":\"2024-05-01\"", json);
         Assert.Contains("\"contentType\":\"uncensored\"", json);
         Assert.Contains("\"status\":\"got\"", json);
@@ -132,23 +132,23 @@ public class ApiMovieMappersTests
     }
 
     [Fact]
-    public void ToMovieDetail_LinksPagesAndStream_UnderThePathBase()
+    public void ToMovieDetail_LinksPagesAndStream()
     {
         var movie = new Movie { Id = 4, Code = "ABP-1", Status = MovieStatus.Got, LocalFileSizeBytes = 10, CreatedAt = new DateTime(2026, 1, 2) };
         movie.MovieTags.Add(new MovieTag { TagId = 8, Tag = new Tag { Id = 8, Name = "Short", ParentTagId = 7, ParentTag = new Tag { Id = 7, Name = "Hair" } }, IsExplicit = false, FromClips = true });
         movie.MovieTags.Add(new MovieTag { TagId = 9, Tag = new Tag { Id = 9, Name = "Blonde", IsActorTag = true }, IsExplicit = false, FromClips = true });
 
-        var detail = ApiMappers.ToMovieDetail(movie, [new MovieCastEntry("Actress", 5, HasImage: true, Age: 25)], "http://jf", "ABP-1", "/jb");
+        var detail = ApiMappers.ToMovieDetail(movie, [new MovieCastEntry("Actress", 5, HasImage: true, Age: 25)], "http://jf", "ABP-1");
 
-        Assert.Equal("/jb/movies/ABP-1", detail.WebUrl);
-        Assert.Equal("/jb/stream/movies/4", detail.StreamUrl);
+        Assert.Equal("/movies/ABP-1", detail.WebUrl);
+        Assert.Equal("/stream/movies/4", detail.StreamUrl);
         Assert.Equal("http://jf", detail.JellyfinUrl);
         Assert.Equal(DateTimeKind.Utc, detail.AddedAt.Kind);
         Assert.Equal(new MovieTagItem(8, "Short", "Hair › Short", 7, false, false, true), detail.Tags.Single(t => t.Id == 8));
         Assert.True(detail.Tags.Single(t => t.Id == 9).IsActorTag);
         Assert.Equal(["Hair##Short"], detail.Genres);
         Assert.Equal([new GenreItem("Short", "Hair", "Hair##Short")], detail.GenreItems);
-        Assert.Equal(new CastMember("Actress", 5, "/jb/actor-image/5/thumb", 25, false), Assert.Single(detail.Cast));
+        Assert.Equal(new CastMember("Actress", 5, "/actor-image/5/thumb", 25, false), Assert.Single(detail.Cast));
         Assert.Null(detail.PosterUrl);
     }
 
@@ -159,7 +159,7 @@ public class ApiMovieMappersTests
         var reviewedAt = new DateTime(2026, 12, 1, 8, 30, 0, DateTimeKind.Unspecified);
         var movie = new Movie { Id = 4, Code = "ABP-1", CleanupBlacklisted = true, CleanupSnoozedUntil = snoozedUntil, LastReviewedAt = reviewedAt };
 
-        var review = ApiMappers.ToMovieDetail(movie, [], null, null, "").Review;
+        var review = ApiMappers.ToMovieDetail(movie, [], null, null).Review;
 
         Assert.True(review.Blacklisted);
         Assert.Equal(DateTime.SpecifyKind(snoozedUntil, DateTimeKind.Utc), review.SnoozedUntil);
@@ -170,7 +170,7 @@ public class ApiMovieMappersTests
     [Fact]
     public void ToMovieDetail_NeverReviewed_HasAnEmptyReviewState()
     {
-        var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null, "");
+        var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null);
 
         Assert.Equal(new MovieReviewState(false, null, null), detail.Review);
     }
@@ -178,7 +178,7 @@ public class ApiMovieMappersTests
     [Fact]
     public void ToMovieDetail_NoLocalVideo_NoStreamUrl()
     {
-        var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null, "");
+        var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null);
 
         Assert.Null(detail.StreamUrl);
         Assert.Null(detail.MatchedCode);

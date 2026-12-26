@@ -82,9 +82,9 @@ public static class ActorWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    public static Task<IResult> CreateAsync(HttpContext http, ActorCreateRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.CreateAsync(request?.FirstName, request?.LastName, actors, http.ApiPathBase(), ct)
-            .ToResultAsync(actor => TypedResults.Created($"{http.ApiPathBase()}{ApiEndpoints.Root}/actors/{actor.Id}", actor));
+    public static Task<IResult> CreateAsync(ActorCreateRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.CreateAsync(request?.FirstName, request?.LastName, actors, ct)
+            .ToResultAsync(actor => TypedResults.Created($"{ApiEndpoints.Root}/actors/{actor.Id}", actor));
 
     public static async Task<IResult> PatchAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
     {
@@ -92,23 +92,23 @@ public static class ActorWriteApiEndpoints
         {
             return ApiError.ActorNotFound(id).ToProblem();
         }
-        return await ApiPatchBody.ApplyAsync(http, body => ApiActorOperations.PatchAsync(current, body, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok), ct);
+        return await ApiPatchBody.ApplyAsync(http, body => ApiActorOperations.PatchAsync(current, body, actors, ct).ToResultAsync(TypedResults.Ok), ct);
     }
 
-    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.SetFavoriteAsync(id, request?.Value, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetFavoriteAsync(int id, FlagRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.SetFavoriteAsync(id, request?.Value, actors, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RefreshAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.RefreshAsync(id, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RefreshAsync(int id, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.RefreshAsync(id, actors, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> AddAliasAsync(HttpContext http, int id, ActorAliasRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.AddAliasAsync(id, request?.Name, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> AddAliasAsync(int id, ActorAliasRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.AddAliasAsync(id, request?.Name, actors, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RemoveAliasAsync(HttpContext http, int id, int aliasId, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RemoveAliasAsync(int id, int aliasId, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> MergeAsync(HttpContext http, int id, ActorMergeRequest? request, IActorService actors, IActorMergeService merges, CancellationToken ct) =>
-        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, merges, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> MergeAsync(int id, ActorMergeRequest? request, IActorService actors, IActorMergeService merges, CancellationToken ct) =>
+        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, merges, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> DeleteAsync(int id, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.DeleteAsync(id, actors, ct).ToResultAsync(_ => TypedResults.NoContent());

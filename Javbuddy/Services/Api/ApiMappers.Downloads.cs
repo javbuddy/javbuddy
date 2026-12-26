@@ -38,7 +38,7 @@ public static partial class ApiMappers
     public static DateTime? FromUnixSeconds(long seconds) =>
         seconds > 0 ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime : null;
 
-    public static QueueItem ToQueueItem(TorrentDownload row, string pathBase) => new(
+    public static QueueItem ToQueueItem(TorrentDownload row) => new(
         row.Id,
         row.MovieId,
         row.MovieCode,
@@ -54,9 +54,9 @@ public static partial class ApiMappers
         row.Hash,
         row.AddedOutsideJavbuddy,
         RedactPaths(row.ErrorMessage),
-        MovieWebUrl(pathBase, row.MovieCode));
+        MovieWebUrl(row.MovieCode));
 
-    public static HistoryItem ToHistoryItem(TorrentDownload row, string pathBase) => new(
+    public static HistoryItem ToHistoryItem(TorrentDownload row) => new(
         row.Id,
         row.MovieId,
         row.MovieCode,
@@ -70,18 +70,18 @@ public static partial class ApiMappers
         Utc(row.RemovedFromClientAt),
         row.AddedOutsideJavbuddy,
         RedactPaths(row.ErrorMessage),
-        MovieWebUrl(pathBase, row.MovieCode));
+        MovieWebUrl(row.MovieCode));
 
     public static QueueStatus ToQueueStatus(TorrentQueueStatus status) =>
         new(status.Count, status.Queued, status.Downloading, status.Seeding, status.Completed, status.Errors);
 
-    public static DeletedMovieItem ToDeletedMovieItem(DeletedMovie movie, string pathBase) => new(
+    public static DeletedMovieItem ToDeletedMovieItem(DeletedMovie movie) => new(
         movie.Id,
         movie.Code,
         movie.MetaTitle ?? movie.Title,
         ToApiMovieStatus(movie.PreviousStatus),
         Utc(movie.DeletedAt),
-        MovieWebUrl(pathBase, movie.Code));
+        MovieWebUrl(movie.Code));
 
     /// <summary>The release as the API lists it, under the id <paramref name="handoff"/> holds it by.</summary>
     public static ReleaseItem ToReleaseItem(ApiHandoff handoff, ReleaseResourceDto release) => new(

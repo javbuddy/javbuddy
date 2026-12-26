@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 
 /// <summary>Whether one studio discovery source (Movies &gt; Discover) is scanned. Discovery is opt-in: a source
 /// with no row is disabled until the user switches it on in Settings. Disabling only stops the scan; candidates already found stay listed.</summary>
-public class DiscoverySourceSetting
+public sealed class DiscoverySourceSetting
 {
     public int Id { get; set; }
 

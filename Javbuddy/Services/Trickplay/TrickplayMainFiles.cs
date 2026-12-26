@@ -25,8 +25,8 @@ public static class TrickplayMainFiles
     /// the file isn't the movie's.</summary>
     public static Task<TrickplayMainFile?> LoadVersionAsync(AppDbContext db, int movieId, int fileId, CancellationToken ct = default) =>
         db.MovieFiles.AsNoTracking()
-            .Where(f => f.Id == fileId && f.MovieId == movieId && f.Movie.Code != null && f.Movie.Code != "")
-            .Select(f => new TrickplayMainFile(f.MovieId, f.Movie.Code!, f.FileName, f.DurationSeconds, f.Width, f.Height))
+            .Where(f => f.Id == fileId && f.MovieId == movieId && f.Movie.Code != "")
+            .Select(f => new TrickplayMainFile(f.MovieId, f.Movie.Code, f.FileName, f.DurationSeconds, f.Width, f.Height))
             .FirstOrDefaultAsync(ct);
 
     /// <summary>Every movie with a local video file, for the backfill.</summary>
@@ -36,7 +36,7 @@ public static class TrickplayMainFiles
     private static async Task<List<TrickplayMainFile>> LoadAsync(AppDbContext db, IQueryable<Models.Movie> movies, CancellationToken ct)
     {
         var rows = await movies.AsNoTracking()
-            .Where(m => m.Code != null && m.Code != "")
+            .Where(m => m.Code != "")
             .AsSingleQuery()
             .Select(m => new
             {
@@ -49,7 +49,7 @@ public static class TrickplayMainFiles
         return rows.Select(m =>
         {
             var main = m.Files.MainFirst(f => f.IsPrimary, f => f.FileName).FirstOrDefault();
-            return new TrickplayMainFile(m.Id, m.Code!, main?.FileName, main?.DurationSeconds, main?.Width, main?.Height);
+            return new TrickplayMainFile(m.Id, m.Code, main?.FileName, main?.DurationSeconds, main?.Width, main?.Height);
         }).ToList();
     }
 }

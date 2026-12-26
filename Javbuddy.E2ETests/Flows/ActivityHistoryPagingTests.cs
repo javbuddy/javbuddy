@@ -22,7 +22,7 @@ public class ActivityHistoryPagingTests(E2EFixture fixture)
                 db.TorrentDownloads.Add(new TorrentDownload
                 {
                     MovieId = movie.Id,
-                    MovieCode = movie.Code!,
+                    MovieCode = movie.Code,
                     ReleaseTitle = $"E2E-PAGING-{i:000} Release",
                     Status = TorrentDownloadStatus.Completed,
                     GrabbedAt = oldest.AddMinutes(i),

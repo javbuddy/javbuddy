@@ -199,9 +199,30 @@ public sealed class EmailService
 
 ---
 
+## Reading the Clock
+
+Inject `TimeProvider` (registered as `TimeProvider.System`) and never read the system clock directly, so a test can set the time. Keep the value type the site needs: `.UtcDateTime` for a `DateTime` that is stored or compared (Kind `Utc`), `GetUtcNow()` for a `DateTimeOffset`. A static helper gets the time from its caller. In a query, read the clock into a local before building it.
+
+```csharp
+// DO
+public sealed class SnoozeService(TimeProvider timeProvider)
+{
+    public void Snooze(Movie movie) => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90);
+}
+
+public static void ApplyMatch(Movie movie, MediaServerItemDto item, DateTime now) => movie.JellyfinCheckedAt = now;
+
+// DON'T
+movie.CleanupSnoozedUntil = DateTime.UtcNow.AddDays(90);
+```
+
+Exceptions: entity timestamp defaults in `Models/` and `ActorCardModel.Age`, which have nothing to inject into.
+
+---
+
 ## Composition Over Inheritance
 
-**Avoid abstract base classes**, except the infrastructure ones `AGENTS.md` and `docs/architecture.md` prescribe (`ApiClientBase<TSettings>`, `ThrottledScrapeClientBase<TSettings>`). Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
+**Avoid abstract base classes**, except the infrastructure one `AGENTS.md` and `docs/architecture.md` prescribe (`ApiClientBase<TSettings>`). Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
 
 See [composition-and-error-handling.md](composition-and-error-handling.md) for full examples.
 
@@ -254,7 +275,7 @@ See [performance-and-api-design.md](performance-and-api-design.md) for complete 
 
 ### Type Design for Performance
 
-Seal classes not designed for inheritance, prefer `readonly record struct` and static pure functions, defer enumeration until it's needed, and reach for `FrozenDictionary`/`FrozenSet` for static lookup data. See [type-design-performance.md](type-design-performance.md) for the full guidance and examples.
+Seal every class and record that nothing derives from. In this repo CA1852 fails the build for an unsealed internal or private one, but can't see public ones or ones declared in a `.razor` file; `SealedTypesTests` fails for any of them. Also prefer `readonly record struct` and static pure functions, defer enumeration until it's needed, and reach for `FrozenDictionary`/`FrozenSet` for static lookup data. See [type-design-performance.md](type-design-performance.md) for the full guidance and examples.
 
 ---
 
@@ -350,7 +371,8 @@ public readonly record struct OrderError(string Code, string Message);
 - Pool buffers with `ArrayPool<T>` for large allocations
 - Prefer composition over inheritance
 - Use primary constructors for trivial field-assignment constructors
-- Seal classes not designed for inheritance; prefer static pure functions and defer enumeration — see [type-design-performance.md](type-design-performance.md)
+- Read the time from an injected `TimeProvider`
+- Seal every class and record that nothing derives from (CA1852 covers non-public ones, `SealedTypesTests` all of them); prefer static pure functions and defer enumeration — see [type-design-performance.md](type-design-performance.md)
 
 ### DON'Ts
 - Don't use mutable classes when records work

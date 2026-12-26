@@ -125,15 +125,15 @@ public static class ApiDownloadOperations
             claim.Restore();
             return ApiError.Unprocessable(result.ErrorMessage);
         }
-        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code!, release.Title, release.Indexer, release.Size));
+        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code, release.Title, release.Indexer, release.Size));
     }
 
     /// <summary>The queue with qBittorrent's live progress copied on when it answers.</summary>
-    public static async Task<QueueList> GetQueueAsync(ITorrentQueueService queue, string pathBase, CancellationToken ct)
+    public static async Task<QueueList> GetQueueAsync(ITorrentQueueService queue, CancellationToken ct)
     {
         var rows = await queue.GetActiveAsync(ct);
         var live = await queue.ApplyLiveProgressAsync(rows, ct);
-        return new QueueList([.. rows.Select(r => ApiMappers.ToQueueItem(r, pathBase))], live);
+        return new QueueList([.. rows.Select(r => ApiMappers.ToQueueItem(r))], live);
     }
 
     public static async Task<QueueStatus> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
@@ -187,14 +187,14 @@ public static class ApiDownloadOperations
     }
 
     /// <summary>Runs the qBittorrent sync now and answers the queue afterwards.</summary>
-    public static async Task<ApiOutcome<QueueList>> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<QueueList>> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct)
     {
         if (!await IsConfiguredAsync(qBittorrent, ct))
         {
             return QBittorrentUnavailable();
         }
         await queue.RefreshAsync(ct);
-        return ApiOutcome.Ok(await GetQueueAsync(queue, pathBase, ct));
+        return ApiOutcome.Ok(await GetQueueAsync(queue, ct));
     }
 
     /// <summary>An ISO-8601 time as UTC (one without an offset is taken as UTC), null for none, or why it isn't
@@ -217,7 +217,6 @@ public static class ApiDownloadOperations
         int? skip,
         int? take,
         ITorrentHistoryService history,
-        string pathBase,
         CancellationToken ct)
     {
         var after = ParseSince(since);
@@ -235,18 +234,18 @@ public static class ApiDownloadOperations
         }
 
         var range = await history.GetRangeAsync(resolvedSkip, resolvedTake, after.Value, ct);
-        return ApiOutcome.Ok(new Page<HistoryItem>([.. range.Rows.Select(r => ApiMappers.ToHistoryItem(r, pathBase))], range.TotalCount, resolvedSkip, resolvedTake));
+        return ApiOutcome.Ok(new Page<HistoryItem>([.. range.Rows.Select(r => ApiMappers.ToHistoryItem(r))], range.TotalCount, resolvedSkip, resolvedTake));
     }
 
     /// <summary>The movies removed from the library, newest first.</summary>
-    public static async Task<ApiOutcome<Page<DeletedMovieItem>>> GetDeletedAsync(int? skip, int? take, IDeletedMovieService deleted, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<DeletedMovieItem>>> GetDeletedAsync(int? skip, int? take, IDeletedMovieService deleted, CancellationToken ct)
     {
         if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
         {
             return ApiError.Invalid(errors);
         }
         var range = await deleted.GetRangeAsync(resolvedSkip, resolvedTake, ct);
-        return ApiOutcome.Ok(new Page<DeletedMovieItem>([.. range.Movies.Select(m => ApiMappers.ToDeletedMovieItem(m, pathBase))], range.TotalCount, resolvedSkip, resolvedTake));
+        return ApiOutcome.Ok(new Page<DeletedMovieItem>([.. range.Movies.Select(m => ApiMappers.ToDeletedMovieItem(m))], range.TotalCount, resolvedSkip, resolvedTake));
     }
 
     /// <summary>The status filter names <see cref="ListTorrentsAsync"/> takes.</summary>
@@ -319,7 +318,6 @@ public static class ApiDownloadOperations
         ILibraryCodeMatcher matcher,
         IQBittorrentClient qBittorrent,
         ITorrentQueueService queue,
-        string pathBase,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -361,7 +359,7 @@ public static class ApiDownloadOperations
         }
 
         return (await queue.GetActiveAsync(ct)).FirstOrDefault(r => r.Id == downloadId) is { } row
-            ? ApiOutcome.Ok(ApiMappers.ToQueueItem(row, pathBase))
+            ? ApiOutcome.Ok(ApiMappers.ToQueueItem(row))
             : ApiError.NotFound($"Download {downloadId} is no longer in the queue.");
     }
 }

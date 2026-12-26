@@ -41,7 +41,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
 
     private async Task<TorrentDownload> SeedDownloadAsync(Movie movie, string title, Action<TorrentDownload>? configure = null)
     {
-        var row = new TorrentDownload { MovieId = movie.Id, MovieCode = movie.Code!, ReleaseTitle = title, Status = TorrentDownloadStatus.Downloading };
+        var row = new TorrentDownload { MovieId = movie.Id, MovieCode = movie.Code, ReleaseTitle = title, Status = TorrentDownloadStatus.Downloading };
         configure?.Invoke(row);
         return await SeedAsync(row);
     }
@@ -454,7 +454,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.Equal(movie.Id, item.GetProperty("movieId").GetInt32());
         Assert.True(item.GetProperty("addedOutsideJavbuddy").GetBoolean());
         Assert.Equal(item.GetProperty("id").GetInt32(), again.GetProperty("id").GetInt32());
-        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code!.StartsWith("APIFZ"))));
+        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code.StartsWith("APIFZ"))));
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().AddMagnetAsync(default!, default!, default);
     }

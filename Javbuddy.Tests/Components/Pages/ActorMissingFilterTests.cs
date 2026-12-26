@@ -38,7 +38,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         ]);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "MIDE-001" });
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "MIDE-001" }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
         var cut = RenderPage();
@@ -70,7 +70,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorService>(TestServices.ActorService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System));
 
         using (var db = factory.CreateDbContext())
         {

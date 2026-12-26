@@ -26,7 +26,8 @@ public sealed class ClipMediaGenerator(
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
-    IImageCacheMaintenanceService cacheMaintenance)
+    IImageCacheMaintenanceService cacheMaintenance,
+    TimeProvider timeProvider)
 {
     /// <summary>Stamped on a hover preview row (CachedImage.PreviewCodec) as it's written: a preview made
     /// with another codec, or before codecs were recorded (VP9), isn't current, so it's regenerated the next time it's
@@ -41,7 +42,7 @@ public sealed class ClipMediaGenerator(
         && row.SceneEndMs == window.EndMs
         && window.Source.Matches(row.SourceIdentity)
         && (row.Variant != SceneMediaService.VariantPreview || row.PreviewCodec == PreviewCodec)
-        && !imageCache.Settings.IsExpired(row.UpdatedAt)
+        && !imageCache.Settings.IsExpired(row.UpdatedAt, timeProvider.GetUtcNow().UtcDateTime)
         && File.Exists(imageCache.GetStoragePath(row));
 
     /// <summary>Writes whichever enabled variants aren't current for <paramref name="window"/>.
@@ -132,7 +133,7 @@ public sealed class ClipMediaGenerator(
         row.SceneEndMs = window.EndMs;
         row.SourceIdentity = window.Source.Key;
         row.PreviewCodec = variant == SceneMediaService.VariantPreview ? PreviewCodec : null;
-        row.UpdatedAt = DateTime.UtcNow;
+        row.UpdatedAt = timeProvider.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
     }
 }

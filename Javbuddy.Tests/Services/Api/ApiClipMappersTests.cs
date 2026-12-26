@@ -33,11 +33,11 @@ public class ApiClipMappersTests
     }
 
     [Fact]
-    public void ToMovieClipList_MapsEachKind_WithPathBaseUrls()
+    public void ToMovieClipList_MapsEachKind_WithRootRelativeUrls()
     {
         var movie = new Movie { Id = 42, Code = "ABP-1", MetaTitle = "Title", MediaDurationSeconds = 600, LocalFileSizeBytes = 1 };
 
-        var list = ApiMappers.ToMovieClipList(movie, Clips(), "/jb");
+        var list = ApiMappers.ToMovieClipList(movie, Clips());
 
         var scene = Assert.Single(list.Scenes);
         Assert.Equal(ClipType.Scene, scene.Kind);
@@ -46,16 +46,16 @@ public class ApiClipMappersTests
         Assert.Equal([new ClipTag(10, "Beach", "Beach", ClipTagSource.Own), new ClipTag(40, "Movie", "Genre › Movie", ClipTagSource.Inherited), new ClipTag(30, "Finish", "Finish", ClipTagSource.RolledUp)], scene.Tags);
         Assert.Equal([new ClipActor(5, "Mei")], scene.Actors);
         Assert.Equal(ClipActorSource.Own, scene.ActorsFrom);
-        Assert.Equal("/jb/scene-image/1/thumb?v=7", scene.ThumbUrl);
+        Assert.Equal("/scene-image/1/thumb?v=7", scene.ThumbUrl);
         Assert.Null(scene.PreviewUrl);
-        Assert.Equal("/jb/stream/movies/42", scene.StreamUrl);
-        Assert.Equal("/jb/movies/ABP-1?scene=1", scene.WebUrl);
+        Assert.Equal("/stream/movies/42", scene.StreamUrl);
+        Assert.Equal("/movies/ABP-1?scene=1", scene.WebUrl);
 
         var highlight = Assert.Single(list.Highlights);
         Assert.Equal((10d, 20d), (highlight.StartSeconds, highlight.EndSeconds!.Value));
         Assert.Equal(ClipActorSource.Scene, highlight.ActorsFrom);
-        Assert.Equal("/jb/highlight-image/2/preview?v=9", highlight.PreviewUrl);
-        Assert.Equal("/jb/movies/ABP-1?highlight=2", highlight.WebUrl);
+        Assert.Equal("/highlight-image/2/preview?v=9", highlight.PreviewUrl);
+        Assert.Equal("/movies/ABP-1?highlight=2", highlight.WebUrl);
 
         var apex = Assert.Single(list.Apexes);
         var (start, end) = ApexRanges.ClipFor(15, ApexWindow.Default, 600);
@@ -68,7 +68,7 @@ public class ApiClipMappersTests
     [Fact]
     public void ToMovieClipList_AMovieWithoutLocalVideo_HasNoStreamUrl()
     {
-        var list = ApiMappers.ToMovieClipList(new Movie { Id = 1, Code = "ABP-1" }, Clips(), "");
+        var list = ApiMappers.ToMovieClipList(new Movie { Id = 1, Code = "ABP-1" }, Clips());
 
         Assert.All(list.Scenes.Concat(list.Highlights).Concat(list.Apexes), c => Assert.Null(c.StreamUrl));
     }
@@ -87,7 +87,7 @@ public class ApiClipMappersTests
             InheritedTags = [Tag(40, "Movie")],
         };
 
-        var clip = ApiMappers.ToClipSummary(card, "");
+        var clip = ApiMappers.ToClipSummary(card);
 
         Assert.Equal((5d, 40d), (clip.StartSeconds, clip.EndSeconds!.Value));
         Assert.Equal(15, clip.ApexSeconds);
@@ -110,8 +110,8 @@ public class ApiClipMappersTests
         };
         var highlight = new HighlightWallCard(2, 42, "ABP-1", "Title", "Highlight 1", 10, 20, [], [], true, 3, null);
 
-        var sceneClip = ApiMappers.ToClipSummary(scene, "");
-        var highlightClip = ApiMappers.ToClipSummary(highlight, "");
+        var sceneClip = ApiMappers.ToClipSummary(scene);
+        var highlightClip = ApiMappers.ToClipSummary(highlight);
 
         Assert.Equal(PlayerClip.FromScene(scene).EditUrl, sceneClip.WebUrl);
         Assert.Equal(PlayerClip.FromHighlight(highlight).EditUrl, highlightClip.WebUrl);
@@ -141,7 +141,7 @@ public class ApiClipMappersTests
     [Fact]
     public void ClipSummary_SerializesKindsAndSourcesAsTheirNames()
     {
-        var clip = ApiMappers.ToMovieClipList(new Movie { Id = 1, Code = "ABP-1" }, Clips(), "").Scenes[0];
+        var clip = ApiMappers.ToMovieClipList(new Movie { Id = 1, Code = "ABP-1" }, Clips()).Scenes[0];
 
         var json = JsonSerializer.Serialize(clip, WebJson);
 

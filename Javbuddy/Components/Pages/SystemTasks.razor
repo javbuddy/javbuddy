@@ -6,6 +6,7 @@
 @inject ScheduledTaskLauncher TaskLauncher
 @inject ScheduledTaskCancellationRegistry CancellationRegistry
 @inject ScheduledTaskChangeNotifier ScheduledTaskChangeNotifier
+@inject TimeProvider TimeProvider
 @inject ILogger<SystemTasks> Logger
 @rendermode InteractiveServer
 @implements IDisposable
@@ -366,7 +367,7 @@ else
         confirmCompact = false;
         compactRunId = null;
         compactResult = null;
-        var clickedAt = DateTime.UtcNow;
+        var clickedAt = TimeProvider.GetUtcNow().UtcDateTime;
         return QueueAsync(DatabaseMaintenanceTask.TaskName, TaskLauncher.QueueDatabaseCompactionAsync, () =>
         {
             // The newest run is this one (a task has one run at a time), unless its row couldn't be saved.
@@ -442,9 +443,10 @@ else
         return $"{(int)Math.Round(span.TotalMinutes)} minute{(span.TotalMinutes >= 1.5 ? "s" : "")}";
     }
 
-    private static string FormatRelative(DateTime utc, bool future)
+    private string FormatRelative(DateTime utc, bool future)
     {
-        var span = future ? utc - DateTime.UtcNow : DateTime.UtcNow - utc;
+        var now = TimeProvider.GetUtcNow().UtcDateTime;
+        var span = future ? utc - now : now - utc;
         if (span < TimeSpan.Zero) return future ? "due now" : "just now";
 
         string value;

@@ -32,7 +32,7 @@ public class TrickplayTriggerTests : IDisposable
     {
         var configuration = TestConfig.Of(env ?? []);
         return new TrickplayTrigger(dbFactory, new TrickplaySettingsService(dbFactory, configuration),
-            new TrickplayStore(dbFactory, stores), queue ?? this.queue);
+            new TrickplayStore(dbFactory, stores, TimeProvider.System), queue ?? this.queue);
     }
 
     private async Task<int> AddMovieAsync(double? duration = 60, string code = "ABC-123")
@@ -79,7 +79,7 @@ public class TrickplayTriggerTests : IDisposable
             DurationSeconds = 60,
             FileName = "ABC-123.mp4",
         };
-        await new TrickplayStore(dbFactory, stores).SaveAsync("ABC-123", set, [() => new MemoryStream([1])]);
+        await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("ABC-123", set, [() => new MemoryStream([1])]);
 
         await Trigger().OnVideoFilesChangedAsync(movieId);
 

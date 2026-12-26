@@ -17,7 +17,7 @@ public sealed class TrickplayStoreTests : IDisposable
 
     private InMemoryObjectStore Objects => stores.Get(ObjectStoreArea.Trickplay);
 
-    private TrickplayStore Store() => new(factory, stores);
+    private TrickplayStore Store() => new(factory, stores, TimeProvider.System);
 
     private static TrickplaySet NewSet(string identity = Identity) => new()
     {

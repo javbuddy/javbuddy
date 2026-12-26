@@ -2,7 +2,7 @@ namespace Javbuddy.Models;
 
 /// <summary>A tag on one actor within one highlight. Like SceneActorTag, the actor is one of the movie's cast.
 /// MovieId must equal MovieHighlight.MovieId (set by the service).</summary>
-public class HighlightActorTag
+public sealed class HighlightActorTag
 {
     public int HighlightId { get; set; }
     public MovieHighlight Highlight { get; set; } = null!;

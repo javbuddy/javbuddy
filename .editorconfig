@@ -42,6 +42,10 @@ file_header_template = unset
 # Unnecessary usings
 dotnet_diagnostic.IDE0005.severity = error
 
+# Seal classes that nothing derives from. The rule only sees types that aren't visible outside their assembly
+# (it has no option for public ones), so sealing a public class is a convention: see AGENTS.md.
+dotnet_diagnostic.CA1852.severity = error
+
 # this. and Me. preferences
 dotnet_style_qualification_for_event = false:silent
 dotnet_style_qualification_for_field = false:silent

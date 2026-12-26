@@ -165,11 +165,12 @@ public interface INfoSyncService
         CancellationToken ct = default);
 }
 
-public class NfoSyncService(
+public sealed class NfoSyncService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalNfoStore nfoStore,
     ILogger<NfoSyncService> logger,
-    DatabaseMaintenanceGate maintenanceGate) : INfoSyncService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : INfoSyncService
 {
     public async Task<ActorNfoSyncPreviewResult> PreviewSyncActorAsync(
         int actorId,
@@ -373,7 +374,7 @@ public class NfoSyncService(
         }
         if (string.IsNullOrWhiteSpace(movie.Code) || movie.Status != MovieStatus.Got)
         {
-            return new MovieNfoDrift(movieId, movie.Code ?? "", movie.NfoDriftKind, false, null);
+            return new MovieNfoDrift(movieId, movie.Code, movie.NfoDriftKind, false, null);
         }
 
         // Sets the drift on the tracked movie; it only reaches the database when saved.
@@ -396,7 +397,7 @@ public class NfoSyncService(
         int total;
         await using (var countDb = await dbFactory.CreateDbContextAsync(ct))
         {
-            total = await countDb.Movies.CountAsync(m => m.Status == MovieStatus.Got && m.Code != null, ct);
+            total = await countDb.Movies.CountAsync(m => m.Status == MovieStatus.Got, ct);
         }
 
         var conflicts = new List<ActorNfoConflictCheckResult>();
@@ -409,7 +410,7 @@ public class NfoSyncService(
             await using var db = await dbFactory.CreateDbContextAsync(ct);
 
             var movies = await db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies)
-                .Where(m => m.Status == MovieStatus.Got && m.Code != null && m.Id > lastId)
+                .Where(m => m.Status == MovieStatus.Got && m.Id > lastId)
                 .OrderBy(m => m.Id)
                 .Take(chunkSize)
                 .ToListAsync(ct), ct);
@@ -455,7 +456,7 @@ public class NfoSyncService(
     private async Task<(ActorNfoConflictCheckResult result, bool changed)> CheckMovieNfoConflictInMemoryAsync(
         Movie movie, CancellationToken ct)
     {
-        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code!, ct);
+        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
         var info = nfoPath is null ? null : new FileInfo(nfoPath);
         if (info is null || !info.Exists)
         {
@@ -463,7 +464,7 @@ public class NfoSyncService(
             bool cleared = movie.NfoDriftKind != NfoDriftKind.None || movie.NfoConflictDetails is not null;
             movie.NfoDriftKind = NfoDriftKind.None;
             movie.NfoConflictDetails = null;
-            return (new ActorNfoConflictCheckResult(movie.Id, movie.Code!, false, null), cleared);
+            return (new ActorNfoConflictCheckResult(movie.Id, movie.Code, false, null), cleared);
         }
 
         var baseline = NfoBaselineState.FromJson(movie.NfoBaselineJson);
@@ -501,7 +502,7 @@ public class NfoSyncService(
             bool changed = m.NfoDriftKind != NfoDriftKind.Unreadable || m.NfoConflictDetails != detail;
             m.NfoDriftKind = NfoDriftKind.Unreadable;
             m.NfoConflictDetails = detail;
-            return (new ActorNfoConflictCheckResult(m.Id, m.Code!, true, detail, Unreadable: true), changed);
+            return (new ActorNfoConflictCheckResult(m.Id, m.Code, true, detail, Unreadable: true), changed);
         }
     }
 
@@ -522,7 +523,7 @@ public class NfoSyncService(
         movie.NfoBaselineLastWriteUtc = nfoLastWriteUtc;
         movie.NfoBaselineSize = nfoSize;
 
-        return (new ActorNfoConflictCheckResult(movie.Id, movie.Code!, outcome.Kind != NfoDriftKind.None, outcome.Details), changed);
+        return (new ActorNfoConflictCheckResult(movie.Id, movie.Code, outcome.Kind != NfoDriftKind.None, outcome.Details), changed);
     }
 
     /// <summary>Re-checks drift right after a Javbuddy .nfo write, against the document it just
@@ -551,7 +552,7 @@ public class NfoSyncService(
             target.MediaNfoLastWriteUtc = written.LastWriteUtc;
             updateCast(target);
             RecordWrite(target, preWrite, writtenRoot, written);
-            await NfoHistoryService.AddGenerationAsync(context, target.Id, previousContent, newContent: null, trigger, ct);
+            await NfoHistoryService.AddGenerationAsync(context, target.Id, previousContent, newContent: null, trigger, timeProvider.GetUtcNow().UtcDateTime, ct);
             await context.SaveChangesAsync(ct);
         }
 
@@ -939,7 +940,7 @@ public class NfoSyncService(
         else
         {
             // Gone again right after the write: only what it replaced is left to keep.
-            await NfoHistoryService.AddGenerationAsync(db, movie.Id, expectedOriginalNfoContent, updatedNfoContent, NfoWriteTrigger.ConflictResolution, ct);
+            await NfoHistoryService.AddGenerationAsync(db, movie.Id, expectedOriginalNfoContent, updatedNfoContent, NfoWriteTrigger.ConflictResolution, timeProvider.GetUtcNow().UtcDateTime, ct);
             await db.SaveChangesAsync(ct);
         }
         return new(true, false);
@@ -1005,7 +1006,7 @@ public class NfoSyncService(
             // metadata, so a rescan doesn't re-scrape over what was just imported.
             var (score, votes, cover, backdrop) =
                 (movie.MetaRatingScore, movie.MetaRatingVotes, movie.MetaCoverUrl, movie.MetaBackdropUrl);
-            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata, timeProvider.GetUtcNow().UtcDateTime);
             movie.MetaRatingScore ??= score;
             movie.MetaRatingVotes ??= votes;
             movie.MetaCoverUrl ??= cover;

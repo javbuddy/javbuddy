@@ -33,11 +33,12 @@ public class LibraryImportTests : BunitContext
     // Start's reload runs while the queued job goes on to save the run's start, each on its own context.
     private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
     private readonly TaskCompletionSource releaseRescan = new();
-    private readonly ScheduledTaskRunTracker tracker = new();
+    private readonly ScheduledTaskRunTracker tracker = new(TimeProvider.System);
     private readonly ITestLocalLibrary library = StandIns.NoLocalLibrary();
 
     public LibraryImportTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(TestServices.ScheduledTaskChangeNotifier());
         Services.AddSingleton(TestServices.JavbuddyMetrics());

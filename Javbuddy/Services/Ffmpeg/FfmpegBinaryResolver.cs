@@ -18,7 +18,7 @@ public interface IFfmpegBinaryResolver
 
 /// <param name="pathVariable">The PATH to search; the process's own when null. A test passes its own here rather than
 /// changing the process-wide variable under tests running beside it.</param>
-public class FfmpegBinaryResolver(IConfiguration configuration, Func<string?>? pathVariable = null) : IFfmpegBinaryResolver
+public sealed class FfmpegBinaryResolver(IConfiguration configuration, Func<string?>? pathVariable = null) : IFfmpegBinaryResolver
 {
     public bool IsAvailable => FfmpegPath is not null && FfprobePath is not null;
     public string? FfmpegPath { get; } = Resolve(configuration["Ffmpeg:Path"], "ffmpeg", pathVariable);

@@ -54,7 +54,8 @@ public sealed class TorrentSortServiceTests : IDisposable
             changeNotifier ?? TestServices.TorrentChangeNotifier(),
             movieChangeNotifier ?? TestServices.MovieChangeNotifier(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
-            NullLogger<TorrentSortService>.Instance);
+            NullLogger<TorrentSortService>.Instance,
+            TimeProvider.System);
 
     private static (IJavinizerClient JavinizerClient, ITestLocalLibrary LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
     {

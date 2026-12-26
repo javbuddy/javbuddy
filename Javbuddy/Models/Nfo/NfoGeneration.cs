@@ -3,7 +3,7 @@ namespace Javbuddy.Models;
 /// <summary>One earlier version of a movie's .nfo: the file's content right before a
 /// Javbuddy write replaced it, kept in the database instead of a ".nfo.bak" next to the file.
 /// Only the newest NfoHistoryService.GenerationsKept per movie are kept.</summary>
-public class NfoGeneration
+public sealed class NfoGeneration
 {
     public int Id { get; set; }
 

@@ -1,8 +1,8 @@
 using Bunit;
-using Javbuddy.Components.Shared;
+using Javbuddy.Components.Pages.MovieDetailSections;
 using Microsoft.AspNetCore.Components;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
 public class DetailSectionTests : BunitContext
 {

@@ -6,7 +6,7 @@ namespace Javbuddy.Services.QBittorrent;
 // Field names verified against the qBittorrent WebUI API spec — confirm against a live
 // instance if a running version behaves differently.
 
-public class QBittorrentTorrentDto
+public sealed class QBittorrentTorrentDto
 {
     [JsonPropertyName("hash")]
     public string? Hash { get; set; }
@@ -54,7 +54,7 @@ public class QBittorrentTorrentDto
 }
 
 /// <summary>One entry of GET /api/v2/torrents/files (verified against qBittorrent's torrentscontroller.cpp).</summary>
-public class QBittorrentFileDto
+public sealed class QBittorrentFileDto
 {
     /// <summary>Path relative to the torrent's save path, "/"-separated, including the torrent's own folder
     /// ("SNOS-509/SNOS-509.mp4").</summary>

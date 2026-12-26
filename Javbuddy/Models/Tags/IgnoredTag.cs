@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 
 /// <summary>A raw tag value banned from the catalog — stripped during ingestion/normalization
 /// instead of becoming (or remaining) a canonical Tag.</summary>
-public class IgnoredTag
+public sealed class IgnoredTag
 {
     public int Id { get; set; }
 

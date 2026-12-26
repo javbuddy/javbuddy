@@ -43,7 +43,7 @@
 </SlideOverDrawer>
 
 @code {
-    private record TileInfo(string Key, string Title, string Description);
+    private sealed record TileInfo(string Key, string Title, string Description);
 
     private static readonly List<TileInfo> Tiles =
     [

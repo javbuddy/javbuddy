@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.ActorEnrichment.Sources;
 
-public class LocalActorMetadataSource(
+public sealed class LocalActorMetadataSource(
     ILocalLibraryClient localLibraryClient,
     ILocalNfoStore nfoStore,
     IDbContextFactory<AppDbContext> dbFactory) : IActorMetadataSource

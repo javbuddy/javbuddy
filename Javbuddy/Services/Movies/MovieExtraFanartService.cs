@@ -33,7 +33,7 @@ public sealed record ExtraFanartResult(bool Success, int AddedCount = 0, string?
     public static ExtraFanartResult Fail(string message) => new(false, ErrorMessage: message);
 }
 
-public partial class MovieExtraFanartService(
+public sealed partial class MovieExtraFanartService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,

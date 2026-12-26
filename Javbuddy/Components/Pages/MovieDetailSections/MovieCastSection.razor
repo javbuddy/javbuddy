@@ -122,7 +122,7 @@
 {
     @if (portrait is null)
     {
-        <MovieImagePickerModal Code="@(Movie.Code ?? "")"
+        <MovieImagePickerModal Code="@Movie.Code"
                                ActorName="@photoActor.Name"
                                OnClose="ClosePhotoDialogs"
                                OnPicked="OnImagePicked" />

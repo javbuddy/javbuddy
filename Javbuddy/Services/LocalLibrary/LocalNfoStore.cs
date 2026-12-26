@@ -40,7 +40,7 @@ public enum ConditionalNfoSaveResult
     NotFoundOrUnwritable,
 }
 
-public class LocalNfoStore(ILibraryFolderResolver folderResolver, ILogger<LocalNfoStore> logger) : ILocalNfoStore
+public sealed class LocalNfoStore(ILibraryFolderResolver folderResolver, ILogger<LocalNfoStore> logger) : ILocalNfoStore
 {
     public async Task<string?> GetRawNfoAsync(string code, CancellationToken ct = default)
     {

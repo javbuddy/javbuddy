@@ -85,7 +85,6 @@ public sealed class R18DevLibrarySnapshotCache : IDisposable
         // Only what matching reads (Code, Status) and the id a match reports, untracked, in a slim record — a Movie
         // entity per library movie would be about a kilobyte each, held by this singleton.
         var movies = await db.Movies
-            .Where(m => m.Code != null)
             .AsNoTracking()
             .Select(m => new TrackedMovieRef(m.Id, m.Code, m.Status))
             .ToListAsync();

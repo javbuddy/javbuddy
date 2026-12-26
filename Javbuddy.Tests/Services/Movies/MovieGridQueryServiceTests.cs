@@ -165,7 +165,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
 
         var movies = await service.GetRangeAsync(new MovieGridFilter(), CodeAscending, 0, 10);
 
-        Assert.Equal([("PH-001", true), ("PH-002", false)], movies.Select(m => (m.Code!, m.HasPlaceholderActors)));
+        Assert.Equal([("PH-001", true), ("PH-002", false)], movies.Select(m => (m.Code, m.HasPlaceholderActors)));
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["AGE-001"], Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(21, 21) }), CodeAscending, 0, 10)));
         Assert.Equal(["AGE-002", "AGE-004"], Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(20, 20) }), CodeAscending, 0, 10)));
         // No release date: her age today is what counts.
-        var todayAge = Javbuddy.Services.Actors.ActorPhysicalAttributesHelper.CalculateAge(new DateTime(2000, 6, 15))!.Value;
+        var todayAge = Javbuddy.Services.Actors.ActorPhysicalAttributesHelper.CalculateAge(new DateTime(2000, 6, 15), DateOnly.FromDateTime(DateTime.UtcNow))!.Value;
         Assert.Contains("AGE-003", Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(todayAge, todayAge) }), CodeAscending, 0, 10)));
         // Open-ended ranges work on either side.
         Assert.Equal(["AGE-001"], Codes(await service.GetRangeAsync(Attr(new ActorAttributeSelection { Age = new IntRange(21, null) }), CodeAscending, 0, 10)).Where(c => c != "AGE-003").ToList());
@@ -251,7 +251,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         leapBirth01.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "e4", BirthDate = new DateTime(2000, 2, 29) } });
         await factory.AddRangeAsync(leapRelease, withTime, leapBirth28, leapBirth01);
 
-        async Task<List<string?>> Match(int? min, int? max) => Codes(await service.GetRangeAsync(
+        async Task<List<string>> Match(int? min, int? max) => Codes(await service.GetRangeAsync(
             Attr(new ActorAttributeSelection { Age = new IntRange(min, max) }), CodeAscending, 0, 10));
 
         Assert.Equal(["EDGE-001", "EDGE-003"], await Match(20, 20));
@@ -351,7 +351,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
 
         var sort = new MovieGridSort("size", Descending: true, RandomSeed: 1);
         var all = Codes(await service.GetRangeAsync(new MovieGridFilter(), sort, 0, 100));
-        var windowed = new List<string?>();
+        var windowed = new List<string>();
         for (var skip = 0; skip < 25; skip += 7)
         {
             windowed.AddRange(Codes(await service.GetRangeAsync(new MovieGridFilter(), sort, skip, 7)));
@@ -438,7 +438,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             db.SaveChanges();
         }
 
-        async Task<List<string?>> Matching(params string[] genres) =>
+        async Task<List<string>> Matching(params string[] genres) =>
             Codes(await service.GetRangeAsync(new MovieGridFilter(Genres: genres), CodeAscending, 0, 10));
 
         Assert.Equal(["ABC-001"], await Matching("Play"));
@@ -504,7 +504,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             new Movie { Code = "ABC-003", MediaScanType = "Progressive", MetaFetchedAt = DateTime.UtcNow },
             new Movie { Code = "ABC-004" });
 
-        async Task<List<string?>> Matching(MovieGridFilter filter) =>
+        async Task<List<string>> Matching(MovieGridFilter filter) =>
             Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10));
 
         Assert.Equal(["ABC-001", "ABC-003"], await Matching(new(ScanTypes: [MovieScanTypeFilterOption.Progressive])));
@@ -524,7 +524,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             new Movie { Code = "ABC-004", NfoDriftKind = NfoDriftKind.Unreadable },
             new Movie { Code = "ABC-005" });
 
-        async Task<List<string?>> Matching(MovieGridFilter filter) =>
+        async Task<List<string>> Matching(MovieGridFilter filter) =>
             Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10));
 
         Assert.Equal(["ABC-001"], await Matching(new(NfoDriftKinds: [NfoDriftKind.JavbuddyChanged])));
@@ -601,7 +601,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         }
     }
 
-    private static List<string?> Codes(IEnumerable<Movie> movies) => movies.Select(m => m.Code).ToList();
+    private static List<string> Codes(IEnumerable<Movie> movies) => movies.Select(m => m.Code).ToList();
 
     [Fact]
     public async Task GetMissingPageAsync_ReturnsOnlyMissingMovies_WithJustTheColumnsThePageAndTheGrabNeed()
@@ -858,7 +858,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
     private static DateTime Utc(int year, int month = 1, int day = 1) => new(year, month, day, 0, 0, 0, DateTimeKind.Utc);
 
-    private async Task<List<string?>> FilteredCodes(MovieGridFilter filter) => Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 100));
+    private async Task<List<string>> FilteredCodes(MovieGridFilter filter) => Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 100));
 
     [Fact]
     public async Task RangeFilters_MatchWholeUnits_AndLeaveOutMoviesWithoutTheValue()
@@ -959,7 +959,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             AddMovie(db, "CT-002");
             AddMovie(db, "CT-003");
             db.SaveChanges();
-            var movies = db.Movies.ToDictionary(m => m.Code!);
+            var movies = db.Movies.ToDictionary(m => m.Code);
             movies["CT-002"].ContentType = MovieContentType.Uncensored;
             movies["CT-003"].ContentType = MovieContentType.Decensored;
             db.SaveChanges();
@@ -986,7 +986,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             AddMovie(db, "EXC-002", drama);
             AddMovie(db, "EXC-003");
             db.SaveChanges();
-            var movies = db.Movies.ToDictionary(m => m.Code!);
+            var movies = db.Movies.ToDictionary(m => m.Code);
             movies["EXC-001"].MetaStudio = "S1";
             movies["EXC-002"].MetaStudio = "Moodyz";
             movies["EXC-002"].MovieActors.Add(new MovieActor { Actor = a1 });
@@ -1066,7 +1066,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         var c = new Movie { Code = "SRT-003" };
         await factory.AddRangeAsync(c, b, a);
 
-        async Task<List<string?>> Sorted(string field, bool descending) =>
+        async Task<List<string>> Sorted(string field, bool descending) =>
             Codes(await service.GetRangeAsync(new MovieGridFilter(), new MovieGridSort(field, descending, 1), 0, 10));
 
         Assert.Equal(["SRT-002", "SRT-001", "SRT-003"], await Sorted("bitrate", true));

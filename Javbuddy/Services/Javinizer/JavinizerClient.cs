@@ -9,26 +9,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Javinizer;
 
-public record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage);
+public sealed record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage);
 
-public record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
-public record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
 /// <summary><paramref name="NotFound"/>: javinizer-go answered, but no longer has the job (deleted or pruned).</summary>
-public record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
-public record JavinizerJobOperationsResult(bool Success, JobOperationsResponseDto? Data, string? ErrorMessage);
-public record JavinizerOrganizePreviewResult(bool Success, OrganizePreviewResponseDto? Data, string? ErrorMessage);
-public record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>? Results, string? ErrorMessage);
-public record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDto? Data, string? ErrorMessage);
-public record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
-public record JavinizerPosterCropResult(bool Success, PosterCropResponseDto? Data, string? ErrorMessage);
-public record JavinizerSecurityConfigResult(bool Success, JavinizerSecurityConfigDto? Security, string? ErrorMessage);
+public sealed record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
+public sealed record JavinizerJobOperationsResult(bool Success, JobOperationsResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerOrganizePreviewResult(bool Success, OrganizePreviewResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>? Results, string? ErrorMessage);
+public sealed record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
+public sealed record JavinizerPosterCropResult(bool Success, PosterCropResponseDto? Data, string? ErrorMessage);
+public sealed record JavinizerSecurityConfigResult(bool Success, JavinizerSecurityConfigDto? Security, string? ErrorMessage);
 /// <summary><paramref name="Status"/>: what javinizer-go answered; null when it didn't.</summary>
-public record JavinizerProfileResult(bool Success, JavinizerProfileDto? Profile, string? ErrorMessage, HttpStatusCode? Status = null);
-public record JavinizerBytesResult(bool Success, byte[]? Bytes, string? ContentType, string? ErrorMessage, bool NotFound = false);
+public sealed record JavinizerProfileResult(bool Success, JavinizerProfileDto? Profile, string? ErrorMessage, HttpStatusCode? Status = null);
+public sealed record JavinizerBytesResult(bool Success, byte[]? Bytes, string? ContentType, string? ErrorMessage, bool NotFound = false);
 
 /// <summary>A named organize destination offered to the user in TorrentSort's Destination step,
 /// e.g. Name "jav", Path "/media/jav" (as javinizer-go sees it).</summary>
-public record DestinationAlias(string Name, string Path);
+public sealed record DestinationAlias(string Name, string Path);
 
 /// <summary>Reads javinizer-go connection settings from environment variables / appsettings
 /// ("Javinizer:BaseUrl", "Javinizer:ExternalUrl", "Javinizer:ApiKey", "Javinizer:DestinationAliases" — standard .NET env
@@ -98,7 +98,7 @@ public interface IJavinizerClient
     Task<OperationResult> SetJobProfileAsync(string jobId, string idOrSlug, CancellationToken ct = default);
 }
 
-public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+public sealed class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
     : ApiClientBase<JavinizerSettings>(httpClientFactory, dbFactory, configuration, JavinizerEnvConfig.Fields, JavinizerEnvConfig.HasRequiredFields), IJavinizerClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);

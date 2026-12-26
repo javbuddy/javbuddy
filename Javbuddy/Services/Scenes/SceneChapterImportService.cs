@@ -33,10 +33,11 @@ public interface ISceneChapterImportService
 /// merge writes (<c>CODE-A</c>, <c>CODE-B</c>, …) — as its initial scenes. Manual
 /// only: triggered from the scene editor, never by a library rescan. The file is found by
 /// MovieVideoFiles.FindMainAsync.</summary>
-public class SceneChapterImportService(
+public sealed class SceneChapterImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
-    IFfmpegClient ffmpegClient) : ISceneChapterImportService
+    IFfmpegClient ffmpegClient,
+    TimeProvider timeProvider) : ISceneChapterImportService
 {
     // Chapter ends within this of the next chapter's start are treated as contiguous.
     private const double ContiguousToleranceSeconds = 0.05;
@@ -80,7 +81,7 @@ public class SceneChapterImportService(
                 StartSeconds = ranges[i].StartSeconds,
                 EndSeconds = ranges[i].EndSeconds,
                 Title = ranges[i].Title,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = timeProvider.GetUtcNow().UtcDateTime
             };
             if (SceneRanges.Validate(scene, accepted, movieDuration) is { } error)
             {

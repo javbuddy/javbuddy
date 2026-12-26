@@ -20,6 +20,7 @@ public class MovieCastSectionTests : InteractiveBunitContext
 
     public MovieCastSectionTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(ImageUploadSettings.Default);
         JSInterop.Mode = JSRuntimeMode.Loose;
         actorTags.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);

@@ -23,7 +23,7 @@ public interface IMediaServerClient
 
 /// <summary>A person lookup's outcome. <paramref name="Success"/> with no person means Jellyfin answered that it has
 /// none by that name; false means it couldn't be asked.</summary>
-public record JellyfinPersonLookupResult(bool Success, JellyfinPersonDto? Person);
+public sealed record JellyfinPersonLookupResult(bool Success, JellyfinPersonDto? Person);
 
 public enum JellyfinLinkState
 {
@@ -35,7 +35,7 @@ public enum JellyfinLinkState
 }
 
 /// <summary>What Jellyfin says about the item a movie is linked to; <paramref name="Item"/> is set when it was found.</summary>
-public record JellyfinLinkedItemResult(JellyfinLinkState State, MediaServerItemDto? Item = null);
+public sealed record JellyfinLinkedItemResult(JellyfinLinkState State, MediaServerItemDto? Item = null);
 
 public interface IJellyfinClient : IMediaServerClient
 {
@@ -78,7 +78,7 @@ public static class JellyfinEnvConfig
     public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
-public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
     : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration, JellyfinEnvConfig.Fields, JellyfinEnvConfig.HasRequiredFields), IJellyfinClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);

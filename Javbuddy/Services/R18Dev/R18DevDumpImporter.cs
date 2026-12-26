@@ -27,7 +27,7 @@ public interface IR18DevDumpImporter
 /// decompressed dump in memory, and a failed import never touches the previously-working DB
 /// (built into a ".importing" temp file, only renamed over the live path on success). A dump that is
 /// cut off, holds no movies or holds less than half as many as the imported one counts as failed.</summary>
-public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevDumpImporter
+public sealed class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, TimeProvider timeProvider) : IR18DevDumpImporter
 {
     private const string DefaultDumpUrl = "https://r18.dev/dumps/latest";
 
@@ -91,7 +91,7 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
                 var counts = await ImportRowsAsync(connection, stream, progress, ct);
                 await EnsurePlausibleAsync(counts.Videos, dbPath, ct);
                 var sourceDate = ExtractSourceDate(resolvedLocation);
-                WriteDumpMeta(connection, resolvedLocation, sourceDate);
+                WriteDumpMeta(connection, resolvedLocation, sourceDate, timeProvider.GetUtcNow().UtcDateTime);
                 progress.Report(new TaskProgress(0, null, "Indexing r18.dev catalog"));
                 R18DevCatalogFacets.Build(connection, ct);
 
@@ -312,13 +312,13 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         cmd.ExecuteNonQuery();
     }
 
-    private static void WriteDumpMeta(SqliteConnection connection, string source, string? sourceDate)
+    private static void WriteDumpMeta(SqliteConnection connection, string source, string? sourceDate, DateTime importedAt)
     {
         using var cmd = connection.CreateCommand();
         cmd.CommandText = "INSERT INTO dump_meta (id, source, source_date, imported_at) VALUES (1, $source, $sourceDate, $importedAt)";
         cmd.Parameters.AddWithValue("$source", source);
         cmd.Parameters.AddWithValue("$sourceDate", (object?)sourceDate ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$importedAt", DateTime.UtcNow.ToString("O"));
+        cmd.Parameters.AddWithValue("$importedAt", importedAt.ToString("O"));
         cmd.ExecuteNonQuery();
     }
 

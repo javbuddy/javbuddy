@@ -69,7 +69,6 @@ public static class CatalogApiEndpoints
     /// <param name="skip">How many to skip (0–5000, default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> BrowseAsync(
-        HttpContext http,
         string? q,
         string? codePrefix,
         string? studio,
@@ -89,28 +88,27 @@ public static class CatalogApiEndpoints
             new CatalogBrowseQuery(q, codePrefix, studio, genre, yearFrom, yearTo, status, vr, compilation, includeDeleted, skip, take),
             browse,
             grid,
-            http.ApiPathBase(),
             ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> GetReleaseAsync(HttpContext http, string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, IMovieGridQueryService grid, CancellationToken ct) =>
-        ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetReleaseAsync(string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="take">The most releases to return (1–100, default 20).</param>
-    public static Task<IResult> GetRelatedAsync(HttpContext http, string code, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
-        ApiCatalogOperations.GetRelatedAsync(code, take, browse, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetRelatedAsync(string code, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiCatalogOperations.GetRelatedAsync(code, take, browse, grid, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="q">The start of a code.</param>
     /// <param name="take">The most releases to return (1–50, default 10).</param>
-    public static Task<IResult> SuggestAsync(HttpContext http, [ApiNotNull] string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
-        ApiCatalogOperations.SuggestAsync(q, take, browse, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SuggestAsync([ApiNotNull] string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiCatalogOperations.SuggestAsync(q, take, browse, grid, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="studio">One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE), or its Discover
     /// source's name (e.g. S1), case ignored.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static Task<IResult> GetDiscoverAsync(HttpContext http, string? studio, int? skip, int? take, IMovieDiscoveryService discovery, CancellationToken ct) =>
-        ApiDiscoveryOperations.ListAsync(studio, skip, take, discovery, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetDiscoverAsync(string? studio, int? skip, int? take, IMovieDiscoveryService discovery, CancellationToken ct) =>
+        ApiDiscoveryOperations.ListAsync(studio, skip, take, discovery, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> GetDiscoverCandidateAsync(HttpContext http, int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>
-        ApiDiscoveryOperations.GetAsync(candidateId, discovery, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetDiscoverCandidateAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>
+        ApiDiscoveryOperations.GetAsync(candidateId, discovery, ct).ToResultAsync(TypedResults.Ok);
 }

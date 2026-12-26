@@ -43,7 +43,7 @@ if (ImageCachePathGuard.FindWarning(app.Configuration, app.Environment.ContentRo
 
 // Make sure SQLITE_TMPDIR exists and drop temp leftovers from a crashed or killed earlier run.
 StartupTempFiles.Prepare(
-    Environment.GetEnvironmentVariable(StartupTempFiles.SqliteTmpDirVariable), Path.GetTempPath(), DateTime.UtcNow, app.Logger);
+    Environment.GetEnvironmentVariable(StartupTempFiles.SqliteTmpDirVariable), Path.GetTempPath(), TimeProvider.System.GetUtcNow().UtcDateTime, app.Logger);
 
 // Apply pending migrations and clean up any orphaned task runs from prior shutdowns/crashes at startup.
 using (var scope = app.Services.CreateScope())

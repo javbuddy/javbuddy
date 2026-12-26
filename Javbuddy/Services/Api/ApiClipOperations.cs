@@ -29,18 +29,18 @@ public static class ApiClipOperations
         ["added"] = SceneWallSort.DateAdded,
     };
 
-    public static async Task<ApiOutcome<MovieClipList>> GetMovieClipsAsync(int id, IMovieDetailQueryService details, IMovieClipService clips, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieClipList>> GetMovieClipsAsync(int id, IMovieDetailQueryService details, IMovieClipService clips, CancellationToken ct)
     {
         if (await details.GetByIdAsync(id, ct) is not { } movie)
         {
             return ApiError.MovieNotFound(id);
         }
-        return ApiOutcome.Ok(ApiMappers.ToMovieClipList(movie, await clips.GetClipsWithTagsAsync(id, ct), pathBase));
+        return ApiOutcome.Ok(ApiMappers.ToMovieClipList(movie, await clips.GetClipsWithTagsAsync(id, ct)));
     }
 
     /// <summary>One page of the clips of one kind matching <paramref name="query"/>, as the Scenes wall lists them. An
     /// actor, tag or movie id nothing has is invalid.</summary>
-    public static async Task<ApiOutcome<Page<ClipSummary>>> ListAsync(ClipListQuery query, ISceneWallQueryService wall, IMovieDetailQueryService details, IActorService actors, ITagService tags, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<ClipSummary>>> ListAsync(ClipListQuery query, ISceneWallQueryService wall, IMovieDetailQueryService details, IActorService actors, ITagService tags, CancellationToken ct)
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
         var kind = ResolveKind(query.Kind, errors);
@@ -97,15 +97,15 @@ public static class ApiClipOperations
         {
             case ClipType.Highlight:
                 var highlights = await wall.GetHighlightPageAsync(filter, sort, randomSeed, skip, take, ct);
-                (items, total) = ([.. highlights.Cards.Select(c => ApiMappers.ToClipSummary(c, pathBase))], highlights.TotalCount);
+                (items, total) = ([.. highlights.Cards.Select(c => ApiMappers.ToClipSummary(c))], highlights.TotalCount);
                 break;
             case ClipType.Apex:
                 var apexes = await wall.GetApexPageAsync(filter, sort, randomSeed, skip, take, ct);
-                (items, total) = ([.. apexes.Cards.Select(c => ApiMappers.ToClipSummary(c, pathBase))], apexes.TotalCount);
+                (items, total) = ([.. apexes.Cards.Select(c => ApiMappers.ToClipSummary(c))], apexes.TotalCount);
                 break;
             default:
                 var scenes = await wall.GetPageAsync(filter, sort, randomSeed, skip, take, ct);
-                (items, total) = ([.. scenes.Cards.Select(c => ApiMappers.ToClipSummary(c, pathBase))], scenes.TotalCount);
+                (items, total) = ([.. scenes.Cards.Select(c => ApiMappers.ToClipSummary(c))], scenes.TotalCount);
                 break;
         }
         return ApiOutcome.Ok(new Page<ClipSummary>(items, total, skip, take));

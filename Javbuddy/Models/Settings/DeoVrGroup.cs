@@ -5,7 +5,7 @@ namespace Javbuddy.Models;
 /// <summary>A DeoVR list: the movies matching a Movies-grid filter, in its sort
 /// order. A fresh database starts with one, "All movies" (no filter, newest first), which can be
 /// edited or deleted like any other.</summary>
-public class DeoVrGroup
+public sealed class DeoVrGroup
 {
     /// <summary>The group a fresh database starts with (seeded by AppDbContext).</summary>
     public static DeoVrGroup AllMovies => new() { Id = 1, Name = "All movies", Position = 0, FilterJson = "{}", SortField = "added", SortDescending = true };

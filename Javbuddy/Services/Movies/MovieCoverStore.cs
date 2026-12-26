@@ -28,7 +28,7 @@ public interface IMovieCoverStore
     Task<(int Checked, int Deleted)> DeleteOrphansAsync(Func<Task<List<string>>> readCodes, TimeSpan olderThan, CancellationToken ct = default);
 }
 
-public sealed class MovieCoverStore(IObjectStoreProvider stores) : IMovieCoverStore
+public sealed class MovieCoverStore(IObjectStoreProvider stores, TimeProvider timeProvider) : IMovieCoverStore
 {
     private const string CropExtension = ".jpg";
 
@@ -63,7 +63,7 @@ public sealed class MovieCoverStore(IObjectStoreProvider stores) : IMovieCoverSt
         if (stored.Count == 0) return (0, 0);
 
         var used = (await readCodes()).SelectMany(code => new[] { CropKey(code), CopyKey(code) }).ToHashSet(StringComparer.Ordinal);
-        var cutoff = DateTimeOffset.UtcNow - olderThan;
+        var cutoff = timeProvider.GetUtcNow() - olderThan;
         var deleted = 0;
         foreach (var item in stored.Where(item => !used.Contains(item.Key) && item.LastModified < cutoff))
         {

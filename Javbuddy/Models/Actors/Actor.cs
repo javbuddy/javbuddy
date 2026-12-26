@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
-public class Actor
+public sealed class Actor
 {
     public int Id { get; set; }
 
@@ -18,7 +18,8 @@ public class Actor
 
     [Required]
     [StringLength(200)]
-    public string? FirstName { get; set; }
+    // null! rather than "": one saved without it is refused by the database instead of stored blank.
+    public string FirstName { get; set; } = null!;
 
     [StringLength(200)]
     public string? LastName { get; set; }
@@ -113,6 +114,5 @@ public class Actor
 
     public string? FormattedHeight => Services.Actors.ActorPhysicalAttributesHelper.FormatHeight(HeightCm);
     public string? FormattedMeasurements => Services.Actors.ActorPhysicalAttributesHelper.FormatMeasurements(Bust, Waist, Hips);
-    public string? FormattedBirthDate => Services.Actors.ActorPhysicalAttributesHelper.FormatBirthDate(BirthDate);
     public bool HasPhysicalAttributes => HeightCm.HasValue || !string.IsNullOrWhiteSpace(CupSize) || CupSizePeriods.Count > 0 || Bust.HasValue || Waist.HasValue || Hips.HasValue || BirthDate.HasValue;
 }

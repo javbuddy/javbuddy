@@ -81,7 +81,7 @@ public sealed class MovieCoverCropCacheTests : IDisposable
             ? new StoredObject("ABC-123.jpg", new MemoryStream(Jpeg(SKColors.Red)), 1, DateTimeOffset.UtcNow, "\"old\"")
             : new StoredObject("ABC-123.jpg", new MemoryStream(Jpeg(SKColors.Blue)), 1, DateTimeOffset.UtcNow, "\"new\""));
         var crops = new MovieCoverCropCache(store, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), new InFlightImageConversions(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<MovieCoverCropCache>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MovieCoverCropCache>.Instance, TimeProvider.System);
 
         AssertColor(SKColors.Blue, (await crops.GetOrCreateAsync("ABC-123", "full"))!.Value.FilePath);
     }

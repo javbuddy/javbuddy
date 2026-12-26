@@ -29,7 +29,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
         factory.Dispose();
     }
 
-    private MovieGridQueryService Grid => new(factory, cache);
+    private MovieGridQueryService Grid => new(factory, cache, TimeProvider.System);
 
     private static MovieLibraryOptions Options(string studio) =>
         new(0, 0, [], [], [studio], [], ActorAttributeOptions.None);

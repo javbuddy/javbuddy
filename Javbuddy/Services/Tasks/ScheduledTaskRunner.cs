@@ -11,7 +11,7 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Wraps a single IScheduledTask execution with a persisted ScheduledTaskRun row —
 /// queued/started/ended, success/failure, and a summary — so both the automatic scheduler and
 /// a manual "Run Now" click get identical history tracking.</summary>
-public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, ScheduledTaskChangeNotifier changeNotifier, ScheduledTaskCancellationRegistry cancellationRegistry, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskRunner> logger, DatabaseMaintenanceGate maintenanceGate)
+public sealed class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, ScheduledTaskChangeNotifier changeNotifier, ScheduledTaskCancellationRegistry cancellationRegistry, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskRunner> logger, DatabaseMaintenanceGate maintenanceGate, TimeProvider timeProvider)
 {
     private static readonly TimeSpan RunRetention = TimeSpan.FromDays(90);
 
@@ -68,7 +68,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             return await RunWithoutHistoryAsync(task, activity, ct);
         }
 
-        var run = new ScheduledTaskRun { TaskName = task.Name, QueuedAt = DateTime.UtcNow };
+        var run = new ScheduledTaskRun { TaskName = task.Name, QueuedAt = timeProvider.GetUtcNow().UtcDateTime };
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             db.ScheduledTaskRuns.Add(run);
@@ -89,12 +89,12 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         var outcome = ScheduledTaskOutcome.Failed;
         var endedAt = default(DateTime);
         Exception? failure = null;
-        var progressReporter = new DbProgressReporter(dbFactory, run.Id, changeNotifier);
+        var progressReporter = new DbProgressReporter(dbFactory, run.Id, changeNotifier, timeProvider);
         var stopwatch = Stopwatch.StartNew();
 
         try
         {
-            run.StartedAt = DateTime.UtcNow;
+            run.StartedAt = timeProvider.GetUtcNow().UtcDateTime;
             await using (var db = await dbFactory.CreateDbContextAsync(runCts.Token))
             {
                 await db.ScheduledTaskRuns
@@ -131,7 +131,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             {
                 metrics.RecordScheduledTaskRuns(task.Slug, outcome);
                 metrics.RecordScheduledTaskDuration(task.Slug, stopwatch.Elapsed);
-                if (success) metrics.RecordScheduledTaskSuccess(task.Slug, DateTime.UtcNow);
+                if (success) metrics.RecordScheduledTaskSuccess(task.Slug, timeProvider.GetUtcNow().UtcDateTime);
             }
             catch (Exception ex)
             {
@@ -147,7 +147,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
                 logger.LogWarning(ex, "Failed to flush final progress for scheduled task {TaskName}.", task.Name);
             }
 
-            endedAt = DateTime.UtcNow;
+            endedAt = timeProvider.GetUtcNow().UtcDateTime;
             run.EndedAt = endedAt;
             run.Success = success;
             run.Outcome = outcome;
@@ -186,7 +186,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     {
         var success = false;
         var outcome = ScheduledTaskOutcome.Failed;
-        var startedUtc = DateTime.UtcNow;
+        var startedUtc = timeProvider.GetUtcNow().UtcDateTime;
         var stopwatch = Stopwatch.StartNew();
 
         try
@@ -214,7 +214,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             {
                 metrics.RecordScheduledTaskRuns(task.Slug, outcome);
                 metrics.RecordScheduledTaskDuration(task.Slug, stopwatch.Elapsed);
-                if (success) metrics.RecordScheduledTaskSuccess(task.Slug, DateTime.UtcNow);
+                if (success) metrics.RecordScheduledTaskSuccess(task.Slug, timeProvider.GetUtcNow().UtcDateTime);
             }
             catch (Exception ex)
             {
@@ -222,7 +222,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             }
         }
 
-        return new ScheduledTaskCompletion(startedUtc, DateTime.UtcNow, outcome);
+        return new ScheduledTaskCompletion(startedUtc, timeProvider.GetUtcNow().UtcDateTime, outcome);
     }
 
     /// <summary>Marks any ScheduledTaskRun rows that were left running (EndedAt == null) across
@@ -240,10 +240,11 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         var updatedCount = 0;
         foreach (var taskName in taskNames)
         {
+            var now = timeProvider.GetUtcNow().UtcDateTime;
             var updated = await unfinished
                 .Where(r => r.TaskName == taskName)
                 .ExecuteUpdateAsync(s => s
-                    .SetProperty(r => r.EndedAt, DateTime.UtcNow)
+                    .SetProperty(r => r.EndedAt, now)
                     .SetProperty(r => r.Success, false)
                     .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Interrupted)
                     .SetProperty(r => r.ErrorMessage, ScheduledTaskOutcomes.InterruptedMessage), ct);
@@ -266,7 +267,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     /// successful run is kept too, so the last-success metric can be restored after a restart however long the task has been failing.</summary>
     public async Task<int> PruneOldRunsAsync(TimeSpan? retention = null, CancellationToken ct = default)
     {
-        var cutoff = DateTime.UtcNow - (retention ?? RunRetention);
+        var cutoff = timeProvider.GetUtcNow().UtcDateTime - (retention ?? RunRetention);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var newestIds = await db.ScheduledTaskRuns
@@ -324,10 +325,11 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
 
         if (taskName is null) return false;
 
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         await db.ScheduledTaskRuns
             .Where(r => r.Id == runId)
             .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.EndedAt, DateTime.UtcNow)
+                .SetProperty(r => r.EndedAt, now)
                 .SetProperty(r => r.Success, false)
                 .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Failed)
                 .SetProperty(r => r.ErrorMessage, reason), ct);
@@ -345,7 +347,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     /// Failures are swallowed — a missed progress update must never fail the task itself.
     /// A task may report from several threads at once, and late: a report that arrives after
     /// <see cref="FlushFinalAsync"/> is dropped, so it can't change a run that has ended.</summary>
-    private sealed class DbProgressReporter(IDbContextFactory<AppDbContext> dbFactory, int runId, ScheduledTaskChangeNotifier changeNotifier) : IProgress<TaskProgress>
+    private sealed class DbProgressReporter(IDbContextFactory<AppDbContext> dbFactory, int runId, ScheduledTaskChangeNotifier changeNotifier, TimeProvider timeProvider) : IProgress<TaskProgress>
     {
         private static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(1);
 
@@ -362,7 +364,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             {
                 if (finished) return;
                 latest = value;
-                var now = DateTime.UtcNow;
+                var now = timeProvider.GetUtcNow().UtcDateTime;
                 if (now - lastWriteUtc < MinInterval) return;
                 lastWriteUtc = now;
             }

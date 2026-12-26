@@ -78,7 +78,8 @@ public class MovieRescanServiceTests
             trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(),
             movieChangeNotifier ?? TestServices.MovieChangeNotifier(),
             NullLogger<MovieRescanService>.Instance,
-            activities ?? TestServices.TaskActivityTracker());
+            activities ?? TestServices.TaskActivityTracker(),
+            TimeProvider.System);
     }
 
     [Fact]

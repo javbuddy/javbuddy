@@ -107,7 +107,7 @@ public class MoviesGridScrollTests(E2EFixture fixture)
         await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 600, prefix);
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
         {
-            var movies = await db.Movies.Where(m => m.Code!.StartsWith(prefix)).OrderBy(m => m.Code).ToListAsync();
+            var movies = await db.Movies.Where(m => m.Code.StartsWith(prefix)).OrderBy(m => m.Code).ToListAsync();
             foreach (var movie in movies.Where((_, i) => i % 11 == 0))
             {
                 movie.FileCount = 3;
@@ -219,7 +219,7 @@ public class MoviesGridScrollTests(E2EFixture fixture)
         // A metadata source is what makes a card render a poster <img> at all.
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
         {
-            await db.Movies.Where(m => m.Code!.StartsWith("E2E-FADE")).ExecuteUpdateAsync(set => set.SetProperty(m => m.MetaSourceName, "test"));
+            await db.Movies.Where(m => m.Code.StartsWith("E2E-FADE")).ExecuteUpdateAsync(set => set.SetProperty(m => m.MetaSourceName, "test"));
             // Cached poster thumbnails with a BlurHash, so every card has a placeholder to paint.
             db.CachedImages.AddRange(Enumerable.Range(0, 120).Select(i => new CachedImage
             {

@@ -120,7 +120,7 @@ public interface IR18DevDumpStore
 /// <summary>Read-only queries against the r18.dev dump's sidecar SQLite file (see
 /// R18DevDumpImporter). Opened in read-only mode so it can be safely queried while a re-import is
 /// building the next temp file — the atomic rename only swaps the new file in once it's complete.</summary>
-public partial class R18DevDumpStore(IConfiguration configuration) : IR18DevDumpStore
+public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18DevDumpStore
 {
     // The columns (and their order) ReadFilmographyEntry expects — shared by the actor filmography
     // and the prefix/studio release browse so both classify compilations/VR identically.

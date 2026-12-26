@@ -28,7 +28,7 @@ public class LocalImageCacheServiceTests : IDisposable
         libraryClient ??= Substitute.For<ITestLocalLibrary>();
         metrics ??= TestServices.JavbuddyMetrics();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
-        return new LocalImageCacheService(libraryClient, cache, factory, metrics, maintenance, inFlightConversions ?? new InFlightImageConversions());
+        return new LocalImageCacheService(libraryClient, cache, factory, metrics, maintenance, inFlightConversions ?? new InFlightImageConversions(), TimeProvider.System);
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public sealed record ImageCacheSettings(ImageCacheMode Mode, TimeSpan? Ttl, long
 
     public bool CachesExternalImages => Mode == ImageCacheMode.AllMovies;
 
-    public bool IsExpired(DateTime updatedAtUtc) => Ttl is { } ttl && updatedAtUtc < DateTime.UtcNow - ttl;
+    public bool IsExpired(DateTime updatedAtUtc, DateTime now) => Ttl is { } ttl && updatedAtUtc < now - ttl;
 
     // A configured MaxSizeMb large enough to overflow long once converted to bytes is invalid
     // input, not a real limit — fall back to unlimited rather than throwing at startup.
@@ -189,12 +189,11 @@ public interface ILocalImageCache
     /// (least recently used first). Set explicitly because volumes are commonly mounted <c>noatime</c>, and at most once per
     /// <see cref="ServedTimeResolution"/>, so serving a grid of posters doesn't write metadata for each. The write time,
     /// which the ETag is made of, stays. Does nothing for a file that isn't the cache's own (a library image served as is).</summary>
-    void MarkServed(FileInfo file)
+    void MarkServed(FileInfo file, DateTime now)
     {
         if (!IsCachedFile(file.FullName) || !IsCacheFile(file.Directory?.Name ?? "", file.Name)) return;
         try
         {
-            var now = DateTime.UtcNow;
             if (now - file.LastAccessTimeUtc >= ServedTimeResolution) file.LastAccessTimeUtc = now;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -204,7 +203,7 @@ public interface ILocalImageCache
     }
 }
 
-public class LocalImageCache(IConfiguration configuration, IWebHostEnvironment env) : ILocalImageCache
+public sealed class LocalImageCache(IConfiguration configuration, IWebHostEnvironment env) : ILocalImageCache
 {
     public string RootPath { get; } = ResolveRootPath(configuration, env.ContentRootPath);
 

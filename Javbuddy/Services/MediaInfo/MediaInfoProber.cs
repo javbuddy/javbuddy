@@ -8,7 +8,7 @@ namespace Javbuddy.Services.MediaInfo;
 /// <summary>Result of probing one video file's technical info via MediaInfoLib. Skipped means the
 /// probe never ran because the MediaInfo integration is disabled in Settings — callers must leave
 /// any previously stored Media* fields on the Movie untouched in that case, not null them out.</summary>
-public class MediaProbeResult
+public sealed class MediaProbeResult
 {
     public bool Skipped { get; init; }
     public bool Success { get; init; }
@@ -89,7 +89,7 @@ public interface IMediaInfoProber
     Task<MediaProbeResult> ProbeAsync(string videoFilePath, CancellationToken ct = default);
 }
 
-public class MediaInfoProber(
+public sealed class MediaInfoProber(
     IDbContextFactory<AppDbContext> dbFactory,
     MediaProbeGate probeGate,
     Func<string, MediaProbeResult>? nativeProbe = null,

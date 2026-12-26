@@ -28,7 +28,7 @@ public interface IActorDetailQueryService
 
 /// <summary>Actor Detail's reads, kept out of the page so it doesn't open a DbContext itself. The poster grid's
 /// window is the Movies grid's query, narrowed to one actor.</summary>
-public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMovieGridQueryService grid) : IActorDetailQueryService
+public sealed class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMovieGridQueryService grid) : IActorDetailQueryService
 {
     /// <summary>The filmography's order until the user picks another: newest release first.</summary>
     public static MovieGridSort DefaultSort { get; } = new("release", Descending: true, RandomSeed: 0);

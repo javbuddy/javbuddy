@@ -14,7 +14,7 @@ public class MovieFilterPredicatesTests
         return movie;
     }
 
-    private static List<string> Codes(IQueryable<Movie> query) => query.Select(m => m.Code!).Order().ToList();
+    private static List<string> Codes(IQueryable<Movie> query) => query.Select(m => m.Code).Order().ToList();
 
     [Fact]
     public void WhereContentTypes_MatchesAnySelectedType_AndNoSelectionKeepsEveryMovie()
@@ -404,7 +404,7 @@ public class MovieFilterPredicatesTests
         var movies = new[] { new Movie { Code = "A-10" }, many, new Movie { Code = "A-9" } }.AsQueryable();
 
         static List<string> Sorted(IQueryable<Movie> q, string field, bool descending) =>
-            MovieSortOrders.Apply(q, new MovieGridSort(field, descending, 1), m => m.CreatedAt).Select(m => m.Code!).ToList();
+            MovieSortOrders.Apply(q, new MovieGridSort(field, descending, 1), m => m.CreatedAt).Select(m => m.Code).ToList();
 
         Assert.Equal(["A-9", "A-10", "B-1"], Sorted(movies, "code", false));
         Assert.Equal(["B-1", "A-10", "A-9"], Sorted(movies, "scenes", true));

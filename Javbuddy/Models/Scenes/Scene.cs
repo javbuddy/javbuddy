@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// EndSeconds means the scene runs until the next scene's start, or the movie's end for the last
 /// one — see SceneRanges.ResolveEffectiveRanges. Gaps between scenes are allowed, overlaps aren't
 /// (enforced by MovieSceneService, since chapter export needs non-overlapping ranges).</summary>
-public class Scene
+public sealed class Scene
 {
     public int Id { get; set; }
 

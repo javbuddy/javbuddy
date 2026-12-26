@@ -55,12 +55,12 @@ public class R18DevCatalogPagingTests : IDisposable
         dump.Append("\\.\n");
         File.WriteAllText(Path.Combine(tempDir, "dump.sql"), dump.ToString());
 
-        var importer = new R18DevDumpImporter(Substitute.For<IHttpClientFactory>(), dbFactory, configuration);
+        var importer = new R18DevDumpImporter(Substitute.For<IHttpClientFactory>(), dbFactory, configuration, TimeProvider.System);
         var result = await importer.ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
         Assert.True(result.Success, result.ErrorMessage);
 
         await dbFactory.AddRangeAsync(new R18DevSettings { Enabled = true }, new Movie { Code = "ABC-100", Status = MovieStatus.Got });
-        return new R18DevReleaseBrowseService(new R18DevSettingsService(dbFactory, TestConfig.Empty), new R18DevDumpStore(configuration), TestServices.R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System), TimeProvider.System);
+        return new R18DevReleaseBrowseService(new R18DevSettingsService(dbFactory, TestConfig.Empty, TimeProvider.System), new R18DevDumpStore(configuration), TestServices.R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System), TimeProvider.System);
     }
 
     private static async Task<List<R18DevReleaseRow>> BrowseEveryPageAsync(R18DevReleaseBrowseService service, R18DevCatalogFilter filter)

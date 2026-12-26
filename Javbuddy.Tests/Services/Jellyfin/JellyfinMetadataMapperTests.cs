@@ -12,7 +12,7 @@ public class JellyfinMetadataMapperTests
         var movie = new Movie { Code = "ABC-123" };
         var item = new JellyfinItemDto { Id = "item-1", ServerId = "server-1" };
 
-        JellyfinMetadataMapper.ApplyMatch(movie, item);
+        JellyfinMetadataMapper.ApplyMatch(movie, item, DateTime.UtcNow);
 
         Assert.Equal("item-1", movie.JellyfinItemId);
         Assert.Equal("server-1", movie.JellyfinServerId);

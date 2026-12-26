@@ -139,7 +139,7 @@ public interface IMovieGridQueryService
     Task<List<int>> GetNfoDriftMovieIdsAsync(MovieGridFilter filter, IReadOnlyCollection<NfoDriftKind> kinds, CancellationToken ct = default);
 }
 
-public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache optionsCache) : IMovieGridQueryService
+public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache optionsCache, TimeProvider timeProvider) : IMovieGridQueryService
 {
     public async Task<int> CountAsync(MovieGridFilter filter, CancellationToken ct = default)
     {
@@ -198,7 +198,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         // Actress attribute options come from actors linked to a movie (an actor with no movies can't match
         // anything), and like the lists above ignore every active filter.
         var actorAttributes = await ActorAttributeOptionsQuery.LoadAsync(
-            db, ActorAttributeOptionsQuery.ForMovies(db), DateOnly.FromDateTime(DateTime.UtcNow), ct);
+            db, ActorAttributeOptionsQuery.ForMovies(db), DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime), ct);
 
         return new MovieLibraryOptions(
             filesCount, totalFileSizeBytes,
@@ -475,7 +475,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .ToListAsync(ct);
     }
 
-    private static IQueryable<Movie> BuildFilterQuery(AppDbContext db, MovieGridFilter filter)
+    private IQueryable<Movie> BuildFilterQuery(AppDbContext db, MovieGridFilter filter)
     {
         IQueryable<Movie> query = db.Movies;
 
@@ -540,24 +540,24 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                 query = query.Where(m => !withExcludedTags.Contains(m.Id));
             }
         }
-        query = MovieFilterPredicates.WhereActorAttributes(query, filter.ActorAttributes ?? ActorAttributeSelection.Empty, DateOnly.FromDateTime(DateTime.UtcNow));
+        query = MovieFilterPredicates.WhereActorAttributes(query, filter.ActorAttributes ?? ActorAttributeSelection.Empty, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime));
         if (!string.IsNullOrWhiteSpace(filter.Text))
         {
             var pattern = SqlLike.Contains(filter.Text.Trim());
             query = query.Where(m =>
-                (m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+                DbText.Like(m.Code, pattern, SqlLike.EscapeChar)
                 || (m.MetaTitle != null && DbText.Like(m.MetaTitle, pattern, SqlLike.EscapeChar))
                 || (m.Title != null && DbText.Like(m.Title, pattern, SqlLike.EscapeChar)));
         }
         if (!string.IsNullOrWhiteSpace(filter.CodePrefix))
         {
             var codePrefix = SqlLike.StartsWith(filter.CodePrefix);
-            query = query.Where(m => m.Code != null && DbText.Like(m.Code, codePrefix, SqlLike.EscapeChar));
+            query = query.Where(m => DbText.Like(m.Code, codePrefix, SqlLike.EscapeChar));
         }
 
         return query;
     }
 
-    private static IQueryable<Movie> BuildOrderedQuery(AppDbContext db, MovieGridFilter filter, MovieGridSort sort) =>
+    private IQueryable<Movie> BuildOrderedQuery(AppDbContext db, MovieGridFilter filter, MovieGridSort sort) =>
         MovieSortOrders.Apply(BuildFilterQuery(db, filter), sort, m => EF.Property<DateTime>(m, Movie.DateAddedColumn));
 }

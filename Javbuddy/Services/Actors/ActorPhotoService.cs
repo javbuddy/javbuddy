@@ -117,7 +117,8 @@ public sealed class ActorPhotoService(
     ImageUploadSettings uploadSettings,
     IImageCacheMaintenanceService cacheMaintenance,
     IFfmpegClient ffmpeg,
-    ILogger<ActorPhotoService> logger) : IActorPhotoService
+    ILogger<ActorPhotoService> logger,
+    TimeProvider timeProvider) : IActorPhotoService
 {
     public const string VariantOriginal = "original";
 
@@ -211,10 +212,10 @@ public sealed class ActorPhotoService(
             const string esc = SqlLike.EscapeChar;
             query = query.Where(p =>
                 (p.Actor != null && (
-                    (p.Actor.FirstName != null && DbText.Like(p.Actor.FirstName, pattern, esc)) ||
+                    DbText.Like(p.Actor.FirstName, pattern, esc) ||
                     (p.Actor.LastName != null && DbText.Like(p.Actor.LastName, pattern, esc)) ||
-                    (p.Actor.LastName != null && p.Actor.FirstName != null && DbText.Like(p.Actor.LastName + " " + p.Actor.FirstName, pattern, esc)) ||
-                    (p.Actor.FirstName != null && p.Actor.LastName != null && DbText.Like(p.Actor.FirstName + " " + p.Actor.LastName, pattern, esc)) ||
+                    (p.Actor.LastName != null && DbText.Like(p.Actor.LastName + " " + p.Actor.FirstName, pattern, esc)) ||
+                    (p.Actor.LastName != null && DbText.Like(p.Actor.FirstName + " " + p.Actor.LastName, pattern, esc)) ||
                     (p.Actor.JapaneseNameKanji != null && DbText.Like(p.Actor.JapaneseNameKanji, pattern, esc)) ||
                     (p.Actor.JapaneseNameKana != null && DbText.Like(p.Actor.JapaneseNameKana, pattern, esc)))) ||
                 (p.Album != null && DbText.Like(p.Album.Name, pattern, esc)));
@@ -321,7 +322,7 @@ public sealed class ActorPhotoService(
             // Albums order by UploadedAt, so it comes from the position in the batch: reading the clock per file would
             // let a clock step during a long upload reorder the pages. One microsecond apart, the finest step Postgres
             // keeps (SQLite keeps the 100 ns tick).
-            var batchStart = DateTime.UtcNow;
+            var batchStart = timeProvider.GetUtcNow().UtcDateTime;
             foreach (var item in PhotoFileNameOrder.Sort(items, item => item.FileName))
             {
                 ct.ThrowIfCancellationRequested();

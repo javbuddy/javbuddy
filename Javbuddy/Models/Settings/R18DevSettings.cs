@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// r18.dev's public database dump, used to look up an actor's full filmography for the
 /// "missing movies per actor" feature. Disabled by default: the feature is entirely optional
 /// and does nothing (no download, no import, no UI) until enabled here.</summary>
-public class R18DevSettings
+public sealed class R18DevSettings
 {
     public int Id { get; set; }
 

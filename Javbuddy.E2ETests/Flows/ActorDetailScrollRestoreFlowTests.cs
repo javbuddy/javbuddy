@@ -26,7 +26,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
         {
             await using (var db = await fixture.DbFactory.CreateDbContextAsync())
             {
-                var movieIds = await db.Movies.Where(m => m.Code!.StartsWith("SCROLLBACK-")).Select(m => m.Id).ToListAsync();
+                var movieIds = await db.Movies.Where(m => m.Code.StartsWith("SCROLLBACK-")).Select(m => m.Id).ToListAsync();
                 db.MovieActors.AddRange(movieIds.Select(id => new MovieActor { MovieId = id, ActorId = actor.Id }));
                 await db.SaveChangesAsync();
             }
@@ -90,7 +90,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             await fixture.CloseOpenPagesAsync();
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
             await db.MovieActors.Where(ma => ma.ActorId == actor.Id).ExecuteDeleteAsync();
-            await db.Movies.Where(m => m.Code!.StartsWith("SCROLLBACK-")).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith("SCROLLBACK-")).ExecuteDeleteAsync();
             await db.ActorPhotos.Where(p => p.ActorId == actor.Id).ExecuteDeleteAsync();
             await db.Actors.Where(a => a.Id == actor.Id).ExecuteDeleteAsync();
         }
@@ -107,7 +107,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
         {
             await using (var db = await fixture.DbFactory.CreateDbContextAsync())
             {
-                var movieIds = await db.Movies.Where(m => m.Code!.StartsWith("SCROLLA2A-")).Select(m => m.Id).ToListAsync();
+                var movieIds = await db.Movies.Where(m => m.Code.StartsWith("SCROLLA2A-")).Select(m => m.Id).ToListAsync();
                 db.MovieActors.AddRange(movieIds.SelectMany(id => new[]
                 {
                     new MovieActor { MovieId = id, ActorId = first.Id },
@@ -139,7 +139,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             await fixture.CloseOpenPagesAsync();
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
             await db.MovieActors.Where(ma => ma.ActorId == first.Id || ma.ActorId == second.Id).ExecuteDeleteAsync();
-            await db.Movies.Where(m => m.Code!.StartsWith("SCROLLA2A-")).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith("SCROLLA2A-")).ExecuteDeleteAsync();
             await db.Actors.Where(a => a.Id == first.Id || a.Id == second.Id).ExecuteDeleteAsync();
         }
     }

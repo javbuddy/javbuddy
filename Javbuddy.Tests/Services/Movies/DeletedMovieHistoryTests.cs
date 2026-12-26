@@ -13,7 +13,7 @@ public class DeletedMovieHistoryTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             foreach (var code in new[] { "ABC-00123", "XYZ-999", "DEF-456" })
-                await DeletedMovieHistory.RecordAsync(db, new Movie { Code = code });
+                await DeletedMovieHistory.RecordAsync(db, new Movie { Code = code }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
 

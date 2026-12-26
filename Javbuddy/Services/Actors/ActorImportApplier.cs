@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.MinnanoAv;
 
 namespace Javbuddy.Services.Actors;
 
@@ -23,7 +24,7 @@ public sealed record ImportedActorData(
 public sealed record ImportSelection(
     bool JapaneseName, bool Height, bool CupSize, bool Measurements, bool BirthDate, bool RetiredStatus, bool Aliases)
 {
-    public static ImportSelection From(IActorImportOptions o) => new(
+    public static ImportSelection From(MinnanoAvImportOptions o) => new(
         o.ImportJapaneseName, o.ImportHeight, o.ImportCupSize, o.ImportMeasurements, o.ImportBirthDate, o.ImportRetiredStatus, o.ImportAliases);
 }
 
@@ -35,7 +36,7 @@ public static class ActorImportApplier
     /// <summary>Overwrites the ticked fields that the source has a value for and adds any aliases the
     /// actor doesn't already have (nor as its display name), skipping <paramref name="takenAliases"/>. The caller saves.</summary>
     public static void ApplyToExisting(AppDbContext db, Actor actor, ImportedActorData data, ImportSelection selection,
-        IReadOnlySet<string> takenAliases)
+        IReadOnlySet<string> takenAliases, DateTime now)
     {
         if (selection.Height && data.HeightCm.HasValue) actor.HeightCm = data.HeightCm;
         if (selection.CupSize && ActorPhysicalAttributesHelper.StandardCupSizeOrNull(data.CupSize) is { } cupSize) actor.CupSize = cupSize;
@@ -45,7 +46,7 @@ public static class ActorImportApplier
             if (data.Waist.HasValue) actor.Waist = data.Waist;
             if (data.Hips.HasValue) actor.Hips = data.Hips;
         }
-        if (selection.BirthDate && data.BirthDate.HasValue && ActorPhysicalAttributesHelper.IsAllowedBirthDate(data.BirthDate)) actor.BirthDate = data.BirthDate;
+        if (selection.BirthDate && data.BirthDate.HasValue && ActorPhysicalAttributesHelper.IsAllowedBirthDate(data.BirthDate, DateOnly.FromDateTime(now))) actor.BirthDate = data.BirthDate;
         if (selection.RetiredStatus && data.IsRetired.HasValue) actor.IsRetired = data.IsRetired.Value;
         if (selection.JapaneseName && !string.IsNullOrWhiteSpace(data.JapaneseNameKanji))
         {
@@ -63,7 +64,7 @@ public static class ActorImportApplier
                 !actor.Aliases.Any(a => string.Equals(a.Name, trimmed, StringComparison.OrdinalIgnoreCase)) &&
                 !string.Equals(actor.DisplayName, trimmed, StringComparison.OrdinalIgnoreCase))
             {
-                var newAlias = new ActorAlias { ActorId = actor.Id, Name = trimmed, CreatedAt = DateTime.UtcNow };
+                var newAlias = new ActorAlias { ActorId = actor.Id, Name = trimmed, CreatedAt = now };
                 actor.Aliases.Add(newAlias);
                 db.ActorAliases.Add(newAlias);
             }
@@ -73,7 +74,7 @@ public static class ActorImportApplier
     /// <summary>A new, unsaved actor with the given names and only the ticked fields the source has, skipping
     /// <paramref name="takenAliases"/>.</summary>
     public static Actor CreateNew(string firstName, string? lastName, ImportedActorData data, ImportSelection selection,
-        IReadOnlySet<string> takenAliases)
+        IReadOnlySet<string> takenAliases, DateTime now)
     {
         var actor = new Actor
         {
@@ -86,9 +87,9 @@ public static class ActorImportApplier
             Bust = selection.Measurements && data.Bust.HasValue ? data.Bust : null,
             Waist = selection.Measurements && data.Waist.HasValue ? data.Waist : null,
             Hips = selection.Measurements && data.Hips.HasValue ? data.Hips : null,
-            BirthDate = selection.BirthDate && ActorPhysicalAttributesHelper.IsAllowedBirthDate(data.BirthDate) ? data.BirthDate : null,
+            BirthDate = selection.BirthDate && ActorPhysicalAttributesHelper.IsAllowedBirthDate(data.BirthDate, DateOnly.FromDateTime(now)) ? data.BirthDate : null,
             IsRetired = selection.RetiredStatus && data.IsRetired == true,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = now
         };
 
         if (selection.Aliases)
@@ -99,7 +100,7 @@ public static class ActorImportApplier
                 if (!string.IsNullOrWhiteSpace(trimmed) && !takenAliases.Contains(trimmed)
                     && !actor.Aliases.Any(a => string.Equals(a.Name, trimmed, StringComparison.OrdinalIgnoreCase)))
                 {
-                    actor.Aliases.Add(new ActorAlias { Name = trimmed, CreatedAt = DateTime.UtcNow });
+                    actor.Aliases.Add(new ActorAlias { Name = trimmed, CreatedAt = now });
                 }
             }
         }

@@ -183,11 +183,11 @@ public sealed class MovieClipMediaQueueServiceTests : IAsyncLifetime
         var (movie, clips) = await SeedAsync(factory);
         var real = new HighlightTrickplayService(factory, Substitute.For<ITrickplayStore>(), Substitute.For<ITrickplayGenerator>(), queue);
 
-        var queued = await real.EnsureQueuedForHighlightsAsync(movie.Id, movie.Code!, ClipMediaSource.From(movie.MovieFiles), clips.Highlights);
+        var queued = await real.EnsureQueuedForHighlightsAsync(movie.Id, movie.Code, ClipMediaSource.From(movie.MovieFiles), clips.Highlights);
 
         Assert.Equal(1, queued);
         Assert.Equal([(MediaKind.HighlightTrickplay, clips.Highlights[0].Id)], await QueuedAsync());
-        Assert.Equal(0, await real.EnsureQueuedForHighlightsAsync(movie.Id, movie.Code!, default, clips.Highlights));
+        Assert.Equal(0, await real.EnsureQueuedForHighlightsAsync(movie.Id, movie.Code, default, clips.Highlights));
     }
 
     // Two scenes, a highlight and an apex, as the page loads them.

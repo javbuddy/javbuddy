@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.ActorEnrichment.Sources;
 
-public class MinnanoAvActorMetadataSource(
+public sealed class MinnanoAvActorMetadataSource(
     IMinnanoAvClient minnanoAvClient,
     IDbContextFactory<AppDbContext> dbFactory) : IActorMetadataSource
 {

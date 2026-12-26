@@ -38,7 +38,7 @@ public interface IMovieRescanService
 /// 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules.
 /// 3. Re-synchronize actor relationships and alias mappings.
 /// 4. Look the movie up in Jellyfin and store its "Open in Jellyfin" link, or clear one that turns out to be wrong.</summary>
-public class MovieRescanService(
+public sealed class MovieRescanService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
@@ -50,7 +50,8 @@ public class MovieRescanService(
     ITrickplayTrigger trickplayTrigger,
     MovieChangeNotifier movieChangeNotifier,
     ILogger<MovieRescanService> logger,
-    TaskActivityTracker activities) : IMovieRescanService
+    TaskActivityTracker activities,
+    TimeProvider timeProvider) : IMovieRescanService
 {
     public async Task<MovieRescanResult> RescanAsync(int movieId, CancellationToken ct = default)
     {
@@ -139,7 +140,7 @@ public class MovieRescanService(
 
                         if ((wasMissing || !hasExistingMetadata) && local.Metadata is not null)
                         {
-                            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata);
+                            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata, timeProvider.GetUtcNow().UtcDateTime);
                             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, local.Metadata);
                             nfoApplied = nfoReadError is null;
                             keptForUnreadableNfo = nfoReadError is not null;
@@ -217,7 +218,7 @@ public class MovieRescanService(
                             var scrapeResult = scraped ??= await javinizerClient.ScrapeAsync(code, ct);
                             if (scrapeResult.Success && scrapeResult.Movie is not null)
                             {
-                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie);
+                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime);
                                 await db.SaveChangesAsync(ct);
                                 externalMetadataApplied = true;
                                 rawGenres = scrapeResult.Movie.Genres?.Select(g => g.Name).OfType<string>().ToList();
@@ -273,12 +274,12 @@ public class MovieRescanService(
                 {
                     if (match is not null)
                     {
-                        JellyfinMetadataMapper.ApplyMatch(movie, match);
+                        JellyfinMetadataMapper.ApplyMatch(movie, match, timeProvider.GetUtcNow().UtcDateTime);
                         jellyfinLinked = true;
                     }
                     else if (lookupResult.Success)
                     {
-                        movie.JellyfinCheckedAt = DateTime.UtcNow;
+                        movie.JellyfinCheckedAt = timeProvider.GetUtcNow().UtcDateTime;
                         // A rescan usually follows a file change, so the link sync starts its back-off over.
                         movie.JellyfinRetryAt = null;
                     }
@@ -387,7 +388,7 @@ public class MovieRescanService(
         MovieLocation? movie;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder)).FirstOrDefaultAsync(ct);
+            movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder)).FirstOrDefaultAsync(ct);
         }
         if (movie is null) return false;
 
@@ -400,8 +401,8 @@ public class MovieRescanService(
         var pattern = SqlLike.EndsWith(code);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.Movies
-            .Where(m => m.Id != movieId && m.Status == MovieStatus.Got && m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
-            .Select(m => m.Code!)
+            .Where(m => m.Id != movieId && m.Status == MovieStatus.Got && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+            .Select(m => m.Code)
             .ToListAsync(ct);
     }
 }

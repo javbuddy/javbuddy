@@ -12,10 +12,8 @@ namespace Javbuddy.Services.Mcp;
 /// route. They delete only what Javbuddy stores for the actor, never a file in the media library. Offered only with
 /// <c>Mcp__AllowDestructive=true</c> (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
 [McpServerToolType]
-public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
+public sealed class McpActorPhotoDestructiveTools(IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
 {
-    private string PathBase => http.PathBase();
-
     [McpServerTool(Name = "delete_actor_photo", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
     [Description("Delete one of an actor's gallery photos, with the image Javbuddy stored for it. Nothing in the media library is touched.")]
@@ -53,6 +51,6 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
         [Description("The actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorPhotoOperations.ResetPortraitAsync(actorId, actors, images, PathBase, ct),
+            await ApiActorPhotoOperations.ResetPortraitAsync(actorId, actors, images, ct),
             a => $"Reset the portrait of {a.Name} (id {a.Id}).");
 }

@@ -23,7 +23,7 @@ public class ClipPlayerControlsFlowTests(E2EFixture fixture)
             await db.SaveChangesAsync();
             await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, m);
         }
-        await File.WriteAllTextAsync(Path.Combine(DbSeeding.PlayableLibraryRoot, movie.Code!, movie.Code + ".en.srt"),
+        await File.WriteAllTextAsync(Path.Combine(DbSeeding.PlayableLibraryRoot, movie.Code, movie.Code + ".en.srt"),
             "1\n00:00:00,000 --> 00:00:02,000\nHello\n");
         using (var scope = fixture.App.Services.CreateScope())
         {

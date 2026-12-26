@@ -42,6 +42,7 @@ public class SceneDetectorTests : BunitContext
         var done = new TaskCompletionSource<VideoRepairResult>();
         detection.StartAsync(7, Arg.Any<CancellationToken>()).Returns(new VideoRepairJob
         {
+            StartedAt = DateTime.UtcNow,
             Kind = VideoFileJobKind.Detection,
             MovieId = 7,
             FileName = "ABC-123.mp4",
@@ -73,6 +74,7 @@ public class SceneDetectorTests : BunitContext
     {
         detection.StartAsync(7, Arg.Any<CancellationToken>()).Returns(new VideoRepairJob
         {
+            StartedAt = DateTime.UtcNow,
             Kind = VideoFileJobKind.Detection,
             MovieId = 7,
             FileName = "ABC-123.mp4",
@@ -186,6 +188,7 @@ public class SceneDetectorTests : BunitContext
     {
         detection.GetRunningJob(7).Returns(new VideoRepairJob
         {
+            StartedAt = DateTime.UtcNow,
             Kind = VideoFileJobKind.Detection,
             MovieId = 7,
             FileName = "ABC-123.mp4",
@@ -201,6 +204,7 @@ public class SceneDetectorTests : BunitContext
         var done = new TaskCompletionSource<VideoRepairResult>();
         detection.GetRunningJob(7).Returns(new VideoRepairJob
         {
+            StartedAt = DateTime.UtcNow,
             Kind = VideoFileJobKind.Detection,
             MovieId = 7,
             FileName = "ABC-123.mp4",

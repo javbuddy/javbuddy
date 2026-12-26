@@ -13,11 +13,12 @@ namespace Javbuddy.Services.Tasks;
 /// (from the task's interval up to <see cref="MaximumRetryDelay"/>). Movie links made by versions up to 0.16.1 are cleared
 /// first, so they are looked up again. Only the link is stored; a match never changes the
 /// movie's status.</summary>
-public class JellyfinLinkSyncTask(
+public sealed class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
-    MovieChangeNotifier movieChangeNotifier) : IScheduledTask
+    MovieChangeNotifier movieChangeNotifier,
+    TimeProvider timeProvider) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan MinimumInterval = TimeSpan.FromMinutes(15);
@@ -71,7 +72,7 @@ public class JellyfinLinkSyncTask(
         var cleared = string.IsNullOrWhiteSpace(connection.ServerId) ? 0 : await ClearUnverifiedLinksAsync(ct);
         var clearedNote = cleared > 0 ? $"cleared {cleared} movie links made by an older version; " : "";
 
-        var runStartedAt = DateTime.UtcNow;
+        var runStartedAt = timeProvider.GetUtcNow().UtcDateTime;
         var dueBy = runStartedAt + RetrySlack;
 
         // A Missing movie has no file, so Jellyfin can't have it either. Matches are reloaded and saved in their own
@@ -80,9 +81,9 @@ public class JellyfinLinkSyncTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             targets = await db.Movies
-                .Where(m => m.Status == MovieStatus.Got && m.Code != null && m.Code != "" && m.JellyfinItemId == null
+                .Where(m => m.Status == MovieStatus.Got && m.Code != "" && m.JellyfinItemId == null
                     && (m.JellyfinRetryAt == null || m.JellyfinRetryAt <= dueBy))
-                .Select(m => new LinkTarget(m.Id, m.Code!, m.JellyfinCheckedAt, m.JellyfinRetryAt))
+                .Select(m => new LinkTarget(m.Id, m.Code, m.JellyfinCheckedAt, m.JellyfinRetryAt))
                 .ToListAsync(ct);
         }
 
@@ -126,7 +127,7 @@ public class JellyfinLinkSyncTask(
             var tracked = await db.Movies.FindAsync(new object?[] { movie.Id }, ct);
             if (tracked is null) continue;
 
-            JellyfinMetadataMapper.ApplyMatch(tracked, match);
+            JellyfinMetadataMapper.ApplyMatch(tracked, match, timeProvider.GetUtcNow().UtcDateTime);
             // Skipped only when the movie was deleted meanwhile: a link never conflicts with another change.
             if ((await db.SaveSkippingConflictsAsync(ct)).Count == 0) matched++;
         }
@@ -180,7 +181,7 @@ public class JellyfinLinkSyncTask(
         // A backed-off actor is looked up early when something changed since their last check: a new alias to search by,
         // or one of their movies got linked, which means Jellyfin now has a movie they are credited in.
         // The checks count from here, not from each lookup, so an alias added or a movie linked during the pass is still newer.
-        var actorPassStartedAt = DateTime.UtcNow;
+        var actorPassStartedAt = timeProvider.GetUtcNow().UtcDateTime;
         List<ActorTarget> unlinkedActors;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -243,7 +244,7 @@ public class JellyfinLinkSyncTask(
 
             trackedActor.JellyfinPersonId = person.Id;
             trackedActor.JellyfinServerId = !string.IsNullOrWhiteSpace(person.ServerId) ? person.ServerId : await GetServerIdOnceAsync();
-            trackedActor.JellyfinCheckedAt = DateTime.UtcNow;
+            trackedActor.JellyfinCheckedAt = timeProvider.GetUtcNow().UtcDateTime;
             trackedActor.JellyfinRetryAt = null;
             await db.SaveChangesAsync(ct);
             actorMatched++;
@@ -258,7 +259,7 @@ public class JellyfinLinkSyncTask(
         // the generic ScheduledTaskRun history this task also gets from ScheduledTaskRunner.
         await syncStats.SaveAsync(new JellyfinSettings
         {
-            LastLinkSyncAt = DateTime.UtcNow,
+            LastLinkSyncAt = timeProvider.GetUtcNow().UtcDateTime,
             LastLinkSyncChecked = checkedCount + actorCheckedCount,
             LastLinkSyncMatched = matched + actorMatched
         }, ct);

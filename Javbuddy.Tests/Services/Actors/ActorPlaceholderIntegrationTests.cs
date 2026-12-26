@@ -49,7 +49,7 @@ public class ActorPlaceholderIntegrationTests
         var library = Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
 
-        var stats = await new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System)).GetAsync();
+        var stats = await new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System).GetAsync();
 
         Assert.Equal(1, stats.Actors);
         Assert.Equal(["Hatano Yui"], stats.TopActors.Select(a => a.Label));
@@ -114,7 +114,7 @@ public class ActorPlaceholderIntegrationTests
 
         var result = await TestServices.ActorService(factory).CreatePlaceholderAsync(1, new string('x', 300));
 
-        Assert.Equal(100, result.Actor!.FirstName!.Length);
+        Assert.Equal(100, result.Actor!.FirstName.Length);
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public class ActorPlaceholderIntegrationTests
         await TestServices.ActorService(factory).UpdateAsync(new ActorUpdateModel { Id = placeholderId, FirstName = new string('x', 150) });
 
         await using var db = await factory.CreateDbContextAsync();
-        Assert.Equal(100, (await db.Actors.SingleAsync()).FirstName!.Length);
+        Assert.Equal(100, (await db.Actors.SingleAsync()).FirstName.Length);
     }
 
     [Fact]

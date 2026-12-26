@@ -30,14 +30,13 @@ public static partial class ActorPhysicalAttributesHelper
         return current is null || IsStandardCupSize(current) ? StandardCupSizes : [.. StandardCupSizes, current];
     }
 
-    public static int? CalculateAge(DateTime? birthDate, DateOnly? asOf = null)
+    public static int? CalculateAge(DateTime? birthDate, DateOnly today)
     {
         if (!birthDate.HasValue)
         {
             return null;
         }
 
-        var today = asOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var birth = DateOnly.FromDateTime(birthDate.Value);
 
         var age = today.Year - birth.Year;
@@ -53,12 +52,12 @@ public static partial class ActorPhysicalAttributesHelper
 
     // A birthdate is allowed when it's unknown or makes the actor at least MinimumActorAge today, on
     // the same "today" basis as CalculateAge so the cut-off agrees with the displayed age.
-    public static bool IsAllowedBirthDate(DateTime? birthDate, DateOnly? asOf = null) =>
-        !birthDate.HasValue || CalculateAge(birthDate, asOf) >= MinimumActorAge;
+    public static bool IsAllowedBirthDate(DateTime? birthDate, DateOnly today) =>
+        !birthDate.HasValue || CalculateAge(birthDate, today) >= MinimumActorAge;
 
     // Latest birthdate IsAllowedBirthDate accepts, for the Actor Edit date picker's max.
-    public static DateOnly LatestAllowedBirthDate(DateOnly? asOf = null) =>
-        (asOf ?? DateOnly.FromDateTime(DateTime.UtcNow)).AddYears(-MinimumActorAge);
+    public static DateOnly LatestAllowedBirthDate(DateOnly today) =>
+        today.AddYears(-MinimumActorAge);
 
     // Earliest date a dated cup size may start: the actor's 18th birthday, or null without a birthdate.
     public static DateOnly? EarliestCupSizePeriodDate(DateTime? birthDate) =>
@@ -103,19 +102,18 @@ public static partial class ActorPhysicalAttributesHelper
     }
 
     // Age on the movie's release date, falling back to current age when the release date is unknown.
-    public static int? CalculateAgeAtRelease(DateTime? birthDate, DateTime? releaseDate) =>
-        CalculateAge(birthDate, releaseDate.HasValue ? DateOnly.FromDateTime(releaseDate.Value) : null);
+    public static int? CalculateAgeAtRelease(DateTime? birthDate, DateTime? releaseDate, DateOnly today) =>
+        CalculateAge(birthDate, releaseDate.HasValue ? DateOnly.FromDateTime(releaseDate.Value) : today);
 
     // Same "today" basis as CalculateAge, so the birthday indicator and the displayed age roll over together.
     // Feb 29 birthdays are celebrated on Feb 28 in non-leap years.
-    public static bool IsBirthday(DateTime? birthDate, DateOnly? asOf = null)
+    public static bool IsBirthday(DateTime? birthDate, DateOnly today)
     {
         if (!birthDate.HasValue)
         {
             return false;
         }
 
-        var today = asOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var birth = birthDate.Value;
 
         if (birth.Month == 2 && birth.Day == 29 && !DateTime.IsLeapYear(today.Year))
@@ -126,7 +124,7 @@ public static partial class ActorPhysicalAttributesHelper
         return today.Month == birth.Month && today.Day == birth.Day;
     }
 
-    public static string? FormatBirthDate(DateTime? birthDate, DateOnly? asOf = null)
+    public static string? FormatBirthDate(DateTime? birthDate, DateOnly today)
     {
         if (!birthDate.HasValue)
         {
@@ -134,7 +132,7 @@ public static partial class ActorPhysicalAttributesHelper
         }
 
         var dateStr = birthDate.Value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
-        var age = CalculateAge(birthDate, asOf);
+        var age = CalculateAge(birthDate, today);
         return age.HasValue ? $"{dateStr} ({age.Value})" : dateStr;
     }
 

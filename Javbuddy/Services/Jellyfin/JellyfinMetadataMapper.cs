@@ -91,12 +91,12 @@ public static partial class JellyfinMetadataMapper
     [GeneratedRegex("[A-Za-z]+|[0-9]+")]
     private static partial Regex CodeRunRegex();
 
-    public static void ApplyMatch(Movie movie, MediaServerItemDto item)
+    public static void ApplyMatch(Movie movie, MediaServerItemDto item, DateTime now)
     {
         movie.JellyfinItemId = item.Id;
         movie.JellyfinServerId = item.ServerId;
         movie.JellyfinLinkVerified = true;
-        movie.JellyfinCheckedAt = DateTime.UtcNow;
+        movie.JellyfinCheckedAt = now;
         movie.JellyfinRetryAt = null;
     }
 }

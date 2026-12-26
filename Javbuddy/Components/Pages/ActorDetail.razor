@@ -15,6 +15,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject IServiceProvider ServiceProvider
+@inject TimeProvider TimeProvider
 @inject ILogger<ActorDetail> Logger
 @rendermode InteractiveServer
 
@@ -454,7 +455,7 @@ else
         // Another actor was opened meanwhile.
         if (actor?.Id != actorId) return;
         actor.IsFavorite = newStatus;
-        actor.FavoritedAt = newStatus ? DateTime.UtcNow : null;
+        actor.FavoritedAt = newStatus ? TimeProvider.GetUtcNow().UtcDateTime : null;
 
         // The movies' cast holds its own copy of this actor (loaded separately), which the
         // "Has favorite actor" filter reads, so it is updated too and the Movies section told to filter again.

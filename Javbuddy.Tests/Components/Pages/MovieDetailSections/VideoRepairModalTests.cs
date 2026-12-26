@@ -121,6 +121,7 @@ public class VideoRepairModalTests : BunitContext
         var tcs = new TaskCompletionSource<VideoRepairResult>();
         var job = new VideoRepairJob
         {
+            StartedAt = DateTime.UtcNow,
             MovieId = 1,
             MovieFileId = 10,
             MovieCode = "ABC-123",
@@ -149,7 +150,7 @@ public class VideoRepairModalTests : BunitContext
 
         // Started elsewhere (e.g. Cleanup page) for the non-primary file, so this component never saw it begin.
         var tcs = new TaskCompletionSource<VideoRepairResult>();
-        var job = new VideoRepairJob { MovieId = 1, MovieFileId = 11, MovieCode = "ABC-123", FileName = "ABC-123-4K.mp4", Task = tcs.Task };
+        var job = new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 11, MovieCode = "ABC-123", FileName = "ABC-123-4K.mp4", Task = tcs.Task };
         jobTracker.Get(1).Returns(job);
         jobTracker.IsRunning(1).Returns(true);
 
@@ -174,7 +175,7 @@ public class VideoRepairModalTests : BunitContext
     {
         repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
             .Returns([new VideoRepairCandidate { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
-        var job = new VideoRepairJob { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = new TaskCompletionSource<VideoRepairResult>().Task };
+        var job = new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = new TaskCompletionSource<VideoRepairResult>().Task };
         // The first of two files.
         job.LatestProgress = new FfmpegProgress(50, TimeSpan.FromSeconds(1000), Finishing: true);
         jobTracker.Get(1).Returns(job);
@@ -192,7 +193,7 @@ public class VideoRepairModalTests : BunitContext
         var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got };
         var other = new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got };
         var tcs = new TaskCompletionSource<VideoRepairResult>();
-        jobTracker.Get(1).Returns(new VideoRepairJob { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = tcs.Task });
+        jobTracker.Get(1).Returns(new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = tcs.Task });
         var repaired = 0;
         var cut = Render<VideoRepairModal>(p => p
             .Add(x => x.Movie, movie)

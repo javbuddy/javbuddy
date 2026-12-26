@@ -188,7 +188,7 @@ public class MovieDetailQueryServiceTests
         using var factory = new TestDbContextFactory();
         var mediaServer = Substitute.For<IMediaServerClient>();
         mediaServer.GetWebUrlAsync("item", "srv", Arg.Any<CancellationToken>()).Returns("http://jf/web/item");
-        var service = new MovieDetailQueryService(factory, mediaServer);
+        var service = new MovieDetailQueryService(factory, mediaServer, TimeProvider.System);
 
         Assert.Equal("http://jf/web/item", await service.GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
         Assert.Null(await service.GetJellyfinUrlAsync(new Movie()));

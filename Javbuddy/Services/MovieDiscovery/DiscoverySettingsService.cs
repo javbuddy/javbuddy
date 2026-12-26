@@ -22,7 +22,7 @@ public interface IDiscoverySettingsService
 
 /// <summary>Settings &gt; Metadata &gt; Discovery: which studio sources the discovery scan runs. With
 /// <paramref name="enabledCache"/>, <see cref="IsAnyEnabledAsync"/> is answered from memory until the next save.</summary>
-public class DiscoverySettingsService(
+public sealed class DiscoverySettingsService(
     IEnumerable<IStudioDiscoverySource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
     DiscoveryEnabledCache enabledCache) : IDiscoverySettingsService

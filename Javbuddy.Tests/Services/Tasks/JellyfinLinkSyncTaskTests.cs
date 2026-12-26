@@ -187,7 +187,7 @@ public class JellyfinLinkSyncTaskTests
         await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         await using var verify = await factory.CreateDbContextAsync();
-        var byName = await verify.Actors.ToDictionaryAsync(a => a.FirstName!, a => a.JellyfinServerId);
+        var byName = await verify.Actors.ToDictionaryAsync(a => a.FirstName, a => a.JellyfinServerId);
         Assert.Equal("server-1", byName["A"]);
         Assert.Equal("server-1", byName["B"]);
         Assert.Equal("kept-server", byName["C"]);
@@ -255,7 +255,7 @@ public class JellyfinLinkSyncTaskTests
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration(), notifier);
+        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration(), notifier, TimeProvider.System);
         var progress = new RecordingProgress();
 
         await task.RunAsync(CancellationToken.None, progress);
@@ -379,7 +379,7 @@ public class JellyfinLinkSyncTaskTests
         await RunAsync(jellyfinClient, factory);
 
         await using var verify = await factory.CreateDbContextAsync();
-        var movies = await verify.Movies.ToDictionaryAsync(m => m.Code!);
+        var movies = await verify.Movies.ToDictionaryAsync(m => m.Code);
         Assert.Equal("right", movies["ABP-123"].JellyfinItemId);
         Assert.Null(movies["ABP-123"].JellyfinRetryAt);
         Assert.Null(movies["XYZ-10"].JellyfinItemId);

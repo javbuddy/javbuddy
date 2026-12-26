@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
-public record ActorMergeCandidate(
+public sealed record ActorMergeCandidate(
     int Id,
     string DisplayName,
     string? JapaneseNameKanji,
@@ -25,12 +25,13 @@ public interface IActorMergeService
     Task<ActorOperationResult> MergeAsync(int sourceActorId, int targetActorId, bool updateNfoOnDisk = false, CancellationToken ct = default);
 }
 
-public class ActorMergeService(
+public sealed class ActorMergeService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
     INfoSyncService nfoSyncService,
     MovieChangeNotifier movieChangeNotifier,
-    DatabaseMaintenanceGate maintenanceGate) : IActorMergeService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : IActorMergeService
 {
     public async Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default)
     {
@@ -43,7 +44,7 @@ public class ActorMergeService(
 
         var query = db.Actors
             .AsNoTracking()
-            .Where(a => a.Id != sourceActorId && a.FirstName != null && a.PlaceholderMovieId == null);
+            .Where(a => a.Id != sourceActorId && a.PlaceholderMovieId == null);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -68,10 +69,10 @@ public class ActorMergeService(
 
         return actors.Select(a =>
         {
-            var displayName = ActorDisplayName.Format(a.FirstName!, a.LastName);
+            var displayName = ActorDisplayName.Format(a.FirstName, a.LastName);
             var hasImage = a.HasCustomOrCachedImage;
             // A placeholder's label and movie code say nothing about who they are, so nobody is suggested for them.
-            var isSuggested = !source.IsPlaceholder && IsSuggestedMatch(sourceTokens, a.FirstName!, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana);
+            var isSuggested = !source.IsPlaceholder && IsSuggestedMatch(sourceTokens, a.FirstName, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana);
             return new ActorMergeCandidate(
                 a.Id,
                 displayName,
@@ -151,7 +152,7 @@ public class ActorMergeService(
             if (!target.IsFavorite && source.IsFavorite)
             {
                 target.IsFavorite = true;
-                target.FavoritedAt = source.FavoritedAt ?? DateTime.UtcNow;
+                target.FavoritedAt = source.FavoritedAt ?? timeProvider.GetUtcNow().UtcDateTime;
             }
             target.HeightCm ??= source.HeightCm;
             if (string.IsNullOrWhiteSpace(target.CupSize) && ActorPhysicalAttributesHelper.StandardCupSizeOrNull(source.CupSize) is { } sourceCupSize)
@@ -168,7 +169,7 @@ public class ActorMergeService(
             target.Bust ??= source.Bust;
             target.Waist ??= source.Waist;
             target.Hips ??= source.Hips;
-            if (ActorPhysicalAttributesHelper.IsAllowedBirthDate(source.BirthDate))
+            if (ActorPhysicalAttributesHelper.IsAllowedBirthDate(source.BirthDate, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)))
             {
                 target.BirthDate ??= source.BirthDate;
             }
@@ -218,7 +219,7 @@ public class ActorMergeService(
                 {
                     ActorId = target.Id,
                     Name = trimmed,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
                 target.Aliases.Add(newAlias);
                 db.ActorAliases.Add(newAlias);

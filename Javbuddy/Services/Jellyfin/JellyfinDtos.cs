@@ -7,15 +7,15 @@ namespace Javbuddy.Services.Jellyfin;
 // Prowlarr, Jellyfin serializes as PascalCase by default (camelCase requires
 // an explicit Accept header profile), so these DTOs use PascalCase names.
 
-public class JellyfinQueryResultDto
+public sealed class JellyfinQueryResultDto
 {
     [JsonPropertyName("Items")]
     public List<JellyfinItemDto>? Items { get; set; }
 }
 
-public class JellyfinItemDto : MediaServerItemDto;
+public sealed class JellyfinItemDto : MediaServerItemDto;
 
-public class JellyfinSystemInfoDto
+public sealed class JellyfinSystemInfoDto
 {
     [JsonPropertyName("Id")]
     public string? Id { get; set; }
@@ -24,7 +24,7 @@ public class JellyfinSystemInfoDto
     public string? Version { get; set; }
 }
 
-public class JellyfinTaskDto
+public sealed class JellyfinTaskDto
 {
     /// <summary>The same in every language, unlike the task's name.</summary>
     [JsonPropertyName("Key")]
@@ -35,7 +35,7 @@ public class JellyfinTaskDto
     public string? State { get; set; }
 }
 
-public class JellyfinPersonDto
+public sealed class JellyfinPersonDto
 {
     [JsonPropertyName("Id")]
     public string? Id { get; set; }

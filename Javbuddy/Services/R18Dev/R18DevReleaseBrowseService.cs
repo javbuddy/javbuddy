@@ -90,7 +90,7 @@ public interface IR18DevReleaseBrowseService
 
 /// <summary>The Movies page's "All releases (r18.dev)" browse and the other catalog lookups: joins
 /// the sidecar dump store (which can't see the main database) with the local library.</summary>
-public class R18DevReleaseBrowseService(IR18DevSettingsService settingsService, IR18DevDumpStore dumpStore, R18DevLibrarySnapshotCache libraryCache, TimeProvider timeProvider) : IR18DevReleaseBrowseService
+public sealed class R18DevReleaseBrowseService(IR18DevSettingsService settingsService, IR18DevDumpStore dumpStore, R18DevLibrarySnapshotCache libraryCache, TimeProvider timeProvider) : IR18DevReleaseBrowseService
 {
     /// <summary>Rows fetched per page — what the Movies page shows per "Show more".</summary>
     public const int PageSize = 200;

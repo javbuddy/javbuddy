@@ -17,9 +17,9 @@ public static class ActorSearch
         var pattern = SqlLike.Contains(term.Trim());
         const string esc = SqlLike.EscapeChar;
         return a =>
-            (a.FirstName != null && DbText.Like(a.FirstName, pattern, esc))
+            DbText.Like(a.FirstName, pattern, esc)
             || (a.LastName != null && DbText.Like(a.LastName, pattern, esc))
-            || (a.FirstName != null && a.LastName != null
+            || (a.LastName != null
                 && (DbText.Like(a.LastName + " " + a.FirstName, pattern, esc)
                     || DbText.Like(a.FirstName + " " + a.LastName, pattern, esc)))
             || (a.JapaneseNameKanji != null && DbText.Like(a.JapaneseNameKanji, pattern, esc))

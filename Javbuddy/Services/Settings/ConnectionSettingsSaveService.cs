@@ -27,7 +27,7 @@ public interface IConnectionSettingsSaveService
 /// single-row upsert onto its own settings table (see <see cref="SingleRowSettingsRepository{TSettings}"/>).
 /// Also serves each section's current row (or unsaved defaults) and Jellyfin's separate
 /// library-selection save, which only touches that one field.</summary>
-public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes) : IConnectionSettingsSaveService
+public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes) : IConnectionSettingsSaveService
 {
     private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory,
             (existing, form) =>

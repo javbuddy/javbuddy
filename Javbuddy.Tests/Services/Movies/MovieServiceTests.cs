@@ -16,7 +16,7 @@ public class MovieServiceTests
         TestDbContextFactory factory, TempDirectory root, IJavinizerClient? javinizerClient = null, MovieChangeNotifier? movieChangeNotifier = null)
     {
         var localLibraryClient = TestLocalLibrary.Over(factory, root.Path);
-        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
+        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         return (TestServices.MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
     }
 

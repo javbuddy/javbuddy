@@ -1,12 +1,12 @@
 using Bunit;
-using Javbuddy.Components.Shared;
+using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
 public class MovieStillsGenerateModalTests : BunitContext
 {

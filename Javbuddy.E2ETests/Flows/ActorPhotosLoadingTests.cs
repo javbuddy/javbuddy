@@ -272,10 +272,10 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
             };
             await page.GotoInteractiveAsync("/actors/photos");
             // Filtering also makes this independent of other tests' photos in the shared fixture.
-            await page.FilterActorPhotosAsync(actor.FirstName!);
+            await page.FilterActorPhotosAsync(actor.FirstName);
             await WaitForVisiblePhotosAsync(page);
 
-            await test(page, actor.FirstName!, photoRequests);
+            await test(page, actor.FirstName, photoRequests);
 
             await page.AssertNoBlazorErrorAsync();
             Assert.Empty(errors);

@@ -67,7 +67,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         ffmpeg.ProbeAsync(videoPath, Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { DurationSeconds = 3600, Width = width, Height = height });
 
-    private SceneMediaService CreateService() => new(factory, localLibrary, ffmpeg, imageCache, maintenance, queue);
+    private SceneMediaService CreateService() => new(factory, localLibrary, ffmpeg, imageCache, maintenance, queue, TimeProvider.System);
 
     private async Task<(int MovieId, int SceneId)> SeedAsync(double start = 600, double? end = null)
     {
@@ -108,7 +108,7 @@ public sealed class SceneMediaServiceTests : IDisposable
                 ids.Add(movie.Id);
             }
         }
-        var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue);
+        var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue, TimeProvider.System);
 
         selects.Reset();
         await service.EnsureQueuedForMoviesAsync(ids);
@@ -466,7 +466,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         SceneMediaQueue backgroundQueue = null!;
         var drain = new QueueDrain();
         var services = new ServiceCollection()
-            .AddSingleton<ISceneMediaService>(_ => new SceneMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue))
+            .AddSingleton<ISceneMediaService>(_ => new SceneMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue, TimeProvider.System))
             .AddSingleton(drain.HighlightService)
             .BuildServiceProvider();
         backgroundQueue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
@@ -474,7 +474,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         var generated = new TaskCompletionSource<int>();
         backgroundQueue.Generated += id => generated.TrySetResult(id);
         await backgroundQueue.StartAsync(CancellationToken.None);
-        var service = new SceneMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue);
+        var service = new SceneMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue, TimeProvider.System);
 
         await service.EnsureQueuedAsync(movieId);
         // The still was written, so the job still reports the movie.
@@ -516,7 +516,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         movie.Scenes.Add(new Scene { StartSeconds = 1200 });
         await counted.AddAsync(movie);
         var sceneId = scene.Id;
-        var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue);
+        var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue, TimeProvider.System);
         await service.GenerateAsync(sceneId);
 
         selects.Reset();

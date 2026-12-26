@@ -13,18 +13,18 @@ namespace Javbuddy.Services.Api;
 public static class ApiActorOperations
 {
     /// <summary>The actor as the API answers it, or null when there's no such actor.</summary>
-    public static async Task<ActorDetail?> ToDetailAsync(int id, IActorService actors, string pathBase, CancellationToken ct) =>
+    public static async Task<ActorDetail?> ToDetailAsync(int id, IActorService actors, CancellationToken ct) =>
         await actors.GetByIdAsync(id, ct) is { } actor && await actors.GetActorCardAsync(id, ct) is { } card
-            ? ApiMappers.ToActorDetail(actor, card, pathBase)
+            ? ApiMappers.ToActorDetail(actor, card)
             : null;
 
-    public static async Task<ApiOutcome<ActorDetail>> GetDetailAsync(int id, IActorService actors, string pathBase, CancellationToken ct) =>
-        await ToDetailAsync(id, actors, pathBase, ct) is { } detail ? ApiOutcome.Ok(detail) : ApiError.ActorNotFound(id);
+    public static async Task<ApiOutcome<ActorDetail>> GetDetailAsync(int id, IActorService actors, CancellationToken ct) =>
+        await ToDetailAsync(id, actors, ct) is { } detail ? ApiOutcome.Ok(detail) : ApiError.ActorNotFound(id);
 
     /// <summary>One page of the actors by name (unidentified performers left out), optionally only favorites
     /// (<paramref name="favorite"/> true), only the others (false), or those whose name, Japanese name or alias holds
     /// <paramref name="q"/>.</summary>
-    public static async Task<ApiOutcome<Page<ActorSummary>>> ListAsync(string? q, bool? favorite, int? skip, int? take, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<ActorSummary>>> ListAsync(string? q, bool? favorite, int? skip, int? take, IActorService actors, CancellationToken ct)
     {
         ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
         if (errors.Count > 0)
@@ -33,10 +33,10 @@ public static class ApiActorOperations
         }
 
         var page = await actors.GetActorCardPageAsync(q, favorite, resolvedSkip, resolvedTake, ct);
-        return ApiOutcome.Ok(new Page<ActorSummary>([.. page.Cards.Select(c => ApiMappers.ToActorSummary(c, pathBase))], page.TotalCount, resolvedSkip, resolvedTake));
+        return ApiOutcome.Ok(new Page<ActorSummary>([.. page.Cards.Select(c => ApiMappers.ToActorSummary(c))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 
-    public static async Task<ApiOutcome<ActorDetail>> SetFavoriteAsync(int id, bool? isFavorite, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> SetFavoriteAsync(int id, bool? isFavorite, IActorService actors, CancellationToken ct)
     {
         if (isFavorite is not { } value)
         {
@@ -47,11 +47,11 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.SetFavoriteAsync(id, value, ct);
-        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await GetDetailAsync(id, actors, ct) : ApiError.Unprocessable(result.ErrorMessage);
     }
 
     /// <summary>One page of the library's movies the actor is in.</summary>
-    public static async Task<ApiOutcome<Page<MovieSummary>>> GetMoviesAsync(int id, string? sort, bool? desc, int? skip, int? take, IActorService actors, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<MovieSummary>>> GetMoviesAsync(int id, string? sort, bool? desc, int? skip, int? take, IActorService actors, IMovieGridQueryService grid, CancellationToken ct)
     {
         ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
         ApiMovieOperations.ResolveSort(sort, desc, errors, out var gridSort);
@@ -63,11 +63,11 @@ public static class ApiActorOperations
         {
             return ApiError.ActorNotFound(id);
         }
-        return ApiOutcome.Ok(await ApiMovieOperations.PageAsync(grid, new MovieGridFilter(ActorIds: [id]), gridSort, resolvedSkip, resolvedTake, pathBase, ct));
+        return ApiOutcome.Ok(await ApiMovieOperations.PageAsync(grid, new MovieGridFilter(ActorIds: [id]), gridSort, resolvedSkip, resolvedTake, ct));
     }
 
     /// <summary>Adds an actor by name. The actor added.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> CreateAsync(string? firstName, string? lastName, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> CreateAsync(string? firstName, string? lastName, IActorService actors, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(firstName))
@@ -89,14 +89,14 @@ public static class ApiActorOperations
 
         var result = await actors.CreateAsync(firstName!, lastName, ct);
         return result.Success && result.Actor is { } actor
-            ? await GetDetailAsync(actor.Id, actors, pathBase, ct)
+            ? await GetDetailAsync(actor.Id, actors, ct)
             : Refused(result);
     }
 
     /// <summary>Fills in the actor's missing profile fields from the library, as Refresh on their page does. A metadata
     /// source that blocks the request is <see cref="ApiErrorKind.BadGateway"/>; finding nothing is
     /// <see cref="ApiErrorKind.Unprocessable"/>.</summary>
-    public static async Task<ApiOutcome<ActorRefresh>> RefreshAsync(int id, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorRefresh>> RefreshAsync(int id, IActorService actors, CancellationToken ct)
     {
         if (!await actors.ExistsAsync(id, ct))
         {
@@ -112,7 +112,7 @@ public static class ApiActorOperations
         {
             return ApiError.Unprocessable(result.ErrorMessage);
         }
-        return await ToDetailAsync(id, actors, pathBase, ct) is { } detail
+        return await ToDetailAsync(id, actors, ct) is { } detail
             ? ApiOutcome.Ok(ApiMappers.ToActorRefresh(detail, result))
             : ApiError.ActorNotFound(id);
     }
@@ -126,18 +126,18 @@ public static class ApiActorOperations
 
     /// <summary>Overlays a PATCH /actors/{id} body (<see cref="ActorPatch"/>) onto <paramref name="current"/>, which the
     /// caller has already found: only the fields sent change, null or "" clears one.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> PatchAsync(Actor current, JsonElement body, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> PatchAsync(Actor current, JsonElement body, IActorService actors, CancellationToken ct)
     {
         if (!ApiMappers.TryReadActorPatch(body, current, out var update, out var errors))
         {
             return ApiError.Invalid(errors);
         }
         var result = await actors.UpdateAsync(update, ct);
-        return result.Success ? await GetDetailAsync(current.Id, actors, pathBase, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(current.Id, actors, ct) : Refused(result);
     }
 
     /// <summary>Gives the actor another name they're credited under.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> AddAliasAsync(int id, string? name, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> AddAliasAsync(int id, string? name, IActorService actors, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -152,12 +152,12 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.AddAliasAsync(id, name, ct);
-        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(id, actors, ct) : Refused(result);
     }
 
     /// <summary>Takes one of the actor's aliases off, by the id the actor lists it with; another actor's alias is
     /// not found.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> RemoveAliasAsync(int id, int aliasId, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> RemoveAliasAsync(int id, int aliasId, IActorService actors, CancellationToken ct)
     {
         if (await actors.GetByIdAsync(id, ct) is not { } actor)
         {
@@ -168,7 +168,7 @@ public static class ApiActorOperations
             return ApiError.NotFound($"Actor {id} has no alias with the id {aliasId}.");
         }
         var result = await actors.RemoveAliasAsync(id, aliasId, ct);
-        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(id, actors, ct) : Refused(result);
     }
 
     /// <summary>Deletes the actor, as Delete on their page does: their links to movies and the pictures Javbuddy stored
@@ -189,7 +189,7 @@ public static class ApiActorOperations
     /// their movies, and the merged actor is deleted. <paramref name="updateNfoOnDisk"/> also rewrites the name in their
     /// movies' .nfo files (never for an unidentified performer, as in the dialog). Merging into itself or into an
     /// unidentified performer is refused. The target afterwards.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> MergeAsync(int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> MergeAsync(int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, CancellationToken ct)
     {
         if (targetActorId is not { } targetId)
         {
@@ -204,6 +204,6 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(targetId);
         }
         var result = await merges.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
-        return result.Success ? await GetDetailAsync(targetId, actors, pathBase, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(targetId, actors, ct) : Refused(result);
     }
 }

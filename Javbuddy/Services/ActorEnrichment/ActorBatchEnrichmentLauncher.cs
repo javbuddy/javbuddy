@@ -11,7 +11,7 @@ namespace Javbuddy.Services.ActorEnrichment;
 /// <see cref="TaskActivityTracker"/>) after the user navigates away. Deliberately not an
 /// <see cref="IScheduledTask"/>, so it doesn't show up on System &gt; Tasks. On completion only the
 /// provider's LastEnrichedAt/LastEnrichSummary are written, never the rest of its settings.</summary>
-public sealed class ActorBatchEnrichmentLauncher(BackgroundJobRunner jobs, TaskActivityTracker activities)
+public sealed class ActorBatchEnrichmentLauncher(BackgroundJobRunner jobs, TaskActivityTracker activities, TimeProvider timeProvider)
 {
     public Task QueueMinnanoAv(bool overwriteExisting) =>
         Queue("minnano-av.com enrichment", MinnanoAvActorMetadataSource.SourceNameConstant, overwriteExisting,
@@ -50,7 +50,7 @@ public sealed class ActorBatchEnrichmentLauncher(BackgroundJobRunner jobs, TaskA
                 var res = await services.GetRequiredService<IActorEnrichmentService>().EnrichAllAsync(options, progress, ct);
                 var summary = res.Summary;
 
-                await saveOutcome(services, DateTime.UtcNow, summary, ct);
+                await saveOutcome(services, timeProvider.GetUtcNow().UtcDateTime, summary, ct);
                 activities.Complete(activityId, summary);
             }
             catch (Exception ex)

@@ -29,7 +29,7 @@ public sealed record LibraryStagingEntry(string TargetPath, string StagingPath, 
 /// staging file gone); anything ambiguous is left alone and logged. An entry whose folder can't be
 /// seen at all (an unmounted share, a library root that isn't there yet) is kept untouched for a
 /// later start, never read as "the video is gone".</summary>
-public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagingJournal> logger)
+public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagingJournal> logger, TimeProvider timeProvider)
 {
     private const string EntryExtension = ".json";
 
@@ -141,7 +141,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
                 // Either the run had already cleaned up (and the movie was removed since) or the
                 // folder is a mount point whose share is missing. Nothing is touched either way; the
                 // entry is kept for a while in case the files come back.
-                return DateTime.UtcNow - File.GetLastWriteTimeUtc(entryPath) > NothingVisibleRetention;
+                return timeProvider.GetUtcNow().UtcDateTime - File.GetLastWriteTimeUtc(entryPath) > NothingVisibleRetention;
             }
 
             if (backupExists)

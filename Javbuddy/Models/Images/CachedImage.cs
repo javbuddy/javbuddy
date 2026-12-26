@@ -5,7 +5,7 @@ namespace Javbuddy.Models;
 /// <summary>Tracks one converted/resized local-library image (WebP) in the local image cache.
 /// The actual bytes live on disk at LocalImageCache.GetStoragePath(StorageId) — an opaque,
 /// hash-sharded path, not the movie's code/original filename (see ILocalImageCacheService).</summary>
-public class CachedImage
+public sealed class CachedImage
 {
     public int Id { get; set; }
 

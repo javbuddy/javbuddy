@@ -27,12 +27,12 @@ public static class DiscoverWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
-    public static async Task<IResult> AddAsync(HttpContext http, int candidateId, IMovieDiscoveryService discovery, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<IResult> AddAsync(int candidateId, IMovieDiscoveryService discovery, IMovieDetailQueryService details, CancellationToken ct)
     {
         var outcome = await ApiDiscoveryOperations.AddAsync(candidateId, discovery, ct);
         return !outcome.IsSuccess
             ? outcome.Error.ToProblem()
-            : await MovieWriteApiEndpoints.CreatedAsync(http, outcome.Value, details, ct);
+            : await MovieWriteApiEndpoints.CreatedAsync(outcome.Value, details, ct);
     }
 
     public static Task<IResult> DismissAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>

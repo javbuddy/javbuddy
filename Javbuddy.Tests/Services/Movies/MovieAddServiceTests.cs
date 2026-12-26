@@ -47,7 +47,7 @@ public class MovieAddServiceTests
 
         notifier ??= TestServices.MovieChangeNotifier();
         matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance);
+        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance, TimeProvider.System);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public class MovieAddServiceTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             foreach (var code in new[] { "ABC-00123", "ABC-123", "XYZ-999" })
-                await DeletedMovieHistory.RecordAsync(db, new Movie { Code = code });
+                await DeletedMovieHistory.RecordAsync(db, new Movie { Code = code }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
 
@@ -101,7 +101,7 @@ public class MovieAddServiceTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "ABC-123", MetaTitle = "Added first" });
-            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123" });
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123" }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
 
@@ -269,7 +269,7 @@ public class MovieAddServiceTests
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "XYZ-999" });
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "XYZ-999" }, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
         var service = CreateService(factory);

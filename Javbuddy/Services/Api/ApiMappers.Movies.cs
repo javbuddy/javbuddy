@@ -59,7 +59,7 @@ public static partial class ApiMappers
     };
 
     /// <summary>A tracked code links to its movie's page, any other code to the page that previews it.</summary>
-    public static CodeStatus ToCodeStatus(LibraryCodeStatus status, string pathBase)
+    public static CodeStatus ToCodeStatus(LibraryCodeStatus status)
     {
         var tracked = status.MovieId is not null && status.MatchedCode is not null;
         var pageCode = tracked ? status.MatchedCode : status.Code.Trim();
@@ -69,7 +69,7 @@ public static partial class ApiMappers
             ToCodeLibraryStatus(status.State),
             status.MovieId,
             status.Title,
-            string.IsNullOrEmpty(pageCode) ? null : MovieWebUrl(pathBase, pageCode),
+            string.IsNullOrEmpty(pageCode) ? null : MovieWebUrl(pageCode),
             status.JellyfinUrl,
             status.PrimaryFile is { } file
                 ? new CodeStatusVersion(file.FileName, Resolution(file.Width, file.Height), file.Width, file.Height, file.VideoCodec, file.OverallBitRateKbps, file.FileSizeBytes, file.VrType)
@@ -83,9 +83,9 @@ public static partial class ApiMappers
         : new ParseResult(code, CodeNormalization.Normalize(code), status.MatchedCode, ToCodeLibraryStatus(status.State), status.MovieId);
 
     /// <summary>From the Movies grid's projection (<see cref="IMovieGridQueryService.GetRangeAsync"/>).</summary>
-    public static MovieSummary ToMovieSummary(Movie movie, string pathBase) => new(
+    public static MovieSummary ToMovieSummary(Movie movie) => new(
         movie.Id,
-        movie.Code ?? "",
+        movie.Code,
         TitleOf(movie),
         movie.MetaStudio,
         DateOf(movie.MetaReleaseDate),
@@ -94,22 +94,22 @@ public static partial class ApiMappers
         movie.IsVr,
         ToApiContentType(movie.ContentType),
         movie.FileCount,
-        PosterUrlOf(movie, pathBase),
-        MovieWebUrl(pathBase, movie.Code ?? ""));
+        PosterUrlOf(movie),
+        MovieWebUrl(movie.Code));
 
     /// <summary>From <see cref="IMovieGridQueryService.GetMissingPageAsync"/>'s projection.</summary>
-    public static MissingMovie ToMissingMovie(Movie movie, string pathBase) => new(
+    public static MissingMovie ToMissingMovie(Movie movie) => new(
         movie.Id,
-        movie.Code ?? "",
+        movie.Code,
         TitleOf(movie),
         movie.MetaStudio,
         DateOf(movie.MetaReleaseDate),
-        MovieWebUrl(pathBase, movie.Code ?? ""));
+        MovieWebUrl(movie.Code));
 
     /// <summary>A movie read with its files and tags (<see cref="IMovieDetailQueryService.GetByIdAsync"/>).</summary>
-    public static MovieDetail ToMovieDetail(Movie movie, IEnumerable<MovieCastEntry> cast, string? jellyfinUrl, string? matchedCode, string pathBase) => new(
+    public static MovieDetail ToMovieDetail(Movie movie, IEnumerable<MovieCastEntry> cast, string? jellyfinUrl, string? matchedCode) => new(
         movie.Id,
-        movie.Code ?? "",
+        movie.Code,
         TitleOf(movie),
         movie.MetaOriginalTitle,
         movie.MetaDescription,
@@ -133,13 +133,13 @@ public static partial class ApiMappers
             .Select(ToMovieTagItem)],
         GenresOf(movie.MovieTags),
         [.. GenresOf(movie.MovieTags).Select(ToGenreItem)],
-        [.. cast.Select(c => ToCastMember(c, pathBase))],
+        [.. cast.Select(c => ToCastMember(c))],
         ToMovieVersions(movie.MovieFiles),
         ToApiNfoDrift(movie.NfoDriftKind),
-        PosterUrlOf(movie, pathBase),
-        MovieWebUrl(pathBase, movie.Code ?? ""),
+        PosterUrlOf(movie),
+        MovieWebUrl(movie.Code),
         jellyfinUrl,
-        movie.HasLocalVideo ? MovieStreamUrl(pathBase, movie.Id) : null,
+        movie.HasLocalVideo ? MovieStreamUrl(movie.Id) : null,
         matchedCode);
 
     public static MovieReviewState ToMovieReviewState(Movie movie) =>
@@ -172,10 +172,10 @@ public static partial class ApiMappers
         link.IsExplicit,
         link.FromClips);
 
-    public static CastMember ToCastMember(MovieCastEntry entry, string pathBase) => new(
+    public static CastMember ToCastMember(MovieCastEntry entry) => new(
         entry.Name,
         entry.ActorId,
-        entry is { HasImage: true, ActorId: { } actorId } ? ActorThumbUrl(pathBase, actorId) : null,
+        entry is { HasImage: true, ActorId: { } actorId } ? ActorThumbUrl(actorId) : null,
         entry.Age,
         entry.IsPlaceholder);
 
@@ -221,7 +221,7 @@ public static partial class ApiMappers
             RedactPaths(error));
     }
 
-    public static MovieLookup ToMovieLookup(MovieLookupResult result, string pathBase) => new(
+    public static MovieLookup ToMovieLookup(MovieLookupResult result) => new(
         result.Code,
         result.Source == MovieLookupSource.Javinizer ? LookupSource.Javinizer : LookupSource.R18Dev,
         result.Title,
@@ -240,7 +240,7 @@ public static partial class ApiMappers
         result.Tracked,
         result.MovieId,
         result.MatchedCode,
-        MovieWebUrl(pathBase, result.MatchedCode ?? result.Code));
+        MovieWebUrl(result.MatchedCode ?? result.Code));
 
     /// <summary>Everything but the library-root names, which are server paths.</summary>
     public static MovieOptions ToMovieOptions(MovieLibraryOptions options) => new(
@@ -400,8 +400,8 @@ public static partial class ApiMappers
     private static DateOnly? DateOf(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
 
     // Same rule as the header search and the Movies grid: a movie has a poster once metadata named its source.
-    private static string? PosterUrlOf(Movie movie, string pathBase) =>
+    private static string? PosterUrlOf(Movie movie) =>
         string.IsNullOrWhiteSpace(movie.MetaSourceName) || string.IsNullOrWhiteSpace(movie.Code)
             ? null
-            : PosterThumbUrl(pathBase, movie.Code, movie.PosterVersion);
+            : PosterThumbUrl(movie.Code, movie.PosterVersion);
 }

@@ -27,7 +27,7 @@ public interface ITorrentHistoryService
 
 /// <summary>Activity &gt; History's read: every finished (removed or sorted) download stays reachable, newest grab
 /// first with the Id as tiebreaker so equal timestamps page deterministically, read untracked one page at a time.</summary>
-public class TorrentHistoryService(IDbContextFactory<AppDbContext> dbFactory) : ITorrentHistoryService
+public sealed class TorrentHistoryService(IDbContextFactory<AppDbContext> dbFactory) : ITorrentHistoryService
 {
     private static IQueryable<TorrentDownload> History(AppDbContext db, DateTime? since)
     {

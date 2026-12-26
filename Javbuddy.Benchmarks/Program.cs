@@ -182,7 +182,7 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Actor page: first window of 60", () => filmography.GetWindowAsync(busyActorId, 0, 60)),
     ("Actor page: whole filmography", () => filmography.GetMoviesAsync(busyActorId)),
     ("Cleanup: build the queue", () => cleanup.BuildQueueAsync(CleanupOrder.OldestAdded)),
-    ("Statistics", () => new LibraryStatisticsService(factory, folders, new LibraryStatisticsCache(TimeProvider.System)).GetAsync()),
+    ("Statistics", () => new LibraryStatisticsService(factory, folders, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System).GetAsync()),
     ("Task: actor names for matching", async () => { await using var db = CreateContext(); await ActorMatching.LoadActorLookupsAsync(db); }),
     ("Task: every movie's main file (trickplay)", async () => { await using var db = CreateContext(); await TrickplayMainFiles.LoadAllWithLocalVideoAsync(db); }),
 };
@@ -194,7 +194,7 @@ var writes = new List<(string Name, Func<Task> Run)>
     {
         var n = Interlocked.Increment(ref writeCounter);
         await using var db = CreateContext();
-        await db.UpsertCachedImagePairAsync($"BENCH-{n % 500:D3}", "poster", 0, Guid.NewGuid(), Guid.NewGuid(), 1, DateTime.UtcNow);
+        await db.UpsertCachedImagePairAsync($"BENCH-{n % 500:D3}", "poster", 0, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow, 1, DateTime.UtcNow);
     }),
     ("Write: toggle favorite (tracked)", async () =>
     {

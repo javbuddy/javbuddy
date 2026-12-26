@@ -4,7 +4,7 @@ namespace Javbuddy.Models;
 
 /// <summary>One execution of a scheduled task — powers both the "Scheduled" table (latest run
 /// per task) and the "Queue" history table on the System &gt; Tasks page.</summary>
-public class ScheduledTaskRun
+public sealed class ScheduledTaskRun
 {
     public int Id { get; set; }
 

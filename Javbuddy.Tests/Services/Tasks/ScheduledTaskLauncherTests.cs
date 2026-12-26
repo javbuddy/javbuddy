@@ -34,6 +34,7 @@ public class ScheduledTaskLauncherTests
         services.AddSingleton(Substitute.For<ILogger<ScheduledTaskRunner>>());
         services.AddSingleton<ScheduledTaskCancellationRegistry>();
         services.AddSingleton<ScheduledTaskRunTracker>();
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<ScheduledTaskRunner>();
         foreach (var task in tasks) services.AddSingleton(task);
         var provider = services.BuildServiceProvider();

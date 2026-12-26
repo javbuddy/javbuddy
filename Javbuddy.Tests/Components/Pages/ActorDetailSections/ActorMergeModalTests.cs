@@ -1,5 +1,5 @@
 using Bunit;
-using Javbuddy.Components.Shared;
+using Javbuddy.Components.Pages.ActorDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Tests.TestSupport;
@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.ActorDetailSections;
 
 public class ActorMergeModalTests : BunitContext
 {

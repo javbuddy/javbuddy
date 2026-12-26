@@ -4,7 +4,7 @@ using Javbuddy.Services.Infrastructure;
 namespace Javbuddy.Models;
 
 /// <summary>Single-row settings for connecting to a qBittorrent WebUI instance.</summary>
-public class QBittorrentSettings : IHasConnectionUrls
+public sealed class QBittorrentSettings : IHasConnectionUrls
 {
     public int Id { get; set; }
 

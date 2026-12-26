@@ -31,7 +31,7 @@ namespace Javbuddy.Services.Tasks;
 ///    extrafanart index beyond a still-live folder's current count) and ActorImages rows (actors
 ///    no longer tracked), then sweeps the whole cache directory for any file neither table
 ///    references any more.</summary>
-public class ImageCacheTask(
+public sealed class ImageCacheTask(
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
     ILocalImageCacheService movieImageCacheService,
@@ -44,7 +44,8 @@ public class ImageCacheTask(
     IDeoVrSettingsService deoVrSettingsService,
     IDeoVrThumbnailService deoVrThumbnailService,
     IDeoVrTimelineService deoVrTimelineService,
-    ICacheOnlyImageCopier cacheOnlyImages) : IScheduledTask
+    ICacheOnlyImageCopier cacheOnlyImages,
+    TimeProvider timeProvider) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
 
@@ -70,7 +71,7 @@ public class ImageCacheTask(
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
-        var startedAt = DateTime.UtcNow;
+        var startedAt = timeProvider.GetUtcNow().UtcDateTime;
         progress.Report(new TaskProgress(0, null, "Copying images that exist only in the cache"));
         var cacheOnly = await cacheOnlyImages.CopyAsync(ct);
         // Before the conversions, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its poster
@@ -161,8 +162,8 @@ public class ImageCacheTask(
         List<MovieLocation> gotMovies;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var movies = await db.Movies.Where(m => m.Code != null)
-                .Select(m => new { m.Status, Location = new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder) })
+            var movies = await db.Movies
+                .Select(m => new { m.Status, Location = new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder) })
                 .ToListAsync(ct);
             codes = movies.Select(m => m.Location.Code).ToList();
             gotMovies = movies.Where(m => m.Status == MovieStatus.Got).Select(m => m.Location).ToList();

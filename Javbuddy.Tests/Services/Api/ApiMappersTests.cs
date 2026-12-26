@@ -172,7 +172,7 @@ public class ApiMappersTests
     }
 
     [Fact]
-    public void ToSearchResponse_BuildsPathBaseRelativeUrlsAndOnlyLinksArtworkThatExists()
+    public void ToSearchResponse_BuildsRootRelativeUrlsAndOnlyLinksArtworkThatExists()
     {
         var withArtwork = new Movie { Id = 1, Code = "ABP-001", MetaTitle = "Meta", Title = "Manual", MetaSourceName = "r18dev", PosterVersion = "v9", Status = MovieStatus.Got, IsFavorite = true };
         var withoutArtwork = new Movie { Id = 2, Code = "FC2-PPV 123", Title = "Manual" };
@@ -180,22 +180,22 @@ public class ApiMappersTests
             [withArtwork, withoutArtwork],
             [new ActorSearchResult(5, "Yua", "Mikami", HasImage: true), new ActorSearchResult(6, "Solo", null, HasImage: false)]);
 
-        var response = ApiMappers.ToSearchResponse(results, "/jb");
+        var response = ApiMappers.ToSearchResponse(results);
 
         var first = response.Movies[0];
         Assert.Equal("Meta", first.Title);
-        Assert.Equal("/jb/movies/ABP-001", first.WebUrl);
-        Assert.Equal("/jb/image-cache/ABP-001/poster/thumb?v=v9", first.PosterUrl);
+        Assert.Equal("/movies/ABP-001", first.WebUrl);
+        Assert.Equal("/image-cache/ABP-001/poster/thumb?v=v9", first.PosterUrl);
         var second = response.Movies[1];
         Assert.Equal("Manual", second.Title);
-        Assert.Equal("/jb/movies/FC2-PPV%20123", second.WebUrl);
+        Assert.Equal("/movies/FC2-PPV%20123", second.WebUrl);
         Assert.Null(second.PosterUrl);
 
         Assert.Equal("Mikami Yua", response.Actors[0].Name);
-        Assert.Equal("/jb/actors/Mikami%20Yua", response.Actors[0].WebUrl);
-        Assert.Equal("/jb/actor-image/5/thumb", response.Actors[0].ImageUrl);
+        Assert.Equal("/actors/Mikami%20Yua", response.Actors[0].WebUrl);
+        Assert.Equal("/actor-image/5/thumb", response.Actors[0].ImageUrl);
         Assert.Null(response.Actors[1].ImageUrl);
-        Assert.Equal("/jb/actors/Solo", response.Actors[1].WebUrl);
+        Assert.Equal("/actors/Solo", response.Actors[1].WebUrl);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class ApiMappersTests
     {
         var results = new SearchResults([new Movie { Id = 1, Code = "ABP-001", Status = MovieStatus.Got, NfoBaselineJson = "{}" }], []);
 
-        var json = JsonSerializer.Serialize(ApiMappers.ToSearchResponse(results, ""), WebJson);
+        var json = JsonSerializer.Serialize(ApiMappers.ToSearchResponse(results), WebJson);
 
         Assert.Contains("\"status\":\"got\"", json);
         Assert.DoesNotContain("nfoBaselineJson", json, StringComparison.OrdinalIgnoreCase);

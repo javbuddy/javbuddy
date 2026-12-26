@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Torrents;
 /// <summary>The single env/appsettings-configured path mapping — see <see cref="PathMappingEnvConfig"/>.
 /// Only one is supported via env vars (unlike the DB-backed Settings page, which allows several) —
 /// a deployment only ever has one qBittorrent/javinizer-go path-layout pairing to configure.</summary>
-public record PathMappingEntry(string QBittorrentPrefix, string JavinizerPrefix, string? AppPrefix);
+public sealed record PathMappingEntry(string QBittorrentPrefix, string JavinizerPrefix, string? AppPrefix);
 
 /// <summary>Reads the env/appsettings-configured path mapping ("PathMapping:QBittorrentPrefix",
 /// "PathMapping:JavinizerPrefix", "PathMapping:AppPrefix" — standard .NET env form
@@ -52,7 +52,7 @@ public interface IPathMappingService
 /// <summary>Manages user-configured path-prefix rewrite rules bridging qBittorrent's filesystem
 /// view of a download to javinizer-go's own filesystem view of the same file — the two commonly
 /// run on different hosts/containers with different mounts.</summary>
-public class PathMappingService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IQBittorrentClient qBittorrentClient) : IPathMappingService
+public sealed class PathMappingService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IQBittorrentClient qBittorrentClient) : IPathMappingService
 {
     public async Task<List<PathMapping>> GetAllAsync(CancellationToken ct = default)
     {

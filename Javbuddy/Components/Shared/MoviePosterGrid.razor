@@ -12,12 +12,12 @@
             <PosterCard @key="movie.Id"
                         Href="@(MovieHref(movie) + HrefQuery)"
                         StatusCssClass="@MoviePosterText.StatusCssClass(movie, IsDownloading(movie))"
-                        ImageUrl="@(hasImage ? MoviePosterText.ThumbUrl(movie.Code!, movie.PosterVersion) : null)"
+                        ImageUrl="@(hasImage ? MoviePosterText.ThumbUrl(movie.Code, movie.PosterVersion) : null)"
                         Loading="Loading"
                         PlaceholderBlurHash="@(hasImage ? movie.PosterBlurHash : null)"
                         AltText="@movie.DisplayName"
-                        PlaceholderText="@(movie.Code ?? "?")"
-                        TitleText="@(movie.Code ?? movie.DisplayName)"
+                        PlaceholderText="@movie.Code"
+                        TitleText="@movie.Code"
                         TitleTooltip="@movie.DisplayName"
                         MetaLine="@movie.Status.ToDisplayName()"
                         MetaSubLines="@Options.MetaSubLines(movie)"
@@ -48,7 +48,7 @@
 
     [Parameter] public EventCallback<Movie> OnToggleFavorite { get; set; }
 
-    private static string MovieHref(Movie movie) => $"/movies/{Uri.EscapeDataString(movie.Code ?? string.Empty)}";
+    private static string MovieHref(Movie movie) => $"/movies/{Uri.EscapeDataString(movie.Code)}";
 
-    private bool IsDownloading(Movie movie) => movie.Code is not null && DownloadingCodes?.Contains(movie.Code) == true;
+    private bool IsDownloading(Movie movie) => DownloadingCodes?.Contains(movie.Code) == true;
 }

@@ -821,7 +821,7 @@ public static class TagNormalization
 /// <summary>What the sort editor's genre chips show for one raw value:
 /// <see cref="Resolved"/> is the name it will be saved as (null = dropped by an ignore rule),
 /// <see cref="IsKnown"/> is false when saving it would create a new, unreviewed tag.</summary>
-public record GenreResolution(string Raw, string? Resolved, bool IsKnown)
+public sealed record GenreResolution(string Raw, string? Resolved, bool IsKnown)
 {
     public bool IsIgnored => Resolved is null;
     public bool IsRenamed => Resolved is not null && !string.Equals(Raw, Resolved, StringComparison.Ordinal);

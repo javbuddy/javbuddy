@@ -40,7 +40,7 @@ public static class R18DevReleaseMatcher
 
             if (match.Tracked is { } localMovie)
             {
-                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), TrackedLabel(localMovie.Status), MovieLink(localMovie.Code!), match.CanonicalKey) { Tracked = localMovie };
+                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), TrackedLabel(localMovie.Status), MovieLink(localMovie.Code), match.CanonicalKey) { Tracked = localMovie };
             }
 
             if (match.Deleted is not null)
@@ -57,8 +57,6 @@ public static class R18DevReleaseMatcher
     /// duplicate releases under one canonical key all flip over too, not just the one that was acted on.</summary>
     public static List<R18DevReleaseRow> ApplyAddedMovie(IEnumerable<R18DevReleaseRow> rows, Movie movie)
     {
-        if (movie.Code is null) return rows.ToList();
-
         var added = new LibraryCodeIndex([movie]);
 
         return rows.Select(r =>

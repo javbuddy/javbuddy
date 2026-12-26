@@ -237,7 +237,7 @@ public class MoviesBrowseAllReleasesFlowTests
             R18DevDumpSeeding.Delete(fixture.App.Services);
             await R18DevDumpSeeding.RemoveSourceAsync(fixture.DbFactory, settingsId);
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
-            await db.Movies.Where(m => m.Code!.StartsWith(prefix)).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith(prefix)).ExecuteDeleteAsync();
             await db.DeletedMovies.Where(m => m.Code.StartsWith(prefix)).ExecuteDeleteAsync();
             if (prefix == "HIST") await db.Actors.Where(a => a.FirstName == "History589").ExecuteDeleteAsync();
             ForgetCachedLibrary();

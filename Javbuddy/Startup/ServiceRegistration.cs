@@ -228,7 +228,8 @@ public static class ServiceRegistration
         // is cleaned up (original restored) on the next start.
         services.AddSingleton(sp => new LibraryStagingJournal(
             LibraryStagingJournal.ResolveDirectory(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath),
-            sp.GetRequiredService<ILogger<LibraryStagingJournal>>()));
+            sp.GetRequiredService<ILogger<LibraryStagingJournal>>(),
+            sp.GetRequiredService<TimeProvider>()));
         services.AddHostedService<LibraryStagingRecoveryService>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();

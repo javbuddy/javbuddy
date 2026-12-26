@@ -4,7 +4,7 @@ namespace Javbuddy.Services.MinnanoAv;
 
 /// <summary>A candidate performer from a minnano-av.com search. The site's primary
 /// name is the Japanese kanji spelling; kana and romaji come from the same "furigana" line.</summary>
-public record MinnanoAvSearchResult(
+public sealed record MinnanoAvSearchResult(
     string Name,
     string? Kana,
     string? Romaji,
@@ -20,7 +20,7 @@ public record MinnanoAvSearchResult(
             : $"{baseUrl.TrimEnd('/')}/{PathOrUrl.TrimStart('/')}";
 }
 
-public class MinnanoAvPerformerDetail
+public sealed class MinnanoAvPerformerDetail
 {
     public string Name { get; set; } = string.Empty;
     public string? Kana { get; set; }
@@ -49,7 +49,8 @@ public class MinnanoAvPerformerDetail
         Aliases.Count > 0;
 }
 
-public class MinnanoAvImportOptions : IActorImportOptions
+/// <summary>The per-field "import this" switches of an import from minnano-av.com.</summary>
+public sealed class MinnanoAvImportOptions
 {
     public bool ImportJapaneseName { get; set; } = true;
     public bool ImportHeight { get; set; } = true;

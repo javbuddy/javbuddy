@@ -48,7 +48,7 @@ public class PageHeadingTests(E2EFixture fixture)
 
         foreach (var route in new[]
         {
-            $"/movies/{Uri.EscapeDataString(movie.Code!)}",
+            $"/movies/{Uri.EscapeDataString(movie.Code)}",
             actorRoute,
             $"{actorRoute}/edit",
             $"{actorRoute}/missing",

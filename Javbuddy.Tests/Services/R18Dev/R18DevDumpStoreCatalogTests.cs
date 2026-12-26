@@ -89,7 +89,7 @@ public class R18DevDumpStoreCatalogTests : IDisposable
     private async Task<R18DevDumpStore> ImportAsync()
     {
         File.WriteAllText(Path.Combine(tempDir, "dump.sql"), Dump);
-        var importer = new R18DevDumpImporter(Substitute.For<IHttpClientFactory>(), dbFactory, configuration);
+        var importer = new R18DevDumpImporter(Substitute.For<IHttpClientFactory>(), dbFactory, configuration, TimeProvider.System);
         var result = await importer.ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
         Assert.True(result.Success, result.ErrorMessage);
         return new R18DevDumpStore(configuration);

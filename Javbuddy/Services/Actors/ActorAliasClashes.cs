@@ -28,7 +28,7 @@ public static class ActorAliasClashes
         // The Replace calls are CompactName in SQL. They drop a column's own case-insensitivity, so each needs NoCase.
         var actors = await db.Actors
             .AsNoTracking()
-            .Where(a => a.Id != actorId && a.FirstName != null)
+            .Where(a => a.Id != actorId)
             .Select(a => new
             {
                 a.Id,

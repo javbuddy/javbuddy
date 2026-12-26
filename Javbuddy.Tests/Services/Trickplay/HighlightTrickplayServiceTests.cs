@@ -41,7 +41,7 @@ public class HighlightTrickplayServiceTests : IDisposable
         dbFactory.Dispose();
     }
 
-    private HighlightTrickplayService Service() => new(dbFactory, new TrickplayStore(dbFactory, stores), generator, queue);
+    private HighlightTrickplayService Service() => new(dbFactory, new TrickplayStore(dbFactory, stores, TimeProvider.System), generator, queue);
 
     private async Task<(int MovieId, int HighlightId)> AddHighlightAsync(double start, double end)
     {
@@ -72,7 +72,7 @@ public class HighlightTrickplayServiceTests : IDisposable
             SourceIdentity = fileIdentity,
             StartSeconds = start,
         };
-        await new TrickplayStore(dbFactory, stores).SaveAsync("ABC-123", set, [() => new MemoryStream("tile"u8.ToArray())]);
+        await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("ABC-123", set, [() => new MemoryStream("tile"u8.ToArray())]);
     }
 
     private async Task<int[]> QueuedAsync()

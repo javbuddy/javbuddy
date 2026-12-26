@@ -1,6 +1,6 @@
 namespace Javbuddy.Services.ActorEnrichment;
 
-public record ActorEnrichmentContext(
+public sealed record ActorEnrichmentContext(
     int ActorId,
     string DisplayName,
     string? FirstName,
@@ -17,7 +17,7 @@ public record ActorEnrichmentContext(
     public ActorEnrichmentRunCache? RunCache { get; init; }
 }
 
-public class ActorMetadataResult
+public sealed class ActorMetadataResult
 {
     public string SourceName { get; set; } = string.Empty;
     public string? FirstName { get; set; }
@@ -40,7 +40,7 @@ public class ActorMetadataResult
     public bool? IsRetired { get; set; }
 }
 
-public class ActorEnrichmentOptions
+public sealed class ActorEnrichmentOptions
 {
     /// <summary>Specific source to use (e.g. "Local"), or null to run all available sources in priority order.</summary>
     public string? Source { get; set; }
@@ -52,7 +52,7 @@ public class ActorEnrichmentOptions
     public bool RefreshImageCache { get; set; } = true;
 }
 
-public record ActorEnrichmentResult(
+public sealed record ActorEnrichmentResult(
     bool Success,
     string? ErrorMessage = null,
     string? SourceName = null,
@@ -80,7 +80,7 @@ public record ActorEnrichmentResult(
         new(false, error, Blocked: true);
 }
 
-public record ActorBatchEnrichmentResult(
+public sealed record ActorBatchEnrichmentResult(
     int TotalProcessed,
     int Succeeded,
     int Failed,

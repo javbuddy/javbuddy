@@ -4,7 +4,7 @@ using Javbuddy.Services.Infrastructure;
 namespace Javbuddy.Models;
 
 /// <summary>Single-row settings for connecting to a javinizer-go instance.</summary>
-public class JavinizerSettings : IHasConnectionUrls
+public sealed class JavinizerSettings : IHasConnectionUrls
 {
     public int Id { get; set; }
 

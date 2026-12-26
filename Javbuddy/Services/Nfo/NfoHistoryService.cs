@@ -60,7 +60,7 @@ public interface INfoHistoryService
 /// instead of a ".nfo.bak" next to the file in the media folder. Every Javbuddy .nfo write goes
 /// through NfoFileWriter, which returns the content it replaced; the writer's caller stores it via
 /// <see cref="AddGenerationAsync"/>. History is lost with the database, which is accepted.</summary>
-public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore, DatabaseMaintenanceGate maintenanceGate) : INfoHistoryService
+public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore, DatabaseMaintenanceGate maintenanceGate, TimeProvider timeProvider) : INfoHistoryService
 {
     public const int GenerationsKept = 5;
 
@@ -73,6 +73,7 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         string? previousContent,
         string? newContent,
         NfoWriteTrigger trigger,
+        DateTime now,
         CancellationToken ct)
     {
         if (previousContent is null || string.Equals(previousContent, newContent, StringComparison.Ordinal)) return;
@@ -88,7 +89,7 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         db.NfoGenerations.Add(new NfoGeneration
         {
             MovieId = movieId,
-            ReplacedAtUtc = DateTime.UtcNow,
+            ReplacedAtUtc = now,
             Trigger = trigger,
             Content = previousContent,
         });
@@ -124,7 +125,7 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         try
         {
             // The write only happens while the file still matched expectedContent, so that's what it replaced.
-            await AddGenerationAsync(db, movieId, expectedContent, content, trigger, ct);
+            await AddGenerationAsync(db, movieId, expectedContent, content, trigger, timeProvider.GetUtcNow().UtcDateTime, ct);
             await db.SaveChangesAsync(ct);
         }
         catch (Exception ex)

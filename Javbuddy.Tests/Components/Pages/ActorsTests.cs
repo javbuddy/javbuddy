@@ -14,6 +14,7 @@ public class ActorsTests : BunitContext
 
     public ActorsTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(actorService);
         // VirtualizedGrid imports its JS module on first render; nothing here exercises it.
         JSInterop.Mode = JSRuntimeMode.Loose;

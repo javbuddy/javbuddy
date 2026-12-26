@@ -66,7 +66,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
             Assert.Equal(existing.Id, problem.GetProperty("movieId").GetInt32());
             Assert.Equal("APIDUP-7", problem.GetProperty("matchedCode").GetString());
         }
-        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code!.StartsWith("APIDUP"))));
+        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code.StartsWith("APIDUP"))));
     }
 
     [Theory]

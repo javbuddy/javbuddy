@@ -24,7 +24,7 @@ public class PlayerSubtitlesFlowTests
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-SUBS-1", MovieStatus.Got);
         await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
-        var folder = Path.Combine(DbSeeding.PlayableLibraryRoot, movie.Code!);
+        var folder = Path.Combine(DbSeeding.PlayableLibraryRoot, movie.Code);
         await File.WriteAllTextAsync(Path.Combine(folder, "E2E-SUBS-1.en.srt"), "1\n00:00:00,500 --> 00:00:02,000\nHello & <welcome>\n");
         await File.WriteAllTextAsync(Path.Combine(folder, "E2E-SUBS-1.ja.vtt"), "WEBVTT\n\n00:00:00.500 --> 00:00:02.000\nこんにちは\n");
 

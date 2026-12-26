@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// without a row are an interrupted generation (or left over from a lost database) and get
 /// cleaned up. Keyed by code rather than movie so a set survives the movie being removed and
 /// re-added.</summary>
-public class TrickplaySet
+public sealed class TrickplaySet
 {
     public int Id { get; set; }
 

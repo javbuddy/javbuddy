@@ -21,7 +21,7 @@ public class R18DevReleaseBrowseServiceTests : IDisposable
 
     public void Dispose() => factory.Dispose();
 
-    private R18DevReleaseBrowseService Service => new(new R18DevSettingsService(factory, TestConfig.Empty), store, TestServices.R18DevLibrarySnapshotCache(factory, time), time);
+    private R18DevReleaseBrowseService Service => new(new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System), store, TestServices.R18DevLibrarySnapshotCache(factory, time), time);
 
     private static R18DevFilmographyEntry Entry(string dvdId, DateOnly? released = null, string? title = "Title") =>
         new(dvdId, title, null, released, null);
@@ -50,7 +50,7 @@ public class R18DevReleaseBrowseServiceTests : IDisposable
         using var db = factory.CreateDbContext();
         foreach (var code in codes)
         {
-            DeletedMovieHistory.RecordAsync(db, new Movie { Code = code }).GetAwaiter().GetResult();
+            DeletedMovieHistory.RecordAsync(db, new Movie { Code = code }, DateTime.UtcNow).GetAwaiter().GetResult();
         }
         db.SaveChanges();
     }
@@ -60,7 +60,7 @@ public class R18DevReleaseBrowseServiceTests : IDisposable
     {
         SeedSettings(enabled: false);
         var config = TestConfig.Of(("R18Dev:Enabled", "true"));
-        var service = new R18DevReleaseBrowseService(new R18DevSettingsService(factory, config), store, TestServices.R18DevLibrarySnapshotCache(factory, time), time);
+        var service = new R18DevReleaseBrowseService(new R18DevSettingsService(factory, config, TimeProvider.System), store, TestServices.R18DevLibrarySnapshotCache(factory, time), time);
 
         var result = await service.BrowseAsync(new R18DevCatalogFilter(), 0);
 

@@ -56,7 +56,7 @@
     }
     @if (MovieDetailText.CodePrefix(Movie.Code) is { } codePrefix)
     {
-        <span class="movie-detail-badge"><button type="button" class="movie-detail-code-prefix" @onclick="() => FilterByCodePrefix(codePrefix)">@codePrefix</button>@Movie.Code![codePrefix.Length..]</span>
+        <span class="movie-detail-badge"><button type="button" class="movie-detail-code-prefix" @onclick="() => FilterByCodePrefix(codePrefix)">@codePrefix</button>@Movie.Code[codePrefix.Length..]</span>
     }
     else
     {

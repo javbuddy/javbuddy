@@ -394,8 +394,6 @@ else
     // that was searched.
     private void OnMovieAdded(Movie movie)
     {
-        if (movie.Code is null) return;
-
         linkedMovieCount++;
         rawFilmography = R18DevReleaseMatcher.ApplyAddedMovie(rawFilmography, movie);
         ApplyFiltersAndSort();

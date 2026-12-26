@@ -9,21 +9,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
-public record ActorScanResult(
+public sealed record ActorScanResult(
     int TotalFound,
     int AlreadyTracked,
     IReadOnlyList<DiscoveredActorCandidate> Candidates);
 
-public record ActorImportResult(
+public sealed record ActorImportResult(
     int ImportedCount,
     int ImagesCached,
     IReadOnlyList<string> ImportedNames,
     IReadOnlyList<ActorImportFailure> Failures,
     IReadOnlyList<ActorImageImportFailure>? ImageFailures = null);
 
-public record ActorImportFailure(string ActorName, string Reason);
+public sealed record ActorImportFailure(string ActorName, string Reason);
 
-public record ActorImageImportFailure(string ActorName, string ImagePath, string Reason);
+public sealed record ActorImageImportFailure(string ActorName, string ImagePath, string Reason);
 
 public interface IActorDiscoveryService
 {
@@ -37,7 +37,7 @@ public interface IActorDiscoveryService
     Task<ActorOperationResult> ImportCastMemberAsync(int movieId, string castName, CancellationToken ct = default);
 }
 
-public class DiscoveredActorCandidate
+public sealed class DiscoveredActorCandidate
 {
     public string Key { get; set; } = Guid.NewGuid().ToString("N");
     public string RawName { get; set; } = string.Empty;
@@ -161,7 +161,7 @@ public class DiscoveredActorCandidate
     }
 }
 
-public class ActorDiscoveryService(
+public sealed class ActorDiscoveryService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalLibraryClient localLibraryClient,
     ILocalNfoStore nfoStore,
@@ -196,9 +196,7 @@ public class ActorDiscoveryService(
                 await gate.WaitAsync(ct);
                 try
                 {
-                    movieActorLists[index] = movie.Code is not null
-                        ? await nfoStore.GetMovieActorsAsync(movie.Code, ct)
-                        : [];
+                    movieActorLists[index] = await nfoStore.GetMovieActorsAsync(movie.Code, ct);
                 }
                 finally
                 {

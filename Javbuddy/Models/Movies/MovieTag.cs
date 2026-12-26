@@ -7,7 +7,7 @@ namespace Javbuddy.Models;
 /// <see cref="FromClips"/> (carried by one of its scenes, highlights or apexes, kept in sync by
 /// ClipTagSync). Everything that reads MovieTag sees both kinds; metadata ingestion
 /// never turns a clip-only row explicit.</summary>
-public class MovieTag
+public sealed class MovieTag
 {
     public int MovieId { get; set; }
     // Not in JSON (see Movie.MovieTags): the movie is the one holding this link.

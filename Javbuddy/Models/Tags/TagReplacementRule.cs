@@ -5,7 +5,7 @@ namespace Javbuddy.Models;
 /// <summary>Normalizes a raw scraped/imported tag value onto a canonical Tag (e.g. "Solowork" →
 /// "Solo"). Applied automatically by TagNormalization at ingestion time and retroactively via
 /// the Tags page's "Apply Rules to Library" action.</summary>
-public class TagReplacementRule
+public sealed class TagReplacementRule
 {
     public int Id { get; set; }
 

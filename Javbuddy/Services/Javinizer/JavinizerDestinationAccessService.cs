@@ -21,14 +21,14 @@ public enum DestinationAccessPathKind
 
 /// <summary>A javinizer-go-side folder Javbuddy hands to javinizer-go: <paramref name="Name"/> is the
 /// alias name for a destination, or the qBittorrent-side prefix for a path mapping.</summary>
-public record DestinationAccessPath(DestinationAccessPathKind Kind, string Name, string Path);
+public sealed record DestinationAccessPath(DestinationAccessPathKind Kind, string Name, string Path);
 
-public record DestinationAccessIssue(DestinationAccessPath Path, DestinationAccessProblem Problem);
+public sealed record DestinationAccessIssue(DestinationAccessPath Path, DestinationAccessProblem Problem);
 
 /// <summary>Outcome of comparing the configured destination aliases and path mappings with javinizer-go's directory
 /// rules. <see cref="CheckError"/> is set when the rules couldn't be read, in which case
 /// <see cref="Issues"/> is empty but says nothing.</summary>
-public record DestinationAccessReport(IReadOnlyList<DestinationAccessIssue> Issues, string? CheckError)
+public sealed record DestinationAccessReport(IReadOnlyList<DestinationAccessIssue> Issues, string? CheckError)
 {
     public static readonly DestinationAccessReport None = new([], null);
 }
@@ -120,7 +120,7 @@ public interface IJavinizerDestinationAccessService
     Task<OperationResult> AllowDirectoryAsync(string path, CancellationToken ct = default);
 }
 
-public class JavinizerDestinationAccessService(IJavinizerClient javinizerClient, IPathMappingService pathMappingService, IConfiguration configuration) : IJavinizerDestinationAccessService
+public sealed class JavinizerDestinationAccessService(IJavinizerClient javinizerClient, IPathMappingService pathMappingService, IConfiguration configuration) : IJavinizerDestinationAccessService
 {
     public async Task<DestinationAccessReport> CheckAsync(CancellationToken ct = default)
     {

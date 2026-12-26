@@ -16,7 +16,7 @@ namespace Javbuddy.Services.Tasks;
 /// javinizer-go job was organized unnoticed (<see cref="ITorrentSortService.MarkOrganizedTorrentsSortedAsync"/>). Runs once a minute, on
 /// the shared ScheduledTaskHostedService loop; the Activity &gt; Queue page also triggers it on demand via its Refresh
 /// button, and separately live-polls qBittorrent directly for sub-minute progress while it's open.</summary>
-public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, ITorrentSortService torrentSortService, TimeProvider time, ILogger<QBittorrentSyncTask> logger) : IScheduledTask
+public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, ITorrentSortService torrentSortService, TimeProvider time, ILogger<QBittorrentSyncTask> logger) : IScheduledTask
 {
     /// <summary>Shorter than the scheduler's 1-minute tick, so the task is due on every tick.</summary>
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);

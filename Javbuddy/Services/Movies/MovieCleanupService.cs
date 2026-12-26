@@ -137,7 +137,7 @@ public interface IMovieCleanupService
     void DiscardSession();
 }
 
-public class MovieCleanupService(
+public sealed class MovieCleanupService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     MovieChangeNotifier movieChangeNotifier,
@@ -145,7 +145,8 @@ public class MovieCleanupService(
     IActorImageCacheService actorImageCache,
     IActorPhotoService actorPhotos,
     IMovieCoverCropCache coverCrops,
-    DatabaseMaintenanceGate maintenanceGate) : IMovieCleanupService
+    DatabaseMaintenanceGate maintenanceGate,
+    TimeProvider timeProvider) : IMovieCleanupService
 {
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
 
@@ -379,11 +380,11 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, ct);
+        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
     }
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
-        SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = DateTime.UtcNow.AddDays(90), ct);
+        SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90), ct);
 
     public Task<OperationResult> BlacklistAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.CleanupBlacklisted = true, ct);
@@ -392,7 +393,7 @@ public class MovieCleanupService(
         SetFlagAsync(movieId, movie => movie.CleanupBlacklisted = false, ct);
 
     public Task<OperationResult> StampReviewedAsync(int movieId, CancellationToken ct = default) =>
-        SetFlagAsync(movieId, movie => movie.LastReviewedAt = DateTime.UtcNow, ct);
+        SetFlagAsync(movieId, movie => movie.LastReviewedAt = timeProvider.GetUtcNow().UtcDateTime, ct);
 
     public Task<OperationResult> MarkBrokenBFrameAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.HasBrokenBFrames = true, ct);
@@ -454,9 +455,9 @@ public class MovieCleanupService(
     /// with a favorited linked actor here (its MetaActresses counterpart is
     /// <see cref="ApplyFavoriteExclusionAsync"/>). With <paramref name="unreviewedOnly"/> true
     /// the query adds <c>LastReviewedAt IS NULL</c>.</summary>
-    private static IQueryable<Movie> EligibleMovies(AppDbContext db, int? actorId, CleanupMode mode, bool unreviewedOnly = false)
+    private IQueryable<Movie> EligibleMovies(AppDbContext db, int? actorId, CleanupMode mode, bool unreviewedOnly = false)
     {
-        var now = DateTime.UtcNow;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         var eligible = db.Movies.AsNoTracking().Where(m =>
             m.Status == MovieStatus.Got &&
             !m.CleanupBlacklisted &&
@@ -497,7 +498,7 @@ public class MovieCleanupService(
     {
         var raw = await db.Actors
             .AsNoTracking()
-            .Where(a => a.FirstName != null && a.IsFavorite)
+            .Where(a => a.IsFavorite)
             .AsSingleQuery()
             .Select(a => new
             {
@@ -513,7 +514,7 @@ public class MovieCleanupService(
 
         return raw.Select(a => new ActorMatching.ActorLookup(
             a.Id,
-            ActorDisplayName.Format(a.FirstName!, a.LastName),
+            ActorDisplayName.Format(a.FirstName, a.LastName),
             !string.IsNullOrWhiteSpace(a.LastName) ? $"{a.FirstName} {a.LastName}" : null,
             a.JapaneseNameKanji,
             a.JapaneseNameKana,

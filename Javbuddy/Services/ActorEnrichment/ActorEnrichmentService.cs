@@ -16,11 +16,12 @@ public interface IActorEnrichmentService
     Task<ActorBatchEnrichmentResult> EnrichAllAsync(ActorEnrichmentOptions? options = null, IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
 }
 
-public class ActorEnrichmentService(
+public sealed class ActorEnrichmentService(
     IEnumerable<IActorMetadataSource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
-    ILogger<ActorEnrichmentService> logger) : IActorEnrichmentService
+    ILogger<ActorEnrichmentService> logger,
+    TimeProvider timeProvider) : IActorEnrichmentService
 {
     private readonly List<IActorMetadataSource> sources = sources.OrderBy(s => s.Priority).ToList();
 
@@ -69,8 +70,8 @@ public class ActorEnrichmentService(
         // Only the codes: loading the movies themselves would read and track every one of them, whole, for each actor
         // of a batch.
         var linkedMovieCodes = (await db.MovieActors
-            .Where(ma => ma.ActorId == actorId && ma.Movie.Code != null)
-            .Select(ma => ma.Movie.Code!)
+            .Where(ma => ma.ActorId == actorId)
+            .Select(ma => ma.Movie.Code)
             .ToListAsync(ct))
             .Where(c => !string.IsNullOrWhiteSpace(c))
             .Distinct()
@@ -244,7 +245,7 @@ public class ActorEnrichmentService(
 
         // BirthDate
         if (result.BirthDate.HasValue
-            && ActorPhysicalAttributesHelper.IsAllowedBirthDate(result.BirthDate)
+            && ActorPhysicalAttributesHelper.IsAllowedBirthDate(result.BirthDate, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime))
             && (options.OverwriteExisting || !actor.BirthDate.HasValue)
             && actor.BirthDate != result.BirthDate)
         {
@@ -286,7 +287,7 @@ public class ActorEnrichmentService(
                 {
                     ActorId = actor.Id,
                     Name = trimmed,
-                    CreatedAt = DateTime.UtcNow
+                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
                 actor.Aliases.Add(newAlias);
                 db.ActorAliases.Add(newAlias);

@@ -76,9 +76,9 @@ public class SearchServiceTests
             new CachedImage { Code = "COL-001", Role = "poster", Variant = "full", BlurHash = "LFFFFFFFFFFFFFFFFFFFFFFFFFFF" },
             new CachedImage { Code = "COL-002", Role = "poster", Variant = "full", BlurHash = "L000000000000000000000000000" });
 
-        var search = (await new SearchService(factory).SearchAsync("COL-")).Movies.ToDictionary(m => m.Code!, m => m.PosterBlurHash);
+        var search = (await new SearchService(factory).SearchAsync("COL-")).Movies.ToDictionary(m => m.Code, m => m.PosterBlurHash);
         var grid = (await TestServices.MovieGridQueryService(factory).GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 1), 0, 10))
-            .ToDictionary(m => m.Code!, m => m.PosterBlurHash);
+            .ToDictionary(m => m.Code, m => m.PosterBlurHash);
 
         foreach (var colors in new[] { search, grid })
         {

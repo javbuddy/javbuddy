@@ -21,7 +21,7 @@ public sealed record PersistedFilmography(
         window.Start,
         window.Counts,
         // Only those the window shows: the torrent queue has no limit.
-        window.Movies.Select(m => m.Code).OfType<string>().Where(downloadingCodes.Contains).ToList());
+        window.Movies.Select(m => m.Code).Where(downloadingCodes.Contains).ToList());
 
     public ActorFilmographyWindow ToWindow() => new(Movies.Select(m => m.ToMovie()).ToList(), Start, Counts);
 

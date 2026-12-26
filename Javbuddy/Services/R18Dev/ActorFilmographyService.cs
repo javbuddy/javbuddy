@@ -20,11 +20,11 @@ public interface IActorFilmographyService
 
 /// <summary>Backs the actor Missing page: joins the sidecar dump store (which can't see the main
 /// database) with the local library.</summary>
-public class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, IR18DevDumpStore dumpStore) : IActorFilmographyService
+public sealed class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, IR18DevDumpStore dumpStore) : IActorFilmographyService
 {
     public async Task<ActorFilmographyResult> GetFilmographyAsync(int actorId, string displayName, string? r18DevName, CancellationToken ct = default)
     {
-        List<string?> linkedCodes;
+        List<string> linkedCodes;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             linkedCodes = await db.MovieActors
@@ -33,7 +33,7 @@ public class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, 
                 .ToListAsync(ct);
         }
 
-        var result = await dumpStore.GetFilmographyForActorAsync(linkedCodes.OfType<string>().ToList(), displayName, r18DevName, ct);
+        var result = await dumpStore.GetFilmographyForActorAsync(linkedCodes, displayName, r18DevName, ct);
         if (!result.DumpAvailable)
         {
             return new ActorFilmographyResult(false, linkedCodes.Count, Array.Empty<R18DevReleaseRow>());
@@ -44,7 +44,6 @@ public class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             localMovies = await db.Movies
-                .Where(m => m.Code != null)
                 .AsNoTracking()
                 .Select(m => new Movie { Code = m.Code, Status = m.Status })
                 .ToListAsync(ct);

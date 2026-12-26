@@ -26,7 +26,7 @@ public class ScheduledTaskRunnerTests
     }
 
     private static ScheduledTaskRunner CreateRunner(TestDbContextFactory factory, JavbuddyMetrics? metrics = null, ScheduledTaskChangeNotifier? notifier = null, ScheduledTaskCancellationRegistry? registry = null, ScheduledTaskRunTracker? tracker = null) =>
-        TestServices.ScheduledTaskRunner(factory, metrics ?? TestServices.JavbuddyMetrics(), notifier ?? TestServices.ScheduledTaskChangeNotifier(), registry ?? new ScheduledTaskCancellationRegistry(), tracker ?? new ScheduledTaskRunTracker(), Substitute.For<ILogger<ScheduledTaskRunner>>());
+        TestServices.ScheduledTaskRunner(factory, metrics ?? TestServices.JavbuddyMetrics(), notifier ?? TestServices.ScheduledTaskChangeNotifier(), registry ?? new ScheduledTaskCancellationRegistry(), tracker ?? new ScheduledTaskRunTracker(TimeProvider.System), Substitute.For<ILogger<ScheduledTaskRunner>>());
 
     // A task run starts its own trace, so it's picked out by its (test-unique) name rather than by TraceCapture's parent.
     private static async Task<Activity> RunTracedAsync(ScheduledTaskRunner runner, IScheduledTask task)
@@ -244,7 +244,7 @@ public class ScheduledTaskRunnerTests
             return Task.FromResult<string?>("done");
         });
 
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         await CreateRunner(factory, tracker: tracker).RunAsync(task, cts.Token);
 
         await using var db = await factory.CreateDbContextAsync();
@@ -285,7 +285,7 @@ public class ScheduledTaskRunnerTests
         var logger = new ListLogger<ScheduledTaskRunner>();
         var task = new FakeTask("frequent-failing-task", (_, _) => throw new InvalidOperationException("boom"), recordRunHistory: false);
 
-        await TestServices.ScheduledTaskRunner(factory, TestServices.JavbuddyMetrics(), TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(), logger).RunAsync(task, CancellationToken.None);
+        await TestServices.ScheduledTaskRunner(factory, TestServices.JavbuddyMetrics(), TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(TimeProvider.System), logger).RunAsync(task, CancellationToken.None);
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Empty(db.ScheduledTaskRuns);
@@ -574,7 +574,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_TaskAlreadyRunning_IsRejectedWithoutARowOrASecondExecution()
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var started = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         var executions = 0;
@@ -603,7 +603,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_ReleasesTheTaskAfterAFailure_SoItCanRunAgain()
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var runner = CreateRunner(factory, tracker: tracker);
         var task = new FakeTask("Flaky", (_, _) => throw new InvalidOperationException("boom"));
 
@@ -616,7 +616,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_TaskWithoutHistory_RecordsItsLastCompletionInMemory()
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var task = new FakeTask("Sync", (_, _) => Task.FromResult<string?>(null), recordRunHistory: false);
         var before = DateTime.UtcNow;
 
@@ -641,7 +641,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_RowInsertFails_DoesNotCountAsACompletion()
     {
         using var factory = new TestDbContextFactory(new FailingRunInsertInterceptor());
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var executions = 0;
         var task = new FakeTask("Locked", (_, _) =>
         {
@@ -660,7 +660,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_RecordsTheRunsOwnTimes_InTheTracker()
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new ScheduledTaskRunTracker();
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var task = new FakeTask("Timed", (_, _) => throw new InvalidOperationException("boom"));
 
         await CreateRunner(factory, tracker: tracker).RunAsync(task, CancellationToken.None);

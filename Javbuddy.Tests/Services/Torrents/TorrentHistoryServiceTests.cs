@@ -127,7 +127,7 @@ public class TorrentHistoryServiceTests
             TorrentDownload Row(string title, DateTime? sortedAt, DateTime? removedAt) => new()
             {
                 MovieId = movie.Id,
-                MovieCode = movie.Code!,
+                MovieCode = movie.Code,
                 ReleaseTitle = title,
                 GrabbedAt = T0.AddDays(-30),
                 SortedAt = sortedAt,

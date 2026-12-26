@@ -12,9 +12,9 @@ public static class LocalLibraryMetadataMapper
 
     public const string LocalSourceName = "Local";
 
-    public static void Apply(Movie movie, LocalMovieMetadata metadata)
+    public static void Apply(Movie movie, LocalMovieMetadata metadata, DateTime now)
     {
-        ApplyDescriptiveMetadata(movie, metadata);
+        ApplyDescriptiveMetadata(movie, metadata, now);
 
         movie.LocalRootPath = metadata.LocalRootPath;
         movie.LocalGroupFolder = metadata.LocalGroupFolder;
@@ -23,7 +23,7 @@ public static class LocalLibraryMetadataMapper
         movie.MediaHasSubtitleFile = metadata.HasSubtitleFile;
         movie.MediaHasTrailerFile = metadata.HasTrailerFile;
 
-        ApplyMediaProbe(movie, metadata.MediaProbe);
+        ApplyMediaProbe(movie, metadata.MediaProbe, now);
     }
 
     /// <summary>For a newly added movie whose .nfo has no runtime: takes the runtime in minutes from the probed video
@@ -61,7 +61,7 @@ public static class LocalLibraryMetadataMapper
     /// LocalFileSizeBytes/MediaHasSubtitleFile/the Media* probe block: that step has no fresh values for
     /// them (the subtitle flag is set by its own step, and nothing is probed, unlike in the full local scan
     /// that Apply above runs as part of).</summary>
-    public static void ApplyDescriptiveMetadata(Movie movie, LocalMovieMetadata metadata)
+    public static void ApplyDescriptiveMetadata(Movie movie, LocalMovieMetadata metadata, DateTime now)
     {
         // A folder without an .nfo has nothing to say: never let it blank out metadata that came from elsewhere
         // (an edit whose .nfo couldn't be written, a scrape).
@@ -77,7 +77,7 @@ public static class LocalLibraryMetadataMapper
             if (!HasExistingMetadata(movie))
             {
                 movie.MetaSourceName = LocalSourceName;
-                movie.MetaFetchedAt = DateTime.UtcNow;
+                movie.MetaFetchedAt = now;
             }
             return;
         }
@@ -105,7 +105,7 @@ public static class LocalLibraryMetadataMapper
         movie.MetaBackdropUrl = metadata.FanartFallbackUrl;
 
         movie.MetaSourceName = metadata.IsGenerated ? GeneratedSourceName : LocalSourceName;
-        movie.MetaFetchedAt = DateTime.UtcNow;
+        movie.MetaFetchedAt = now;
     }
 
     /// <summary>Applies just the MediaInfo technical fields, independent of the rest of Apply's
@@ -114,7 +114,7 @@ public static class LocalLibraryMetadataMapper
     /// might currently be sourced from javinizer-go with whatever a local .nfo happens to contain
     /// — that's only ever appropriate as a side effect of the user's own explicit "Local" refresh,
     /// which still goes through Apply above.</summary>
-    public static void ApplyMediaProbe(Movie movie, MediaProbeResult? probe)
+    public static void ApplyMediaProbe(Movie movie, MediaProbeResult? probe, DateTime now)
     {
         if (probe is not { Skipped: false }) return;
 
@@ -169,7 +169,7 @@ public static class LocalLibraryMetadataMapper
         movie.MediaAudioDefault = probe.AudioDefault;
         movie.MediaAudioAlternateGroup = probe.AudioAlternateGroup;
         movie.MediaSubtitleCount = probe.SubtitleCount;
-        movie.MediaScannedAt = DateTime.UtcNow;
+        movie.MediaScannedAt = now;
         movie.MediaScanError = probe.Success ? null : probe.ErrorMessage;
         // A real probe just ran against an actual video file — any earlier "no video file found"
         // warning no longer applies, regardless of whether this probe itself succeeded.
@@ -258,7 +258,7 @@ public static class LocalLibraryMetadataMapper
     }
 
     /// <summary>Applies MediaInfo probe results directly to a MovieFile entity.</summary>
-    public static void ApplyMediaProbe(MovieFile file, MediaProbeResult? probe)
+    public static void ApplyMediaProbe(MovieFile file, MediaProbeResult? probe, DateTime now)
     {
         if (probe is not { Skipped: false }) return;
 
@@ -313,7 +313,7 @@ public static class LocalLibraryMetadataMapper
         file.AudioDefault = probe.AudioDefault;
         file.AudioAlternateGroup = probe.AudioAlternateGroup;
         file.SubtitleCount = probe.SubtitleCount;
-        file.MediaScannedAt = DateTime.UtcNow;
+        file.MediaScannedAt = now;
         file.MediaScanError = probe.Success ? null : probe.ErrorMessage;
 
         if (probe.Success)
@@ -373,7 +373,7 @@ public static class LocalLibraryMetadataMapper
         return changed;
     }
 
-    public static void SyncPrimaryFileToMovie(Movie movie, MovieFile primaryFile, int fileCount, long totalFileSizeBytes)
+    public static void SyncPrimaryFileToMovie(Movie movie, MovieFile primaryFile, int fileCount, long totalFileSizeBytes, DateTime now)
     {
         movie.FileCount = fileCount;
         movie.LocalFileSizeBytes = totalFileSizeBytes;
@@ -434,7 +434,7 @@ public static class LocalLibraryMetadataMapper
         movie.MediaAudioDefault = primaryFile.AudioDefault;
         movie.MediaAudioAlternateGroup = primaryFile.AudioAlternateGroup;
         movie.MediaSubtitleCount = primaryFile.SubtitleCount;
-        movie.MediaScannedAt = DateTime.UtcNow;
+        movie.MediaScannedAt = now;
         movie.MediaScanError = primaryFile.MediaScanError;
         movie.MediaScanWarning = null;
     }

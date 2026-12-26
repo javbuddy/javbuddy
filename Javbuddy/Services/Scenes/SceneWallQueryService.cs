@@ -255,7 +255,8 @@ public sealed partial class SceneWallQueryService(
     IMovieSceneService sceneService,
     IHighlightMediaService highlightMedia,
     IMovieApexService apexes,
-    IMovieHighlightService highlights) : ISceneWallQueryService
+    IMovieHighlightService highlights,
+    TimeProvider timeProvider) : ISceneWallQueryService
 {
     // Same seeded shuffle as the Movies grid's "random" sort (MovieGridQueryService).
     private const long RandomSortModulus = int.MaxValue;
@@ -331,7 +332,7 @@ public sealed partial class SceneWallQueryService(
             await apexes.GetApexesForMoviesAsync(all, loaded, ct));
     }
 
-    private static async Task<(List<ClipRow> Rows, int Total)> SceneRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
+    private async Task<(List<ClipRow> Rows, int Total)> SceneRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
     {
         var query = Filter(db, filter);
         var total = await query.CountAsync(ct);
@@ -402,7 +403,7 @@ public sealed partial class SceneWallQueryService(
     /// <paramref name="clips"/>, from the view's own (owner, tag) and (owner, actor) rows, the cast links behind its
     /// effective actors and the tags those actors have. The apex view passes no <paramref name="tags"/>: its tags are
     /// the apex tags every view offers.</summary>
-    private static async Task<SceneWallOptions> LoadOptionsAsync<T>(AppDbContext db, IQueryable<T> clips, IQueryable<OwnerTag>? tags,
+    private async Task<SceneWallOptions> LoadOptionsAsync<T>(AppDbContext db, IQueryable<T> clips, IQueryable<OwnerTag>? tags,
         IQueryable<OwnerActor> actorRows, IQueryable<MovieActor> castLinks, IQueryable<Tag> actorTags, CancellationToken ct) where T : class
     {
         var tagOptions = tags is null ? [] : TagOptions(await TagOptionsQuery(db, tags).ToListAsync(ct));
@@ -412,7 +413,7 @@ public sealed partial class SceneWallQueryService(
             .Select(c => EF.Property<Movie>(c, MovieNavigation).MetaStudio!)
             .Distinct()
             .ToListAsync(ct);
-        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, CastAppearances(castLinks), DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, CastAppearances(castLinks), DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime), ct);
 
         return new SceneWallOptions(
             tagOptions,
@@ -426,7 +427,7 @@ public sealed partial class SceneWallQueryService(
         };
     }
 
-    private static async Task<(List<HighlightRow> Rows, int Total)> HighlightRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
+    private async Task<(List<HighlightRow> Rows, int Total)> HighlightRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
     {
         var query = FilterHighlights(db, filter);
         var total = await query.CountAsync(ct);
@@ -503,7 +504,7 @@ public sealed partial class SceneWallQueryService(
         }).ToList();
     }
 
-    private static async Task<(List<ClipRow> Rows, int Total)> ApexRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
+    private async Task<(List<ClipRow> Rows, int Total)> ApexRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
     {
         var query = FilterApexes(db, filter);
         var total = await query.CountAsync(ct);
@@ -683,13 +684,13 @@ public sealed partial class SceneWallQueryService(
     /// <summary>Owners (scenes, highlights or apexes) with one effective actress meeting every selected
     /// attribute; age is hers on the owner's movie's release date, today without one, and cup size
     /// hers on that release date, her regular cup size without one.</summary>
-    private static IQueryable<int> OwnersWithMatchingActress(AppDbContext db, IQueryable<OwnerActor> rows, IQueryable<OwnerRelease> releases, ActorAttributeSelection attributes)
+    private IQueryable<int> OwnersWithMatchingActress(AppDbContext db, IQueryable<OwnerActor> rows, IQueryable<OwnerRelease> releases, ActorAttributeSelection attributes)
     {
         var ids = MatchingActorIds(db, attributes) ?? db.Actors.Select(a => a.Id); // cup/age alone: everyone is a candidate
         var cups = attributes.CupSizes.Count > 0 ? attributes.CupSizes.Select(c => c.Trim().ToUpperInvariant()).ToList() : null;
         var hasAge = attributes.Age.IsSet;
         var (ageLo, ageHi) = (attributes.Age.Min ?? int.MinValue, attributes.Age.Max ?? int.MaxValue);
-        var todayDate = DateTime.UtcNow.Date;
+        var todayDate = timeProvider.GetUtcNow().UtcDateTime.Date;
         return from r in rows
                where ids.Contains(r.ActorId)
                join x in db.Actors on r.ActorId equals x.Id
@@ -716,7 +717,7 @@ public sealed partial class SceneWallQueryService(
 
     /// <summary>The actor, actor-tag and actor-attribute filters: each is a set of
     /// matching clip ids over the wall's own effective actors, tags and movie release dates.</summary>
-    private static IQueryable<T> WhereActors<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter,
+    private IQueryable<T> WhereActors<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter,
         IQueryable<OwnerActor> actors, IQueryable<TaggedRow> actorTags, IQueryable<OwnerRelease> releases) where T : class
     {
         if (filter.ActorIds is { Count: > 0 } actorIds)
@@ -764,7 +765,7 @@ public sealed partial class SceneWallQueryService(
         Expression<Func<T, bool>> IsNotFavorite,
         IQueryable<ClipPair>? ApexPairs) where T : class;
 
-    private static IQueryable<Scene> Filter(AppDbContext db, SceneWallFilter filter)
+    private IQueryable<Scene> Filter(AppDbContext db, SceneWallFilter filter)
     {
         var query = db.Scenes.AsNoTracking();
         if (!filter.IncludeHidden)
@@ -785,7 +786,7 @@ public sealed partial class SceneWallQueryService(
             ClipRollupQueries.ApexScenes(db)));
     }
 
-    private static IQueryable<MovieHighlight> FilterHighlights(AppDbContext db, SceneWallFilter filter) =>
+    private IQueryable<MovieHighlight> FilterHighlights(AppDbContext db, SceneWallFilter filter) =>
         FilterClips(db, db.MovieHighlights.AsNoTracking(), filter, new ClipFilterSource<MovieHighlight>(
             filter.TagIds,
             filter.MatchAllTags,
@@ -799,7 +800,7 @@ public sealed partial class SceneWallQueryService(
             ClipRollupQueries.ApexHighlights(db)));
 
     // One row per apex unit (singletons and each overlap group's leader); group filters run over the union of members.
-    private static IQueryable<MovieApex> FilterApexes(AppDbContext db, SceneWallFilter filter) =>
+    private IQueryable<MovieApex> FilterApexes(AppDbContext db, SceneWallFilter filter) =>
         FilterClips(db, db.MovieApexes.AsNoTracking().Where(a => a.GroupLeaderId == null), filter, new ClipFilterSource<MovieApex>(
             filter.ApexTagIds,
             filter.MatchAllApexTags,
@@ -814,7 +815,7 @@ public sealed partial class SceneWallQueryService(
             ApexPairs: null));
 
     /// <summary>The wall's filters over one kind of clip, combined with AND.</summary>
-    private static IQueryable<T> FilterClips<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter, ClipFilterSource<T> source) where T : class
+    private IQueryable<T> FilterClips<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter, ClipFilterSource<T> source) where T : class
     {
         if (source.TagIds is { Count: > 0 } tagIds)
         {
@@ -859,10 +860,10 @@ public sealed partial class SceneWallQueryService(
     private static Expression<Func<T, bool>> TextMatches<T>(string pattern, bool hasTitle) where T : class =>
         hasTitle
             ? x => (EF.Property<string?>(x, nameof(Scene.Title)) != null && DbText.Like(EF.Property<string>(x, nameof(Scene.Title)), pattern, SqlLike.EscapeChar))
-                || (EF.Property<Movie>(x, MovieNavigation).Code != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code!, pattern, SqlLike.EscapeChar))
+                || DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code, pattern, SqlLike.EscapeChar)
                 || (EF.Property<Movie>(x, MovieNavigation).MetaTitle != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).MetaTitle!, pattern, SqlLike.EscapeChar))
                 || (EF.Property<Movie>(x, MovieNavigation).Title != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Title!, pattern, SqlLike.EscapeChar))
-            : x => (EF.Property<Movie>(x, MovieNavigation).Code != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code!, pattern, SqlLike.EscapeChar))
+            : x => DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code, pattern, SqlLike.EscapeChar)
                 || (EF.Property<Movie>(x, MovieNavigation).MetaTitle != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).MetaTitle!, pattern, SqlLike.EscapeChar))
                 || (EF.Property<Movie>(x, MovieNavigation).Title != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Title!, pattern, SqlLike.EscapeChar));
 

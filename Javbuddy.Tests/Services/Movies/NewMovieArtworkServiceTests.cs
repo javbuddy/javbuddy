@@ -125,7 +125,7 @@ public sealed class NewMovieArtworkServiceTests : IDisposable
         var lost = await AddMovieAsync();
         var found = await AddMovieAsync();
         string lostCode;
-        await using (var context = await db.CreateDbContextAsync()) lostCode = (await context.Movies.SingleAsync(m => m.Id == lost)).Code!;
+        await using (var context = await db.CreateDbContextAsync()) lostCode = (await context.Movies.SingleAsync(m => m.Id == lost)).Code;
         library.ResolveMovieFolderPathAsync(lostCode, Arg.Any<CancellationToken>()).Returns((string?)null);
 
         var generated = await Service().GeneratePendingAsync();

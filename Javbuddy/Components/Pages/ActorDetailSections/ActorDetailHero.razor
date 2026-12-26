@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Actors
+@inject TimeProvider TimeProvider
 
 @* Actor Detail's hero: the photo (click for the large one, or the initials to upload), the name with its
    badges, the movie and image counts, the physical attributes, the Jellyfin and r18.dev badges and the
@@ -76,7 +77,7 @@
                 {
                     <span class="actor-attribute-item">
                         <span class="actor-attribute-label">Birthdate:</span>
-                        <span class="actor-attribute-value">@Actor.FormattedBirthDate</span>
+                        <span class="actor-attribute-value">@ActorPhysicalAttributesHelper.FormatBirthDate(Actor.BirthDate, DateOnly.FromDateTime(TimeProvider.GetUtcNow().UtcDateTime))</span>
                     </span>
                 }
                 @if (!string.IsNullOrWhiteSpace(Actor.FormattedMeasurements))

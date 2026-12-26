@@ -43,18 +43,17 @@ public static class ActorApiEndpoints
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for every actor.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static Task<IResult> ListAsync(HttpContext http, string? q, bool? favorite, int? skip, int? take, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.ListAsync(q, favorite, skip, take, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> ListAsync(string? q, bool? favorite, int? skip, int? take, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.ListAsync(q, favorite, skip, take, actors, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> GetByIdAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.GetDetailAsync(id, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetByIdAsync(int id, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.GetDetailAsync(id, actors, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
     /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMoviesAsync(
-        HttpContext http,
         int id,
         string? sort,
         bool? desc,
@@ -63,12 +62,11 @@ public static class ActorApiEndpoints
         IActorService actors,
         IMovieGridQueryService grid,
         CancellationToken ct) =>
-        ApiActorOperations.GetMoviesAsync(id, sort, desc, skip, take, actors, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.GetMoviesAsync(id, sort, desc, skip, take, actors, grid, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMissingReleasesAsync(
-        HttpContext http,
         int id,
         int? skip,
         int? take,
@@ -76,5 +74,5 @@ public static class ActorApiEndpoints
         IActorFilmographyService filmography,
         IMovieGridQueryService grid,
         CancellationToken ct) =>
-        ApiCatalogOperations.GetActorMissingReleasesAsync(id, skip, take, actors, filmography, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+        ApiCatalogOperations.GetActorMissingReleasesAsync(id, skip, take, actors, filmography, grid, ct).ToResultAsync(TypedResults.Ok);
 }

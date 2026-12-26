@@ -2,7 +2,7 @@ using Javbuddy.Services.MovieDiscovery;
 
 namespace Javbuddy.Services.Tasks;
 
-public class MovieDiscoveryScanTask(IMovieDiscoveryService discoveryService, IDiscoverySettingsService settings) : IScheduledTask
+public sealed class MovieDiscoveryScanTask(IMovieDiscoveryService discoveryService, IDiscoverySettingsService settings) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromDays(7);
 

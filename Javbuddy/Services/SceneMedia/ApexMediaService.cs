@@ -57,13 +57,14 @@ public static class ClipMediaExtensions
 /// plays the preview only on hover. A row is stamped with the apex's time and the movie's main file, so moving
 /// the apex or changing that file makes it stale. The flow is ClipMediaService's, and generation
 /// shares the single SceneMediaQueue worker.</summary>
-public class ApexMediaService(
+public sealed class ApexMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
-    SceneMediaQueue queue) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, ApexMediaService.Role), IApexMediaService
+    SceneMediaQueue queue,
+    TimeProvider timeProvider) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, timeProvider, ApexMediaService.Role), IApexMediaService
 {
     public const string Role = "apex";
 

@@ -346,7 +346,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
     public async Task RescanMovie_AppliesWhatJavinizerFinds()
     {
         var movie = await SeedAsync(new Movie { Code = NextCode() });
-        ArrangeIntegrations(movie.Code!);
+        ArrangeIntegrations(movie.Code);
         await using var client = await ConnectAsync();
 
         var rescan = Structured(await CallAsync(client, "rescan_movie", new() { ["movieId"] = movie.Id }));
@@ -392,7 +392,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
         // One wanted movie, one finished and one queued download, and one deletion, so no list read is empty.
         var wanted = await SeedAsync(new Movie { Code = NextCode(), Status = MovieStatus.Missing });
-        await SeedAsync(new TorrentDownload { MovieId = wanted.Id, MovieCode = wanted.Code!, ReleaseTitle = "queued" });
+        await SeedAsync(new TorrentDownload { MovieId = wanted.Id, MovieCode = wanted.Code, ReleaseTitle = "queued" });
         await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = code, ReleaseTitle = "sorted", SortedAt = DateTime.UtcNow });
         await SeedAsync(new DeletedMovie { Code = NextCode(), NormalizedCode = NextCode() });
 

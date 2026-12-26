@@ -39,6 +39,7 @@ public class SystemTasksTests : InteractiveBunitContext
 
     private ScheduledTaskChangeNotifier SetUpServices(params IScheduledTask[] tasks)
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         var notifier = TestServices.ScheduledTaskChangeNotifier();

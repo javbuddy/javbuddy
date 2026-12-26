@@ -43,10 +43,10 @@ public sealed class LibraryCastIndex
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movies = await db.Movies.AsNoTracking()
-            .Where(m => m.Code != null && m.MetaActresses != null)
+            .Where(m => m.MetaActresses != null)
             .Select(m => new { m.Code, m.MetaActresses })
             .ToListAsync(ct);
-        return new LibraryCastIndex(movies.Select(m => (m.Code!, m.MetaActresses)));
+        return new LibraryCastIndex(movies.Select(m => (m.Code, m.MetaActresses)));
     }
 
     /// <summary>Codes of the movies whose cast includes any of these names (case-insensitive), each once,

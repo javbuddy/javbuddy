@@ -33,8 +33,8 @@ public static class ClipApiEndpoints
             .ProducesValidationProblem();
     }
 
-    public static Task<IResult> GetMovieClipsAsync(HttpContext http, int id, IMovieDetailQueryService details, IMovieClipService clips, CancellationToken ct) =>
-        ApiClipOperations.GetMovieClipsAsync(id, details, clips, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetMovieClipsAsync(int id, IMovieDetailQueryService details, IMovieClipService clips, CancellationToken ct) =>
+        ApiClipOperations.GetMovieClipsAsync(id, details, clips, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
     /// <param name="actorId">A tracked actor among the clip's actors (its own, else inherited). An id no actor has is a 400.</param>
@@ -46,7 +46,6 @@ public static class ClipApiEndpoints
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(
-        HttpContext http,
         [ApiNotNull] string? kind,
         int? actorId,
         int? tagId,
@@ -60,7 +59,7 @@ public static class ClipApiEndpoints
         IActorService actors,
         ITagService tags,
         CancellationToken ct) =>
-        ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, details, actors, tags, http.ApiPathBase(), ct)
+        ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, details, actors, tags, ct)
             .ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>

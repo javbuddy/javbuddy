@@ -10,7 +10,7 @@ public sealed record LibraryCodeMatch(string NormalizedCode, string CanonicalKey
 
 /// <summary>A tracked movie as code matching sees it: only its id, code and status. Kept this small because the
 /// library snapshot holds one per movie in a singleton.</summary>
-public sealed record TrackedMovieRef(int Id, string? Code, MovieStatus Status)
+public sealed record TrackedMovieRef(int Id, string Code, MovieStatus Status)
 {
     public static TrackedMovieRef From(Movie movie) => new(movie.Id, movie.Code, movie.Status);
 }
@@ -29,7 +29,7 @@ public sealed class LibraryCodeIndex
     /// letters or digits can't match a movie with a blank code.</summary>
     public LibraryCodeIndex(IEnumerable<TrackedMovieRef> movies, IEnumerable<DeletedMovie>? deleted = null)
     {
-        foreach (var movie in movies.Where(m => m.Code is not null))
+        foreach (var movie in movies)
         {
             AddFirst(byCode, CodeNormalization.Normalize(movie.Code), movie);
             AddFirst(byCanonical, CodeNormalization.GetCanonicalKey(movie.Code), movie);

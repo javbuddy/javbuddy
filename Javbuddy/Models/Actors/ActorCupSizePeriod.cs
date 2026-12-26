@@ -7,7 +7,7 @@ namespace Javbuddy.Models;
 ///. Movie filters resolve an actress's cup by the movie's release date: the latest
 /// period starting on or before it wins; before the first period, or without a release date,
 /// <see cref="Actor.CupSize"/> applies.</summary>
-public class ActorCupSizePeriod
+public sealed class ActorCupSizePeriod
 {
     public int Id { get; set; }
 

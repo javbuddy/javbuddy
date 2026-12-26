@@ -10,11 +10,11 @@ public class ApiActorMappersTests
     [Fact]
     public void ToActorSummary_LinksThePageAndAThumbnailOnlyWhenThereIsOne()
     {
-        var withImage = ApiMappers.ToActorSummary(new ActorCardModel(3, "Mikami Yua", 4, HasImage: true, JapaneseNameKana: "みかみ", OwnedCount: 3), "/jb");
-        var without = ApiMappers.ToActorSummary(new ActorCardModel(4, "Aika", 0, HasImage: false), "");
+        var withImage = ApiMappers.ToActorSummary(new ActorCardModel(3, "Mikami Yua", 4, HasImage: true, JapaneseNameKana: "みかみ", OwnedCount: 3));
+        var without = ApiMappers.ToActorSummary(new ActorCardModel(4, "Aika", 0, HasImage: false));
 
-        Assert.Equal("/jb/actor-image/3/thumb", withImage.ImageUrl);
-        Assert.Equal("/jb/actors/Mikami%20Yua", withImage.WebUrl);
+        Assert.Equal("/actor-image/3/thumb", withImage.ImageUrl);
+        Assert.Equal("/actors/Mikami%20Yua", withImage.WebUrl);
         Assert.Equal("みかみ", withImage.JapaneseName);
         Assert.Equal((4, 3), (withImage.MovieCount, withImage.OwnedCount));
         Assert.Null(without.ImageUrl);
@@ -37,7 +37,7 @@ public class ApiActorMappersTests
         actor.Aliases.Add(new ActorAlias { Id = 8, Name = "Mikami" });
         var card = new ActorCardModel(3, "Mikami Yua", 5, HasImage: false, OwnedCount: 2, BirthDate: actor.BirthDate);
 
-        var detail = ApiMappers.ToActorDetail(actor, card, "/jb");
+        var detail = ApiMappers.ToActorDetail(actor, card);
 
         Assert.Equal("Mikami Yua", detail.Name);
         Assert.Equal([new ActorAliasItem(8, "Mikami"), new ActorAliasItem(7, "Yua M")], detail.Aliases);
@@ -45,7 +45,7 @@ public class ApiActorMappersTests
         Assert.Equal((5, 2, 3), (detail.MovieCount, detail.OwnedCount, detail.WantedCount));
         Assert.Equal(DateTimeKind.Utc, detail.AddedAt.Kind);
         Assert.Null(detail.ImageUrl);
-        Assert.Equal("/jb/actors/Mikami%20Yua/missing", detail.MissingReleasesUrl);
+        Assert.Equal("/actors/Mikami%20Yua/missing", detail.MissingReleasesUrl);
     }
 
     [Fact]

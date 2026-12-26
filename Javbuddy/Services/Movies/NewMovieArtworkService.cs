@@ -17,7 +17,7 @@ public interface INewMovieArtworkService
     Task<int> GeneratePendingAsync(CancellationToken ct = default);
 }
 
-public class NewMovieArtworkService(
+public sealed class NewMovieArtworkService(
     IDbContextFactory<AppDbContext> dbFactory,
     INewMovieArtworkSettingsService settingsService,
     ILibraryFolderResolver folderResolver,
@@ -32,9 +32,9 @@ public class NewMovieArtworkService(
         {
             // File rows appear only once the probe step ran, and with them the VR format the frames are cropped by.
             ids = await db.Movies
-                .Where(m => m.NewArtworkPending && m.MediaDurationSeconds > 0 && m.Code != null && m.MovieFiles.Any())
+                .Where(m => m.NewArtworkPending && m.MediaDurationSeconds > 0 && m.MovieFiles.Any())
                 .OrderBy(m => m.Id)
-                .Select(m => new PendingMovie(m.Id, m.Code!))
+                .Select(m => new PendingMovie(m.Id, m.Code))
                 .ToListAsync(ct);
         }
         if (ids.Count == 0) return 0;

@@ -15,7 +15,7 @@ public sealed record ScheduledTaskProgressUpdate(int RunId, int Current, int? To
 /// Handlers run on whatever thread raised the event — a Blazor component handling one must marshal back onto its own
 /// circuit via InvokeAsync before touching its state or calling StateHasChanged. Each subscriber runs in its own
 /// try/catch, so one that throws neither skips the rest nor fails the caller (often a background job mid-run).</summary>
-public class ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier> logger)
+public sealed class ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier> logger)
 {
     /// <summary>Raised after a scheduled run row is added, starts, ends or is cancelled.</summary>
     public event Action? Changed;

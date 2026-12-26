@@ -60,7 +60,7 @@ public interface IMovieClipService
     Task<MovieClipsWithTags> GetClipsWithTagsAsync(int movieId, CancellationToken ct = default);
 }
 
-public class MovieClipService(IDbContextFactory<AppDbContext> dbFactory, IMovieSceneService sceneService, IMovieHighlightService highlightService, IMovieApexService apexService) : IMovieClipService
+public sealed class MovieClipService(IDbContextFactory<AppDbContext> dbFactory, IMovieSceneService sceneService, IMovieHighlightService highlightService, IMovieApexService apexService) : IMovieClipService
 {
     public async Task<MovieClips> GetClipsAsync(int movieId, CancellationToken ct = default)
     {

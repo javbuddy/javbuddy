@@ -18,7 +18,7 @@ public interface IR18DevDumpService
 
 /// <summary>What Settings &gt; Metadata's r18.dev tile does with the imported dump: the file deletion
 /// (<see cref="IR18DevDumpStore"/>) together with the settings bookkeeping that records the import.</summary>
-public class R18DevDumpService(IR18DevDumpStore dumpStore, IR18DevSettingsService settingsService, ILogger<R18DevDumpService> logger) : IR18DevDumpService
+public sealed class R18DevDumpService(IR18DevDumpStore dumpStore, IR18DevSettingsService settingsService, ILogger<R18DevDumpService> logger) : IR18DevDumpService
 {
     public bool IsDumpAvailable() => dumpStore.IsAvailable();
 

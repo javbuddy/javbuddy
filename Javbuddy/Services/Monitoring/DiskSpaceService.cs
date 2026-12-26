@@ -24,12 +24,12 @@ public interface IDiskSpaceService
 
 /// <param name="Name">A short name that says what the location is without showing where it is ("Data", "Library 2"), for
 /// the public API and MCP, which never reveal a server path. Label is for the System &gt; Status page, which shows both.</param>
-public record DiskSpaceInfo(string Location, long FreeBytes, long TotalBytes, string? Label = null, string? Name = null)
+public sealed record DiskSpaceInfo(string Location, long FreeBytes, long TotalBytes, string? Label = null, string? Name = null)
 {
     public long UsedBytes => Math.Max(0, TotalBytes - FreeBytes);
 }
 
-public class DiskSpaceService(
+public sealed class DiskSpaceService(
     ILibraryFolderResolver folderResolver,
     IObjectStoreProvider objectStores,
     ILocalImageCache imageCache,

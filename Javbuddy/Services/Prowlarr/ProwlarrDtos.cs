@@ -4,7 +4,7 @@ namespace Javbuddy.Services.Prowlarr;
 
 // Mirrors Prowlarr's Prowlarr.Api.V1.Search.ReleaseResource (GET /api/v1/search).
 
-public class ReleaseResourceDto
+public sealed class ReleaseResourceDto
 {
     [JsonPropertyName("guid")]
     public string? Guid { get; set; }
@@ -52,13 +52,13 @@ public class ReleaseResourceDto
     public string? Protocol { get; set; }
 }
 
-public class ProwlarrErrorDto
+public sealed class ProwlarrErrorDto
 {
     [JsonPropertyName("message")]
     public string? Message { get; set; }
 }
 
-public class ProwlarrSystemStatusDto
+public sealed class ProwlarrSystemStatusDto
 {
     [JsonPropertyName("version")]
     public string? Version { get; set; }
@@ -68,7 +68,7 @@ public class ProwlarrSystemStatusDto
 // Mirror Prowlarr's Prowlarr.Api.V1.Indexers.IndexerResource (GET /api/v1/indexer) and IndexerStatusResource
 // (GET /api/v1/indexerstatus), reduced to the fields Javbuddy reads.
 
-public class ProwlarrIndexerDto
+public sealed class ProwlarrIndexerDto
 {
     [JsonPropertyName("id")]
     public int Id { get; set; }
@@ -80,7 +80,7 @@ public class ProwlarrIndexerDto
     public bool Enable { get; set; }
 }
 
-public class ProwlarrIndexerStatusDto
+public sealed class ProwlarrIndexerStatusDto
 {
     [JsonPropertyName("indexerId")]
     public int IndexerId { get; set; }

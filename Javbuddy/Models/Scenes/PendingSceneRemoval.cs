@@ -6,7 +6,7 @@ namespace Javbuddy.Models;
 /// file's times has followed: the movie's scenes, highlights and apexes, and its subtitle files. Saved just before the new
 /// file takes the original's place and deleted when all is done, so a row that is still there after a crash says exactly
 /// what is left to do (SceneRemovalFinisher). Which of the two files is in place is told by its length.</summary>
-public class PendingSceneRemoval
+public sealed class PendingSceneRemoval
 {
     public int Id { get; set; }
 

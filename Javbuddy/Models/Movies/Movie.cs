@@ -6,7 +6,7 @@ using Javbuddy.Services.MediaInfo;
 
 namespace Javbuddy.Models;
 
-public class Movie : IMediaTechnicalInfo
+public sealed class Movie : IMediaTechnicalInfo
 {
     public int Id { get; set; }
 
@@ -56,7 +56,8 @@ public class Movie : IMediaTechnicalInfo
     /// <summary>Release ID (e.g. "IPX-535") used to look up metadata via javinizer-go — the primary identifier for a movie.</summary>
     [Required]
     [StringLength(50)]
-    public string? Code { get; set; }
+    // null! rather than "": one saved without it is refused by the database instead of stored blank.
+    public string Code { get; set; } = null!;
 
     public MovieStatus Status { get; set; } = MovieStatus.Missing;
 

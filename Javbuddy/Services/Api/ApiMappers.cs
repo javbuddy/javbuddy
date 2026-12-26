@@ -5,8 +5,8 @@ using Javbuddy.Services.Tasks;
 
 namespace Javbuddy.Services.Api;
 
-/// <summary>Entity and view-model → API contract mapping (see ApiContracts.cs). Pure: URLs are built from the
-/// request's path base, passed in, so they keep working behind a reverse-proxy sub-path.</summary>
+/// <summary>Entity and view-model → API contract mapping (see ApiContracts.cs). Pure. URLs are root-relative:
+/// Javbuddy is served at a host's root only.</summary>
 public static partial class ApiMappers
 {
     /// <summary>The app version without the source revision the SDK appends to the informational version
@@ -94,33 +94,33 @@ public static partial class ApiMappers
 
     /// <summary>Same rules as the header search box: a movie has a poster once metadata named its source, and an actor
     /// an image once a thumbnail is stored.</summary>
-    public static SearchResponse ToSearchResponse(SearchResults results, string pathBase) => new(
-        [.. results.Movies.Where(m => !string.IsNullOrWhiteSpace(m.Code)).Select(m => ToSearchMovie(m, pathBase))],
+    public static SearchResponse ToSearchResponse(SearchResults results) => new(
+        [.. results.Movies.Where(m => !string.IsNullOrWhiteSpace(m.Code)).Select(m => ToSearchMovie(m))],
         [.. results.Actors.Select(a => new SearchActor(
             a.Id,
             a.DisplayName,
-            a.HasImage ? ActorThumbUrl(pathBase, a.Id) : null,
-            ActorWebUrl(pathBase, a.DisplayName)))]);
+            a.HasImage ? ActorThumbUrl(a.Id) : null,
+            ActorWebUrl(a.DisplayName)))]);
 
-    private static SearchMovie ToSearchMovie(Movie movie, string pathBase) => new(
+    private static SearchMovie ToSearchMovie(Movie movie) => new(
         movie.Id,
-        movie.Code!,
+        movie.Code,
         movie.MetaTitle ?? movie.Title,
         ToApiMovieStatus(movie.Status),
         movie.IsFavorite,
-        string.IsNullOrWhiteSpace(movie.MetaSourceName) ? null : PosterThumbUrl(pathBase, movie.Code!, movie.PosterVersion),
-        MovieWebUrl(pathBase, movie.Code!));
+        string.IsNullOrWhiteSpace(movie.MetaSourceName) ? null : PosterThumbUrl(movie.Code, movie.PosterVersion),
+        MovieWebUrl(movie.Code));
 
-    public static string MovieWebUrl(string pathBase, string code) => $"{pathBase}/movies/{Uri.EscapeDataString(code)}";
+    public static string MovieWebUrl(string code) => $"/movies/{Uri.EscapeDataString(code)}";
 
     // The version makes a changed poster a new URL, as on the Movies grid.
-    public static string PosterThumbUrl(string pathBase, string code, string? posterVersion) =>
-        $"{pathBase}/image-cache/{Uri.EscapeDataString(code)}/poster/thumb{(posterVersion is null ? "" : $"?v={posterVersion}")}";
+    public static string PosterThumbUrl(string code, string? posterVersion) =>
+        $"/image-cache/{Uri.EscapeDataString(code)}/poster/thumb{(posterVersion is null ? "" : $"?v={posterVersion}")}";
 
-    public static string ActorWebUrl(string pathBase, string displayName) => $"{pathBase}/actors/{Uri.EscapeDataString(displayName)}";
+    public static string ActorWebUrl(string displayName) => $"/actors/{Uri.EscapeDataString(displayName)}";
 
-    public static string ActorThumbUrl(string pathBase, int actorId) => $"{pathBase}/actor-image/{actorId}/thumb";
+    public static string ActorThumbUrl(int actorId) => $"/actor-image/{actorId}/thumb";
 
     /// <summary>One of an actor photo's images as /actor-photo serves it: thumb, full or original.</summary>
-    public static string ActorPhotoUrl(string pathBase, int photoId, string variant) => $"{pathBase}/actor-photo/{photoId}/{variant}";
+    public static string ActorPhotoUrl(int photoId, string variant) => $"/actor-photo/{photoId}/{variant}";
 }

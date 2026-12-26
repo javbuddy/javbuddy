@@ -11,7 +11,7 @@ public class TrickplayServiceTests : IDisposable
 
     public void Dispose() => dbFactory.Dispose();
 
-    private TrickplayService Service() => new(dbFactory, new TrickplayStore(dbFactory, stores));
+    private TrickplayService Service() => new(dbFactory, new TrickplayStore(dbFactory, stores, TimeProvider.System));
 
     private async Task<int> AddMovieAsync(params MovieFile[] files)
     {
@@ -42,7 +42,7 @@ public class TrickplayServiceTests : IDisposable
             GeneratedAt = DateTime.UtcNow,
             FileName = file.FileName,
         };
-        await new TrickplayStore(dbFactory, stores).SaveAsync("ABC-123", set, [() => new MemoryStream("tile"u8.ToArray())]);
+        await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("ABC-123", set, [() => new MemoryStream("tile"u8.ToArray())]);
         return identity;
     }
 

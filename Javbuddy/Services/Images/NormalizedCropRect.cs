@@ -4,7 +4,7 @@ namespace Javbuddy.Services.Images;
 /// Represents a normalized crop rectangle within an image, where coordinates and dimensions
 /// are expressed as fractions (0.0 to 1.0) of the original image's width and height.
 /// </summary>
-public record NormalizedCropRect(double X, double Y, double Width, double Height)
+public sealed record NormalizedCropRect(double X, double Y, double Width, double Height)
 {
     /// <summary>
     /// Clamps and validates the normalized crop coordinates to guarantee they fall within [0.0, 1.0].

@@ -3,7 +3,7 @@ namespace Javbuddy.Services.Ffmpeg;
 /// <summary>Technical shape of one probed video file, enough to flag a stream mismatch between VR
 /// parts before a stream-copy concat (which silently produces a broken timeline if codecs/timebases
 /// differ across parts — see VrMergeService).</summary>
-public record FfprobeMediaInfo
+public sealed record FfprobeMediaInfo
 {
     public double DurationSeconds { get; init; }
 
@@ -41,7 +41,7 @@ public record FfprobeMediaInfo
 }
 
 /// <summary>One embedded chapter as ffprobe reports it; Title is null when the chapter has none.</summary>
-public record FfprobeChapterInfo(double StartSeconds, double EndSeconds, string? Title);
+public sealed record FfprobeChapterInfo(double StartSeconds, double EndSeconds, string? Title);
 
 /// <summary>One video packet, in file (decoding) order. PtsSeconds is when it is shown, counted from the start of the
 /// file's content.</summary>
@@ -53,9 +53,9 @@ public sealed record FfmpegCutRequest(string InputPath, FfprobeMediaInfo InputIn
 
 /// <param name="Finishing">Everything is copied, but the new file still has to be completed and checked. That can take minutes
 /// on a large file, without a percentage to show for it.</param>
-public record FfmpegProgress(double PercentComplete, TimeSpan Elapsed, bool Finishing = false);
+public sealed record FfmpegProgress(double PercentComplete, TimeSpan Elapsed, bool Finishing = false);
 
-public record FfmpegRunResult
+public sealed record FfmpegRunResult
 {
     public bool Success { get; init; }
     public string? ErrorMessage { get; init; }
@@ -67,18 +67,18 @@ public record FfmpegRunResult
 /// <summary>One source part for ConcatWithChaptersAsync: its absolute path, the chapter title it
 /// will receive, and its ffprobe'd duration (already converted to microseconds — see
 /// VrPartDetector.BuildFfMetadata for why microseconds and how it's rounded).</summary>
-public record FfmpegConcatPart(string AbsolutePath, string ChapterTitle, long DurationMicroseconds);
+public sealed record FfmpegConcatPart(string AbsolutePath, string ChapterTitle, long DurationMicroseconds);
 
-public record FfmpegConcatRequest(IReadOnlyList<FfmpegConcatPart> Parts, string OutputPath);
+public sealed record FfmpegConcatRequest(IReadOnlyList<FfmpegConcatPart> Parts, string OutputPath);
 
 /// <summary>A stretch of (near-)black frames found by ffmpeg's blackdetect filter.</summary>
-public record FfmpegBlackStretch(double StartSeconds, double EndSeconds);
+public sealed record FfmpegBlackStretch(double StartSeconds, double EndSeconds);
 
 /// <summary>A hard cut found by ffmpeg's scdet filter, with its scene-change score (0–100).</summary>
-public record FfmpegSceneCut(double Seconds, double Score);
+public sealed record FfmpegSceneCut(double Seconds, double Score);
 
 /// <summary>Raw signal detection output for one file.</summary>
-public record FfmpegSceneSignals(IReadOnlyList<FfmpegBlackStretch> BlackStretches, IReadOnlyList<FfmpegSceneCut> Cuts);
+public sealed record FfmpegSceneSignals(IReadOnlyList<FfmpegBlackStretch> BlackStretches, IReadOnlyList<FfmpegSceneCut> Cuts);
 
 /// <summary>Follows a running scene-signal scan: each report as ffmpeg writes it to
 /// stderr, in file order, awaited before the next line is read.</summary>
@@ -99,7 +99,7 @@ public interface IFfmpegSceneSignalSink
 /// keyframes (much faster, but a thumbnail may come from up to one keyframe gap away). StartSeconds
 /// and LengthSeconds limit it to a clip (a highlight's own set); null covers the whole
 /// video.</summary>
-public record FfmpegTrickplayRequest(
+public sealed record FfmpegTrickplayRequest(
     int IntervalSeconds,
     int ThumbnailWidth,
     int ThumbnailHeight,

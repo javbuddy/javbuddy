@@ -1,10 +1,10 @@
 using Bunit;
-using Javbuddy.Components.Shared;
+using Javbuddy.Components.Pages.ActorDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.MinnanoAv;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.ActorDetailSections;
 
 public class ActorImportFieldPickerTests : BunitContext
 {
@@ -19,7 +19,7 @@ public class ActorImportFieldPickerTests : BunitContext
 
     private IRenderedComponent<ActorImportFieldPicker> Render(
         ImportedActorData data,
-        IActorImportOptions options,
+        MinnanoAvImportOptions options,
         bool hasKnownAttributes = true,
         Action<int>? onChanged = null) =>
         Render<ActorImportFieldPicker>(p => p

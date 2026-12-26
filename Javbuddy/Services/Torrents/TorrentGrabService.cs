@@ -30,7 +30,7 @@ public interface ITorrentGrabService
 /// through; anything else is fetched by this app first, which either turns out to *redirect* to
 /// a magnet URI (handled the same way) or serves an actual .torrent file, whose raw bytes are
 /// then uploaded to qBittorrent directly instead of asking it to fetch the URL.</summary>
-public class TorrentGrabService(
+public sealed class TorrentGrabService(
     IQBittorrentClient qBittorrentClient,
     IHttpClientFactory httpClientFactory,
     IDbContextFactory<AppDbContext> dbFactory,

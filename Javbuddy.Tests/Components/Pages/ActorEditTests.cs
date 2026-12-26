@@ -12,7 +12,11 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class ActorEditTests : InteractiveBunitContext
 {
-    public ActorEditTests() => Services.AddSingleton(ImageUploadSettings.Default);
+    public ActorEditTests()
+    {
+        Services.AddSingleton(ImageUploadSettings.Default);
+        Services.AddSingleton(TimeProvider.System);
+    }
 
     [Fact]
     public void ActorEdit_ShowsNotFound_WhenActorDoesNotExist()

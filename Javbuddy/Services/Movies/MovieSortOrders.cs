@@ -20,7 +20,7 @@ public static class MovieSortOrders
     /// <param name="dateAdded">The "added" key: the DateAdded column in SQL, its own expression in memory (EF.Property
     /// only works inside an EF query).</param>
     public static IQueryable<Movie> Apply(IQueryable<Movie> query, MovieGridSort sort, Expression<Func<Movie, DateTime>> dateAdded)
-        // The primary key ends every order: Code is nullable and most keys tie constantly (status is a boolean), and
+        // The primary key ends every order: most keys tie constantly (status is a boolean), and
         // with a non-unique ORDER BY Postgres may order the rows differently per Skip/Take window, so a paged grid or
         // API client would see duplicates and skip movies.
         => ApplyKey(query, sort, dateAdded).ThenBy(m => m.Id);
@@ -38,14 +38,12 @@ public static class MovieSortOrders
             // before ABC-10. A code without a '-' is all prefix. Upper-cased so codes compare ignoring case both in SQL
             // (substr drops the Code column's NOCASE collation) and in memory.
             "code" => descending
-                ? query.OrderBy(m => m.Code == null)
-                    .ThenByDescending(m => (m.Code!.Contains('-') ? m.Code.Substring(0, m.Code.IndexOf('-')) : m.Code).ToUpper())
-                    .ThenByDescending(m => m.Code!.Contains('-') ? m.Code.Length - m.Code.IndexOf('-') : 0)
-                    .ThenByDescending(m => m.Code!.ToUpper())
-                : query.OrderBy(m => m.Code == null)
-                    .ThenBy(m => (m.Code!.Contains('-') ? m.Code.Substring(0, m.Code.IndexOf('-')) : m.Code).ToUpper())
-                    .ThenBy(m => m.Code!.Contains('-') ? m.Code.Length - m.Code.IndexOf('-') : 0)
-                    .ThenBy(m => m.Code!.ToUpper()),
+                ? query.OrderByDescending(m => (m.Code.Contains('-') ? m.Code.Substring(0, m.Code.IndexOf('-')) : m.Code).ToUpper())
+                    .ThenByDescending(m => m.Code.Contains('-') ? m.Code.Length - m.Code.IndexOf('-') : 0)
+                    .ThenByDescending(m => m.Code.ToUpper())
+                : query.OrderBy(m => (m.Code.Contains('-') ? m.Code.Substring(0, m.Code.IndexOf('-')) : m.Code).ToUpper())
+                    .ThenBy(m => m.Code.Contains('-') ? m.Code.Length - m.Code.IndexOf('-') : 0)
+                    .ThenBy(m => m.Code.ToUpper()),
             "size" => descending
                 ? query.OrderBy(m => m.LocalFileSizeBytes == null).ThenByDescending(m => m.LocalFileSizeBytes)
                 : query.OrderBy(m => m.LocalFileSizeBytes == null).ThenBy(m => m.LocalFileSizeBytes),

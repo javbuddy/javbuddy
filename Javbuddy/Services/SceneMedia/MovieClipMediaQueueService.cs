@@ -15,7 +15,7 @@ public interface IMovieClipMediaQueueService
 
 /// <summary>What Movie Detail asks for after reading a movie's clips: the media of the clips shown is generated in
 /// the background (<see cref="SceneMediaQueue"/>), and the cards reload as each piece is written.</summary>
-public class MovieClipMediaQueueService(
+public sealed class MovieClipMediaQueueService(
     ISceneMediaService sceneMedia,
     IHighlightMediaService highlightMedia,
     IApexMediaService apexMedia,

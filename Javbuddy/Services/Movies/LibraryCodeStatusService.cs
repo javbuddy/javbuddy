@@ -26,7 +26,7 @@ public static class LibraryCodeStates
     public static LibraryCodeState Of(TrackedMovieRef? tracked, bool deleted, IReadOnlySet<string> downloading) =>
         tracked is null ? (deleted ? LibraryCodeState.Deleted : LibraryCodeState.Untracked)
         : tracked.Status == MovieStatus.Got ? LibraryCodeState.Got
-        : tracked.Code is not null && downloading.Contains(tracked.Code) ? LibraryCodeState.Downloading
+        : downloading.Contains(tracked.Code) ? LibraryCodeState.Downloading
         : LibraryCodeState.Wanted;
 
     /// <summary>The codes with an active torrent, in one query; none, without a query, when no movie in

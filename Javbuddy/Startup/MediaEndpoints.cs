@@ -146,7 +146,7 @@ public static class MediaEndpoints
         var info = new FileInfo(path);
         if (!info.Exists) return Results.NotFound();
 
-        http.RequestServices.GetRequiredService<ILocalImageCache>().MarkServed(info);
+        http.RequestServices.GetRequiredService<ILocalImageCache>().MarkServed(info, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime);
         if (!string.IsNullOrWhiteSpace(cacheControl)) http.Response.Headers.CacheControl = cacheControl;
         // Range requests for the hover preview video: Safari won't play one without.
         return Results.File(

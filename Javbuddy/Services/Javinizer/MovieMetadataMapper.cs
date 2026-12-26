@@ -6,7 +6,7 @@ namespace Javbuddy.Services.Javinizer;
 /// <summary>Applies a javinizer-go scrape result onto a Movie's Meta* fields.</summary>
 public static class MovieMetadataMapper
 {
-    public static void Apply(Movie movie, MovieViewDto meta)
+    public static void Apply(Movie movie, MovieViewDto meta, DateTime now)
     {
         movie.MetaTitle = ResolveTitle(meta);
         movie.MetaOriginalTitle = meta.OriginalTitle;
@@ -29,7 +29,7 @@ public static class MovieMetadataMapper
         movie.MetaGenres = FormatGenres(meta.Genres);
         movie.MetaSourceName = meta.SourceName;
         movie.MetaSourceUrl = meta.SourceUrl;
-        movie.MetaFetchedAt = DateTime.UtcNow;
+        movie.MetaFetchedAt = now;
     }
 
     /// <summary>Shared with the selective "Refresh with Javinizer" field picker, which needs

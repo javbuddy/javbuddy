@@ -84,7 +84,7 @@ public interface ITrickplayStore
 /// IsClip for a highlight's set.</summary>
 public sealed record TrickplaySetLocation(string CodeFolder, string Identity, bool IsClip = false);
 
-public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IObjectStoreProvider stores) : ITrickplayStore
+public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IObjectStoreProvider stores, TimeProvider timeProvider) : ITrickplayStore
 {
     private readonly IObjectStore store = stores.Get(ObjectStoreArea.Trickplay);
 
@@ -101,7 +101,7 @@ public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IO
     /// file stays until the Trickplay Backfill task deletes it, and one of a non-primary version counts; a highlight's
     /// own set (SourceIdentity) doesn't.</summary>
     public static IQueryable<Movie> WhereStored(IQueryable<Movie> movies, IQueryable<TrickplaySet> sets) =>
-        movies.Where(m => m.Code != null && sets.Any(s => s.SourceIdentity == null
+        movies.Where(m => sets.Any(s => s.SourceIdentity == null
             && s.CodeFolder == m.Code.Trim().ToUpper().Replace("/", "_").Replace("\\", "_")));
 
     public static string SheetName(int index) => index.ToString(CultureInfo.InvariantCulture) + ".webp";
@@ -218,7 +218,7 @@ public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IO
                 .ToHashSet(StringComparer.Ordinal);
         }
 
-        var cutoff = DateTimeOffset.UtcNow - olderThan;
+        var cutoff = timeProvider.GetUtcNow() - olderThan;
         var deleted = 0;
         foreach (var (prefix, newest) in newestByPrefix)
         {

@@ -15,7 +15,7 @@ public class ActorFilmographyServiceTests
         using (var db = factory.CreateDbContext())
         {
             var movie = new Movie { Code = "MIDE-001" };
-            await Javbuddy.Services.Movies.DeletedMovieHistory.RecordAsync(db, movie);
+            await Javbuddy.Services.Movies.DeletedMovieHistory.RecordAsync(db, movie, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
         var service = new ActorFilmographyService(factory, StoreReturning(true, Entry("MIDE-00001"), Entry("MIDE-002")));

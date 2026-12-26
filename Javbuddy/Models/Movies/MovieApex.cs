@@ -2,7 +2,7 @@ namespace Javbuddy.Models;
 
 /// <summary>A single moment inside a movie where an actor hits an "apex". A point in
 /// time rather than a range, and independent of highlights and scenes. Never written to the file.</summary>
-public class MovieApex
+public sealed class MovieApex
 {
     public int Id { get; set; }
 

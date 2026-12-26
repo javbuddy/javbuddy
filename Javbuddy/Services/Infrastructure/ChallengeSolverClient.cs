@@ -7,14 +7,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>A cookie the solver's browser holds after solving a challenge.</summary>
-public record SolverCookie(string Name, string Value, string? Domain, string? Path);
+public sealed record SolverCookie(string Name, string Value, string? Domain, string? Path);
 
 /// <summary>A page fetched through the solver. <see cref="FinalUrl"/> is where the browser ended up
 /// after redirects (the plain client's <c>RequestMessage.RequestUri</c> equivalent).</summary>
-public record SolvedResponse(string Html, int StatusCode, string FinalUrl, string? UserAgent, IReadOnlyList<SolverCookie> Cookies);
+public sealed record SolvedResponse(string Html, int StatusCode, string FinalUrl, string? UserAgent, IReadOnlyList<SolverCookie> Cookies);
 
 /// <summary>Either the solved page or why the solver could not deliver one.</summary>
-public record SolverResult(SolvedResponse? Response, string? Error)
+public sealed record SolverResult(SolvedResponse? Response, string? Error)
 {
     public static SolverResult Ok(SolvedResponse response) => new(response, null);
 
@@ -59,7 +59,7 @@ public static class ChallengeSolverEnvConfig
 
 /// <summary>Speaks the FlareSolverr <c>/v1</c> protocol, which Trawl and other compatible services
 /// also implement, so a user picks a solver by pointing the address at it.</summary>
-public class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+public sealed class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
     : ApiClientBase<FlareSolverrSettings>(httpClientFactory, dbFactory, configuration, ChallengeSolverEnvConfig.Fields, ChallengeSolverEnvConfig.HasRequiredFields), IChallengeSolverClient
 {
     private const string SessionPrefix = "javbuddy-";

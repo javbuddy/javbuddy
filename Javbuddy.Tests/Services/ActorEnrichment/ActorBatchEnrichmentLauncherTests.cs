@@ -36,7 +36,7 @@ public class ActorBatchEnrichmentLauncherTests
 
         var runner = TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
         var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
-        return new Harness(new ActorBatchEnrichmentLauncher(runner, tracker), runner, tracker, enrichment, factory);
+        return new Harness(new ActorBatchEnrichmentLauncher(runner, tracker, TimeProvider.System), runner, tracker, enrichment, factory);
     }
 
     [Fact]

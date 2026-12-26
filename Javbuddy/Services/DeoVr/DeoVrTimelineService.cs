@@ -33,9 +33,10 @@ public sealed class DeoVrTimelineService(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     InFlightImageConversions inFlightConversions,
-    ILogger<DeoVrTimelineService> logger) : IDeoVrTimelineService
+    ILogger<DeoVrTimelineService> logger,
+    TimeProvider timeProvider) : IDeoVrTimelineService
 {
-    private readonly DeoVrJpegCache cache = new(dbFactory, imageCache, cacheMaintenance, DeoVrTimeline.CacheRole, DeoVrTimeline.CacheVariant);
+    private readonly DeoVrJpegCache cache = new(dbFactory, imageCache, cacheMaintenance, DeoVrTimeline.CacheRole, DeoVrTimeline.CacheVariant, timeProvider);
 
     /// <summary>Cached: whether it was written to the image cache (a request still serves one that wasn't).</summary>
     private sealed record Mosaic(byte[] Bytes, DateTimeOffset LastModified, bool Cached);
@@ -109,6 +110,6 @@ public sealed class DeoVrTimelineService(
                 ex => logger.LogWarning(ex, "Couldn't cache the DeoVR timeline for {Code}", code),
                 ct)
             : null;
-        return new Mosaic(bytes, written ?? DateTimeOffset.UtcNow, written is not null);
+        return new Mosaic(bytes, written ?? timeProvider.GetUtcNow(), written is not null);
     }
 }

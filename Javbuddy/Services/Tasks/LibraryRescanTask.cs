@@ -57,7 +57,7 @@ namespace Javbuddy.Services.Tasks;
 /// root can be reached the whole run is skipped, leaving the tracked library untouched until the
 /// share comes back (every per-movie folder lookup would only fail anyway). When only one root, or a drive mounted in a
 /// folder inside a root, can't be reached, step 3 leaves its movies alone (UnreachableFolders).</summary>
-public class LibraryRescanTask(
+public sealed class LibraryRescanTask(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
@@ -66,6 +66,7 @@ public class LibraryRescanTask(
     INfoSyncService nfoSyncService,
     MovieChangeNotifier movieChangeNotifier,
     NewMovieArtworkSignal newMovieArtworkSignal,
+    TimeProvider timeProvider,
     TimeSpan? movieChangeNotifyInterval = null) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
@@ -173,10 +174,10 @@ public class LibraryRescanTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var missing = await db.Movies
-                .Where(m => m.Status == MovieStatus.Missing && m.Code != null)
+                .Where(m => m.Status == MovieStatus.Missing)
                 .Select(m => new { m.Id, m.Code })
                 .ToListAsync(ct);
-            candidates = missing.Where(m => folders.Matches(m.Code!)).Select(m => (m.Id, m.Code!)).ToList();
+            candidates = missing.Where(m => folders.Matches(m.Code)).Select(m => (m.Id, m.Code)).ToList();
         }
 
         var promoted = new List<PromotedMovie>();
@@ -248,13 +249,13 @@ public class LibraryRescanTask(
             if (!movies.TryGetValue(id, out var movie) || movie.Status != MovieStatus.Missing) continue;
 
             movie.Status = MovieStatus.Got;
-            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata, timeProvider.GetUtcNow().UtcDateTime);
             await MovieActorAssociation.SynchronizeAsync(db, movie, actors, ct);
             if (metadata.HasNfoMetadata)
             {
                 await tags.ApplyAsync(movie, metadata.Genres, ct);
             }
-            promoted.Add(new PromotedMovie(id, movie.Code!, metadata.IsGenerated, metadata.NfoReadError));
+            promoted.Add(new PromotedMovie(id, movie.Code, metadata.IsGenerated, metadata.NfoReadError));
             logger.LogDebug("Local video file found for Wanted movie {Code} — marked Got", movie.Code);
         }
 
@@ -292,7 +293,7 @@ public class LibraryRescanTask(
         List<string> trackedCodes;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            trackedCodes = await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
+            trackedCodes = await db.Movies.Select(m => m.Code).ToListAsync(ct);
         }
 
         var tracked = new FolderCodeMatcher(trackedCodes);
@@ -305,7 +306,7 @@ public class LibraryRescanTask(
 
         var imported = 0;
         var processed = 0;
-        var lastMovieChangeNotifyAt = DateTime.UtcNow;
+        var lastMovieChangeNotifyAt = timeProvider.GetUtcNow().UtcDateTime;
         using var semaphore = new SemaphoreSlim(MaxConcurrency);
 
         foreach (var chunk in newCodes.Chunk(ApplyChunkSize))
@@ -353,9 +354,9 @@ public class LibraryRescanTask(
             }
             imported += rows.Count;
 
-            if (DateTime.UtcNow - lastMovieChangeNotifyAt >= notifyThrottle)
+            if (timeProvider.GetUtcNow().UtcDateTime - lastMovieChangeNotifyAt >= notifyThrottle)
             {
-                lastMovieChangeNotifyAt = DateTime.UtcNow;
+                lastMovieChangeNotifyAt = timeProvider.GetUtcNow().UtcDateTime;
                 movieChangeNotifier.NotifyChanged();
             }
         }
@@ -427,7 +428,7 @@ public class LibraryRescanTask(
             if (keepExisting && LocalLibraryMetadataMapper.HasExistingMetadata(tracked)) continue;
 
             var metadata = row.Metadata!;
-            LocalLibraryMetadataMapper.Apply(tracked, metadata);
+            LocalLibraryMetadataMapper.Apply(tracked, metadata, timeProvider.GetUtcNow().UtcDateTime);
             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, metadata);
             await MovieActorAssociation.SynchronizeAsync(db, tracked, actors, ct);
             if (metadata.HasNfoMetadata)
@@ -448,8 +449,8 @@ public class LibraryRescanTask(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Only what the check needs, untracked: the Got movies are most of the library.
         var gotMovies = await db.Movies
-            .Where(m => m.Status == MovieStatus.Got && m.Code != null)
-            .Select(m => new { m.Id, Location = new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder) })
+            .Where(m => m.Status == MovieStatus.Got)
+            .Select(m => new { m.Id, Location = new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder) })
             .ToListAsync(ct);
 
         var candidates = new List<(int Id, MovieLocation Location)>();
@@ -581,7 +582,7 @@ public class LibraryRescanTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             movieIds = await db.Movies
-                .Where(m => m.Status == MovieStatus.Got && m.Code != null)
+                .Where(m => m.Status == MovieStatus.Got)
                 .Select(m => m.Id)
                 .ToListAsync(ct);
         }

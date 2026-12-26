@@ -41,6 +41,7 @@ Look in `Javbuddy.Tests/TestSupport/` before writing a helper or a fake of your 
 - `TestLocalLibrary.Over(...)`: the real local library services over a folder.
 - `TempImageCache`: an image cache in a temp folder.
 - `TestImages`: small real PNG and JPEG bytes.
+- `SignalingFakeTimeProvider`: a fake clock that tells the test when the code starts waiting on it. When nothing waits, use `FakeTimeProvider` (Microsoft.Extensions.Time.Testing), and `TimeProvider.System` when the test does not care about the time.
 - `ListLogger<T>`: keeps every log entry for the test to check.
 - `Poll.UntilAsync`: waits for background work that gives the test nothing to await.
 - `PostgresFactory`: contexts on a PostgreSQL database the test made itself; every other test uses `TestDbContextFactory`.

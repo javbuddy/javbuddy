@@ -24,7 +24,7 @@ public class TrickplayBackfillTaskTests : IDisposable
 
     public TrickplayBackfillTaskTests()
     {
-        store = new TrickplayStore(dbFactory, new ObjectStoreProvider(new FileSystemObjectStore(root), root));
+        store = new TrickplayStore(dbFactory, new ObjectStoreProvider(new FileSystemObjectStore(root), root), TimeProvider.System);
     }
 
     public void Dispose()

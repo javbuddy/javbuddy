@@ -6,7 +6,7 @@ namespace Javbuddy.Services.Movies;
 
 public static class DeletedMovieHistory
 {
-    public static async Task RecordAsync(AppDbContext db, Movie movie, CancellationToken ct = default)
+    public static async Task RecordAsync(AppDbContext db, Movie movie, DateTime now, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(movie.Code)) return;
 
@@ -22,7 +22,7 @@ public static class DeletedMovieHistory
         deleted.CanonicalKey = CodeNormalization.GetCanonicalKey(movie.Code);
         deleted.Title = movie.Title;
         deleted.MetaTitle = movie.MetaTitle;
-        deleted.DeletedAt = DateTime.UtcNow;
+        deleted.DeletedAt = now;
         deleted.PreviousStatus = movie.Status;
     }
 

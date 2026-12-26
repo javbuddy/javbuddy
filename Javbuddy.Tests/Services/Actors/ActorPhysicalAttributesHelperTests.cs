@@ -9,7 +9,8 @@ public class ActorPhysicalAttributesHelperTests
     public void CalculateAgeAtRelease_ReleaseDateKnown_ReturnsAgeOnReleaseDate()
     {
         var age = ActorPhysicalAttributesHelper.CalculateAgeAtRelease(
-            new DateTime(1993, 8, 16), new DateTime(2017, 8, 15));
+            new DateTime(1993, 8, 16), new DateTime(2017, 8, 15),
+            DateOnly.FromDateTime(DateTime.UtcNow));
         Assert.Equal(23, age);
     }
 
@@ -18,14 +19,14 @@ public class ActorPhysicalAttributesHelperTests
     {
         var birthDate = new DateTime(1993, 8, 16);
         Assert.Equal(
-            ActorPhysicalAttributesHelper.CalculateAge(birthDate),
-            ActorPhysicalAttributesHelper.CalculateAgeAtRelease(birthDate, null));
+            ActorPhysicalAttributesHelper.CalculateAge(birthDate, DateOnly.FromDateTime(DateTime.UtcNow)),
+            ActorPhysicalAttributesHelper.CalculateAgeAtRelease(birthDate, null, DateOnly.FromDateTime(DateTime.UtcNow)));
     }
 
     [Fact]
     public void CalculateAgeAtRelease_BirthDateUnknown_ReturnsNull()
     {
-        Assert.Null(ActorPhysicalAttributesHelper.CalculateAgeAtRelease(null, new DateTime(2017, 8, 15)));
+        Assert.Null(ActorPhysicalAttributesHelper.CalculateAgeAtRelease(null, new DateTime(2017, 8, 15), DateOnly.FromDateTime(DateTime.UtcNow)));
     }
 
     [Theory]
@@ -197,7 +198,7 @@ public class ActorPhysicalAttributesHelperTests
     [Fact]
     public void CalculateAge_NullOrFuture_ReturnsNull()
     {
-        Assert.Null(ActorPhysicalAttributesHelper.CalculateAge(null));
+        Assert.Null(ActorPhysicalAttributesHelper.CalculateAge(null, DateOnly.FromDateTime(DateTime.UtcNow)));
 
         var future = new DateTime(2030, 1, 1);
         var asOf = new DateOnly(2026, 9, 21);
@@ -241,16 +242,16 @@ public class ActorPhysicalAttributesHelperTests
     [Fact]
     public void FormatBirthDate_Null_ReturnsNull()
     {
-        Assert.Null(ActorPhysicalAttributesHelper.FormatBirthDate(null));
+        Assert.Null(ActorPhysicalAttributesHelper.FormatBirthDate(null, DateOnly.FromDateTime(DateTime.UtcNow)));
     }
 
     [Fact]
     public void FormatBirthDate_WithoutAsOf_UsesCurrentUtcDate()
     {
         var birthDate = new DateTime(2000, 1, 1);
-        var expectedAge = ActorPhysicalAttributesHelper.CalculateAge(birthDate);
+        var expectedAge = ActorPhysicalAttributesHelper.CalculateAge(birthDate, DateOnly.FromDateTime(DateTime.UtcNow));
 
-        var formatted = ActorPhysicalAttributesHelper.FormatBirthDate(birthDate);
+        var formatted = ActorPhysicalAttributesHelper.FormatBirthDate(birthDate, DateOnly.FromDateTime(DateTime.UtcNow));
 
         Assert.Equal($"01.01.2000 ({expectedAge})", formatted);
     }
@@ -269,7 +270,7 @@ public class ActorPhysicalAttributesHelperTests
     [Fact]
     public void IsAllowedBirthDate_UnknownBirthDate_IsAllowed()
     {
-        Assert.True(ActorPhysicalAttributesHelper.IsAllowedBirthDate(null));
+        Assert.True(ActorPhysicalAttributesHelper.IsAllowedBirthDate(null, DateOnly.FromDateTime(DateTime.UtcNow)));
     }
 
     [Fact]

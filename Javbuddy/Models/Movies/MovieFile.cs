@@ -9,7 +9,7 @@ namespace Javbuddy.Models;
 
 /// <summary>Represents a single video file/version associated with a Movie (e.g. standard release,
 /// RIFE 60fps, 4K remux, or AI upscale).</summary>
-public class MovieFile : IMediaTechnicalInfo
+public sealed class MovieFile : IMediaTechnicalInfo
 {
     public int Id { get; set; }
 

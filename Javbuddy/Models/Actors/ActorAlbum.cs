@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Javbuddy.Models;
 
-public class ActorAlbum
+public sealed class ActorAlbum
 {
     public int Id { get; set; }
 

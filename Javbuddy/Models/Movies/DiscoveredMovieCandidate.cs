@@ -14,7 +14,7 @@ public enum DiscoveredMovieStatus
 /// page is next opened. Upserted by <see cref="Code"/> on every scan — a <see cref="Dismissed"/> or
 /// <see cref="Added"/> status is left alone by later scans so it doesn't reappear (see
 /// MovieDiscoveryService.RunScanAsync).</summary>
-public class DiscoveredMovieCandidate
+public sealed class DiscoveredMovieCandidate
 {
     public int Id { get; set; }
 

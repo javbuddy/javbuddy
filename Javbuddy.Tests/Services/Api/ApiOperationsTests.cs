@@ -220,7 +220,7 @@ public class ApiOperationsTests
         actors.ExistsAsync(2, Arg.Any<CancellationToken>()).Returns(true);
         merges.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(ActorOperationResult.Fail("stop here"));
 
-        await ApiActorOperations.MergeAsync(1, 2, updateNfoOnDisk: true, actors, merges, "", default);
+        await ApiActorOperations.MergeAsync(1, 2, updateNfoOnDisk: true, actors, merges, default);
 
         await merges.Received(1).MergeAsync(1, 2, false, Arg.Any<CancellationToken>());
     }
@@ -233,7 +233,7 @@ public class ApiOperationsTests
         var cleanup = Substitute.For<IMovieCleanupService>();
         cleanup.MarkBrokenBFrameAsync(5, Arg.Any<CancellationToken>()).Returns(OperationResult.ChangedElsewhere());
 
-        var outcome = await ApiMovieWriteOperations.SetBrokenBFramesAsync(5, true, cleanup, details, "", default);
+        var outcome = await ApiMovieWriteOperations.SetBrokenBFramesAsync(5, true, cleanup, details, default);
 
         Assert.Equal(409, Assert.IsType<ProblemHttpResult>(outcome.Error!.ToProblem()).StatusCode);
         var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(Javbuddy.Services.Mcp.McpToolResults.Error(outcome.Error!).Content)).Text;
@@ -248,8 +248,8 @@ public class ApiOperationsTests
         movies.SetStatusAsync(5, MovieStatus.Got, Arg.Any<CancellationToken>()).ThrowsAsync(new MovieConflictException([5]));
         movies.SetFavoriteAsync(5, true, Arg.Any<CancellationToken>()).ThrowsAsync(new MovieConflictException([5]));
 
-        var status = await ApiMovieWriteOperations.SetStatusAsync(5, ApiMovieStatus.Got, movies, details, "", default);
-        var favorite = await ApiMovieWriteOperations.SetFavoriteAsync(5, true, movies, details, "", default);
+        var status = await ApiMovieWriteOperations.SetStatusAsync(5, ApiMovieStatus.Got, movies, details, default);
+        var favorite = await ApiMovieWriteOperations.SetFavoriteAsync(5, true, movies, details, default);
 
         Assert.Equal((ApiErrorKind.Conflict, ApiErrorKind.Conflict), (status.Error!.Kind, favorite.Error!.Kind));
         Assert.Equal(OperationResult.ChangedElsewhereMessage, status.Error.Message);
@@ -266,8 +266,8 @@ public class ApiOperationsTests
         actors.AddAliasAsync(1, "Rin", Arg.Any<CancellationToken>()).Returns(lost);
         merges.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(lost);
 
-        var alias = await ApiActorOperations.AddAliasAsync(1, "Rin", actors, "", default);
-        var merge = await ApiActorOperations.MergeAsync(1, 2, false, actors, merges, "", default);
+        var alias = await ApiActorOperations.AddAliasAsync(1, "Rin", actors, default);
+        var merge = await ApiActorOperations.MergeAsync(1, 2, false, actors, merges, default);
 
         Assert.Equal(ApiErrorKind.Conflict, ApiActorOperations.Refused(lost).Kind);
         Assert.Equal((ApiErrorKind.Conflict, ApiErrorKind.Conflict), (alias.Error!.Kind, merge.Error!.Kind));

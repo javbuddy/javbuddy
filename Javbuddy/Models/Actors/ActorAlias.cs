@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Javbuddy.Models;
 
 /// <summary>Alternate stage name, spelling variation, or romanization linked to an actor.</summary>
-public class ActorAlias
+public sealed class ActorAlias
 {
     public int Id { get; set; }
 

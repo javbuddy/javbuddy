@@ -4,7 +4,7 @@ namespace Javbuddy.Services.LocalLibrary;
 
 /// <summary>Metadata parsed from a movie's local folder (Kodi/Jellyfin-style .nfo file plus
 /// poster.jpg/fanart.jpg/video file presence).</summary>
-public class LocalMovieMetadata
+public sealed class LocalMovieMetadata
 {
     public string? Title { get; set; }
 
@@ -72,7 +72,7 @@ public class LocalMovieMetadata
     public List<LocalVideoFileMetadata> VideoFiles { get; set; } = new();
 }
 
-public class LocalVideoFileMetadata
+public sealed class LocalVideoFileMetadata
 {
     public string FileName { get; set; } = string.Empty;
     public string VersionTag { get; set; } = "Original";
@@ -83,9 +83,9 @@ public class LocalVideoFileMetadata
     public MediaProbeResult? MediaProbe { get; set; }
 }
 
-public record LocalLookupResult(bool Found, string? FolderPath, LocalMovieMetadata? Metadata, string? ErrorMessage);
+public sealed record LocalLookupResult(bool Found, string? FolderPath, LocalMovieMetadata? Metadata, string? ErrorMessage);
 
-public class LocalActorMetadata
+public sealed class LocalActorMetadata
 {
     public string Name { get; set; } = string.Empty;
     public string? Role { get; set; }

@@ -64,7 +64,7 @@ public sealed class ApexMediaServiceTests : IDisposable
     }
 
     private ApexMediaService CreateService(SceneMediaQueue? withQueue = null) =>
-        new(factory, localLibrary, ffmpeg, imageCache, maintenance, withQueue ?? queue);
+        new(factory, localLibrary, ffmpeg, imageCache, maintenance, withQueue ?? queue, TimeProvider.System);
 
     private async Task<(int MovieId, int ApexId)> SeedAsync(double seconds = 900)
     {

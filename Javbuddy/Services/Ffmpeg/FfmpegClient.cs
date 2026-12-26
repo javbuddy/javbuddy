@@ -85,7 +85,7 @@ public interface IFfmpegClient
 /// <c>Process.Start</c> failure after that counts as a failed run with reason "other". So does any failure before the process
 /// exists, such as an IOException writing the concat or chapter temp files; the run's duration and active-process time include
 /// those temp-file writes.</summary>
-public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, JavbuddyMetrics metrics, ILogger<FfmpegClient> logger, FfmpegGate? longGate = null, FfmpegGate? shortGate = null, FfmpegTimeouts? timeouts = null) : IFfmpegClient
+public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, JavbuddyMetrics metrics, ILogger<FfmpegClient> logger, FfmpegGate? longGate = null, FfmpegGate? shortGate = null, FfmpegTimeouts? timeouts = null) : IFfmpegClient
 {
     private readonly FfmpegTimeouts timeouts = timeouts ?? new FfmpegTimeouts();
     private readonly ILogger logger = logger;
@@ -1132,7 +1132,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return num / den;
     }
 
-    private class FfprobeOutput
+    private sealed class FfprobeOutput
     {
         public FfprobeFormat? Format { get; set; }
         public List<FfprobeStream>? Streams { get; set; }
@@ -1140,7 +1140,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         public List<FfprobePacket>? Packets { get; set; }
     }
 
-    private class FfprobePacket
+    private sealed class FfprobePacket
     {
         [JsonPropertyName("codec_type")]
         public string? CodecType { get; set; }
@@ -1151,7 +1151,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         public string? Flags { get; set; }
     }
 
-    private class FfprobeChapter
+    private sealed class FfprobeChapter
     {
         [JsonPropertyName("start_time")]
         public string? StartTime { get; set; }
@@ -1162,7 +1162,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         public Dictionary<string, string>? Tags { get; set; }
     }
 
-    private class FfprobeFormat
+    private sealed class FfprobeFormat
     {
         [JsonPropertyName("start_time")]
         public string? StartTime { get; set; }
@@ -1170,7 +1170,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         public string? Duration { get; set; }
     }
 
-    private class FfprobeStream
+    private sealed class FfprobeStream
     {
         [JsonPropertyName("codec_type")]
         public string? CodecType { get; set; }
@@ -1197,7 +1197,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         public Dictionary<string, string>? Tags { get; set; }
     }
 
-    private class FfprobeDisposition
+    private sealed class FfprobeDisposition
     {
         [JsonPropertyName("attached_pic")]
         public int? AttachedPic { get; set; }

@@ -563,7 +563,7 @@ public class LocalLibraryClientTests
         var folders = Substitute.For<ILibraryFolderResolver>();
         folders.ResolveMovieFolderWithRootAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(("/unmounted", "/unmounted/ABC-123"));
         var refresh = new MovieLocalRefreshService(factory, folders, Substitute.For<ILocalLibraryClient>(), Substitute.For<IMediaInfoProber>(),
-            NullLogger<MovieLocalRefreshService>.Instance, Substitute.For<ITrickplayTrigger>(), Substitute.For<IMainVideoChangeHandler>());
+            NullLogger<MovieLocalRefreshService>.Instance, Substitute.For<ITrickplayTrigger>(), Substitute.For<IMainVideoChangeHandler>(), TimeProvider.System);
 
         Assert.False((await refresh.RefreshMediaInfoOnlyAsync(movieId)).Success);
 

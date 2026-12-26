@@ -17,9 +17,10 @@ public abstract class ClipMediaService(
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
+    TimeProvider timeProvider,
     string role)
 {
-    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
+    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, timeProvider);
 
     protected IDbContextFactory<AppDbContext> DbFactory => dbFactory;
 

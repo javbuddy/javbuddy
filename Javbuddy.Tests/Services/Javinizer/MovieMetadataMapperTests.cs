@@ -25,7 +25,7 @@ public class MovieMetadataMapperTests
             SourceUrl = "http://example.test/source",
         };
 
-        MovieMetadataMapper.Apply(movie, meta);
+        MovieMetadataMapper.Apply(movie, meta, DateTime.UtcNow);
 
         Assert.Equal("The Title", movie.MetaTitle);
         Assert.Equal("Original Title", movie.MetaOriginalTitle);
@@ -48,7 +48,7 @@ public class MovieMetadataMapperTests
         var movie = new Movie { Code = "ABC-123" };
         var meta = new MovieViewDto { Title = "", DisplayTitle = "Display Title" };
 
-        MovieMetadataMapper.Apply(movie, meta);
+        MovieMetadataMapper.Apply(movie, meta, DateTime.UtcNow);
 
         Assert.Equal("Display Title", movie.MetaTitle);
     }
@@ -59,7 +59,7 @@ public class MovieMetadataMapperTests
         var movie = new Movie { Code = "ABC-123" };
         var meta = new MovieViewDto { CoverUrl = "", PosterUrl = "http://example.test/poster.jpg" };
 
-        MovieMetadataMapper.Apply(movie, meta);
+        MovieMetadataMapper.Apply(movie, meta, DateTime.UtcNow);
 
         Assert.Equal("http://example.test/poster.jpg", movie.MetaCoverUrl);
         Assert.Equal(movie.MetaCoverUrl, movie.MetaBackdropUrl);
@@ -78,7 +78,7 @@ public class MovieMetadataMapperTests
             ]
         };
 
-        MovieMetadataMapper.Apply(movie, meta);
+        MovieMetadataMapper.Apply(movie, meta, DateTime.UtcNow);
 
         Assert.Equal("Hatano Yui, 新木 希空", movie.MetaActresses);
     }
@@ -89,7 +89,7 @@ public class MovieMetadataMapperTests
         var movie = new Movie { Code = "ABC-123" };
         var meta = new MovieViewDto { Actresses = [] };
 
-        MovieMetadataMapper.Apply(movie, meta);
+        MovieMetadataMapper.Apply(movie, meta, DateTime.UtcNow);
 
         Assert.Null(movie.MetaActresses);
     }
@@ -100,7 +100,7 @@ public class MovieMetadataMapperTests
         var movie = new Movie { Code = "ABC-123" };
         var meta = new MovieViewDto { Genres = [new GenreViewDto { Name = "Drama" }, new GenreViewDto { Name = "Solowork" }] };
 
-        MovieMetadataMapper.Apply(movie, meta);
+        MovieMetadataMapper.Apply(movie, meta, DateTime.UtcNow);
 
         Assert.Equal("Drama, Solowork", movie.MetaGenres);
     }

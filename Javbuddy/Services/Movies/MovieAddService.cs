@@ -34,7 +34,7 @@ public interface IMovieAddService
 /// <summary>Shared by MovieAdd.razor (manual add) and MovieDetail.razor's r18.dev preview branch
 /// ("Add to Library" on a movie not yet in the library) — both need the identical
 /// local-library-then-javinizer-go metadata pipeline, not two copies that can drift apart.</summary>
-public class MovieAddService(
+public sealed class MovieAddService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMediaServerClient mediaServerClient,
     ILocalLibraryClient localLibraryClient,
@@ -42,7 +42,8 @@ public class MovieAddService(
     IJavinizerClient javinizerClient,
     MovieChangeNotifier movieChangeNotifier,
     ILibraryCodeMatcher codeMatcher,
-    ILogger<MovieAddService> logger) : IMovieAddService
+    ILogger<MovieAddService> logger,
+    TimeProvider timeProvider) : IMovieAddService
 {
     /// <summary>Uncensored for a date-coded uncensored studio code, otherwise the default. Only used for a new movie, so it
     /// never overrides a value the user set.</summary>
@@ -124,7 +125,7 @@ public class MovieAddService(
         {
             await UpdateAsync(movie.Id, (_, tracked) =>
             {
-                JellyfinMetadataMapper.ApplyMatch(tracked, match);
+                JellyfinMetadataMapper.ApplyMatch(tracked, match, timeProvider.GetUtcNow().UtcDateTime);
                 return Task.CompletedTask;
             }, ct);
         }
@@ -135,7 +136,7 @@ public class MovieAddService(
         {
             await UpdateAsync(movie.Id, async (db, tracked) =>
             {
-                LocalLibraryMetadataMapper.Apply(tracked, local.Metadata);
+                LocalLibraryMetadataMapper.Apply(tracked, local.Metadata, timeProvider.GetUtcNow().UtcDateTime);
                 LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, local.Metadata);
                 await MovieActorAssociation.SynchronizeAsync(db, tracked, ct);
                 if (local.Metadata.HasNfoMetadata)
@@ -169,7 +170,7 @@ public class MovieAddService(
         {
             await UpdateAsync(movie.Id, async (db, tracked) =>
             {
-                MovieMetadataMapper.Apply(tracked, scrapeResult.Movie);
+                MovieMetadataMapper.Apply(tracked, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime);
                 await MovieActorAssociation.SynchronizeAsync(db, tracked, ct);
                 await TagNormalization.ApplyToMovieAsync(db, tracked, scrapeResult.Movie.Genres?.Select(g => g.Name) ?? [], ct);
             }, ct);

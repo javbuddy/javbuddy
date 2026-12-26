@@ -15,7 +15,6 @@ namespace Javbuddy.Services.Mcp;
 /// contracts.</summary>
 [McpServerToolType]
 public sealed class McpMovieTools(
-    IHttpContextAccessor http,
     ISearchService search,
     ILibraryCodeStatusService statuses,
     ILibraryCodeMatcher matcher,
@@ -28,8 +27,6 @@ public sealed class McpMovieTools(
     ITagService tags,
     IActorService actors)
 {
-    private string PathBase => http.PathBase();
-
     [McpServerTool(Name = "search_library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SearchResponse))]
     [Description("Search the library as the header search box does: movies by code or title and actors by name, prefix matches first.")]
@@ -38,7 +35,7 @@ public sealed class McpMovieTools(
         [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? take = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiSystemOperations.SearchAsync(query, take, search, PathBase, ct),
+            await ApiSystemOperations.SearchAsync(query, take, search, ct),
             r => $"{r.Movies.Count} movies and {r.Actors.Count} actors match \"{query.Trim()}\".");
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -48,7 +45,7 @@ public sealed class McpMovieTools(
         [Description("The codes to check, e.g. [\"VLVO-135\", \"118vlvo00135\"].")] string[] codes,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiMovieOperations.GetStatusesAsync(codes, statuses, PathBase, ct),
+            await ApiMovieOperations.GetStatusesAsync(codes, statuses, ct),
             r => string.Join(", ", r.Items.GroupBy(i => i.Status).Select(g => $"{g.Count()} {ApiEnum.Name(g.Key)}")) + ".");
 
     [McpServerTool(Name = "parse_release_title", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -68,7 +65,7 @@ public sealed class McpMovieTools(
         [Description("The release code.")] string code,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiMovieOperations.LookupAsync(code, lookup, PathBase, ct),
+            await ApiMovieOperations.LookupAsync(code, lookup, ct),
             r => $"{r.Code}: {r.Title ?? "(no title)"}{(r.Tracked ? ", already in the library" : ", not in the library")}.");
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -95,7 +92,7 @@ public sealed class McpMovieTools(
         return await McpPaging.PageAsync(
             take,
             t => ApiMovieOperations.ListAsync(
-                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, PathBase, ct),
+                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, ct),
             "movies");
     }
 
@@ -109,7 +106,7 @@ public sealed class McpMovieTools(
     {
         var resolved = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
         if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
-        var movie = await ApiMovieOperations.ToDetailAsync(resolved.Value.Movie, resolved.Value.MatchedCode, details, PathBase, ct);
+        var movie = await ApiMovieOperations.ToDetailAsync(resolved.Value.Movie, resolved.Value.MatchedCode, details, ct);
         return McpToolResults.Ok(movie, MovieSummaryLine(movie));
     }
 
@@ -141,7 +138,7 @@ public sealed class McpMovieTools(
         if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
         var movie = resolved.Value.Movie;
         return McpToolResults.From(
-            await ApiClipOperations.GetMovieClipsAsync(movie.Id, details, clips, PathBase, ct),
+            await ApiClipOperations.GetMovieClipsAsync(movie.Id, details, clips, ct),
             c => $"{movie.Code}: {c.Scenes.Count} scenes, {c.Highlights.Count} highlights, {c.Apexes.Count} apexes.");
     }
 
@@ -165,7 +162,7 @@ public sealed class McpMovieTools(
         if (!filter.IsSuccess) return McpToolResults.Error(filter.Error);
         return await McpPaging.PageAsync(
             take,
-            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), filter.Value.ActorId, filter.Value.TagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, PathBase, ct),
+            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), filter.Value.ActorId, filter.Value.TagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, ct),
             "clips");
     }
 

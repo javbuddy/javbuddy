@@ -107,7 +107,7 @@ public sealed class VrMergeTruncatedPartTests : IDisposable
         var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().AddEnvironmentVariables().Build());
         var service = new VrMergeService(
             new FfmpegClient(resolver, metrics, NullLogger<FfmpegClient>.Instance),
-            new LibraryStagingJournal(journalFolder, NullLogger<LibraryStagingJournal>.Instance));
+            new LibraryStagingJournal(journalFolder, NullLogger<LibraryStagingJournal>.Instance, TimeProvider.System));
         var candidate = await service.DetectAsync(folder);
         Assert.NotNull(candidate);
         var result = await service.MergeAsync(new VrMergeRequest { FolderPath = folder, CodeBase = "TEST-001", OrderedParts = candidate.Parts }, null);

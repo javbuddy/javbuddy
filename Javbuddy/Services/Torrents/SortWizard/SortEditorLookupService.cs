@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
 
-public record TrackedActorMatch(int ActorId, bool HasImage);
+public sealed record TrackedActorMatch(int ActorId, bool HasImage);
 
 /// <summary>Javbuddy-DB lookups for the TorrentSort metadata editor, so the
 /// component never touches the DbContext: tracked actor → javinizer actress DTO, scraped
@@ -24,7 +24,7 @@ public interface ISortEditorLookupService
     Task<IReadOnlyList<string>> GetTopTagsAsync(int count, CancellationToken ct = default);
 }
 
-public class SortEditorLookupService(IDbContextFactory<AppDbContext> dbFactory, ITagService tagService) : ISortEditorLookupService
+public sealed class SortEditorLookupService(IDbContextFactory<AppDbContext> dbFactory, ITagService tagService) : ISortEditorLookupService
 {
     public async Task<ActressViewDto?> ToActressDtoAsync(int actorId, CancellationToken ct = default)
     {
@@ -52,7 +52,7 @@ public class SortEditorLookupService(IDbContextFactory<AppDbContext> dbFactory, 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var candidates = await db.Actors.AsNoTracking()
             .Where(a => a.PlaceholderMovieId == null && ((a.JapaneseNameKanji != null && kanji.Contains(a.JapaneseNameKanji.Replace(" ", "").Replace("　", "")))
-                || (a.FirstName != null && firstNames.Contains(a.FirstName))))
+                || firstNames.Contains(a.FirstName)))
             .Select(a => new
             {
                 a.Id,

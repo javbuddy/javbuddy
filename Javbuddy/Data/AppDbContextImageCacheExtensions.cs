@@ -155,6 +155,7 @@ public static class AppDbContextImageCacheExtensions
         string sourceMovieCode,
         Guid thumbStorageId,
         Guid fullStorageId,
+        DateTime updatedAt,
         Guid? sourceStorageId = null,
         string? sourceExtension = null,
         double? cropX = null,
@@ -164,11 +165,9 @@ public static class AppDbContextImageCacheExtensions
         long sourceLength = 0,
         DateTime? sourceLastWriteUtc = null,
         string? sourceUrl = null,
-        DateTime? updatedAt = null,
         CancellationToken ct = default)
     {
-        var updated = updatedAt ?? DateTime.UtcNow;
-        var lastWrite = sourceLastWriteUtc ?? updated;
+        var lastWrite = sourceLastWriteUtc ?? updatedAt;
 
         var sql = BuildPairUpsert(
             db,
@@ -186,7 +185,7 @@ public static class AppDbContextImageCacheExtensions
                 [nameof(ActorImage.SourceLength)] = sourceLength,
                 [nameof(ActorImage.SourceLastWriteUtc)] = lastWrite,
                 [nameof(ActorImage.SourceUrl)] = sourceUrl,
-                [nameof(ActorImage.UpdatedAt)] = updated,
+                [nameof(ActorImage.UpdatedAt)] = updatedAt,
             },
             thumbStorageId,
             fullStorageId);
@@ -201,15 +200,14 @@ public static class AppDbContextImageCacheExtensions
         int index,
         Guid thumbStorageId,
         Guid fullStorageId,
+        DateTime updatedAt,
         long sourceLength = 0,
         DateTime? sourceLastWriteUtc = null,
         string? sourceUrl = null,
-        DateTime? updatedAt = null,
         string? blurHash = null,
         CancellationToken ct = default)
     {
-        var updated = updatedAt ?? DateTime.UtcNow;
-        var lastWrite = sourceLastWriteUtc ?? updated;
+        var lastWrite = sourceLastWriteUtc ?? updatedAt;
 
         var sql = BuildPairUpsert(
             db,
@@ -223,7 +221,7 @@ public static class AppDbContextImageCacheExtensions
                 [nameof(CachedImage.SourceLastWriteUtc)] = lastWrite,
                 [nameof(CachedImage.SourceUrl)] = sourceUrl,
                 [nameof(CachedImage.BlurHash)] = blurHash,
-                [nameof(CachedImage.UpdatedAt)] = updated,
+                [nameof(CachedImage.UpdatedAt)] = updatedAt,
             },
             thumbStorageId,
             fullStorageId);

@@ -17,7 +17,7 @@ public class ActorImportApplierTests
     [Fact]
     public void CreateNew_AppliesOnlyTickedFields()
     {
-        var all = ActorImportApplier.CreateNew("Yua", "Mikami", Data("Alias"), All, NoneTaken);
+        var all = ActorImportApplier.CreateNew("Yua", "Mikami", Data("Alias"), All, NoneTaken, DateTime.UtcNow);
         Assert.Equal(160, all.HeightCm);
         Assert.Equal("D", all.CupSize);
         Assert.Equal((90, 58, 88), (all.Bust, all.Waist, all.Hips));
@@ -26,7 +26,7 @@ public class ActorImportApplierTests
         Assert.True(all.IsRetired);
         Assert.Equal(["Alias"], all.Aliases.Select(a => a.Name));
 
-        var none = ActorImportApplier.CreateNew("Yua", "Mikami", Data("Alias"), None, NoneTaken);
+        var none = ActorImportApplier.CreateNew("Yua", "Mikami", Data("Alias"), None, NoneTaken, DateTime.UtcNow);
         Assert.Null(none.HeightCm);
         Assert.Null(none.CupSize);
         Assert.Null(none.BirthDate);
@@ -42,7 +42,7 @@ public class ActorImportApplierTests
     {
         var data = Data() with { CupSize = cupSize };
 
-        var created = ActorImportApplier.CreateNew("Yua", "Mikami", data, All, NoneTaken);
+        var created = ActorImportApplier.CreateNew("Yua", "Mikami", data, All, NoneTaken, DateTime.UtcNow);
         Assert.Null(created.CupSize);
         Assert.Equal(160, created.HeightCm);
 
@@ -52,7 +52,7 @@ public class ActorImportApplierTests
         db.Actors.Add(actor);
         await db.SaveChangesAsync();
 
-        ActorImportApplier.ApplyToExisting(db, actor, data, All, NoneTaken);
+        ActorImportApplier.ApplyToExisting(db, actor, data, All, NoneTaken, DateTime.UtcNow);
 
         Assert.Equal("C", actor.CupSize);
         Assert.Equal(160, actor.HeightCm);
@@ -68,7 +68,7 @@ public class ActorImportApplierTests
         db.Actors.Add(actor);
         await db.SaveChangesAsync();
 
-        ActorImportApplier.ApplyToExisting(db, actor, Data("existing", "Mikami Yua", " New "), None with { Aliases = true, Height = false }, NoneTaken);
+        ActorImportApplier.ApplyToExisting(db, actor, Data("existing", "Mikami Yua", " New "), None with { Aliases = true, Height = false }, NoneTaken, DateTime.UtcNow);
 
         Assert.Equal(150, actor.HeightCm);
         Assert.Equal(["Existing", "New"], actor.Aliases.Select(a => a.Name));
@@ -83,7 +83,7 @@ public class ActorImportApplierTests
         db.Actors.Add(actor);
         await db.SaveChangesAsync();
 
-        ActorImportApplier.ApplyToExisting(db, actor, Data(), All, NoneTaken);
+        ActorImportApplier.ApplyToExisting(db, actor, Data(), All, NoneTaken, DateTime.UtcNow);
 
         Assert.Equal(160, actor.HeightCm);
         Assert.Equal("三上悠亜", actor.JapaneseNameKanji);
@@ -95,7 +95,7 @@ public class ActorImportApplierTests
     {
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "あい" };
 
-        var created = ActorImportApplier.CreateNew("Ai", "Mukai", Data("あい", "Alias", "ALIAS"), All, taken);
+        var created = ActorImportApplier.CreateNew("Ai", "Mukai", Data("あい", "Alias", "ALIAS"), All, taken, DateTime.UtcNow);
         Assert.Equal(["Alias"], created.Aliases.Select(a => a.Name));
 
         using var factory = new TestDbContextFactory();
@@ -104,7 +104,7 @@ public class ActorImportApplierTests
         db.Actors.Add(actor);
         await db.SaveChangesAsync();
 
-        ActorImportApplier.ApplyToExisting(db, actor, Data("あい", "New"), All, taken);
+        ActorImportApplier.ApplyToExisting(db, actor, Data("あい", "New"), All, taken, DateTime.UtcNow);
         Assert.Equal(["New"], actor.Aliases.Select(a => a.Name));
     }
 }
