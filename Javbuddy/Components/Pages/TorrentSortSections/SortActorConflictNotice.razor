@@ -1,0 +1,107 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* A cast member javinizer-go can't place, on the movie's card in the Review step, with the decisions it accepts. *@
+
+<div class="alert alert-warning sort-actor-conflict">
+    @if (Conflict.IsIdentity)
+    {
+        <p class="mb-2">javinizer-go isn't sure which actor <strong>@Conflict.ScrapedName</strong> is.</p>
+    }
+    else
+    {
+        <p class="mb-2">This movie lists <strong>@Conflict.ScrapedName</strong>, but javinizer-go has the same actor as <strong>@Conflict.KnownName</strong>.</p>
+    }
+
+    <div class="d-flex flex-wrap gap-2">
+        @if (Allows(JavinizerConflictResolution.AddAlias))
+        {
+            <button type="button" class="btn btn-sm btn-primary" disabled="@Review.ResolvingActorConflict" title="@($"Use {Conflict.KnownName}, here and for later movies")"
+                    @onclick="() => ResolveAsync(JavinizerConflictResolution.AddAlias)">Same person, add as alias</button>
+        }
+        @if (Allows(JavinizerConflictResolution.UseScraped))
+        {
+            <button type="button" class="btn btn-sm btn-outline-dark" disabled="@Review.ResolvingActorConflict"
+                    @onclick="() => ResolveAsync(JavinizerConflictResolution.UseScraped)">Use @Conflict.ScrapedName</button>
+        }
+        @if (Allows(JavinizerConflictResolution.KeepKnown) && Conflict.KnownName != Conflict.ScrapedName)
+        {
+            <button type="button" class="btn btn-sm btn-outline-dark" disabled="@Review.ResolvingActorConflict"
+                    @onclick="() => ResolveAsync(JavinizerConflictResolution.KeepKnown)">Use @Conflict.KnownName</button>
+        }
+        @if (Allows(JavinizerConflictResolution.Reassign))
+        {
+            <button type="button" class="btn btn-sm btn-outline-dark" aria-expanded="@(searching ? "true" : "false")" disabled="@Review.ResolvingActorConflict"
+                    @onclick="ToggleSearchAsync">Someone else…</button>
+        }
+    </div>
+
+    @if (searching)
+    {
+        <form class="d-flex gap-2 mt-2" @onsubmit="SearchAsync">
+            <input class="form-control form-control-sm sort-actor-conflict-input" aria-label="Actor name in javinizer-go" @bind="query" />
+            <button type="submit" class="btn btn-sm btn-outline-dark" disabled="@loading">@(loading ? "Searching…" : "Search")</button>
+        </form>
+        @if (error is not null)
+        {
+            <div class="text-danger small mt-2" role="alert">@error</div>
+        }
+        else if (results is { Count: 0 })
+        {
+            <div class="small mt-2">javinizer-go has no confirmed actor with this name.</div>
+        }
+        else if (results is not null)
+        {
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                @foreach (var actress in results)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-dark" @key="actress.Id" disabled="@Review.ResolvingActorConflict"
+                            @onclick="() => ResolveAsync(JavinizerConflictResolution.Reassign, actress.Id)">@Label(actress)</button>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SortActorConflict Conflict { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ReviewStep Review { get; set; } = null!;
+
+    private bool searching;
+    private bool loading;
+    private string query = "";
+    private string? error;
+    private IReadOnlyList<ActressViewDto>? results;
+
+    private bool Allows(string resolution) => Conflict.AllowedResolutions.Contains(resolution);
+
+    private Task ResolveAsync(string resolution, int? targetActressId = null) =>
+        Review.ResolveActorConflictAsync(Conflict, resolution, targetActressId);
+
+    private async Task ToggleSearchAsync()
+    {
+        searching = !searching;
+        if (!searching || results is not null) return;
+        query = Conflict.ScrapedName;
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        // An empty search lists javinizer-go's first 100 actors.
+        if (loading || string.IsNullOrWhiteSpace(query)) return;
+        loading = true;
+        error = null;
+        var found = await Review.SearchActressesAsync(query.Trim());
+        loading = false;
+        results = found.Actresses;
+        if (!found.Success) error = found.ErrorMessage ?? "The search in javinizer-go failed.";
+    }
+
+    private static string Label(ActressViewDto actress)
+    {
+        var name = SortEditorFormat.ActressPrimaryName(actress);
+        return SortEditorFormat.ActressSecondaryName(actress) is { } second ? $"{name} ({second})" : name;
+    }
+}

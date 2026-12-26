@@ -81,6 +81,16 @@ public interface ITorrentSortService
 
     Task<JavinizerScrapersResult> GetScrapersAsync(CancellationToken ct = default);
 
+    /// <summary>Settles the job's actor conflicts Javbuddy knows the answer to; returns the ones the user has to decide
+    /// (see <see cref="ISortActorConflictService"/>).</summary>
+    Task<IReadOnlyList<SortActorConflict>> SettleActorConflictsAsync(int torrentDownloadId, CancellationToken ct = default);
+
+    /// <summary>Applies the user's decision, a <see cref="JavinizerConflictResolution"/>.</summary>
+    Task<OperationResult> ResolveActorConflictAsync(long conflictId, string resolution, int? targetActressId = null, CancellationToken ct = default);
+
+    /// <summary>The verified actresses in javinizer-go a conflict can be reassigned to.</summary>
+    Task<JavinizerActressSearchResult> SearchActressesAsync(string query, CancellationToken ct = default);
+
     /// <summary>Loads the full-size poster javinizer-go crops from, for the editor's crop dialog.</summary>
     Task<(PosterCropSource? Source, string? Error)> GetPosterCropSourceAsync(int torrentDownloadId, string movieId, CancellationToken ct = default);
 
@@ -121,6 +131,7 @@ public sealed class TorrentSortService(
     IJavinizerClient javinizerClient,
     IJavinizerLayoutProfileService layoutProfile,
     IJavinizerDestinationAccessService destinationAccess,
+    ISortActorConflictService actorConflicts,
     ILocalLibraryClient localLibraryClient,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,
@@ -401,8 +412,43 @@ public sealed class TorrentSortService(
             }
         }
 
+        // After the edits above, since saving a movie matches its cast again.
+        var conflicts = await actorConflicts.SettleAsync(job, ct);
+        if (conflicts.Count > 0)
+        {
+            return new OperationResult(false, $"It isn't clear who {string.Join(", ", conflicts.Select(c => $"\"{c.ScrapedName}\" in {c.MovieId}").Distinct())} is. Go back to Review and decide there.");
+        }
+
+        var (retryPaths, error) = await GetRetryPathsAsync(jobId, job, ct);
+        if (error is not null) return new OperationResult(false, error);
+
         var request = NewOrganizeRequest(destination);
+        request.RetryFilePaths = retryPaths;
         return await javinizerClient.OrganizeAsync(jobId, request, ct);
+    }
+
+    /// <summary>The files another attempt has to name after one that failed, or null on the first. It lists every file that
+    /// isn't organized yet, not only the failed ones: javinizer-go calls the job organized once the listed files are, and
+    /// Javbuddy then offers to delete the torrent's files.</summary>
+    private async Task<(List<string>? Paths, string? Error)> GetRetryPathsAsync(string jobId, BatchJobResponseDto job, CancellationToken ct)
+    {
+        var files = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+            .Where(r => r.Movie is not null && !string.IsNullOrEmpty(r.FilePath) && !job.IsExcluded(r))
+            .ToList();
+        if (files.All(r => r.Status != JavinizerJobStatus.Failed)) return (null, null);
+
+        var operations = await javinizerClient.GetJobOperationsAsync(jobId, ct);
+        if (!operations.Success || operations.Data is null)
+        {
+            return (null, operations.ErrorMessage ?? "Could not check in javinizer-go which files are already organized.");
+        }
+
+        var organized = (operations.Data.Operations ?? [])
+            .GroupBy(o => o.OriginalPath, StringComparer.Ordinal)
+            .Where(file => file.MaxBy(o => o.Id)!.RevertStatus is JavinizerRevertStatus.Applied or JavinizerRevertStatus.NoOp)
+            .Select(file => file.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        return (files.Where(r => r.Status == JavinizerJobStatus.Failed || !organized.Contains(r.FilePath!)).Select(r => r.FilePath!).ToList(), null);
     }
 
     private async Task<OperationResult> WaitUntilOrganizedAsync(int torrentDownloadId, string jobId, CancellationToken ct)
@@ -483,7 +529,8 @@ public sealed class TorrentSortService(
             .Where(r => r.Status == JavinizerJobStatus.Failed && r.Movie is not null && !string.IsNullOrWhiteSpace(r.Error)
                 && job.Data.Excluded?.GetValueOrDefault(r.ResultId) != true
                 && (r.FilePath is null || job.Data.Excluded?.GetValueOrDefault(r.FilePath) != true))
-            .Select(r => r.FilePath is null ? r.Error! : $"{Path.GetFileName(r.FilePath)}: {r.Error}")
+            .Select(r => (r.FilePath, Error: r.ErrorCode == JavinizerFileErrorCode.ActorConflict ? "javinizer-go isn't sure who is in this movie. Go back to Review and decide there." : r.Error!))
+            .Select(r => r.FilePath is null ? r.Error : $"{Path.GetFileName(r.FilePath)}: {r.Error}")
             .Distinct()
             .ToList();
 
@@ -531,6 +578,22 @@ public sealed class TorrentSortService(
 
     public Task<JavinizerScrapersResult> GetScrapersAsync(CancellationToken ct = default) =>
         javinizerClient.GetScrapersAsync(ct);
+
+    public async Task<IReadOnlyList<SortActorConflict>> SettleActorConflictsAsync(int torrentDownloadId, CancellationToken ct = default)
+    {
+        if (await GetJobIdAsync(torrentDownloadId, ct) is not { } jobId) return [];
+        var job = await javinizerClient.GetBatchJobAsync(jobId, includeData: true, ct);
+        return job.Data is null ? [] : await actorConflicts.SettleAsync(job.Data, ct);
+    }
+
+    public Task<OperationResult> ResolveActorConflictAsync(long conflictId, string resolution, int? targetActressId = null, CancellationToken ct = default) =>
+        javinizerClient.ResolveActressConflictAsync(conflictId, resolution, targetActressId, ct);
+
+    public async Task<JavinizerActressSearchResult> SearchActressesAsync(string query, CancellationToken ct = default)
+    {
+        var result = await javinizerClient.SearchActressesAsync(query, ct);
+        return result with { Actresses = result.Actresses?.Where(a => a is { Verified: true, Id: > 0 }).ToList() };
+    }
 
     public async Task<(PosterCropSource? Source, string? Error)> GetPosterCropSourceAsync(int torrentDownloadId, string movieId, CancellationToken ct = default)
     {

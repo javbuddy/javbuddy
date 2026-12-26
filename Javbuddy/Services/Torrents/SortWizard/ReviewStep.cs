@@ -13,6 +13,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
     public bool BulkExcluding { get; private set; }
     public bool ShowExcludedList { get; set; }
     public bool RefreshingJobData { get; private set; }
+    public bool ResolvingActorConflict { get; private set; }
 
     public string GetFixMatchInput(string resultId) =>
         FixMatchInputs.GetValueOrDefault(resultId, "");
@@ -77,7 +78,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         session.NotifyStateChanged();
 
         var failedResults = session.JobData.Results.Values
-            .Where(r => !session.IsExcluded(r) && (r.Status == JavinizerJobStatus.Failed || r.Movie is null))
+            .Where(r => !session.IsExcluded(r) && !r.IsMatched)
             .ToList();
 
         foreach (var r in failedResults)
@@ -156,8 +157,32 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         session.NotifyStateChanged();
     }
 
+    /// <summary>Applies the user's decision on a conflict, a <see cref="JavinizerConflictResolution"/>.</summary>
+    public async Task ResolveActorConflictAsync(SortActorConflict conflict, string resolution, int? targetActressId = null, CancellationToken ct = default)
+    {
+        if (ResolvingActorConflict) return;
+        ResolvingActorConflict = true;
+        session.ReviewError = null;
+        session.NotifyStateChanged();
+
+        var result = await torrentSortService.ResolveActorConflictAsync(conflict.Id, resolution, targetActressId, ct);
+        // Also after a refusal: the conflict may have been settled in javinizer-go meanwhile.
+        await RefreshJobDataAsync(ct);
+        if (!result.Success && session.ActorConflicts.Any(c => c.Id == conflict.Id))
+        {
+            session.ReviewError = result.ErrorMessage ?? "javinizer-go didn't accept the decision.";
+        }
+
+        ResolvingActorConflict = false;
+        session.NotifyStateChanged();
+    }
+
+    public Task<JavinizerActressSearchResult> SearchActressesAsync(string query, CancellationToken ct = default) =>
+        torrentSortService.SearchActressesAsync(query, ct);
+
     public async Task RefreshJobDataAsync(CancellationToken ct = default)
     {
+        session.ActorConflicts = await torrentSortService.SettleActorConflictsAsync(session.TorrentDownloadId, ct);
         var poll = await torrentSortService.PollJobAsync(session.TorrentDownloadId, includeData: true, ct);
         if (poll.Success && poll.Data is not null)
         {
@@ -175,6 +200,8 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         RefreshingJobData = true;
         session.ReviewError = null;
         session.NotifyStateChanged();
+
+        session.ActorConflicts = await torrentSortService.SettleActorConflictsAsync(session.TorrentDownloadId, ct);
 
         var poll = await torrentSortService.PollJobAsync(session.TorrentDownloadId, includeData: true, ct);
         if (poll.Success && poll.Data is not null)
