@@ -14,7 +14,8 @@ public static class MovieDeletion
 {
     /// <summary>Deletes a movie tracked by <paramref name="db"/>: with <paramref name="deleteFiles"/> its folder first
     /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
-    /// the deletion history, its unidentified performers' images, the record itself and its stored cover crop.</summary>
+    /// the deletion history, its unidentified performers' images, the record itself and its stored cover crop.
+    /// Takes the clock, not a time: the deletion is stamped after the folder is gone, which can take a while.</summary>
     public static async Task<OperationResult> DeleteAsync(
         AppDbContext db,
         Movie movie,

@@ -240,10 +240,11 @@ public sealed class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactor
         var updatedCount = 0;
         foreach (var taskName in taskNames)
         {
+            var now = timeProvider.GetUtcNow().UtcDateTime;
             var updated = await unfinished
                 .Where(r => r.TaskName == taskName)
                 .ExecuteUpdateAsync(s => s
-                    .SetProperty(r => r.EndedAt, timeProvider.GetUtcNow().UtcDateTime)
+                    .SetProperty(r => r.EndedAt, now)
                     .SetProperty(r => r.Success, false)
                     .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Interrupted)
                     .SetProperty(r => r.ErrorMessage, ScheduledTaskOutcomes.InterruptedMessage), ct);
@@ -324,10 +325,11 @@ public sealed class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactor
 
         if (taskName is null) return false;
 
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         await db.ScheduledTaskRuns
             .Where(r => r.Id == runId)
             .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.EndedAt, timeProvider.GetUtcNow().UtcDateTime)
+                .SetProperty(r => r.EndedAt, now)
                 .SetProperty(r => r.Success, false)
                 .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Failed)
                 .SetProperty(r => r.ErrorMessage, reason), ct);
