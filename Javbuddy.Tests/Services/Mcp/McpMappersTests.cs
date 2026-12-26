@@ -25,7 +25,7 @@ public sealed class McpMappersTests
         };
         movie.MovieTags.Add(new MovieTag { TagId = 8, Tag = new Tag { Id = 8, Name = "Short", ParentTagId = 7, ParentTag = new Tag { Id = 7, Name = "Hair" } }, IsExplicit = true });
         movie.MovieFiles.Add(new MovieFile { Id = 1, FileName = "ABP-1.mp4", IsPrimary = true });
-        return ApiMappers.ToMovieDetail(movie, [new MovieCastEntry("Actress", 5, HasImage: true), new MovieCastEntry("Unknown", null, HasImage: false)], "http://jf", null, "/jb");
+        return ApiMappers.ToMovieDetail(movie, [new MovieCastEntry("Actress", 5, HasImage: true), new MovieCastEntry("Unknown", null, HasImage: false)], "http://jf", null);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class McpMappersTests
         Assert.Equal(detail.Review, state.Review);
         Assert.True(state.Review.Blacklisted);
         Assert.Equal(ApiNfoDrift.JavbuddyChanged, state.NfoDrift);
-        Assert.Equal("/jb/movies/ABP-1", state.WebUrl);
+        Assert.Equal("/movies/ABP-1", state.WebUrl);
     }
 
     [Fact]

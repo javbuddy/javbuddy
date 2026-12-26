@@ -11,7 +11,7 @@ public static partial class ApiMappers
     /// <summary>The row's link is already app-relative and names the tracked movie's code when there is one.
     /// <paramref name="downloading"/> is what <see cref="LibraryCodeStates.GetDownloadingCodesAsync"/> read for the
     /// rows.</summary>
-    public static CatalogRelease ToCatalogRelease(R18DevReleaseRow row, IReadOnlySet<string> downloading, string pathBase) => new(
+    public static CatalogRelease ToCatalogRelease(R18DevReleaseRow row, IReadOnlySet<string> downloading) => new(
         row.Movie.DvdId,
         FirstNonBlank(row.Movie.TitleEn, row.Movie.TitleJa),
         NullIfBlank(row.Movie.TitleJa),
@@ -22,9 +22,9 @@ public static partial class ApiMappers
         row.Movie.ActressCount,
         NullIfBlank(row.Movie.PosterUrl),
         ToCodeLibraryStatus(LibraryCodeStates.Of(row.Tracked, row.PreviouslyDeleted, downloading)),
-        $"{pathBase}{row.LinkUrl}");
+        row.LinkUrl);
 
-    public static CatalogReleaseDetail ToCatalogReleaseDetail(R18DevMovieDetail detail, LibraryCodeMatch match, IReadOnlySet<string> downloading, string pathBase)
+    public static CatalogReleaseDetail ToCatalogReleaseDetail(R18DevMovieDetail detail, LibraryCodeMatch match, IReadOnlySet<string> downloading)
     {
         var matchedCode = match.Tracked?.Code ?? match.Deleted?.Code;
         return new CatalogReleaseDetail(
@@ -46,16 +46,16 @@ public static partial class ApiMappers
             ToCodeLibraryStatus(LibraryCodeStates.Of(match.Tracked, match.Deleted is not null, downloading)),
             match.Tracked?.Id,
             matchedCode,
-            MovieWebUrl(pathBase, match.Tracked?.Code ?? detail.DvdId));
+            MovieWebUrl(match.Tracked?.Code ?? detail.DvdId));
     }
 
-    public static CatalogRelated ToCatalogRelated(R18DevRelatedReleases related, IReadOnlySet<string> downloading, string pathBase) => new(
+    public static CatalogRelated ToCatalogRelated(R18DevRelatedReleases related, IReadOnlySet<string> downloading) => new(
         related.Series is { } series ? new CatalogRef(series.Id, series.Name) : null,
         related.Label is { } label ? new CatalogRef(label.Id, label.Name) : null,
-        [.. related.Rows.Select(r => ToCatalogRelease(r, downloading, pathBase))],
+        [.. related.Rows.Select(r => ToCatalogRelease(r, downloading))],
         related.Total);
 
-    public static DiscoverCandidateItem ToDiscoverCandidateItem(DiscoveredMovieCandidateView view, string pathBase) => new(
+    public static DiscoverCandidateItem ToDiscoverCandidateItem(DiscoveredMovieCandidateView view) => new(
         view.Candidate.Id,
         view.Candidate.Code,
         view.Candidate.Title,
@@ -64,7 +64,7 @@ public static partial class ApiMappers
         view.Candidate.IsUpcoming,
         [.. view.Actresses.Select(a => new DiscoverActressName(a.Name, a.ActorId))],
         NullIfBlank(view.Candidate.CoverImageUrl),
-        MovieWebUrl(pathBase, view.Candidate.Code));
+        MovieWebUrl(view.Candidate.Code));
 
     public static ApiDiscoverStatus ToApiDiscoverStatus(DiscoveredMovieStatus status) => status switch
     {
@@ -73,7 +73,7 @@ public static partial class ApiMappers
         _ => ApiDiscoverStatus.New,
     };
 
-    public static DiscoverCandidate ToDiscoverCandidate(DiscoveredMovieCandidateView view, string pathBase) => new(
+    public static DiscoverCandidate ToDiscoverCandidate(DiscoveredMovieCandidateView view) => new(
         view.Candidate.Id,
         view.Candidate.Code,
         view.Candidate.Title,
@@ -86,9 +86,9 @@ public static partial class ApiMappers
         [.. view.Actresses.Select(a => new DiscoverActress(
             a.Name,
             a.ActorId,
-            a is { ActorId: not null, ActorDisplayName: { } name } ? ActorWebUrl(pathBase, name) : null))],
+            a is { ActorId: not null, ActorDisplayName: { } name } ? ActorWebUrl(name) : null))],
         Utc(view.Candidate.FirstSeenAt),
-        MovieWebUrl(pathBase, view.Candidate.Code));
+        MovieWebUrl(view.Candidate.Code));
 
     private static string? FirstNonBlank(string? first, string? second) =>
         !string.IsNullOrWhiteSpace(first) ? first : NullIfBlank(second);

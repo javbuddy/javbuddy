@@ -112,27 +112,27 @@ public static class ApiMovieWriteOperations
         return outcome.ErrorMessage is { } error ? ApiError.Unprocessable(error) : ApiOutcome.Ok(ApiMappers.ToMovieBulkEditResponse(outcome));
     }
 
-    public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, ApiMovieStatus? status, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, ApiMovieStatus? status, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (status is not { } value)
         {
             return ApiError.Invalid("status", $"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}.");
         }
-        return await SetFlagAsync(id, () => movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct), details, pathBase, ct);
+        return await SetFlagAsync(id, () => movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct), details, ct);
     }
 
-    public static async Task<ApiOutcome<MovieDetail>> SetFavoriteAsync(int id, bool? isFavorite, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieDetail>> SetFavoriteAsync(int id, bool? isFavorite, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (isFavorite is not { } value)
         {
             return ApiError.FlagRequired();
         }
-        return await SetFlagAsync(id, () => movies.SetFavoriteAsync(id, value, ct), details, pathBase, ct);
+        return await SetFlagAsync(id, () => movies.SetFavoriteAsync(id, value, ct), details, ct);
     }
 
     /// <summary>Runs a status or favorite setter, which answers false for an unknown movie and, unlike the writes that
     /// return a result, throws when every retry lost to another save.</summary>
-    private static async Task<ApiOutcome<MovieDetail>> SetFlagAsync(int id, Func<Task<bool>> set, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    private static async Task<ApiOutcome<MovieDetail>> SetFlagAsync(int id, Func<Task<bool>> set, IMovieDetailQueryService details, CancellationToken ct)
     {
         bool found;
         try
@@ -143,10 +143,10 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Conflict(OperationResult.ChangedElsewhereMessage);
         }
-        return found ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.MovieNotFound(id);
+        return found ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.MovieNotFound(id);
     }
 
-    public static async Task<ApiOutcome<MovieDetail>> SetBrokenBFramesAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieDetail>> SetBrokenBFramesAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (value is not { } flag)
         {
@@ -157,18 +157,18 @@ public static class ApiMovieWriteOperations
             return ApiError.MovieNotFound(id);
         }
         var result = flag ? await cleanup.MarkBrokenBFrameAsync(id, ct) : await cleanup.UnmarkBrokenBFrameAsync(id, ct);
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Refused(result);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.Refused(result);
     }
 
     /// <summary>Leaves the movie out of the Cleanup queue for good (<paramref name="value"/> true) or puts it back
     /// (false), as blacklist and unblacklist in <see cref="ReviewActions"/> do.</summary>
-    public static async Task<ApiOutcome<MovieDetail>> SetBlacklistedAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieDetail>> SetBlacklistedAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (value is not { } flag)
         {
             return ApiError.FlagRequired();
         }
-        return await WriteAsync(id, details, pathBase, null, () => flag ? cleanup.BlacklistAsync(id, ct) : cleanup.UnblacklistAsync(id, ct), ct);
+        return await WriteAsync(id, details, null, () => flag ? cleanup.BlacklistAsync(id, ct) : cleanup.UnblacklistAsync(id, ct), ct);
     }
 
     /// <summary>Runs one of <see cref="ReviewActions"/> on the movie. An unknown action is invalid.</summary>
@@ -195,7 +195,6 @@ public static class ApiMovieWriteOperations
         bool createMissingNfo,
         IMovieService movies,
         IMovieDetailQueryService details,
-        string pathBase,
         CancellationToken ct)
     {
         if (!ApiMappers.TryReadMetadataPatch(body, current, out var update, out var errors))
@@ -215,7 +214,7 @@ public static class ApiMovieWriteOperations
         }
         // A success's message is a warning: the edits are saved.
         return ApiOutcome.Ok(new MovieMetadataPatchResult(
-            await ApiMovieOperations.ToDetailAsync(movie, null, details, pathBase, ct),
+            await ApiMovieOperations.ToDetailAsync(movie, null, details, ct),
             ApiMappers.RedactPaths(result.ErrorMessage)));
     }
 
@@ -259,7 +258,6 @@ public static class ApiMovieWriteOperations
     private static async Task<ApiOutcome<MovieDetail>> WriteAsync(
         int id,
         IMovieDetailQueryService details,
-        string pathBase,
         Func<Task<ApiError?>>? secondaryNotFound,
         Func<Task<OperationResult>> write,
         CancellationToken ct)
@@ -273,7 +271,7 @@ public static class ApiMovieWriteOperations
             return notFound;
         }
         var result = await write();
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Refused(result);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.Refused(result);
     }
 
     private static Func<Task<ApiError?>> ActorExists(int actorId, IActorService actors, CancellationToken ct) =>
@@ -282,24 +280,24 @@ public static class ApiMovieWriteOperations
     private static Func<Task<ApiError?>> TagExists(int tagId, ITagService tags, CancellationToken ct) =>
         async () => await tags.GetByIdAsync(tagId, ct) is null ? ApiError.TagNotFound(tagId) : null;
 
-    public static Task<ApiOutcome<MovieDetail>> AddActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, ActorExists(actorId, actors, ct), () => movies.AddActorToMovieAsync(id, actorId, ct), ct);
+    public static Task<ApiOutcome<MovieDetail>> AddActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
+        WriteAsync(id, details, ActorExists(actorId, actors, ct), () => movies.AddActorToMovieAsync(id, actorId, ct), ct);
 
-    public static Task<ApiOutcome<MovieDetail>> RemoveActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, ActorExists(actorId, actors, ct), () => movies.RemoveActorFromMovieAsync(id, actorId, ct), ct);
+    public static Task<ApiOutcome<MovieDetail>> RemoveActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
+        WriteAsync(id, details, ActorExists(actorId, actors, ct), () => movies.RemoveActorFromMovieAsync(id, actorId, ct), ct);
 
-    public static Task<ApiOutcome<MovieDetail>> RemoveCastNameAsync(int id, string name, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, null, () => movies.RemoveActorFromMovieAsync(id, name, ct), ct);
+    public static Task<ApiOutcome<MovieDetail>> RemoveCastNameAsync(int id, string name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+        WriteAsync(id, details, null, () => movies.RemoveActorFromMovieAsync(id, name, ct), ct);
 
-    public static Task<ApiOutcome<MovieDetail>> AddTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, TagExists(tagId, tags, ct), async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
+    public static Task<ApiOutcome<MovieDetail>> AddTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
+        WriteAsync(id, details, TagExists(tagId, tags, ct), async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
             ? new OperationResult(false, refused.ErrorMessage) { IsConflict = refused.IsConflict }
             : new OperationResult(true), ct);
 
     /// <summary>Takes the tag off the movie; with <paramref name="includeClips"/>, off its scenes, highlights and
     /// apexes too.</summary>
-    public static Task<ApiOutcome<MovieDetail>> RemoveTagAsync(int id, int tagId, bool includeClips, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, TagExists(tagId, tags, ct), () => includeClips ? tags.RemoveTagFromMovieAndClipsAsync(id, tagId, ct) : tags.RemoveTagFromMovieAsync(id, tagId, ct), ct);
+    public static Task<ApiOutcome<MovieDetail>> RemoveTagAsync(int id, int tagId, bool includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
+        WriteAsync(id, details, TagExists(tagId, tags, ct), () => includeClips ? tags.RemoveTagFromMovieAndClipsAsync(id, tagId, ct) : tags.RemoveTagFromMovieAsync(id, tagId, ct), ct);
 
     public static async Task<ApiOutcome<MovieRescan>> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct)
     {
@@ -347,7 +345,6 @@ public static class ApiMovieWriteOperations
         IMovieService movies,
         IMovieDetailQueryService details,
         ApiHandoffCache handoffs,
-        string pathBase,
         CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -374,7 +371,7 @@ public static class ApiMovieWriteOperations
 
         var options = MovieMetadataFetchDiff.ToImportOptions(fields!.Select(ApiMappers.ToMovieMetadataField));
         var result = await movies.ApplyJavinizerMetadataAsync(id, scraped, options, ct);
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Refused(result);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.Refused(result);
     }
 
     /// <summary>Writes Javbuddy's metadata into the movie's existing .nfo.</summary>

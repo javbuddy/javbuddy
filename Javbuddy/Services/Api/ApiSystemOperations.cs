@@ -61,7 +61,7 @@ public static class ApiSystemOperations
 
     /// <summary>The header search's movie and actor matches for <paramref name="q"/>, at most
     /// <paramref name="take"/> of each (1–50, default 10).</summary>
-    public static async Task<ApiOutcome<SearchResponse>> SearchAsync(string? q, int? take, ISearchService search, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<SearchResponse>> SearchAsync(string? q, int? take, ISearchService search, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(q))
@@ -79,7 +79,7 @@ public static class ApiSystemOperations
         }
 
         var results = await search.SearchAsync(q!.Trim(), resolvedTake, ct);
-        return ApiOutcome.Ok(ApiMappers.ToSearchResponse(results, pathBase));
+        return ApiOutcome.Ok(ApiMappers.ToSearchResponse(results));
     }
 
     /// <summary>The release code in a release or file name and its library status, as /movies/status gives it.</summary>

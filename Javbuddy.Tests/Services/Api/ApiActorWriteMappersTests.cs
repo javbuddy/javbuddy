@@ -114,7 +114,7 @@ public class ApiActorWriteMappersTests
     [Fact]
     public void ToActorRefresh_CarriesTheSourceFieldsAliasesAndPicture()
     {
-        var detail = ApiMappers.ToActorDetail(Current(), new Javbuddy.Services.Actors.ActorCardModel(4, "Mikami Yua", 1, HasImage: true), "");
+        var detail = ApiMappers.ToActorDetail(Current(), new Javbuddy.Services.Actors.ActorCardModel(4, "Mikami Yua", 1, HasImage: true));
         var result = ActorEnrichmentResult.Ok("Local", 3, ["JapaneseNameKana", "Bust"], ["Yua-chan"], imageRefreshed: true, skippedAliases: ["Tohno Miho"]);
 
         var refresh = ApiMappers.ToActorRefresh(detail, result);

@@ -28,7 +28,7 @@ public class ApiCatalogMappersTests
     [InlineData("missing", CodeLibraryStatus.Untracked)]
     public void ToCatalogRelease_MapsTheRowsStatus(string statusClass, CodeLibraryStatus expected)
     {
-        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), NoDownloads, "").Status);
+        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), NoDownloads).Status);
     }
 
     [Theory]
@@ -38,15 +38,15 @@ public class ApiCatalogMappersTests
     [InlineData("missing", CodeLibraryStatus.Untracked)]
     public void ToCatalogRelease_OnlyAWantedMovieIsDownloading(string statusClass, CodeLibraryStatus expected)
     {
-        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), new HashSet<string> { "ABP-1" }, "").Status);
+        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), new HashSet<string> { "ABP-1" }).Status);
     }
 
     [Fact]
     public void ToCatalogRelease_PrefixesTheLink_AndFallsBackToTheJapaneseTitle()
     {
-        var release = ApiMappers.ToCatalogRelease(Row("got"), NoDownloads, "/jb");
+        var release = ApiMappers.ToCatalogRelease(Row("got"), NoDownloads);
 
-        Assert.Equal("/jb/movies/ABP-1", release.WebUrl);
+        Assert.Equal("/movies/ABP-1", release.WebUrl);
         Assert.Equal("日本語", release.Title);
         Assert.Null(release.PosterUrl);
         Assert.Equal("Prestige", release.Studio);
@@ -60,19 +60,19 @@ public class ApiCatalogMappersTests
     {
         var match = new LibraryCodeMatch("ABP001", "ABP1", new TrackedMovieRef(9, "ABP-1", MovieStatus.Missing), null);
 
-        var detail = ApiMappers.ToCatalogReleaseDetail(Detail(), match, NoDownloads, "/jb");
+        var detail = ApiMappers.ToCatalogReleaseDetail(Detail(), match, NoDownloads);
 
         Assert.Equal(CodeLibraryStatus.Wanted, detail.Status);
         Assert.Equal((9, "ABP-1"), (detail.MovieId!.Value, detail.MatchedCode));
-        Assert.Equal("/jb/movies/ABP-1", detail.WebUrl);
+        Assert.Equal("/movies/ABP-1", detail.WebUrl);
         Assert.Equal("説明", detail.Description);
     }
 
     [Fact]
     public void ToCatalogReleaseDetail_DeletedOrUntracked_LinksTheReleasesPreview()
     {
-        var deleted = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, new DeletedMovie { Code = "ABP-01" }), NoDownloads, "");
-        var untracked = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, null), NoDownloads, "");
+        var deleted = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, new DeletedMovie { Code = "ABP-01" }), NoDownloads);
+        var untracked = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, null), NoDownloads);
 
         Assert.Equal((CodeLibraryStatus.Deleted, "ABP-01", null), (deleted.Status, deleted.MatchedCode, deleted.MovieId));
         Assert.Equal("/movies/ABP-001", deleted.WebUrl);
@@ -98,7 +98,7 @@ public class ApiCatalogMappersTests
     [Fact]
     public void ToDiscoverCandidateItem_KeepsWhatADecisionNeeds_WithoutTheGallery()
     {
-        var item = ApiMappers.ToDiscoverCandidateItem(DiscoveredView(), "/jb");
+        var item = ApiMappers.ToDiscoverCandidateItem(DiscoveredView());
 
         Assert.Equal(new DiscoverCandidateItem(
             4,
@@ -109,20 +109,20 @@ public class ApiCatalogMappersTests
             false,
             item.Actresses,
             "https://studio.example/cover.jpg",
-            "/jb/movies/SSIS-001"), item);
+            "/movies/SSIS-001"), item);
         Assert.Equal([new DiscoverActressName("Yua", 3), new DiscoverActressName("Nobody", null)], item.Actresses);
     }
 
     [Fact]
     public void ToDiscoverCandidate_HasTheGalleryAndStatus_AndLinksMatchedActresses()
     {
-        var candidate = ApiMappers.ToDiscoverCandidate(DiscoveredView(), "/jb");
+        var candidate = ApiMappers.ToDiscoverCandidate(DiscoveredView());
 
         Assert.Equal(new DateOnly(2026, 12, 1), candidate.ReleaseDate);
-        Assert.Equal("/jb/movies/SSIS-001", candidate.WebUrl);
+        Assert.Equal("/movies/SSIS-001", candidate.WebUrl);
         Assert.Equal(ApiDiscoverStatus.Dismissed, candidate.Status);
         Assert.Equal(["https://studio.example/1.jpg", "https://studio.example/2.jpg"], candidate.GalleryUrls);
         Assert.Equal(DateTimeKind.Utc, candidate.FirstSeenAt.Kind);
-        Assert.Equal([new DiscoverActress("Yua", 3, "/jb/actors/Mikami%20Yua"), new DiscoverActress("Nobody", null, null)], candidate.Actresses);
+        Assert.Equal([new DiscoverActress("Yua", 3, "/actors/Mikami%20Yua"), new DiscoverActress("Nobody", null, null)], candidate.Actresses);
     }
 }

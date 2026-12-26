@@ -73,9 +73,9 @@ public static class TagWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    public static Task<IResult> CreateAsync(HttpContext http, TagCreateRequest? request, ITagService tags, CancellationToken ct) =>
+    public static Task<IResult> CreateAsync(TagCreateRequest? request, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.CreateAsync(request?.Name, request?.ParentTagId, tags, ct)
-            .ToResultAsync(item => TypedResults.Created($"{http.ApiPathBase()}{ApiEndpoints.Root}/tags/{item.Id}", item));
+            .ToResultAsync(item => TypedResults.Created($"{ApiEndpoints.Root}/tags/{item.Id}", item));
 
     public static async Task<IResult> PatchAsync(HttpContext http, int id, ITagService tags, CancellationToken ct)
     {

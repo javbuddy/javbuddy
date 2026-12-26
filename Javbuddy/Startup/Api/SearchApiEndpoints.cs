@@ -28,6 +28,6 @@ public static class SearchApiEndpoints
 
     /// <param name="q">The text to look for.</param>
     /// <param name="take">The most movies, and the most actors, to return (1–50, default 10).</param>
-    public static Task<IResult> SearchAsync(HttpContext http, [ApiNotNull] string? q, int? take, ISearchService search, CancellationToken ct) =>
-        ApiSystemOperations.SearchAsync(q, take, search, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SearchAsync([ApiNotNull] string? q, int? take, ISearchService search, CancellationToken ct) =>
+        ApiSystemOperations.SearchAsync(q, take, search, ct).ToResultAsync(TypedResults.Ok);
 }

@@ -63,7 +63,7 @@ public class ApiDownloadMappersTests
     [Fact]
     public void ToQueueItem_CarriesNoServerPath_AndRedactsTheError()
     {
-        var item = ApiMappers.ToQueueItem(Row(), "/jb");
+        var item = ApiMappers.ToQueueItem(Row());
 
         var json = JsonSerializer.Serialize(item);
         Assert.DoesNotContain("secret", json);
@@ -71,7 +71,7 @@ public class ApiDownloadMappersTests
         Assert.Equal(DownloadStatus.Downloading, item.Status);
         Assert.Null(item.EtaSeconds);
         Assert.Equal(DateTimeKind.Utc, item.GrabbedAt.Kind);
-        Assert.Equal("/jb/movies/ABP-123", item.WebUrl);
+        Assert.Equal("/movies/ABP-123", item.WebUrl);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class ApiDownloadMappersTests
         row.SortedAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Unspecified);
         row.RemovedFromClientAt = new DateTime(2026, 1, 3, 0, 0, 0, DateTimeKind.Unspecified);
 
-        var item = ApiMappers.ToHistoryItem(row, "");
+        var item = ApiMappers.ToHistoryItem(row);
 
         Assert.Equal(DateTimeKind.Utc, item.SortedAt!.Value.Kind);
         Assert.Equal(row.RemovedFromClientAt, item.RemovedAt);

@@ -13,10 +13,8 @@ namespace Javbuddy.Services.Mcp;
 /// mirrors, and answers the actor or tag afterwards. None deletes anything or writes an .nfo file: renaming an actor
 /// updates the cast of their movies in Javbuddy only.</summary>
 [McpServerToolType]
-public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorService actors, ITagService tags)
+public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 {
-    private string PathBase => http.PathBase();
-
     private static string ActorSummary(ActorDetail actor) => $"{actor.Name} (id {actor.Id}).";
 
     private static string TagSummary(TagItem tag) => $"{tag.Label} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
@@ -61,7 +59,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         if (isRetired is { } retired) body["isRetired"] = retired;
         if (isTransgender is { } transgender) body["isTransgender"] = transgender;
         return McpToolResults.From(
-            await ApiActorOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), actors, PathBase, ct),
+            await ApiActorOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), actors, ct),
             a => $"Updated {ActorSummary(a)}");
     }
 
@@ -73,7 +71,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         [Description("true to favorite, false to unfavorite.")] bool isFavorite,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorOperations.SetFavoriteAsync(actorId, isFavorite, actors, PathBase, ct),
+            await ApiActorOperations.SetFavoriteAsync(actorId, isFavorite, actors, ct),
             a => $"{a.Name} (id {a.Id}) is {(a.IsFavorite ? "" : "not ")}a favorite.");
 
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -84,7 +82,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         [Description("The alias.")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorOperations.AddAliasAsync(actorId, name, actors, PathBase, ct),
+            await ApiActorOperations.AddAliasAsync(actorId, name, actors, ct),
             a => $"Added the alias to {ActorSummary(a)}");
 
     // Takes an alias (a name) off an actor; it deletes no actor and no file.
@@ -96,7 +94,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         [Description("The alias's id, from the actor's aliases.")] int aliasId,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorOperations.RemoveAliasAsync(actorId, aliasId, actors, PathBase, ct),
+            await ApiActorOperations.RemoveAliasAsync(actorId, aliasId, actors, ct),
             a => $"Removed the alias from {ActorSummary(a)}");
 
     [McpServerTool(Name = "create_tag", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,

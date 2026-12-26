@@ -46,9 +46,9 @@ public static class SystemApiEndpoints
     public static Task<IResult> GetTaskAsync(string slug, ApiTaskSlugs slugs, IScheduledTaskOverviewService overview, CancellationToken ct) =>
         ApiSystemOperations.GetTaskAsync(slug, slugs, overview, ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> RunTaskAsync(HttpContext http, string slug, ApiTaskSlugs slugs, ScheduledTaskLauncher launcher, IScheduledTaskOverviewService overview, CancellationToken ct)
+    public static async Task<IResult> RunTaskAsync(string slug, ApiTaskSlugs slugs, ScheduledTaskLauncher launcher, IScheduledTaskOverviewService overview, CancellationToken ct)
     {
-        var location = $"{http.ApiPathBase()}{ApiEndpoints.Root}/system/tasks/{slug}";
+        var location = $"{ApiEndpoints.Root}/system/tasks/{slug}";
         return await ApiSystemOperations.RunTaskAsync(slug, slugs, launcher, overview, ct)
             .ToResultAsync(detail => TypedResults.Accepted(location, detail));
     }

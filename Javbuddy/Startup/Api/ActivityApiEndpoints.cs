@@ -84,8 +84,8 @@ public static class ActivityApiEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    public static async Task<IResult> GetQueueAsync(HttpContext http, ITorrentQueueService queue, CancellationToken ct) =>
-        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, http.ApiPathBase(), ct));
+    public static async Task<IResult> GetQueueAsync(ITorrentQueueService queue, CancellationToken ct) =>
+        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, ct));
 
     public static async Task<IResult> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
         TypedResults.Ok(await ApiDownloadOperations.GetQueueStatusAsync(queue, ct));
@@ -96,21 +96,21 @@ public static class ActivityApiEndpoints
     public static Task<IResult> RemoveManyAsync([FromBody] QueueRemoveRequest? request, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
         ApiDownloadOperations.RemoveAsync(request?.Ids, ApiDownloadOperations.MaxRemoveIds, queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RefreshAsync(HttpContext http, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
-        ApiDownloadOperations.RefreshAsync(queue, qBittorrent, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.RefreshAsync(queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="since">Only downloads sorted or removed after this ISO-8601 time.</param>
-    public static Task<IResult> GetHistoryAsync(HttpContext http, string? since, int? skip, int? take, ITorrentHistoryService history, CancellationToken ct) =>
-        ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetHistoryAsync(string? since, int? skip, int? take, ITorrentHistoryService history, CancellationToken ct) =>
+        ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> GetDeletedAsync(HttpContext http, int? skip, int? take, IDeletedMovieService deleted, CancellationToken ct) =>
-        ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetDeletedAsync(int? skip, int? take, IDeletedMovieService deleted, CancellationToken ct) =>
+        ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="status">all (default), downloading, finished, paused or error.</param>
     /// <param name="tracked">true: only torrents a queue download follows; false: only the others.</param>
     public static Task<IResult> ListTorrentsAsync(string? status, bool? tracked, int? skip, int? take, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, CancellationToken ct) =>
         ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> TakeOverAsync(HttpContext http, string hash, TorrentTakeoverRequest? request, ITorrentTakeoverService takeover, ILibraryCodeMatcher matcher, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
-        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, matcher, qBittorrent, queue, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> TakeOverAsync(string hash, TorrentTakeoverRequest? request, ITorrentTakeoverService takeover, ILibraryCodeMatcher matcher, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
+        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, matcher, qBittorrent, queue, ct).ToResultAsync(TypedResults.Ok);
 }

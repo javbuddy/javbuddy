@@ -12,7 +12,7 @@ public static class ApiDiscoveryOperations
 
     /// <summary>One page of the releases awaiting a decision, newest first. <paramref name="studio"/> keeps one
     /// studio's: its name as the releases give it, or its Discover source's name (e.g. S1), case ignored.</summary>
-    public static async Task<ApiOutcome<Page<DiscoverCandidateItem>>> ListAsync(string? studio, int? skip, int? take, IMovieDiscoveryService discovery, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<DiscoverCandidateItem>>> ListAsync(string? studio, int? skip, int? take, IMovieDiscoveryService discovery, CancellationToken ct)
     {
         if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
         {
@@ -28,16 +28,16 @@ public static class ApiDiscoveryOperations
         }
         var matching = views.ToList();
         return ApiOutcome.Ok(new Page<DiscoverCandidateItem>(
-            [.. matching.Skip(resolvedSkip).Take(resolvedTake).Select(v => ApiMappers.ToDiscoverCandidateItem(v, pathBase))],
+            [.. matching.Skip(resolvedSkip).Take(resolvedTake).Select(v => ApiMappers.ToDiscoverCandidateItem(v))],
             matching.Count,
             resolvedSkip,
             resolvedTake));
     }
 
     /// <summary>Everything known about one discovered release, whatever its status.</summary>
-    public static async Task<ApiOutcome<DiscoverCandidate>> GetAsync(int candidateId, IMovieDiscoveryService discovery, string pathBase, CancellationToken ct) =>
+    public static async Task<ApiOutcome<DiscoverCandidate>> GetAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>
         await discovery.GetCandidateViewAsync(candidateId, ct) is { } view
-            ? ApiOutcome.Ok(ApiMappers.ToDiscoverCandidate(view, pathBase))
+            ? ApiOutcome.Ok(ApiMappers.ToDiscoverCandidate(view))
             : CandidateNotFound(candidateId);
 
     /// <summary>Adds the candidate to the library as wanted, unless the library already tracks it: the service's

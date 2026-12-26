@@ -104,12 +104,12 @@ public static class ApiActorPhotoOperations
             : null;
     }
 
-    public static async Task<ApiOutcome<ActorGallery>> GetGalleryAsync(int actorId, IActorService actors, IActorPhotoService photos, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorGallery>> GetGalleryAsync(int actorId, IActorService actors, IActorPhotoService photos, CancellationToken ct)
     {
         // The service answers an empty gallery for an unknown actor.
         return await FindMissingAsync(actorId, actors, photos, ct) is { } missing
             ? missing
-            : ApiOutcome.Ok(ApiMappers.ToActorGallery(actorId, await photos.GetGalleryAsync(actorId, ct), pathBase));
+            : ApiOutcome.Ok(ApiMappers.ToActorGallery(actorId, await photos.GetGalleryAsync(actorId, ct)));
     }
 
     /// <summary>Adds the uploaded images and clips to the actor's gallery, into <paramref name="albumId"/> when given,
@@ -122,7 +122,6 @@ public static class ApiActorPhotoOperations
         int? albumId,
         IActorService actors,
         IActorPhotoService photos,
-        string pathBase,
         CancellationToken ct)
     {
         if (items.Count == 0)
@@ -131,7 +130,7 @@ public static class ApiActorPhotoOperations
         }
         return await FindMissingAsync(actorId, actors, photos, ct, albumId) is { } missing
             ? missing
-            : await UploadAsync(actorId, items, albumId, photos, pathBase, ct);
+            : await UploadAsync(actorId, items, albumId, photos, ct);
     }
 
     /// <summary>Fetches one image from <paramref name="url"/> (a JPEG, PNG or WebP, within the upload size limit,
@@ -144,7 +143,6 @@ public static class ApiActorPhotoOperations
         IActorService actors,
         IActorPhotoService photos,
         IActorImageCacheService images,
-        string pathBase,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -160,7 +158,7 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Unprocessable(download.ErrorMessage ?? "The image couldn't be downloaded.");
         }
-        return await UploadAsync(actorId, [bytes], albumId, photos, pathBase, ct);
+        return await UploadAsync(actorId, [bytes], albumId, photos, ct);
     }
 
     private static async Task<ApiOutcome<ActorPhotosAdded>> UploadAsync(
@@ -168,7 +166,6 @@ public static class ApiActorPhotoOperations
         IReadOnlyList<ActorPhotoUploadItem> items,
         int? albumId,
         IActorPhotoService photos,
-        string pathBase,
         CancellationToken ct)
     {
         var result = await photos.UploadAsync(actorId, items, albumId, null, ct);
@@ -177,7 +174,7 @@ public static class ApiActorPhotoOperations
             return result is { IsTooLarge: true, ErrorMessage: { } message } ? ApiError.TooLarge(message) : ApiError.Unprocessable(result.ErrorMessage);
         }
         var added = await photos.GetPhotosAsync(actorId, result.PhotoIds, ct);
-        return ApiOutcome.Ok(new ActorPhotosAdded([.. added.Select(p => ApiMappers.ToActorPhotoItem(p, pathBase))]));
+        return ApiOutcome.Ok(new ActorPhotosAdded([.. added.Select(p => ApiMappers.ToActorPhotoItem(p))]));
     }
 
     /// <summary>Reads a PATCH /actors/{id}/photos/{photoId} body (<see cref="ActorPhotoMoveRequest"/>): <c>albumId</c>
@@ -216,7 +213,7 @@ public static class ApiActorPhotoOperations
 
     /// <summary>Moves one of the actor's photos into another of their albums, or out of any album with a null
     /// <paramref name="albumId"/>. The photo afterwards.</summary>
-    public static async Task<ApiOutcome<ActorPhotoItem>> MovePhotoAsync(int actorId, int photoId, int? albumId, IActorService actors, IActorPhotoService photos, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorPhotoItem>> MovePhotoAsync(int actorId, int photoId, int? albumId, IActorService actors, IActorPhotoService photos, CancellationToken ct)
     {
         if (await FindMissingAsync(actorId, actors, photos, ct, albumId, photoId) is { } missing)
         {
@@ -228,7 +225,7 @@ public static class ApiActorPhotoOperations
             return ApiError.Unprocessable(result.ErrorMessage);
         }
         return (await photos.GetPhotosAsync(actorId, [photoId], ct)).FirstOrDefault() is { } moved
-            ? ApiOutcome.Ok(ApiMappers.ToActorPhotoItem(moved, pathBase))
+            ? ApiOutcome.Ok(ApiMappers.ToActorPhotoItem(moved))
             : PhotoNotFound(actorId, photoId);
     }
 
@@ -324,7 +321,6 @@ public static class ApiActorPhotoOperations
         IActorService actors,
         IActorImageCacheService images,
         ImageUploadSettings settings,
-        string pathBase,
         CancellationToken ct)
     {
         if (!await actors.ExistsAsync(actorId, ct))
@@ -337,7 +333,7 @@ public static class ApiActorPhotoOperations
         }
         var check = ActorImageCacheService.CheckPortraitImage(imageBytes);
         return check.Success
-            ? await SavePortraitAsync(actorId, imageBytes, actors, images, pathBase, ct)
+            ? await SavePortraitAsync(actorId, imageBytes, actors, images, ct)
             : ApiError.Unprocessable(check.ErrorMessage);
     }
 
@@ -351,7 +347,6 @@ public static class ApiActorPhotoOperations
         IActorService actors,
         IActorPhotoService photos,
         IActorImageCacheService images,
-        string pathBase,
         CancellationToken ct)
     {
         var hasUrl = !string.IsNullOrWhiteSpace(url);
@@ -382,10 +377,10 @@ public static class ApiActorPhotoOperations
             }
             imageBytes = downloaded;
         }
-        return await SavePortraitAsync(actorId, imageBytes, actors, images, pathBase, ct);
+        return await SavePortraitAsync(actorId, imageBytes, actors, images, ct);
     }
 
-    private static async Task<ApiOutcome<ActorDetail>> SavePortraitAsync(int actorId, byte[] imageBytes, IActorService actors, IActorImageCacheService images, string pathBase, CancellationToken ct)
+    private static async Task<ApiOutcome<ActorDetail>> SavePortraitAsync(int actorId, byte[] imageBytes, IActorService actors, IActorImageCacheService images, CancellationToken ct)
     {
         try
         {
@@ -401,19 +396,19 @@ public static class ApiActorPhotoOperations
             // other failure (disk, database) is the server's, so it isn't blamed on the image.
             return ApiError.Unprocessable("The image couldn't be made into a portrait.");
         }
-        return await ApiActorOperations.GetDetailAsync(actorId, actors, pathBase, ct);
+        return await ApiActorOperations.GetDetailAsync(actorId, actors, ct);
     }
 
     /// <summary>Removes the actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the
     /// picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing
     /// changes. The actor afterwards.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> ResetPortraitAsync(int actorId, IActorService actors, IActorImageCacheService images, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> ResetPortraitAsync(int actorId, IActorService actors, IActorImageCacheService images, CancellationToken ct)
     {
         if (!await actors.ExistsAsync(actorId, ct))
         {
             return ApiError.ActorNotFound(actorId);
         }
         await images.DeleteCustomImageAsync(actorId, ct);
-        return await ApiActorOperations.GetDetailAsync(actorId, actors, pathBase, ct);
+        return await ApiActorOperations.GetDetailAsync(actorId, actors, ct);
     }
 }

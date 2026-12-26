@@ -132,7 +132,7 @@ public static class ActorPhotoApiEndpoints
     /// <summary>The most a portrait upload's request may hold: the image size limit and the form framing around it.</summary>
     public static long PortraitRequestLimit(ImageUploadSettings settings) => settings.MaxSizeBytes + ApiActorPhotoOperations.FormOverheadBytes;
 
-    private static string GalleryLocation(HttpContext http, int id) => $"{http.ApiPathBase()}{ApiEndpoints.Root}/actors/{id}/photos";
+    private static string GalleryLocation(int id) => $"{ApiEndpoints.Root}/actors/{id}/photos";
 
     /// <summary>A JSON body as <typeparamref name="T"/>, or null when it isn't JSON. An unknown field is thrown as a
     /// binding failure, so <see cref="ApiBindingErrors"/> names it as it does for a bound body.</summary>
@@ -167,12 +167,12 @@ public static class ActorPhotoApiEndpoints
     private static string AspNetCoreTempDirectory() =>
         Environment.GetEnvironmentVariable("ASPNETCORE_TEMP") is { Length: > 0 } configured ? configured : Path.GetTempPath();
 
-    public static Task<IResult> GetPhotosAsync(HttpContext http, int id, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
-        ApiActorPhotoOperations.GetGalleryAsync(id, actors, photos, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetPhotosAsync(int id, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
+        ApiActorPhotoOperations.GetGalleryAsync(id, actors, photos, ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> AddPhotosAsync(HttpContext http, int id, IActorService actors, IActorPhotoService photos, IActorImageCacheService images, ImageUploadSettings settings, CancellationToken ct)
     {
-        IResult Created(ActorPhotosAdded added) => TypedResults.Created(GalleryLocation(http, id), added);
+        IResult Created(ActorPhotosAdded added) => TypedResults.Created(GalleryLocation(id), added);
 
         if (http.Request.HasFormContentType)
         {
@@ -205,7 +205,7 @@ public static class ActorPhotoApiEndpoints
                 albumId = parsed;
             }
             var items = form.Files.Select(file => new ActorPhotoUploadItem(file.OpenReadStream, file.Length, file.FileName)).ToList();
-            return await ApiActorPhotoOperations.AddPhotosAsync(id, items, albumId, actors, photos, http.ApiPathBase(), ct).ToResultAsync(Created);
+            return await ApiActorPhotoOperations.AddPhotosAsync(id, items, albumId, actors, photos, ct).ToResultAsync(Created);
         }
 
         if (http.Request.ContentLength > MaxPhotoJsonBytes)
@@ -228,7 +228,7 @@ public static class ActorPhotoApiEndpoints
         }
         var (read, request) = json;
         return read && request is not null
-            ? await ApiActorPhotoOperations.AddPhotoFromUrlAsync(id, request.Url, request.AlbumId, actors, photos, images, http.ApiPathBase(), ct).ToResultAsync(Created)
+            ? await ApiActorPhotoOperations.AddPhotoFromUrlAsync(id, request.Url, request.AlbumId, actors, photos, images, ct).ToResultAsync(Created)
             : NotFormOrJson();
     }
 
@@ -239,7 +239,7 @@ public static class ActorPhotoApiEndpoints
             {
                 var albumId = ApiActorPhotoOperations.ReadMoveBody(body);
                 return albumId.IsSuccess
-                    ? await ApiActorPhotoOperations.MovePhotoAsync(id, photoId, albumId.Value, actors, photos, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok)
+                    ? await ApiActorPhotoOperations.MovePhotoAsync(id, photoId, albumId.Value, actors, photos, ct).ToResultAsync(TypedResults.Ok)
                     : albumId.Error.ToProblem();
             },
             ct);
@@ -247,9 +247,9 @@ public static class ActorPhotoApiEndpoints
     public static Task<IResult> DeletePhotoAsync(int id, int photoId, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
         ApiActorPhotoOperations.DeletePhotoAsync(id, photoId, actors, photos, ct).ToResultAsync(_ => TypedResults.NoContent());
 
-    public static Task<IResult> CreateAlbumAsync(HttpContext http, int id, ActorAlbumRequest? request, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
+    public static Task<IResult> CreateAlbumAsync(int id, ActorAlbumRequest? request, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
         ApiActorPhotoOperations.CreateAlbumAsync(id, request?.Name, actors, photos, ct)
-            .ToResultAsync(album => TypedResults.Created(GalleryLocation(http, id), album));
+            .ToResultAsync(album => TypedResults.Created(GalleryLocation(id), album));
 
     public static Task<IResult> RenameAlbumAsync(int id, int albumId, ActorAlbumRequest? request, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
         ApiActorPhotoOperations.RenameAlbumAsync(id, albumId, request?.Name, actors, photos, ct).ToResultAsync(TypedResults.Ok);
@@ -297,15 +297,15 @@ public static class ActorPhotoApiEndpoints
             {
                 await stream.ReadExactlyAsync(imageBytes, ct);
             }
-            return await ApiActorPhotoOperations.SetPortraitAsync(id, imageBytes, actors, images, settings, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+            return await ApiActorPhotoOperations.SetPortraitAsync(id, imageBytes, actors, images, settings, ct).ToResultAsync(TypedResults.Ok);
         }
 
         var (read, request) = await ReadJsonAsync<ActorPortraitRequest>(http, ct);
         return read && request is not null
-            ? await ApiActorPhotoOperations.SetPortraitAsync(id, request.Url, request.PhotoId, actors, photos, images, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok)
+            ? await ApiActorPhotoOperations.SetPortraitAsync(id, request.Url, request.PhotoId, actors, photos, images, ct).ToResultAsync(TypedResults.Ok)
             : NotFormOrJson();
     }
 
-    public static Task<IResult> ResetPortraitAsync(HttpContext http, int id, IActorService actors, IActorImageCacheService images, CancellationToken ct) =>
-        ApiActorPhotoOperations.ResetPortraitAsync(id, actors, images, http.ApiPathBase(), ct).ToResultAsync(_ => TypedResults.NoContent());
+    public static Task<IResult> ResetPortraitAsync(int id, IActorService actors, IActorImageCacheService images, CancellationToken ct) =>
+        ApiActorPhotoOperations.ResetPortraitAsync(id, actors, images, ct).ToResultAsync(_ => TypedResults.NoContent());
 }

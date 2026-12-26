@@ -12,11 +12,11 @@ public static partial class ApiMappers
 {
     /// <summary>A movie's clips with their tags resolved (<see cref="IMovieClipService.GetClipsWithTagsAsync"/>).
     /// <paramref name="movie"/> gives the code, title, duration (for an apex's range) and whether it can stream.</summary>
-    public static MovieClipList ToMovieClipList(Movie movie, MovieClipsWithTags clips, string pathBase)
+    public static MovieClipList ToMovieClipList(Movie movie, MovieClipsWithTags clips)
     {
         var code = movie.Code ?? "";
         var title = TitleOf(movie);
-        var stream = movie.HasLocalVideo ? MovieStreamUrl(pathBase, movie.Id) : null;
+        var stream = movie.HasLocalVideo ? MovieStreamUrl(movie.Id) : null;
         return new MovieClipList(
             movie.Id,
             code,
@@ -26,20 +26,20 @@ public static partial class ApiMappers
                 s.IsFavorite, s.IsHiddenFromOverview,
                 ToClipTags(clips.SceneTags.GetValueOrDefault(s.Id)),
                 ToClipActors(s.EffectiveActors.Actors), ToClipActorSource(s.EffectiveActors.Source),
-                ClipMediaUrl(pathBase, ClipType.Scene, s.Id, "thumb", s.ThumbVersion),
-                ClipMediaUrl(pathBase, ClipType.Scene, s.Id, "preview", s.PreviewVersion),
+                ClipMediaUrl(ClipType.Scene, s.Id, "thumb", s.ThumbVersion),
+                ClipMediaUrl(ClipType.Scene, s.Id, "preview", s.PreviewVersion),
                 stream,
-                ClipWebUrl(pathBase, ClipType.Scene, code, s.Id, s.StartSeconds)))],
+                ClipWebUrl(ClipType.Scene, code, s.Id, s.StartSeconds)))],
             [.. clips.Clips.Highlights.Select(h => new ClipSummary(
                 ClipType.Highlight, h.Id, movie.Id, code, title, h.DisplayTitle,
                 h.StartSeconds, h.EndSeconds, null,
                 h.IsFavorite, false,
                 ToClipTags(clips.HighlightTags.GetValueOrDefault(h.Id)),
                 ToClipActors(h.EffectiveActors.Actors), ToClipActorSource(h.EffectiveActors.Source),
-                ClipMediaUrl(pathBase, ClipType.Highlight, h.Id, "thumb", h.ThumbVersion),
-                ClipMediaUrl(pathBase, ClipType.Highlight, h.Id, "preview", h.PreviewVersion),
+                ClipMediaUrl(ClipType.Highlight, h.Id, "thumb", h.ThumbVersion),
+                ClipMediaUrl(ClipType.Highlight, h.Id, "preview", h.PreviewVersion),
                 stream,
-                ClipWebUrl(pathBase, ClipType.Highlight, code, h.Id, h.StartSeconds)))],
+                ClipWebUrl(ClipType.Highlight, code, h.Id, h.StartSeconds)))],
             [.. clips.Clips.Apexes.Select(a =>
             {
                 var (start, end) = ApexRanges.ClipFor(a.Seconds, a.Window, movie.MediaDurationSeconds);
@@ -49,39 +49,39 @@ public static partial class ApiMappers
                     a.IsFavorite, false,
                     ToClipTags(clips.ApexTags.GetValueOrDefault(a.Id)),
                     ToClipActors(a.EffectiveActors.Actors), ToClipActorSource(a.EffectiveActors.Source),
-                    ClipMediaUrl(pathBase, ClipType.Apex, a.Id, "thumb", a.ThumbVersion),
-                    ClipMediaUrl(pathBase, ClipType.Apex, a.Id, "preview", a.PreviewVersion),
+                    ClipMediaUrl(ClipType.Apex, a.Id, "thumb", a.ThumbVersion),
+                    ClipMediaUrl(ClipType.Apex, a.Id, "preview", a.PreviewVersion),
                     stream,
-                    ClipWebUrl(pathBase, ClipType.Apex, code, a.Id, start));
+                    ClipWebUrl(ClipType.Apex, code, a.Id, start));
             })]);
     }
 
     /// <summary>A Scenes wall scene card. The wall leaves hidden scenes out, so none is hidden.</summary>
-    public static ClipSummary ToClipSummary(SceneWallCard card, string pathBase) => new(
+    public static ClipSummary ToClipSummary(SceneWallCard card) => new(
         ClipType.Scene, card.SceneId, card.MovieId, card.Code, NullIfBlank(card.MovieTitle), card.DisplayTitle,
         card.StartSeconds, card.EffectiveEndSeconds, null,
         card.IsFavorite, false,
         ToClipTags(new ClipTagSet(card.Tags, card.InheritedTags, [.. card.ImplicitTags.Select(t => t.Tag)])),
         ToClipActors(card.ActorItems), ToClipActorSource(card.ActorsFrom),
-        ClipMediaUrl(pathBase, ClipType.Scene, card.SceneId, "thumb", card.ThumbVersion),
-        ClipMediaUrl(pathBase, ClipType.Scene, card.SceneId, "preview", card.PreviewVersion),
-        card.HasLocalVideo ? MovieStreamUrl(pathBase, card.MovieId) : null,
-        ClipWebUrl(pathBase, ClipType.Scene, card.Code, card.SceneId, card.StartSeconds));
+        ClipMediaUrl(ClipType.Scene, card.SceneId, "thumb", card.ThumbVersion),
+        ClipMediaUrl(ClipType.Scene, card.SceneId, "preview", card.PreviewVersion),
+        card.HasLocalVideo ? MovieStreamUrl(card.MovieId) : null,
+        ClipWebUrl(ClipType.Scene, card.Code, card.SceneId, card.StartSeconds));
 
-    public static ClipSummary ToClipSummary(HighlightWallCard card, string pathBase) => new(
+    public static ClipSummary ToClipSummary(HighlightWallCard card) => new(
         ClipType.Highlight, card.HighlightId, card.MovieId, card.Code, NullIfBlank(card.MovieTitle), card.DisplayTitle,
         card.StartSeconds, card.EndSeconds, null,
         card.IsFavorite, false,
         ToClipTags(new ClipTagSet(card.Tags, card.InheritedTags, [.. card.ImplicitTags.Select(t => t.Tag)])),
         ToClipActors(card.ActorItems), ToClipActorSource(card.ActorsFrom),
-        ClipMediaUrl(pathBase, ClipType.Highlight, card.HighlightId, "thumb", card.ThumbVersion),
-        ClipMediaUrl(pathBase, ClipType.Highlight, card.HighlightId, "preview", card.PreviewVersion),
-        card.HasLocalVideo ? MovieStreamUrl(pathBase, card.MovieId) : null,
-        ClipWebUrl(pathBase, ClipType.Highlight, card.Code, card.HighlightId, card.StartSeconds));
+        ClipMediaUrl(ClipType.Highlight, card.HighlightId, "thumb", card.ThumbVersion),
+        ClipMediaUrl(ClipType.Highlight, card.HighlightId, "preview", card.PreviewVersion),
+        card.HasLocalVideo ? MovieStreamUrl(card.MovieId) : null,
+        ClipWebUrl(ClipType.Highlight, card.Code, card.HighlightId, card.StartSeconds));
 
     /// <summary>A Scenes wall apex card: a single apex, or a group of overlapping ones played as one range, named by
     /// its earliest apex (<c>id</c>, <c>apexSeconds</c>).</summary>
-    public static ClipSummary ToClipSummary(ApexWallCard card, string pathBase)
+    public static ClipSummary ToClipSummary(ApexWallCard card)
     {
         var (start, end) = card is { StartSeconds: { } s, EndSeconds: { } e }
             ? (s, e)
@@ -92,10 +92,10 @@ public static partial class ApiMappers
             card.IsFavorite, false,
             ToClipTags(new ClipTagSet(card.Tags, card.InheritedTags, [])),
             ToClipActors(card.ActorItems), ToClipActorSource(card.ActorsFrom),
-            ClipMediaUrl(pathBase, ClipType.Apex, card.ApexId, "thumb", card.ThumbVersion),
-            ClipMediaUrl(pathBase, ClipType.Apex, card.ApexId, "preview", card.PreviewVersion),
-            card.HasLocalVideo ? MovieStreamUrl(pathBase, card.MovieId) : null,
-            ClipWebUrl(pathBase, ClipType.Apex, card.Code, card.ApexId, start));
+            ClipMediaUrl(ClipType.Apex, card.ApexId, "thumb", card.ThumbVersion),
+            ClipMediaUrl(ClipType.Apex, card.ApexId, "preview", card.PreviewVersion),
+            card.HasLocalVideo ? MovieStreamUrl(card.MovieId) : null,
+            ClipWebUrl(ClipType.Apex, card.Code, card.ApexId, start));
     }
 
     /// <summary>For an apex, the wall keeps its tags in <c>ApexTags</c> rather than <c>Tags</c>.</summary>
@@ -128,7 +128,7 @@ public static partial class ApiMappers
 
     /// <summary>A clip's screenshot (<c>thumb</c>) or animated preview (<c>preview</c>), null while there's none; the
     /// version makes a regenerated one a new URL, as on Movie Detail.</summary>
-    public static string? ClipMediaUrl(string pathBase, ClipType kind, int id, string variant, long? version)
+    public static string? ClipMediaUrl(ClipType kind, int id, string variant, long? version)
     {
         if (version is not { } v) return null;
         var route = kind switch
@@ -137,19 +137,19 @@ public static partial class ApiMappers
             ClipType.Apex => "apex-image",
             _ => "scene-image",
         };
-        return $"{pathBase}/{route}/{id}/{variant}?v={v}";
+        return $"/{route}/{id}/{variant}?v={v}";
     }
 
     /// <summary>Movie Detail opened on the clip, as the Scenes wall's player links it: a scene or highlight by id, an
     /// apex (which has no link of its own) by its clip's start time.</summary>
-    public static string ClipWebUrl(string pathBase, ClipType kind, string code, int id, double startSeconds) => kind switch
+    public static string ClipWebUrl(ClipType kind, string code, int id, double startSeconds) => kind switch
     {
-        ClipType.Apex => $"{MovieWebUrl(pathBase, code)}?t={startSeconds.ToString("0.###", CultureInfo.InvariantCulture)}",
-        ClipType.Highlight => $"{MovieWebUrl(pathBase, code)}?highlight={id}",
-        _ => $"{MovieWebUrl(pathBase, code)}?scene={id}",
+        ClipType.Apex => $"{MovieWebUrl(code)}?t={startSeconds.ToString("0.###", CultureInfo.InvariantCulture)}",
+        ClipType.Highlight => $"{MovieWebUrl(code)}?highlight={id}",
+        _ => $"{MovieWebUrl(code)}?scene={id}",
     };
 
-    public static string MovieStreamUrl(string pathBase, int movieId) => $"{pathBase}{MovieStreamService.StreamUrl(movieId)}";
+    public static string MovieStreamUrl(int movieId) => MovieStreamService.StreamUrl(movieId);
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

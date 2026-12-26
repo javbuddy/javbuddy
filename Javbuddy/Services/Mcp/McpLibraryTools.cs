@@ -14,7 +14,6 @@ namespace Javbuddy.Services.Mcp;
 /// shared operations the REST routes use, returning the same contracts.</summary>
 [McpServerToolType]
 public sealed class McpLibraryTools(
-    IHttpContextAccessor http,
     IActorService actors,
     IActorFilmographyService filmography,
     ITagService tags,
@@ -27,8 +26,6 @@ public sealed class McpLibraryTools(
     /// <summary>The most tags one approve_tags or ignore_tags call may take, as for the REST bulk route.</summary>
     public const int MaxBulkTags = 500;
 
-    private string PathBase => http.PathBase();
-
     [McpServerTool(Name = "list_actors", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ActorSummary>))]
     [Description("The tracked actors by name, one page at a time (unidentified performers left out).")]
@@ -39,7 +36,7 @@ public sealed class McpLibraryTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(
-            take, t => ApiActorOperations.ListAsync(query, favoriteOnly == true ? true : null, skip, t, actors, PathBase, ct), "actors");
+            take, t => ApiActorOperations.ListAsync(query, favoriteOnly == true ? true : null, skip, t, actors, ct), "actors");
 
     [McpServerTool(Name = "get_actor", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -52,7 +49,7 @@ public sealed class McpLibraryTools(
         var actor = await McpResolvers.ResolveActorAsync(actorId, name, actors, ct);
         if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
         return McpToolResults.From(
-            await ApiActorOperations.GetDetailAsync(actor.Value.Id, actors, PathBase, ct),
+            await ApiActorOperations.GetDetailAsync(actor.Value.Id, actors, ct),
             a => $"{a.Name} (id {a.Id}){(a.IsFavorite ? ", favorite" : "")}.");
     }
 
@@ -65,7 +62,7 @@ public sealed class McpLibraryTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(
-            take, t => ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, t, actors, filmography, grid, PathBase, ct), "missing releases");
+            take, t => ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, t, actors, filmography, grid, ct), "missing releases");
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
@@ -111,7 +108,6 @@ public sealed class McpLibraryTools(
                 new CatalogBrowseQuery(query, codePrefix, studio, genre, yearFrom, yearTo, McpResolvers.Name(status), McpResolvers.Name(vr), McpResolvers.Name(compilation), includeDeleted, skip, t),
                 browse,
                 grid,
-                PathBase,
                 ct),
             "releases");
 
@@ -122,7 +118,7 @@ public sealed class McpLibraryTools(
         [Description("The release code.")] string code,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, PathBase, ct),
+            await ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, ct),
             r => $"{r.Code}: {r.Title ?? "(no title)"}.");
 
     [McpServerTool(Name = "list_discovery_candidates", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -133,7 +129,7 @@ public sealed class McpLibraryTools(
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiDiscoveryOperations.ListAsync(studio, skip, t, discovery, PathBase, ct), "releases");
+        await McpPaging.PageAsync(take, t => ApiDiscoveryOperations.ListAsync(studio, skip, t, discovery, ct), "releases");
 
     [McpServerTool(Name = "get_discovery_candidate", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]
@@ -142,7 +138,7 @@ public sealed class McpLibraryTools(
         [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiDiscoveryOperations.GetAsync(candidateId, discovery, PathBase, ct),
+            await ApiDiscoveryOperations.GetAsync(candidateId, discovery, ct),
             c => $"{c.Code}: {c.Title} ({c.Studio}), {ApiEnum.Name(c.Status)}.");
 
     [McpServerTool(Name = "add_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
@@ -153,7 +149,7 @@ public sealed class McpLibraryTools(
         CancellationToken ct = default)
     {
         var outcome = await ApiDiscoveryOperations.AddAsync(candidateId, discovery, ct);
-        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : await McpMovieWriteTools.AddedAsync(outcome.Value, http, details, ct);
+        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : await McpMovieWriteTools.AddedAsync(outcome.Value, details, ct);
     }
 
     [McpServerTool(Name = "dismiss_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,

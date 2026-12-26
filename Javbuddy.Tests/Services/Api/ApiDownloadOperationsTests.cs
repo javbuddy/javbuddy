@@ -338,10 +338,10 @@ public sealed class ApiDownloadOperationsTests
         GivenQueue(1);
         queue.ApplyLiveProgressAsync(Arg.Any<IEnumerable<TorrentDownload>>(), Arg.Any<CancellationToken>()).Returns(false);
 
-        var list = await ApiDownloadOperations.GetQueueAsync(queue, "/jb", CancellationToken.None);
+        var list = await ApiDownloadOperations.GetQueueAsync(queue, CancellationToken.None);
 
         Assert.False(list.LiveProgress);
-        Assert.Equal("/jb/movies/ABP-1", Assert.Single(list.Items).WebUrl);
+        Assert.Equal("/movies/ABP-1", Assert.Single(list.Items).WebUrl);
     }
 
     // ---- history ----
@@ -372,7 +372,7 @@ public sealed class ApiDownloadOperationsTests
         history.GetRangeAsync(3, 2, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), Arg.Any<CancellationToken>())
             .Returns(new TorrentHistoryRange([new TorrentDownload { Id = 4, MovieCode = "ABP-1", RemovedFromClientAt = DateTime.UtcNow }], 9));
 
-        var page = (await ApiDownloadOperations.GetHistoryAsync("2026-01-02T00:00:00Z", 3, 2, history, "", CancellationToken.None)).Value!;
+        var page = (await ApiDownloadOperations.GetHistoryAsync("2026-01-02T00:00:00Z", 3, 2, history, CancellationToken.None)).Value!;
 
         Assert.Equal((9, 3, 2), (page.Total, page.Skip, page.Take));
         Assert.Equal(4, Assert.Single(page.Items).Id);
@@ -381,7 +381,7 @@ public sealed class ApiDownloadOperationsTests
     [Fact]
     public async Task GetHistory_BadSinceAndBadPaging_ReportEveryField()
     {
-        var error = (await ApiDownloadOperations.GetHistoryAsync("soon", -1, 0, history, "", CancellationToken.None)).Error!;
+        var error = (await ApiDownloadOperations.GetHistoryAsync("soon", -1, 0, history, CancellationToken.None)).Error!;
 
         Assert.Equal(ApiErrorKind.Invalid, error.Kind);
         Assert.Equal(["since", "skip", "take"], error.FieldErrors!.Keys.Order());
@@ -434,7 +434,7 @@ public sealed class ApiDownloadOperationsTests
         takeover.TakeOverAsync("abc", "ABP-1", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 11));
         queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([new TorrentDownload { Id = 11, MovieId = 3, MovieCode = "ABP-1", AddedOutsideJavbuddy = true }]);
 
-        var item = (await ApiDownloadOperations.TakeOverAsync(" abc ", " ABP-001 ", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Value!;
+        var item = (await ApiDownloadOperations.TakeOverAsync(" abc ", " ABP-001 ", takeover, matcher, qBittorrent, queue, CancellationToken.None)).Value!;
 
         Assert.Equal((11, "ABP-1", true), (item.Id, item.MovieCode, item.AddedOutsideJavbuddy));
     }
@@ -445,7 +445,7 @@ public sealed class ApiDownloadOperationsTests
         takeover.TakeOverAsync("abc", "NEW-5", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 11));
         GivenQueue(11);
 
-        Assert.NotNull((await ApiDownloadOperations.TakeOverAsync("abc", "NEW-5", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Value);
+        Assert.NotNull((await ApiDownloadOperations.TakeOverAsync("abc", "NEW-5", takeover, matcher, qBittorrent, queue, CancellationToken.None)).Value);
         await takeover.Received(1).TakeOverAsync("abc", "NEW-5", Arg.Any<CancellationToken>());
     }
 
@@ -458,17 +458,17 @@ public sealed class ApiDownloadOperationsTests
     {
         takeover.TakeOverAsync("abc", "ABP-1", Arg.Any<CancellationToken>()).Returns(TorrentTakeoverResult.Failure("no", failure));
 
-        Assert.Equal(kind, (await ApiDownloadOperations.TakeOverAsync("abc", "ABP-1", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Error?.Kind);
+        Assert.Equal(kind, (await ApiDownloadOperations.TakeOverAsync("abc", "ABP-1", takeover, matcher, qBittorrent, queue, CancellationToken.None)).Error?.Kind);
     }
 
     [Fact]
     public async Task TakeOver_BadArguments_AreInvalid_AndNotConfiguredIsUnavailable()
     {
-        var invalid = (await ApiDownloadOperations.TakeOverAsync(" ", " ", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Error!;
+        var invalid = (await ApiDownloadOperations.TakeOverAsync(" ", " ", takeover, matcher, qBittorrent, queue, CancellationToken.None)).Error!;
         Assert.Equal(["code", "hash"], invalid.FieldErrors!.Keys.Order());
 
         qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
-        Assert.Equal(ApiErrorKind.Unavailable, (await ApiDownloadOperations.TakeOverAsync("abc", "ABP-1", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Error?.Kind);
+        Assert.Equal(ApiErrorKind.Unavailable, (await ApiDownloadOperations.TakeOverAsync("abc", "ABP-1", takeover, matcher, qBittorrent, queue, CancellationToken.None)).Error?.Kind);
         await takeover.DidNotReceiveWithAnyArgs().TakeOverAsync(default!, default!, default);
     }
 }

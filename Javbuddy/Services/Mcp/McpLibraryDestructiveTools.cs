@@ -15,7 +15,6 @@ namespace Javbuddy.Services.Mcp;
 /// (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
 [McpServerToolType]
 public sealed class McpLibraryDestructiveTools(
-    IHttpContextAccessor http,
     IMovieService movies,
     IMovieDetailQueryService details,
     IActorService actors,
@@ -24,8 +23,6 @@ public sealed class McpLibraryDestructiveTools(
 {
     /// <summary>The most tags one merge_tags call may merge, as for the REST bulk route.</summary>
     public const int MaxMergeTags = 500;
-
-    private string PathBase => http.PathBase();
 
     private static CallToolResult Deleted(ApiOutcome<string> outcome, string kind, int id, Func<string, string> summary) =>
         !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : McpToolResults.Ok(new McpDeleted(kind, id, outcome.Value), summary(outcome.Value));
@@ -78,7 +75,7 @@ public sealed class McpLibraryDestructiveTools(
         CancellationToken ct = default) =>
         // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to confirm.
         McpToolResults.From(
-            await ApiActorOperations.MergeAsync(sourceActorId, targetActorId, updateNfoOnDisk: false, actors, actorMerges, PathBase, ct),
+            await ApiActorOperations.MergeAsync(sourceActorId, targetActorId, updateNfoOnDisk: false, actors, actorMerges, ct),
             a => $"Merged actor {sourceActorId} into {a.Name} (id {a.Id}).");
 
     [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,

@@ -57,13 +57,13 @@ public class ApiActorPhotoOperationsTests
         var images = Substitute.For<IActorImageCacheService>();
         images.DownloadImageFromUrlAsync("https://example.com/p.png", Arg.Any<CancellationToken>()).Returns(new ActorImageDownloadResult(true, Image, "image/png"));
 
-        var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", 2, actors, photos, images, "/jb", default);
+        var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", 2, actors, photos, images, default);
 
         var added = Assert.Single(outcome.Value!.Photos);
         Assert.Equal(9, added.Id);
         Assert.Equal(ActorPhotoKind.Animated, added.Kind);
-        Assert.Equal("/jb/actor-photo/9/thumb", added.ThumbUrl);
-        Assert.Equal("/jb/actor-photo/9/original", added.OriginalUrl);
+        Assert.Equal("/actor-photo/9/thumb", added.ThumbUrl);
+        Assert.Equal("/actor-photo/9/original", added.OriginalUrl);
         await photos.Received(1).UploadAsync(5, Arg.Is<IReadOnlyList<ActorPhotoUploadItem>>(items => items.Count == 1 && items[0].Length == Image.Length), 2, null, Arg.Any<CancellationToken>());
         // The whole gallery isn't read to find out what was added (API-8, API-12).
         await photos.DidNotReceiveWithAnyArgs().GetGalleryAsync(default, default);
@@ -75,7 +75,7 @@ public class ApiActorPhotoOperationsTests
         var photos = Substitute.For<IActorPhotoService>();
         var images = Substitute.For<IActorImageCacheService>();
 
-        var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", 77, ActorsWith(5), photos, images, "", default);
+        var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", 77, ActorsWith(5), photos, images, default);
 
         Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
         Assert.Empty(images.ReceivedCalls());
@@ -89,7 +89,7 @@ public class ApiActorPhotoOperationsTests
         var images = Substitute.For<IActorImageCacheService>();
         images.DownloadImageFromUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ActorImageDownloadResult(false, ErrorMessage: "Image not found at the specified URL (HTTP 404)."));
 
-        var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", null, ActorsWith(5), photos, images, "", default);
+        var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", null, ActorsWith(5), photos, images, default);
 
         Assert.Equal(ApiErrorKind.Unprocessable, outcome.Error?.Kind);
         Assert.Equal("Image not found at the specified URL (HTTP 404).", outcome.Error!.Message);
@@ -100,8 +100,8 @@ public class ApiActorPhotoOperationsTests
     {
         var photos = Substitute.For<IActorPhotoService>();
 
-        var none = await ApiActorPhotoOperations.AddPhotosAsync(5, [], null, ActorsWith(5), photos, "", default);
-        var unknown = await ApiActorPhotoOperations.AddPhotosAsync(6, [Image], null, ActorsWith(5), photos, "", default);
+        var none = await ApiActorPhotoOperations.AddPhotosAsync(5, [], null, ActorsWith(5), photos, default);
+        var unknown = await ApiActorPhotoOperations.AddPhotosAsync(6, [Image], null, ActorsWith(5), photos, default);
 
         Assert.Equal(ApiErrorKind.Invalid, none.Error?.Kind);
         Assert.Equal(ApiErrorKind.NotFound, unknown.Error?.Kind);
@@ -129,7 +129,7 @@ public class ApiActorPhotoOperationsTests
         var images = Substitute.For<IActorImageCacheService>();
         var settings = new ImageUploadSettings(MaxSizeMb: 1);
 
-        var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, new byte[settings.MaxSizeBytes + 1], ActorsWith(5), images, settings, "", default);
+        var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, new byte[settings.MaxSizeBytes + 1], ActorsWith(5), images, settings, default);
 
         Assert.Equal(ApiErrorKind.TooLarge, outcome.Error?.Kind);
         Assert.Equal("Image size exceeds 1 MB limit.", outcome.Error!.Message);
@@ -145,7 +145,7 @@ public class ApiActorPhotoOperationsTests
         photos.GetPhotoBytesAsync(5, 3, Arg.Any<CancellationToken>()).Returns(Image);
         images.SaveCustomImageAsync(5, Image, null, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("Could not decode image."));
 
-        var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, null, 3, ActorsWith(5), photos, images, "", default);
+        var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, null, 3, ActorsWith(5), photos, images, default);
 
         Assert.Equal(ApiErrorKind.Unprocessable, outcome.Error?.Kind);
     }
@@ -159,7 +159,7 @@ public class ApiActorPhotoOperationsTests
         photos.GetPhotoBytesAsync(5, 3, Arg.Any<CancellationToken>()).Returns(Image);
         images.SaveCustomImageAsync(5, Image, null, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("No space left on device."));
 
-        await Assert.ThrowsAsync<IOException>(() => ApiActorPhotoOperations.SetPortraitAsync(5, null, 3, ActorsWith(5), photos, images, "", default));
+        await Assert.ThrowsAsync<IOException>(() => ApiActorPhotoOperations.SetPortraitAsync(5, null, 3, ActorsWith(5), photos, images, default));
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public class ApiActorPhotoOperationsTests
         photos.OwnsPhotoAsync(5, 3, Arg.Any<CancellationToken>()).Returns(true);
         var images = Substitute.For<IActorImageCacheService>();
 
-        var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, null, 4, ActorsWith(5), photos, images, "", default);
+        var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, null, 4, ActorsWith(5), photos, images, default);
 
         Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
         await photos.DidNotReceiveWithAnyArgs().GetPhotoBytesAsync(default, default, default);

@@ -201,24 +201,24 @@ public static class MovieWriteApiEndpoints
 
     internal static IResult Invalid(string field, string message) => ApiError.Invalid(field, message).ToProblem();
 
-    public static async Task<IResult> AddAsync(HttpContext http, MovieAddRequest? request, IMovieAddService adds, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<IResult> AddAsync(MovieAddRequest? request, IMovieAddService adds, IMovieDetailQueryService details, CancellationToken ct)
     {
         var outcome = await ApiMovieWriteOperations.AddAsync(request?.Code, adds, ct);
         return outcome.IsSuccess
-            ? await CreatedAsync(http, outcome.Value, details, ct)
+            ? await CreatedAsync(outcome.Value, details, ct)
             : outcome.Error.ToProblem();
     }
 
     /// <summary>201 with the movie just added, or 409 naming the movie the library already had.</summary>
-    internal static async Task<IResult> CreatedAsync(HttpContext http, MovieAddOutcome outcome, IMovieDetailQueryService details, CancellationToken ct)
+    internal static async Task<IResult> CreatedAsync(MovieAddOutcome outcome, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (outcome.Existing is { } existing)
         {
             return ApiMovieWriteOperations.AlreadyTracked(existing).ToProblem();
         }
         var id = outcome.Added!.Movie.Id;
-        var location = $"{http.ApiPathBase()}{ApiEndpoints.Root}/movies/{id}";
-        return await ApiMovieOperations.GetDetailAsync(id, details, http.ApiPathBase(), ct)
+        var location = $"{ApiEndpoints.Root}/movies/{id}";
+        return await ApiMovieOperations.GetDetailAsync(id, details, ct)
             .ToResultAsync(movie => TypedResults.Created(location, movie));
     }
 
@@ -229,17 +229,17 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> DeleteAsync(int id, bool? deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.DeleteAsync(id, deleteFiles == true, movies, details, ct).ToResultAsync(_ => TypedResults.NoContent());
 
-    public static Task<IResult> SetStatusAsync(HttpContext http, int id, MovieStatusRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetStatusAsync(int id, MovieStatusRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetFavoriteAsync(id, request?.Value, movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetFavoriteAsync(int id, FlagRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SetFavoriteAsync(id, request?.Value, movies, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> SetBrokenBFramesAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetBrokenBFramesAsync(id, request?.Value, cleanup, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetBrokenBFramesAsync(int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SetBrokenBFramesAsync(id, request?.Value, cleanup, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> SetBlacklistedAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetBlacklistedAsync(int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> PatchMetadataAsync(HttpContext http, int id, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
@@ -249,7 +249,7 @@ public static class MovieWriteApiEndpoints
         }
         return await ApiPatchBody.ApplyAsync(
             http,
-            body => ApiMovieWriteOperations.PatchMetadataAsync(current, body, createMissingNfo: true, movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok),
+            body => ApiMovieWriteOperations.PatchMetadataAsync(current, body, createMissingNfo: true, movies, details, ct).ToResultAsync(TypedResults.Ok),
             ct);
     }
 
@@ -269,29 +269,29 @@ public static class MovieWriteApiEndpoints
             ct);
     }
 
-    public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> AddActorAsync(int id, MovieActorRequest? request, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
         request?.ActorId is not { } actorId
             ? Task.FromResult(Invalid("actorId", "actorId is required."))
-            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, actors, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, actors, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RemoveActorAsync(HttpContext http, int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RemoveActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="name">The cast name to remove, as /movies/{id}/cast lists it.</param>
-    public static Task<IResult> RemoveCastNameAsync(HttpContext http, int id, [ApiNotNull] string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> RemoveCastNameAsync(int id, [ApiNotNull] string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(name)
             ? Task.FromResult(Invalid("name", "name is required."))
-            : ApiMovieWriteOperations.RemoveCastNameAsync(id, name.Trim(), movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.RemoveCastNameAsync(id, name.Trim(), movies, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> AddTagAsync(HttpContext http, int id, MovieTagRequest? request, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> AddTagAsync(int id, MovieTagRequest? request, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
         request?.TagId is not { } tagId
             ? Task.FromResult(Invalid("tagId", "tagId is required."))
-            : ApiMovieWriteOperations.AddTagAsync(id, tagId, tags, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.AddTagAsync(id, tagId, tags, details, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="includeClips">Also take it off the movie's scenes, highlights and apexes, so a tag the movie only
     /// has through them goes too (default false).</param>
-    public static Task<IResult> RemoveTagAsync(HttpContext http, int id, int tagId, bool? includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips == true, tags, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RemoveTagAsync(int id, int tagId, bool? includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips == true, tags, details, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.RescanAsync(id, rescan, details, ct).ToResultAsync(TypedResults.Ok);
@@ -299,8 +299,8 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> FetchJavinizerAsync(int id, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct) =>
         ApiMovieWriteOperations.FetchJavinizerAsync(id, movies, details, handoffs, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> ApplyJavinizerAsync(HttpContext http, int id, JavinizerApplyRequest? request, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct) =>
-        ApiMovieWriteOperations.ApplyJavinizerAsync(id, request?.FetchId, request?.Fields, movies, details, handoffs, http.ApiPathBase(), ct)
+    public static Task<IResult> ApplyJavinizerAsync(int id, JavinizerApplyRequest? request, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct) =>
+        ApiMovieWriteOperations.ApplyJavinizerAsync(id, request?.FetchId, request?.Fields, movies, details, handoffs, ct)
             .ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> CheckNfoAsync(int id, INfoSyncService nfo, CancellationToken ct) =>
@@ -309,9 +309,9 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> SyncNfoAsync(int id, INfoSyncService nfo, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SyncNfoAsync(id, nfo, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> PushNfoAsync(HttpContext http, [ApiNotNull] NfoPushRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct) =>
+    public static Task<IResult> PushNfoAsync([ApiNotNull] NfoPushRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct) =>
         ApiMovieWriteOperations.PushNfoAsync(request, MaxBulkMovies, grid, actors, tags, launcher, ct)
-            .ToResultAsync(job => TypedResults.Accepted($"{http.ApiPathBase()}{ApiEndpoints.Root}/nfo/push/{job.Id}", job));
+            .ToResultAsync(job => TypedResults.Accepted($"{ApiEndpoints.Root}/nfo/push/{job.Id}", job));
 
     /// <param name="id">The id POST /nfo/push answered.</param>
     public static IResult GetNfoPush(string id, NfoDriftPushLauncher launcher) =>

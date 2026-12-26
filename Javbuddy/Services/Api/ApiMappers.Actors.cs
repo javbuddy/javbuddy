@@ -9,7 +9,7 @@ namespace Javbuddy.Services.Api;
 // linked through /actor-image and a gallery photo through /actor-photo, never by its source path.
 public static partial class ApiMappers
 {
-    public static ActorSummary ToActorSummary(ActorCardModel card, string pathBase) => new(
+    public static ActorSummary ToActorSummary(ActorCardModel card) => new(
         card.Id,
         card.DisplayName,
         card.JapaneseNameKanji ?? card.JapaneseNameKana,
@@ -17,12 +17,12 @@ public static partial class ApiMappers
         card.IsRetired,
         card.MovieCount,
         card.OwnedCount,
-        card.HasImage ? ActorThumbUrl(pathBase, card.Id) : null,
-        ActorWebUrl(pathBase, card.DisplayName));
+        card.HasImage ? ActorThumbUrl(card.Id) : null,
+        ActorWebUrl(card.DisplayName));
 
     /// <summary>The profile from <paramref name="actor"/> (read with its aliases), the counts and image from its
     /// <paramref name="card"/>.</summary>
-    public static ActorDetail ToActorDetail(Actor actor, ActorCardModel card, string pathBase) => new(
+    public static ActorDetail ToActorDetail(Actor actor, ActorCardModel card) => new(
         actor.Id,
         actor.DisplayName,
         actor.FirstName,
@@ -45,18 +45,18 @@ public static partial class ApiMappers
         card.OwnedCount,
         card.MissingCount,
         Utc(actor.CreatedAt),
-        card.HasImage ? ActorThumbUrl(pathBase, actor.Id) : null,
-        ActorWebUrl(pathBase, actor.DisplayName),
-        $"{ActorWebUrl(pathBase, actor.DisplayName)}/missing");
+        card.HasImage ? ActorThumbUrl(actor.Id) : null,
+        ActorWebUrl(actor.DisplayName),
+        $"{ActorWebUrl(actor.DisplayName)}/missing");
 
-    public static ActorGallery ToActorGallery(int actorId, ActorPhotoGalleryData gallery, string pathBase) => new(
+    public static ActorGallery ToActorGallery(int actorId, ActorPhotoGalleryData gallery) => new(
         actorId,
         [.. gallery.Albums.Select(ToActorAlbumItem)],
-        [.. gallery.Photos.Select(p => ToActorPhotoItem(p, pathBase))]);
+        [.. gallery.Photos.Select(p => ToActorPhotoItem(p))]);
 
     public static ActorAlbumItem ToActorAlbumItem(ActorPhotoAlbumSummary album) => new(album.Id, album.Name, album.PhotoCount);
 
-    public static ActorPhotoItem ToActorPhotoItem(ActorPhotoSummary photo, string pathBase) => new(
+    public static ActorPhotoItem ToActorPhotoItem(ActorPhotoSummary photo) => new(
         photo.Id,
         photo.AlbumId,
         Utc(photo.UploadedAt),
@@ -67,9 +67,9 @@ public static partial class ApiMappers
             ActorPhotoMediaKind.Video => ActorPhotoKind.Video,
             _ => ActorPhotoKind.Still,
         },
-        ActorPhotoUrl(pathBase, photo.Id, ActorImageCacheService.VariantThumb),
-        ActorPhotoUrl(pathBase, photo.Id, ActorImageCacheService.VariantFull),
-        photo.HasOriginal ? ActorPhotoUrl(pathBase, photo.Id, ActorPhotoService.VariantOriginal) : null);
+        ActorPhotoUrl(photo.Id, ActorImageCacheService.VariantThumb),
+        ActorPhotoUrl(photo.Id, ActorImageCacheService.VariantFull),
+        photo.HasOriginal ? ActorPhotoUrl(photo.Id, ActorPhotoService.VariantOriginal) : null);
 
     public static TagItem ToTagItem(TagListItem tag) => new(
         tag.Id,
