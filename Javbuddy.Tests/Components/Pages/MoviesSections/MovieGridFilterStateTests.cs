@@ -42,12 +42,12 @@ public class MovieGridFilterStateTests
         state.Resolutions.Add(MovieResolutionFilterOption.Hd);
         state.ContentTypes.Add(MovieContentType.Censored);
 
-        Assert.True(state.ClearBesidesNavigationTargets(contentTypeTarget: MovieContentType.Uncensored));
+        Assert.True(state.ClearBesidesNavigationTargets(new(ContentType: MovieContentType.Uncensored)));
         Assert.Empty(state.Resolutions);
         Assert.Equal([MovieContentType.Uncensored], state.ContentTypes);
 
         // Already exactly that filter and nothing else: nothing changed, so the grid needn't reload.
-        Assert.False(state.ClearBesidesNavigationTargets(contentTypeTarget: MovieContentType.Uncensored));
+        Assert.False(state.ClearBesidesNavigationTargets(new(ContentType: MovieContentType.Uncensored)));
         Assert.Equal([MovieContentType.Uncensored], state.ContentTypes);
     }
 
@@ -58,7 +58,7 @@ public class MovieGridFilterStateTests
         state.ContentTypes.Add(MovieContentType.Uncensored);
         state.ExcludedContentTypes.Add(MovieContentType.Decensored);
 
-        Assert.True(state.ClearBesidesNavigationTargets(contentTypeTarget: MovieContentType.Uncensored));
+        Assert.True(state.ClearBesidesNavigationTargets(new(ContentType: MovieContentType.Uncensored)));
         Assert.Empty(state.ExcludedContentTypes);
     }
 
@@ -81,7 +81,7 @@ public class MovieGridFilterStateTests
     {
         var state = new MovieGridFilterState();
 
-        Assert.True(state.ClearBesidesNavigationTargets(contentTypeTarget: MovieContentType.Decensored));
+        Assert.True(state.ClearBesidesNavigationTargets(new(ContentType: MovieContentType.Decensored)));
         Assert.Equal([MovieContentType.Decensored], state.ContentTypes);
     }
 
@@ -130,12 +130,39 @@ public class MovieGridFilterStateTests
         var state = new MovieGridFilterState();
         state.ActorTagIds.Add(3);
 
-        Assert.True(state.ClearBesidesNavigationTargets(actorTagTarget: 7));
+        Assert.True(state.ClearBesidesNavigationTargets(new(ActorTagId: 7)));
         Assert.Equal([7], state.ActorTagIds);
         // Already exactly that target (the prerendered pass applied it): nothing changes.
-        Assert.False(state.ClearBesidesNavigationTargets(actorTagTarget: 7));
+        Assert.False(state.ClearBesidesNavigationTargets(new(ActorTagId: 7)));
         Assert.True(state.ClearBesidesNavigationTargets());
         Assert.Empty(state.ActorTagIds);
+    }
+
+    [Fact]
+    public void ClearBesidesNavigationTargets_WithAStatisticsTarget_LeavesJustThatFilter()
+    {
+        MovieFilterNavigationTarget[] targets =
+        [
+            new(Library: "/jav"), new(Resolution: MovieResolutionFilterOption.EightK), new(Codec: "AVC"),
+            new(Label: "Label One"), new(Series: "Series One"), new(Director: "Director A"), new(ActorAge: new(20, 24)), new(Status: MovieStatus.Got, Counts: new() { Scenes = new(Min: 1) }),
+            new(Feature: MovieFeatureFilterOption.HasSubtitles), new(ReleaseYear: 2020),
+        ];
+        var state = new MovieGridFilterState();
+        foreach (var target in targets)
+        {
+            Assert.True(state.ClearBesidesNavigationTargets(target));
+            // The interactive pass, after the prerendered one applied it.
+            Assert.False(state.ClearBesidesNavigationTargets(target));
+
+            var restored = new MovieGridFilterState();
+            restored.Apply(System.Text.Json.JsonSerializer.Deserialize<MoviesViewState>(System.Text.Json.JsonSerializer.Serialize(state.ToViewState()))!);
+            Assert.False(restored.ClearBesidesNavigationTargets(target));
+            Assert.True(restored.HasActiveFilters);
+        }
+        Assert.Equal(new IntRange(2020, 2020), state.ToFilter().Ranges!.ReleaseYear);
+        Assert.Empty(state.ToFilter().Directors!);
+        state.Clear();
+        Assert.False(state.HasActiveFilters);
     }
 
     [Fact]

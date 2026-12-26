@@ -4,7 +4,7 @@ using Javbuddy.Services.Nfo;
 
 namespace Javbuddy.Components.Shared;
 
-/// <summary>What <see cref="MovieFilterToolbar"/> offers to pick from: the library's names, codecs, studios, genres, the
+/// <summary>What <see cref="MovieFilterToolbar"/> offers to pick from: the library's names, codecs, studios, labels, series, directors, genres, the
 /// actors and actor tags to filter by, and the bounds of the count, range and actress-attribute sliders. A group or
 /// slider with nothing offered is hidden.</summary>
 public sealed record MovieFilterChoices
@@ -14,6 +14,7 @@ public sealed record MovieFilterChoices
     public IReadOnlyList<string> LibraryNames { get; init; } = [];
     public IReadOnlyList<string> Codecs { get; init; } = [];
     public IReadOnlyList<string> Studios { get; init; } = [];
+    public MovieCreditOptions Credits { get; init; } = MovieCreditOptions.None;
     public IReadOnlyList<string> Genres { get; init; } = [];
     public IReadOnlyList<MovieActorOption> Actors { get; init; } = [];
     public IReadOnlyList<MovieActorOption> ActorTags { get; init; } = [];
@@ -21,7 +22,8 @@ public sealed record MovieFilterChoices
     public MovieRangeOptions Ranges { get; init; } = MovieRangeOptions.None;
     public ActorAttributeOptions ActorAttributes { get; init; } = ActorAttributeOptions.None;
 
-    /// <summary>The library's own options, as the grid query service reports them.</summary>
+    /// <summary>The library's own options, as the grid query service reports them, for a DeoVR group: without the labels,
+    /// series and directors, which a group can't filter by.</summary>
     public static MovieFilterChoices From(MovieLibraryOptions options) => new()
     {
         LibraryNames = options.LibraryNames,

@@ -40,6 +40,29 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["ABC-001"], Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10)));
     }
 
+    [Fact]
+    public async Task LabelsSeriesAndDirectors_KeepTheirMovies_AndAreOffered()
+    {
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", MetaLabel = "North", MetaSeries = "South", MetaDirector = "East" },
+            new Movie { Code = "ABC-002", MetaLabel = "South", MetaSeries = "East", MetaDirector = "North" },
+            new Movie { Code = "ABC-003", MetaStudio = "North" });
+
+        async Task<string> Matching(MovieGridFilter filter) =>
+            string.Join(",", Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10)));
+
+        Assert.Equal("ABC-001", await Matching(new(Labels: ["North"])));
+        Assert.Equal("ABC-001,ABC-002", await Matching(new(Labels: ["North", "South"])));
+        Assert.Equal("", await Matching(new(Series: ["North"])));
+        Assert.Equal("ABC-002", await Matching(new(Directors: ["North"])));
+        Assert.Equal("", await Matching(new(Labels: ["North"], Directors: ["North"])));
+
+        var credits = await service.GetCreditOptionsAsync();
+        Assert.Equal(["North", "South"], credits.Labels);
+        Assert.Equal(["East", "South"], credits.Series);
+        Assert.Equal(["East", "North"], credits.Directors);
+    }
+
     [Theory]
     [InlineData("title")]
     [InlineData("code")]

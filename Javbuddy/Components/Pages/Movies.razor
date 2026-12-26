@@ -226,6 +226,7 @@ else
     private List<string> libraryNames = new();
     private List<string> availableCodecs = new();
     private List<string> availableStudios = new();
+    private MovieCreditOptions creditOptions = MovieCreditOptions.None;
     private List<string> availableGenres = new();
     private IReadOnlyList<MovieActorOption> availableActors = [];
     private IReadOnlyList<MovieActorOption> availableActorTags = [];
@@ -292,6 +293,7 @@ else
             {
                 RestoreFromPersisted(persisted);
                 availableStudios = await GridQueries.GetStudioOptionsAsync();
+                creditOptions = await GridQueries.GetCreditOptionsAsync();
                 availableGenres = await GridQueries.GetGenreOptionsAsync();
                 availableActors = await GridQueries.GetActorOptionsAsync();
                 availableActorTags = await GridQueries.GetActorTagOptionsAsync();
@@ -382,7 +384,7 @@ else
     // interop throws. OnAfterRenderAsync saves a navigation target applied before then.
     private Task SaveViewStateAsync() => jsModuleTask is null
         ? Task.CompletedTask
-        : JsonCookieState.SaveAsync(JS, MoviesViewState.CookieName, ViewState);
+        : JsonCookieState.SaveAsync(JS, MoviesViewState.CookieName, JsonCookieState.Fits(ViewState) ? ViewState : ViewState.WithoutNames());
 
     // Raised by TorrentChangeNotifier whenever a torrent is grabbed, its status changes, or it's
     // removed — refreshes just the downloading-indicator set, not the whole movie list.
@@ -538,10 +540,7 @@ else
         var targetStudio = pendingFilter?.Studio;
         var targetGenre = pendingFilter?.Genre;
         var targetCodePrefix = pendingFilter?.CodePrefix;
-        var targetActorTag = pendingFilter?.ActorTagId;
-        var targetContentType = pendingFilter?.ContentType;
-        var hasTarget = !string.IsNullOrWhiteSpace(targetStudio) || !string.IsNullOrWhiteSpace(targetGenre)
-            || !string.IsNullOrWhiteSpace(targetCodePrefix) || targetActorTag is not null || targetContentType is not null || pendingFilter?.IsCatalogTarget == true;
+        var hasTarget = pendingFilter is not null;
 
         // A series or label clicked on Movie Detail opens the r18.dev catalog narrowed to just that;
         // a studio, genre or code prefix filters the library, even when the catalog was open last.
@@ -557,8 +556,8 @@ else
 
         // A filter clicked on a movie's detail page (or a tag page) arrives as the only active
         // filter: everything else, including the restored view-state cookie's
-        // filters, is dropped so the grid shows exactly what was clicked (an actor tag or content type is set here).
-        var otherFiltersCleared = hasTarget && filters.ClearBesidesNavigationTargets(targetActorTag, targetContentType);
+        // filters, is dropped so the grid shows exactly what was clicked (all but the text, code prefix, studio and genre are set here).
+        var otherFiltersCleared = hasTarget && filters.ClearBesidesNavigationTargets(pendingFilter);
 
         // Falls back to the current field (rather than blank) when there's no incoming deep
         // link, so a persisted view-state cookie restored in OnInitializedAsync
@@ -654,12 +653,11 @@ else
             }
 
             // After the view state is saved, so a reload from the clean address still shows the clicked filter.
-            if (newFilterId is not null && jsModuleTask is not null)
+            if (newFilterId is not null)
             {
                 try
                 {
-                    var module = await jsModuleTask;
-                    await module.InvokeVoidAsync("removeQueryParameter", MovieFilterNavigationState.QueryParameter, newFilterId);
+                    await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", MovieFilterNavigationState.QueryParameter, newFilterId);
                 }
                 catch (JSException)
                 {
@@ -689,6 +687,7 @@ else
         libraryNames = options.LibraryNames;
         availableCodecs = options.Codecs;
         availableStudios = options.Studios;
+        creditOptions = options.Credits;
         availableGenres = options.Genres;
         actorAttributeOptions = options.ActorAttributes;
         countOptions = options.Counts;
@@ -732,6 +731,14 @@ else
         // an active filter that the menu no longer lists.
         if (libraryListsLoaded && filters.ExcludedStudios.RemoveWhere(s => !availableStudios.Contains(s))
             + filters.ExcludedGenres.RemoveWhere(g => !availableGenres.Contains(g)) > 0)
+        {
+            changed = true;
+        }
+
+        // A remembered label, series or director no movie has any more would match nothing, unlisted in the menu.
+        if (libraryListsLoaded && filters.Labels.RemoveWhere(l => !creditOptions.Labels.Contains(l))
+            + filters.Series.RemoveWhere(s => !creditOptions.Series.Contains(s))
+            + filters.Directors.RemoveWhere(d => !creditOptions.Directors.Contains(d)) > 0)
         {
             changed = true;
         }
@@ -849,6 +856,7 @@ else
         LibraryNames = libraryNames,
         Codecs = availableCodecs,
         Studios = availableStudios,
+        Credits = creditOptions,
         Genres = availableGenres,
         Actors = availableActors,
         ActorTags = availableActorTags,

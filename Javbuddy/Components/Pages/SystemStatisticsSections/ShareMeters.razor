@@ -10,6 +10,9 @@
     /// <summary>What a full meter stands for.</summary>
     [Parameter, EditorRequired] public int Total { get; set; }
 
+    /// <summary>What a click on a row's label does, given the label; null for a row that opens nothing.</summary>
+    [Parameter] public Func<string, Action?>? OnOpen { get; set; }
+
     private ChartRow ToShare(StatRow row) =>
-        new(row.Label, row.Count, $"{row.Count:N0} · {(Total == 0 ? 0 : row.Count * 100.0 / Total):0}%");
+        new(row.Label, row.Count, $"{row.Count:N0} · {(Total == 0 ? 0 : row.Count * 100.0 / Total):0}%", OnOpen: OnOpen?.Invoke(row.Label));
 }

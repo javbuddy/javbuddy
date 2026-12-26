@@ -1,6 +1,7 @@
 using AngleSharp.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Statistics;
 using Microsoft.AspNetCore.Components;
@@ -42,7 +43,7 @@ public class SystemStatisticsTests : BunitContext
             new TopActors(
                 [.. Enumerable.Range(1, 5).Select(i => new ActorStat(i, $"Sample Actor{i}", i == 2 ? 77 : null, 60 - i * 10))],
                 [new ActorStat(2, "Sample Actor2", 77, 131.2 * 3600)], [new ActorStat(1, "Sample Actor1", null, 910 * Gb)], [], [new ActorStat(3, "Sample Actor3", null, 9)]),
-            [new StatRow("20–24", 4)], [new StatRow("150–154", 3)], [new StatRow("H+", 2)],
+            [new RangeStat("20–24", 4, 20, 24), new RangeStat("25–29", 1, 25, 29)], [new RangeStat("150–154", 3, 150, 154), new RangeStat("155–159", 1, 155, 159)], [new CupSizeStat("H+", 2, ["H", "M"])],
             [new StatRow("One movie", 1), new StatRow("Two to four", 2), new StatRow("Five or more", 1)]));
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(Scenes);
     }
@@ -183,23 +184,86 @@ public class SystemStatisticsTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(expected.Split(','), cut.FindAll(".line-chart-axis span").Select(s => s.TextContent)));
     }
 
+    private MovieFilterNavigationTarget? OpenedFilter => filters.PeekPendingFilter(Navigation.Uri.Split("?filter=")[^1]);
+
     [Fact]
-    public void Library_OnlyStudiosOpenTheMoviesPage()
+    public void Overview_SceneCoverageOpensItsMovies()
+    {
+        var cut = RenderAt("/system/statistics");
+        cut.WaitForElement("button.bar-list-label");
+
+        cut.FindAll("button.bar-list-label")[0].Click();
+        Assert.Equal(new(Status: MovieStatus.Got, Counts: new() { Scenes = new(Min: 1) }), OpenedFilter);
+        cut.FindAll("button.bar-list-label")[1].Click();
+        Assert.Equal(new(Status: MovieStatus.Got, Counts: new() { Scenes = new(Max: 0), Highlights = new(Max: 0), Apexes = new(Max: 0) }), OpenedFilter);
+    }
+
+    [Fact]
+    public void ALinkToAnotherPage_LeavesTheTabOpen()
+    {
+        var cut = RenderAt("/system/statistics?view=actors");
+        cut.WaitForElement("button.chart-hit").Click();
+
+        Assert.DoesNotContain("statistics", Navigation.Uri);
+        cut.Render();
+        Assert.Equal("Actors", OpenTab(cut));
+    }
+
+    [Fact]
+    public void Library_EachBarOpensItsMovies()
     {
         var cut = RenderAt("/system/statistics?view=library");
         cut.WaitForElement("button.bar-list-label");
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+        MovieFilterNavigationTarget? Open(string title, string selector = "button.bar-list-label")
+        {
+            Card(title).QuerySelector(selector)!.Click();
+            return OpenedFilter;
+        }
+        void Switch(int option) => Card("Top makers").QuerySelectorAll(".stat-card-switch button")[option].Click();
 
-        cut.FindAll(".stat-card-switch button")[1].Click();
-        Assert.Equal("Label One", cut.Find("span.bar-list-label").TextContent);
-        cut.FindAll(".stat-card-switch button")[2].Click();
-        Assert.Contains("No data.", cut.Markup);
-        cut.FindAll(".stat-card-switch button")[3].Click();
-        Assert.Equal("Director A", cut.Find("span.bar-list-label").TextContent);
-        Assert.Empty(cut.FindAll("button.bar-list-label"));
+        Assert.Equal(new(Studio: "Studio North"), Open("Top makers"));
+        Switch(1);
+        Assert.Equal(new(Label: "Label One"), Open("Top makers"));
+        Switch(2);
+        Assert.Contains("No data.", Card("Top makers").TextContent);
+        Switch(3);
+        Assert.Equal(new(Director: "Director A"), Open("Top makers"));
+        Assert.Equal(new(Resolution: MovieResolutionFilterOption.FourK), Open("Resolution"));
+        Assert.Equal(new(Codec: "HEVC"), Open("Video codec"));
+        Assert.Equal(new(Feature: MovieFeatureFilterOption.HasSubtitles), Open("Subtitles"));
+        Assert.Single(Card("Subtitles").QuerySelectorAll("button"));
+        Assert.Equal(new(ReleaseYear: 2009), Open("Release year", "button.chart-hit"));
+        Assert.Empty(Card("Added per month").QuerySelectorAll("button"));
+    }
 
-        cut.FindAll(".stat-card-switch button")[0].Click();
-        cut.Find("button.bar-list-label").Click();
-        Assert.Equal("Studio North", filters.PeekPendingFilter(Navigation.Uri.Split("?filter=")[1])?.Studio);
+    [Fact]
+    public void Storage_RootsAndAveragesOpenTheirMovies_ButNotTheUnknownOnes()
+    {
+        var cut = RenderAt("/system/statistics?view=storage");
+        cut.WaitForElement(".bar-list-label");
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+
+        Assert.Equal("Unknown", Card("Average file size").QuerySelector("span.bar-list-label")!.TextContent);
+        Card("Average file size").QuerySelector("button.bar-list-label")!.Click();
+        Assert.Equal(new(Resolution: MovieResolutionFilterOption.FourK), OpenedFilter);
+        Card("By library root").QuerySelector("button.bar-list-label")!.Click();
+        Assert.Equal(new(Library: "/library"), OpenedFilter);
+    }
+
+    [Fact]
+    public void Actors_AgesOpenTheMovies_HeightsAndCupSizesTheActors()
+    {
+        var cut = RenderAt("/system/statistics?view=actors");
+        void Open(int column) => cut.FindAll("button.chart-hit")[column].Click();
+        cut.WaitForElement("button.chart-hit");
+
+        Open(0);
+        Assert.Equal(new(ActorAge: new(20, 24)), OpenedFilter);
+        Open(2);
+        Assert.EndsWith("/actors?heightMin=150&heightMax=154", Navigation.Uri);
+        Open(4);
+        Assert.EndsWith("/actors?cup=H&cup=M", Navigation.Uri);
     }
 
     [Fact]
@@ -315,7 +379,7 @@ public class SystemStatisticsTests : BunitContext
     {
         var cut = RenderAt("/system/statistics?view=actors");
 
-        cut.WaitForAssertion(() => Assert.Equal(["20–24: 4", "150–154: 3", "H+: 2"], cut.FindAll(".chart-hit").Select(h => h.GetAttribute("data-tip"))));
+        cut.WaitForAssertion(() => Assert.Equal(["20–24: 4", "25–29: 1", "150–154: 3", "155–159: 1", "H+: 2"], cut.FindAll(".chart-hit").Select(h => h.GetAttribute("data-tip"))));
         Assert.Equal(["1 · 25%", "2 · 50%", "1 · 25%"], cut.FindAll(".stat-card")[^1].QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
     }
 

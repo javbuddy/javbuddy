@@ -21,7 +21,7 @@ else
                 {
                     <a class="bar-list-label data-table-link" href="@row.Href">@Label(row)</a>
                 }
-                else if (row.OnOpen is not null)
+                else if (row.OnOpen is not null && row.Value > 0)
                 {
                     <button type="button" class="bar-list-label bar-list-button data-table-link" @onclick="row.OnOpen">@Label(row)</button>
                 }

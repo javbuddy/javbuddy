@@ -1,5 +1,8 @@
+@using Javbuddy.Services.Actors
 @using Javbuddy.Services.Statistics
 @inject ILibraryStatisticsService StatisticsService
+@inject MovieFilterNavigationState FilterNavigationState
+@inject NavigationManager Navigation
 
 <StatisticsPanel TStats="ActorStatistics" Load="StatisticsService.GetActorsAsync">
     <Cards Context="stats">
@@ -7,14 +10,14 @@
                   Note="Movies includes wanted ones. A movie counts in full for each of its actors, a highlight or apex only for those it is about. Grouped apexes count one by one.">
             <ActorRanking Actors="@Ranked(stats?.Top, option)" Format="@(value => Format(value, option))" />
         </StatCard>
-        <StatCard Title="Age at release" Note="Only actors with a known birth date. Includes wanted movies. Ages under 18 or over 100 are left out, because one of the dates must be wrong.">
-            <ColumnChart Label="Age at release" Points="@Points(stats?.AgeAtRelease)" />
+        <StatCard Title="Age at release" Note="Counts a movie once for each of its actors with a known birth date. Includes wanted movies. Ages under 18 or over 100 are left out, because one of the dates must be wrong.">
+            <ColumnChart Label="Age at release" Points="@Columns(stats?.AgeAtRelease, a => Navigation.To(FilterNavigationState, new(ActorAge: new(a.Min, a.Max))))" />
         </StatCard>
         <StatCard Title="Height" Note="In cm. Only actors with a known height.">
-            <ColumnChart Label="Height in cm" Points="@Points(stats?.Height)" />
+            <ColumnChart Label="Height in cm" Points="@Columns(stats?.Height, h => () => Navigation.NavigateTo(Actors.FilteredAddress(heightMin: h.Min, heightMax: h.Max)))" />
         </StatCard>
         <StatCard Title="Cup size" Note="Only actors with a known cup size.">
-            <ColumnChart Label="Cup size" Points="@Points(stats?.CupSize)" />
+            <ColumnChart Label="Cup size" Points="@stats?.CupSize.Select(c => new ChartPoint(c.Label, c.Count, c.Count.ToString("N0"), OnOpen: () => Navigation.NavigateTo(Actors.FilteredAddress(cupSizes: c.Sizes)))).ToList()" />
         </StatCard>
         <StatCard Title="Actors with one movie" Note="Share of the actors with at least one movie, wanted ones included.">
             <ShareMeters Rows="@stats?.ByMovieCount" Total="@(stats?.ByMovieCount.Sum(r => r.Count) ?? 0)" />
@@ -45,6 +48,7 @@
         _ => value.ToString("N0"),
     };
 
-    private static List<ChartPoint>? Points(IReadOnlyList<StatRow>? groups) =>
-        groups?.Select(g => new ChartPoint(g.Label, g.Count, g.Count.ToString("N0"))).ToList();
+    private static List<ChartPoint>? Columns(IReadOnlyList<RangeStat>? ranges, Func<RangeStat, Action?> open) => ranges is null
+        ? null
+        : ChartPoint.ForRanges(ranges.Select(r => new ChartPoint(r.Label, r.Count, r.Count.ToString("N0"), OnOpen: open(r))));
 }

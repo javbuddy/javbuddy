@@ -34,15 +34,18 @@ public sealed record ExtraVersions(int Movies, long Bytes);
 
 public sealed partial class LibraryStatisticsService
 {
+    /// <summary>The movies without a known resolution or codec, which no filter finds.</summary>
+    public const string UnknownGroup = "Unknown";
+
     private async Task<LibraryTabStatistics> ComputeLibraryAsync(AppDbContext db, CancellationToken ct)
     {
         var local = db.Movies.AsNoTracking().Where(m => m.LocalFileSizeBytes != null);
 
         var byResolution = (await local
-                .GroupBy(m => m.MediaHeight)
-                .Select(g => new { Height = g.Key, Count = g.Count() })
+                .GroupBy(m => new { m.MediaWidth, m.MediaHeight })
+                .Select(g => new { g.Key.MediaWidth, g.Key.MediaHeight, Count = g.Count() })
                 .ToListAsync(ct))
-            .GroupBy(r => ResolutionBucket(r.Height))
+            .GroupBy(r => ResolutionBucket(r.MediaWidth, r.MediaHeight))
             .Select(g => new StatRow(g.Key, g.Sum(r => r.Count)))
             .OrderByDescending(r => ResolutionOrder(r.Label))
             .ToList();
@@ -58,9 +61,10 @@ public sealed partial class LibraryStatisticsService
 
         var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
         var until = since.AddMonths(MonthStat.Months); // a file with a future creation time must not add a 13th month
-        var addedPerMonth = (await db.MovieFiles.AsNoTracking()
-                .Where(f => f.FileAddedAt != null && f.FileAddedAt >= since && f.FileAddedAt < until)
-                .GroupBy(f => new { f.FileAddedAt!.Value.Year, f.FileAddedAt!.Value.Month })
+        // By the movie's own date, as in Library growth: replacing its file or adding a version adds no movie.
+        var addedPerMonth = (await local
+                .Where(m => m.FileAddedAt != null && m.FileAddedAt >= since && m.FileAddedAt < until)
+                .GroupBy(m => new { m.FileAddedAt!.Value.Year, m.FileAddedAt!.Value.Month })
                 .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
                 .ToListAsync(ct))
             .Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count));
@@ -127,17 +131,18 @@ public sealed partial class LibraryStatisticsService
             await released.OrderByDescending(m => m.MetaReleaseDate).ThenBy(m => m.Id).Select(m => new ReleasedMovie(m.Code, m.MetaReleaseDate!.Value)).FirstOrDefaultAsync(ct));
     }
 
-    public static string ResolutionBucket(int? height) => height switch
+    /// <summary>By width, as the Movies page's filter has it, so its links open the same movies. That filter has one HD
+    /// group, which the height splits here.</summary>
+    public static string ResolutionBucket(int? width, int? height) => width switch
     {
-        null => "Unknown",
-        >= 4000 => "8K+",
-        >= 2000 => "4K",
-        >= 1000 => "1080p",
-        >= 700 => "720p",
+        null => UnknownGroup,
+        >= 7680 => "8K+",
+        >= 3840 => "4K",
+        >= 1280 => height >= 1000 ? "1080p" : "720p",
         _ => "SD",
     };
 
-    private static string CodecLabel(string codec) => string.IsNullOrWhiteSpace(codec) ? "Unknown" : codec;
+    private static string CodecLabel(string codec) => string.IsNullOrWhiteSpace(codec) ? UnknownGroup : codec;
 
     private static int ResolutionOrder(string label) => label switch
     {

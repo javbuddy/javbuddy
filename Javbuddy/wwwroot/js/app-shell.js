@@ -126,6 +126,17 @@
                 return readCookie(name);
             }
         };
+        // Takes a one-off query parameter out of the address bar, so it isn't bookmarked, reloaded or returned to. Not through
+        // NavigationManager, which would fetch and render the whole page again. Only while the address still carries this
+        // value: the user may have navigated on already. Blazor keeps its scroll and history index in history.state, so that stays.
+        window.lsAddress = {
+            removeQueryParameter: function (name, value) {
+                var url = new URL(location.href);
+                if (url.searchParams.get(name) !== value) return;
+                url.searchParams.delete(name);
+                history.replaceState(history.state, '', url);
+            }
+        };
         // The Movies page's poster options (MoviePosterOptions), also used by Actor Detail's grid.
         window.lsPosterOptions = {
             get: function () {

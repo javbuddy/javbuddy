@@ -99,6 +99,27 @@ public class MovieFilterToolbarTests : BunitContext
     }
 
     [Fact]
+    public void Series_ArePickedInTheFilterMenu_AndCountedOnItsButton()
+    {
+        var state = new MovieGridFilterState();
+        state.Series.Add("Series A");
+        var cut = RenderToolbar(state, p => p.Add(x => x.Choices, new MovieFilterChoices { Credits = new([], ["Series A", "Series B"], []) }));
+
+        Assert.DoesNotContain("Series A", cut.Markup);
+        Assert.Contains("Filter (1)", cut.Markup);
+
+        OpenFilterMenu(cut);
+        Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.StartsWith("Director"));
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Series (1)")).Click();
+        cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("Series B")).Click();
+        Assert.Equal(["Series A", "Series B"], state.Series.Order());
+
+        cut.FindAll("button.multiselect-action-link").First(b => b.TextContent == "None").Click();
+        Assert.Empty(state.Series);
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
     public void TextInput_DebouncesThenSetsTheTextAndDropsTheCodePrefix()
     {
         var state = new MovieGridFilterState { CodePrefix = "ABC" };

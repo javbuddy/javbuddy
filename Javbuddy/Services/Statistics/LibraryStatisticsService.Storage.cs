@@ -36,7 +36,7 @@ public sealed record FileAverage(string Label, long Bytes, double? Mbps);
 
 public sealed partial class LibraryStatisticsService
 {
-    private const string UnknownRoot = "(unknown)";
+    public const string UnknownRoot = "(unknown)";
 
     private async Task<StorageStatistics> ComputeStorageAsync(AppDbContext db, CancellationToken ct)
     {
@@ -111,19 +111,19 @@ public sealed partial class LibraryStatisticsService
             [.. perHour.Select(m => new StatRow(m.Code, 1, (long)m.BytesPerHour))]);
     }
 
-    private sealed record FileSums(int? Height, string Codec, int Files, long Bytes, int FilesWithBitrate, long Kbps);
+    private sealed record FileSums(int? Width, int? Height, string Codec, int Files, long Bytes, int FilesWithBitrate, long Kbps);
 
     private static async Task<FileAverages> ComputeFileAveragesAsync(AppDbContext db, CancellationToken ct)
     {
         var sums = await db.MovieFiles.AsNoTracking()
             .Where(f => f.Movie.LocalFileSizeBytes != null)
-            .Select(f => new { f.Height, Codec = f.VideoCodec ?? "", f.FileSizeBytes, Kbps = f.VideoBitRateKbps ?? f.OverallBitRateKbps })
-            .GroupBy(f => new { f.Height, f.Codec })
-            .Select(g => new FileSums(g.Key.Height, g.Key.Codec, g.Count(), g.Sum(f => f.FileSizeBytes), g.Count(f => f.Kbps > 0), g.Sum(f => (long?)f.Kbps) ?? 0))
+            .Select(f => new { f.Width, f.Height, Codec = f.VideoCodec ?? "", f.FileSizeBytes, Kbps = f.VideoBitRateKbps ?? f.OverallBitRateKbps })
+            .GroupBy(f => new { f.Width, f.Height, f.Codec })
+            .Select(g => new FileSums(g.Key.Width, g.Key.Height, g.Key.Codec, g.Count(), g.Sum(f => f.FileSizeBytes), g.Count(f => f.Kbps > 0), g.Sum(f => (long?)f.Kbps) ?? 0))
             .ToListAsync(ct);
 
         return new FileAverages(
-            [.. sums.GroupBy(s => ResolutionBucket(s.Height)).OrderByDescending(g => ResolutionOrder(g.Key)).Select(ToAverage)],
+            [.. sums.GroupBy(s => ResolutionBucket(s.Width, s.Height)).OrderByDescending(g => ResolutionOrder(g.Key)).Select(ToAverage)],
             [.. sums.GroupBy(s => CodecLabel(s.Codec)).OrderByDescending(g => g.Sum(s => s.Files)).ThenBy(g => g.Key, StringComparer.Ordinal).Select(ToAverage)]);
     }
 

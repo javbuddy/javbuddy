@@ -21,14 +21,15 @@ public class LibraryStatisticsServiceTests
     }
 
     [Theory]
-    [InlineData(null, "Unknown")]
-    [InlineData(480, "SD")]
-    [InlineData(720, "720p")]
-    [InlineData(1080, "1080p")]
-    [InlineData(2160, "4K")]
-    [InlineData(4320, "8K+")]
-    public void ResolutionBucket_GroupsHeights(int? height, string expected) =>
-        Assert.Equal(expected, LibraryStatisticsService.ResolutionBucket(height));
+    [InlineData(null, null, "Unknown")]
+    [InlineData(720, 480, "SD")]
+    [InlineData(1280, 720, "720p")]
+    [InlineData(1920, 1080, "1080p")]
+    [InlineData(1440, 1080, "1080p")]
+    [InlineData(3840, 1920, "4K")]
+    [InlineData(7680, 3840, "8K+")]
+    public void ResolutionBucket_GoesByWidth_LikeTheMoviesFilter(int? width, int? height, string expected) =>
+        Assert.Equal(expected, LibraryStatisticsService.ResolutionBucket(width, height));
 
     [Fact]
     public async Task Get_CountsEntitiesAndMovieBreakdowns()
@@ -36,8 +37,8 @@ public class LibraryStatisticsServiceTests
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            var got = new Movie { Code = "AAA-001", Status = MovieStatus.Got, LocalRootPath = "/jav", LocalFileSizeBytes = 1000, MediaHeight = 1080, MediaVideoCodec = "AVC", MediaDurationSeconds = 3600, IsFavorite = true };
-            var vr = new Movie { Code = "AAA-002", Status = MovieStatus.Got, LocalRootPath = "/vr", LocalFileSizeBytes = 3000, MediaHeight = 2160, MediaVideoCodec = "HEVC", MediaDurationSeconds = 3600, VrType = "SBS" };
+            var got = new Movie { Code = "AAA-001", Status = MovieStatus.Got, LocalRootPath = "/jav", LocalFileSizeBytes = 1000, MediaWidth = 1920, MediaHeight = 1080, MediaVideoCodec = "AVC", MediaDurationSeconds = 3600, IsFavorite = true };
+            var vr = new Movie { Code = "AAA-002", Status = MovieStatus.Got, LocalRootPath = "/vr", LocalFileSizeBytes = 3000, MediaWidth = 3840, MediaHeight = 2160, MediaVideoCodec = "HEVC", MediaDurationSeconds = 3600, VrType = "SBS" };
             var missing = new Movie { Code = "AAA-003", Status = MovieStatus.Missing };
             var actor = new Actor { FirstName = "Aika", LastName = "Yumeno", IsFavorite = true };
             var tag = new Tag { Name = "Drama", NeedsReview = true };
@@ -98,7 +99,8 @@ public class LibraryStatisticsServiceTests
         Assert.Empty(storage.GrabsPerIndexer);
         var actors = await service.GetActorsAsync();
         Assert.All([actors.Top.ByMovies, actors.Top.ByRuntime, actors.Top.BySize, actors.Top.ByApexes, actors.Top.ByHighlights], Assert.Empty);
-        Assert.All([.. actors.AgeAtRelease, .. actors.Height, .. actors.CupSize, .. actors.ByMovieCount], r => Assert.Equal(0, r.Count));
+        Assert.All([.. actors.AgeAtRelease, .. actors.Height], r => Assert.Equal(0, r.Count));
+        Assert.All([.. actors.CupSize.Select(c => c.Count), .. actors.ByMovieCount.Select(r => r.Count)], count => Assert.Equal(0, count));
         var scenes = await service.GetScenesAsync();
         Assert.All([scenes.AverageSceneSeconds, scenes.ScenesPerMovie, scenes.AverageHighlightSeconds, scenes.ApexesPerHour], Assert.Null);
         Assert.Equal(new int[20], scenes.ApexPositions);
@@ -301,7 +303,7 @@ public class LibraryStatisticsServiceTests
             db.Add(movie);
             await db.SaveChangesAsync();
             (int? Height, string? Cup)[] bodies =
-                [(149, "H"), (150, "K"), (154, "a "), (155, "B"), (169, "Unknown"), (170, ""), (181, "AA"), (0, "G"), (null, null)];
+                [(149, "H"), (150, "M"), (154, "a "), (155, "B"), (169, "Unknown"), (170, ""), (181, "AA"), (0, "G"), (null, null)];
             db.AddRange(bodies.Select((b, i) => new Actor { FirstName = $"Actor {i}", HeightCm = b.Height, CupSize = b.Cup }));
             var changed = new Actor { FirstName = "Changed", CupSize = "C" };
             changed.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = Utc(2024, 1), CupSize = "E" });
@@ -312,8 +314,8 @@ public class LibraryStatisticsServiceTests
 
         var stats = await Service(factory).GetActorsAsync();
 
-        Assert.Equal([new("<150", 1), new("150–154", 2), new("155–159", 1), new("160–164", 0), new("165–169", 1), new("170+", 2)], stats.Height);
-        Assert.Equal([new("A", 1), new("B", 1), new("C", 0), new("D", 0), new("E", 1), new("F", 0), new("G", 1), new("H+", 2)], stats.CupSize);
+        Assert.Equal([new("<150", 1, null, 149), new("150–154", 2, 150, 154), new("155–159", 1, 155, 159), new("160–164", 0, 160, 164), new("165–169", 1, 165, 169), new("170+", 2, 170, null)], stats.Height);
+        Assert.Equal(["A 1 (A)", "B 1 (B)", "C 0 ()", "D 0 ()", "E 1 (E)", "F 0 ()", "G 1 (G)", "H+ 2 (H,M)"], stats.CupSize.Select(c => $"{c.Label} {c.Count} ({string.Join(',', c.Sizes)})"));
     }
 
     [Fact]
@@ -363,17 +365,14 @@ public class LibraryStatisticsServiceTests
         var monthStart = new DateTime(now.Year, now.Month, 1);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            var movie = new Movie { Code = "AAA-006" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            db.MovieFiles.AddRange(
-                new MovieFile { MovieId = movie.Id, FileName = "1.mkv", FileAddedAt = now },
-                new MovieFile { MovieId = movie.Id, FileName = "2.mkv", FileAddedAt = now },
-                new MovieFile { MovieId = movie.Id, FileName = "3.mkv", FileAddedAt = now.AddMonths(-3) },
-                new MovieFile { MovieId = movie.Id, FileName = "4.mkv", FileAddedAt = now.AddMonths(-24) },
-                new MovieFile { MovieId = movie.Id, FileName = "5.mkv", FileAddedAt = monthStart.AddMonths(-11) },
-                new MovieFile { MovieId = movie.Id, FileName = "6.mkv", FileAddedAt = monthStart.AddMonths(-11).AddTicks(-1) },
-                new MovieFile { MovieId = movie.Id, FileName = "7.mkv", FileAddedAt = monthStart.AddMonths(1) });
+            DateTime[] dates =
+            [
+                now, now, now.AddMonths(-3), now.AddMonths(-24), monthStart.AddMonths(-11), monthStart.AddMonths(-11).AddTicks(-1), monthStart.AddMonths(1),
+            ];
+            db.AddRange(dates.Select((date, i) => new Movie { Code = $"AAA-{i:D3}", LocalFileSizeBytes = 1, FileAddedAt = date }));
+            // A replaced file or another version adds no movie, nor does one whose file is gone.
+            db.Add(new MovieFile { Movie = new Movie { Code = "AAA-010", LocalFileSizeBytes = 1, FileAddedAt = now.AddMonths(-24) }, FileName = "new.mkv", FileAddedAt = now });
+            db.Add(new Movie { Code = "AAA-011", FileAddedAt = now });
             await db.SaveChangesAsync();
         }
 
@@ -780,7 +779,7 @@ public class LibraryStatisticsServiceTests
         static MovieFile File(long bytes, int? height, string? codec, int? video, int? overall = null, bool primary = true)
         {
             var file = FileOf(null, bytes, primary);
-            (file.Height, file.VideoCodec, file.VideoBitRateKbps, file.OverallBitRateKbps) = (height, codec, video, overall);
+            (file.Width, file.Height, file.VideoCodec, file.VideoBitRateKbps, file.OverallBitRateKbps) = (height * 16 / 9, height, codec, video, overall);
             return file;
         }
         var gone = WithFiles("AVG-004", File(999, 1080, "AVC", 999));
@@ -789,7 +788,7 @@ public class LibraryStatisticsServiceTests
         [
             // Two heights in one group, and a second version that counts as a file of its own.
             WithFiles("AVG-001", File(10, 2160, "HEVC", 2_000_000_000), File(40, 1080, "HEVC", 6000, primary: false)),
-            WithFiles("AVG-002", File(20, 2000, "HEVC", 2_000_000_000)),
+            WithFiles("AVG-002", File(20, 2200, "HEVC", 2_000_000_000)),
             // Only the whole file's bitrate is known, and none at all.
             WithFiles("AVG-003", File(90, 2160, "AVC", null, 500_000_000)),
             WithFiles("AVG-005", File(6, 1080, " ", null), File(3, null, null, 0, primary: false)),

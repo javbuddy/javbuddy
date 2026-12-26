@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
@@ -35,7 +36,17 @@ public sealed record MovieGridFilter(
     IReadOnlyCollection<int>? ExcludedActorTagIds = null,
     IReadOnlyCollection<MovieContentType>? ContentTypes = null,
     IReadOnlyCollection<MovieContentType>? ExcludedContentTypes = null,
-    bool NonFavoritesOnly = false);
+    bool NonFavoritesOnly = false,
+    // Not in the JSON: a DeoVR group, which saves this record, never has these.
+    [property: JsonIgnore] IReadOnlyCollection<string>? Labels = null,
+    [property: JsonIgnore] IReadOnlyCollection<string>? Series = null,
+    [property: JsonIgnore] IReadOnlyCollection<string>? Directors = null);
+
+/// <summary>What the label, series and director filters offer: every one some movie has, by name.</summary>
+public sealed record MovieCreditOptions(IReadOnlyList<string> Labels, IReadOnlyList<string> Series, IReadOnlyList<string> Directors)
+{
+    public static readonly MovieCreditOptions None = new([], [], []);
+}
 
 /// <summary>A tracked actor offered by an actor-name filter.</summary>
 public sealed record MovieActorOption(int Id, string Name);
@@ -64,6 +75,8 @@ public sealed record MovieLibraryOptions(
     /// <summary>The release year / runtime / bitrate / file size / cast size filters' bounds. Like the lists above,
     /// unaffected by the active filters.</summary>
     public MovieRangeOptions Ranges { get; init; } = MovieRangeOptions.None;
+
+    public MovieCreditOptions Credits { get; init; } = MovieCreditOptions.None;
 
     /// <summary>The actor-name filter's options: tracked actors linked to any movie, by name. Like the
     /// lists above, unaffected by the active filters.</summary>
@@ -110,6 +123,10 @@ public interface IMovieGridQueryService
     /// <summary>The studio filter's options (as in <see cref="MovieLibraryOptions.Studios"/>), for a page restored from its
     /// prerendered state, which leaves out the lists that grow with the library.</summary>
     Task<List<string>> GetStudioOptionsAsync(CancellationToken ct = default);
+
+    /// <summary>The label, series and director filters' options (as in <see cref="MovieLibraryOptions.Credits"/>), for a page
+    /// restored from its prerendered state, which leaves out the lists that grow with the library.</summary>
+    Task<MovieCreditOptions> GetCreditOptionsAsync(CancellationToken ct = default);
 
     /// <summary>The genre filter's options (as in <see cref="MovieLibraryOptions.Genres"/>), for a page restored from its
     /// prerendered state, which leaves out the lists that grow with the library.</summary>
@@ -193,7 +210,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .Distinct()
             .OrderBy(c => c)
             .ToListAsync(ct);
-        var studios = await LoadStudioOptionsAsync(db, ct);
+        var studios = await LoadNamesAsync(db.Movies.Select(m => m.MetaStudio), ct);
 
         // Actress attribute options come from actors linked to a movie (an actor with no movies can't match
         // anything), and like the lists above ignore every active filter.
@@ -205,6 +222,10 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             libraryNames, codecs, studios, await LoadGenreOptionsAsync(db, ct),
             actorAttributes)
         {
+            Credits = new(
+                await LoadNamesAsync(db.Movies.Select(m => m.MetaLabel), ct),
+                await LoadNamesAsync(db.Movies.Select(m => m.MetaSeries), ct),
+                await LoadNamesAsync(db.Movies.Select(m => m.MetaDirector), ct)),
             Counts = await LoadCountOptionsAsync(db, ct),
             Ranges = await LoadRangeOptionsAsync(db, ct),
             Actors = await LoadLinkedActorOptionsAsync(db, ct),
@@ -257,12 +278,12 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                 || db.HighlightActorTags.Any(a => a.TagId == t.Id) || db.ApexActorTags.Any(a => a.TagId == t.Id))), ct))
             .Select(o => new MovieActorOption(o.Id, o.Label))];
 
-    private static Task<List<string>> LoadStudioOptionsAsync(AppDbContext db, CancellationToken ct) =>
-        db.Movies
-            .Where(m => m.MetaStudio != null && m.MetaStudio != "")
-            .Select(m => m.MetaStudio!)
+    private static Task<List<string>> LoadNamesAsync(IQueryable<string?> names, CancellationToken ct) =>
+        names
+            .Where(n => n != null && n != "")
+            .Select(n => n!)
             .Distinct()
-            .OrderBy(s => s)
+            .OrderBy(n => n)
             .ToListAsync(ct);
 
     /// <summary>Sourced from the canonical Tags/MovieTags relation, not MetaGenres's comma-joined
@@ -411,6 +432,9 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
     public async Task<List<string>> GetStudioOptionsAsync(CancellationToken ct = default) =>
         [.. (await GetLibraryOptionsAsync(ct)).Studios];
 
+    public async Task<MovieCreditOptions> GetCreditOptionsAsync(CancellationToken ct = default) =>
+        (await GetLibraryOptionsAsync(ct)).Credits;
+
     public async Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default) =>
         [.. (await GetLibraryOptionsAsync(ct)).Genres];
 
@@ -495,6 +519,9 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereCodecs(query, filter.Codecs);
         query = MovieFilterPredicates.WhereStudios(query, filter.Studios);
         query = MovieFilterPredicates.WhereNotStudios(query, filter.ExcludedStudios);
+        if (filter.Labels is { Count: > 0 } labels) query = query.Where(m => m.MetaLabel != null && labels.Contains(m.MetaLabel));
+        if (filter.Series is { Count: > 0 } series) query = query.Where(m => m.MetaSeries != null && series.Contains(m.MetaSeries));
+        if (filter.Directors is { Count: > 0 } directors) query = query.Where(m => m.MetaDirector != null && directors.Contains(m.MetaDirector));
         query = MovieFilterPredicates.WhereGenres(query, filter.Genres, filter.MatchAllGenres);
         query = MovieFilterPredicates.WhereNotGenres(query, filter.ExcludedGenres);
         query = MovieFilterPredicates.WhereFeatures(query, filter.Features, db.TrickplaySets);

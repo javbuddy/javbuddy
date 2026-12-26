@@ -179,6 +179,15 @@ public sealed class ActorListFilter
         HeightMax = null;
     }
 
+    /// <summary>Makes these the only filters.</summary>
+    public void ShowOnly(IEnumerable<string> cupSizes, int? heightMin, int? heightMax)
+    {
+        Clear();
+        CupSizes.UnionWith(cupSizes);
+        HeightMin = heightMin;
+        HeightMax = heightMax;
+    }
+
     /// <summary>The filter/sort part of the saved view; the page adds its display settings.</summary>
     public ActorsViewState ToViewState() => new(
         Text, Movies, Photo, Images, Status,

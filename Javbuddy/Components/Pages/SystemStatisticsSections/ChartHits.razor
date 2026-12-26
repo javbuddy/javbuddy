@@ -4,6 +4,12 @@
     @for (var i = 0; i < Tips.Count; i++)
     {
         var index = i;
+        if (OnOpen?.Invoke(index) is { } open)
+        {
+            <button type="button" class="chart-hit chart-hit-button @(index * 2 < Tips.Count ? null : "chart-hit-end")" tabindex="@(index == current ? 0 : -1)"
+                    aria-label="@Tips[index].Replace("\n", ", ")" data-tip="@Tips[index]" @ref="hits[index]" @onclick="open" @onfocus="() => current = index" @onkeydown="e => MoveFocusAsync(e, index)"></button>
+            continue;
+        }
         <span class="chart-hit @(index * 2 < Tips.Count ? null : "chart-hit-end")" role="img" tabindex="@(index == current ? 0 : -1)"
               aria-label="@Tips[index].Replace("\n", ", ")" data-tip="@Tips[index]" @ref="hits[index]" @onfocus="() => current = index" @onkeydown="e => MoveFocusAsync(e, index)"></span>
     }
@@ -18,6 +24,9 @@
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
     [Parameter, EditorRequired] public IReadOnlyList<string> Tips { get; set; } = [];
+
+    /// <summary>What clicking a value does, or null for one that can't be clicked.</summary>
+    [Parameter] public Func<int, Action?>? OnOpen { get; set; }
 
     protected override void OnParametersSet()
     {

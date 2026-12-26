@@ -58,6 +58,21 @@ public class ColumnChartTests : BunitContext
     }
 
     [Fact]
+    public void AColumnWithSomethingInIt_CanBeClicked()
+    {
+        var opened = "";
+        var cut = Render<ColumnChart>(p => p.Add(x => x.Label, "Ages").Add(x => x.Points,
+            [Point("A", 0) with { OnOpen = () => opened += "A" }, Point("B", 2) with { OnOpen = () => opened += "B" }, Point("C", 1)]));
+
+        var hit = Assert.Single(cut.FindAll("button.chart-hit"));
+        Assert.Equal("B", hit.GetAttribute("aria-label")![..1]);
+        hit.Click();
+
+        Assert.Equal("B", opened);
+        Assert.Equal(3, cut.FindAll(".chart-hit").Count);
+    }
+
+    [Fact]
     public void Render_TellsLoadingFromEmpty()
     {
         var cut = Render<ColumnChart>(p => p.Add(x => x.Label, "Sizes").Add(x => x.Points, null));

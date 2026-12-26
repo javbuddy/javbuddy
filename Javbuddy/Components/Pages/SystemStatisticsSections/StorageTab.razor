@@ -1,5 +1,7 @@
 @using Javbuddy.Services.Statistics
 @inject ILibraryStatisticsService StatisticsService
+@inject MovieFilterNavigationState FilterNavigationState
+@inject NavigationManager Navigation
 
 <StatisticsPanel TStats="StorageStatistics" Load="StatisticsService.GetStorageAsync">
     <Tiles Context="stats">
@@ -13,7 +15,7 @@
     </Tiles>
     <Cards Context="stats">
         <StatCard Title="Space freed per month" Wide="true"
-                  Note="Without movies you downloaded again, and without anything removed or deleted in Javbuddy 0.19.3 and earlier.">
+                  Note="Without movies you downloaded again.">
             <ColumnChart Label="Space freed per month"
                          Name="@RemovingScenes" Points="@BytesPerMonth(stats?.SceneRemovals.PerMonth)"
                          SecondName="@DeletingMovies" SecondPoints="@BytesPerMonth(stats?.Deletions.PerMonth)" />
@@ -26,10 +28,10 @@
             <BarList LoadingRows="10" Rows="@HogRows(stats?.SpaceHogs, option)" />
         </StatCard>
         <StatCard Title="Average file size" Options="GroupOptions" Context="option">
-            <BarList Rows="@Averages(stats?.FileAverages, option)?.Select(a => new ChartRow(a.Label, a.Bytes, ByteSizeFormatter.Format(a.Bytes))).ToList()" />
+            <BarList Rows="@Averages(stats?.FileAverages, option)?.Select(a => new ChartRow(a.Label, a.Bytes, ByteSizeFormatter.Format(a.Bytes), OnOpen: OpenGroup(a, option))).ToList()" />
         </StatCard>
         <StatCard Title="Average bitrate" Options="GroupOptions" Context="option">
-            <BarList Rows="@Averages(stats?.FileAverages, option)?.Where(a => a.Mbps is not null).Select(a => new ChartRow(a.Label, a.Mbps!.Value, $"{a.Mbps:0.#} Mbps")).ToList()" />
+            <BarList Rows="@Averages(stats?.FileAverages, option)?.Where(a => a.Mbps is not null).Select(a => new ChartRow(a.Label, a.Mbps!.Value, $"{a.Mbps:0.#} Mbps", OnOpen: OpenGroup(a, option))).ToList()" />
         </StatCard>
         <StatCard Title="By library root">
             <BarList Rows="@stats?.ByRoot.Select(ToRootRow).ToList()" />
@@ -73,6 +75,15 @@
 
     private static string? Size(long? bytes) => bytes is { } known ? ByteSizeFormatter.Format(known) : null;
 
-    private static ChartRow ToRootRow(StatRow root) =>
-        ChartRow.Bytes(root) with { Text = $"{root.Count:N0} movie{(root.Count == 1 ? "" : "s")} · {ByteSizeFormatter.Format(root.Bytes)}" };
+    private Action? OpenGroup(FileAverage group, string option) =>
+        Open(option == Codec ? MovieLinks.Codec(group.Label) : MovieLinks.Resolution(group.Label));
+
+    private Action? Open(MovieFilterNavigationTarget? target) => Navigation.To(FilterNavigationState, target);
+
+    // A root without movies isn't on the Movies page's list of libraries.
+    private ChartRow ToRootRow(StatRow root) => ChartRow.Bytes(root) with
+    {
+        OnOpen = root.Count == 0 || root.Label == LibraryStatisticsService.UnknownRoot ? null : Open(new(Library: root.Label)),
+        Text = $"{root.Count:N0} movie{(root.Count == 1 ? "" : "s")} · {ByteSizeFormatter.Format(root.Bytes)}",
+    };
 }

@@ -18,6 +18,9 @@ public sealed class MovieGridFilterState
     public HashSet<NfoDriftKind> NfoDriftKinds { get; private set; } = [];
     public HashSet<string> Codecs { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Studios { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Labels { get; private set; } = [];
+    public HashSet<string> Series { get; private set; } = [];
+    public HashSet<string> Directors { get; private set; } = [];
     public HashSet<string> Genres { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool MatchAllGenres { get; set; }
     public bool MatchAllActorTags { get; set; }
@@ -68,11 +71,14 @@ public sealed class MovieGridFilterState
         [.. ExcludedActorIds],
         [.. ExcludedActorTagIds],
         [.. ContentTypes],
-        [.. ExcludedContentTypes]);
+        [.. ExcludedContentTypes],
+        Labels: [.. Labels],
+        Series: [.. Series],
+        Directors: [.. Directors]);
 
     public MovieGridSort ToSort() => new(SortField, SortDescending, RandomSortSeed);
 
-    private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + Studios.Count + Genres.Count + Features.Count
+    private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
         + ActorIds.Count + ActorTagIds.Count + ActorAttributes.Count + Counts.Count + Ranges.Count
         + ExcludedStudios.Count + ExcludedGenres.Count + ExcludedActorIds.Count + ExcludedActorTagIds.Count;
 
@@ -83,42 +89,54 @@ public sealed class MovieGridFilterState
         || !string.IsNullOrWhiteSpace(CodePrefix)
         || ActiveFilterCount > 0;
 
-    /// <summary>Clears every filter a MovieFilterNavigationState target doesn't set itself (text,
-    /// code prefix, studio and genre are set by the page, so genre match-all and the excluded studios
-    /// and genres are reset here), and
-    /// makes the actor-tag filter just actorTagTarget when there is one. Returns whether that
-    /// changed anything.</summary>
-    public bool ClearBesidesNavigationTargets(int? actorTagTarget = null, MovieContentType? contentTypeTarget = null)
+    /// <summary>Makes a MovieFilterNavigationState target the only filter, except for what the page sets itself: text, code
+    /// prefix, studio and genre (genre match-all and the excluded studios and genres are reset here). Without a target it
+    /// clears the rest. Returns whether that changed anything.</summary>
+    public bool ClearBesidesNavigationTargets(MovieFilterNavigationTarget? target = null)
     {
-        var actorTagsChanged = actorTagTarget is { } target ? !(ActorTagIds.Count == 1 && ActorTagIds.Contains(target)) : ActorTagIds.Count > 0;
-        var contentTypesChanged = ExcludedContentTypes.Count > 0 || (contentTypeTarget is { } contentType ? !(ContentTypes.Count == 1 && ContentTypes.Contains(contentType)) : ContentTypes.Count > 0);
-        var anyActive = Status is not null || !string.IsNullOrEmpty(Library) || Resolutions.Count > 0
-            || ScanTypes.Count > 0 || contentTypesChanged || NfoDriftKinds.Count > 0 || Codecs.Count > 0 || Features.Count > 0
-            || ActorIds.Count > 0 || actorTagsChanged || ActorAttributes.Count > 0 || Counts.Count > 0 || Ranges.Count > 0
+        MovieResolutionFilterOption[] resolutions = target?.Resolution is { } resolution ? [resolution] : [];
+        MovieContentType[] contentTypes = target?.ContentType is { } contentType ? [contentType] : [];
+        string[] codecs = target?.Codec is { } codec ? [codec] : [];
+        string[] labels = target?.Label is { } label ? [label] : [];
+        string[] series = target?.Series is { } oneSeries ? [oneSeries] : [];
+        string[] directors = target?.Director is { } director ? [director] : [];
+        int[] actorTags = target?.ActorTagId is { } actorTag ? [actorTag] : [];
+        MovieFeatureFilterOption[] features = target?.Feature is { } feature ? [feature] : [];
+        var counts = target?.Counts ?? MovieCountSelection.Empty;
+        var attributes = target?.ActorAge is { } age ? new ActorAttributeSelection { Age = age } : ActorAttributeSelection.Empty;
+        var ranges = target?.ReleaseYear is { } year ? new MovieRangeSelection { ReleaseYear = new IntRange(year, year) } : MovieRangeSelection.Empty;
+
+        var changed = Status != target?.Status || (Library ?? "") != (target?.Library ?? "")
+            || !Labels.SetEquals(labels) || !Series.SetEquals(series) || !Directors.SetEquals(directors)
+            || !Resolutions.SetEquals(resolutions) || !ContentTypes.SetEquals(contentTypes) || !Codecs.SetEquals(codecs) || !ActorTagIds.SetEquals(actorTags)
+            || !ActorAttributes.SameAs(attributes) || Ranges != ranges
+            || ScanTypes.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || !Features.SetEquals(features)
+            || ActorIds.Count > 0 || Counts != counts
             || ExcludedStudios.Count > 0 || ExcludedGenres.Count > 0 || ExcludedActorIds.Count > 0 || ExcludedActorTagIds.Count > 0;
-        Status = null;
-        Library = null;
-        Resolutions.Clear();
+        Status = target?.Status;
+        Library = target?.Library;
+        Labels = [.. labels];
+        Series = [.. series];
+        Directors = [.. directors];
+        Resolutions = [.. resolutions];
         ScanTypes.Clear();
-        ContentTypes.Clear();
+        ContentTypes = [.. contentTypes];
         ExcludedContentTypes.Clear();
         NfoDriftKinds.Clear();
-        Codecs.Clear();
-        Features.Clear();
+        Codecs = new HashSet<string>(codecs, StringComparer.OrdinalIgnoreCase);
+        Features = [.. features];
         ActorIds.Clear();
-        ActorTagIds.Clear();
+        ActorTagIds = [.. actorTags];
         MatchAllGenres = false;
         MatchAllActorTags = false;
-        if (actorTagTarget is { } actorTag) ActorTagIds.Add(actorTag);
-        if (contentTypeTarget is { } contentTypeToKeep) ContentTypes.Add(contentTypeToKeep);
-        ActorAttributes = ActorAttributeSelection.Empty;
-        Counts = MovieCountSelection.Empty;
-        Ranges = MovieRangeSelection.Empty;
+        ActorAttributes = attributes;
+        Counts = counts;
+        Ranges = ranges;
         ExcludedStudios.Clear();
         ExcludedGenres.Clear();
         ExcludedActorIds.Clear();
         ExcludedActorTagIds.Clear();
-        return anyActive;
+        return changed;
     }
 
     /// <summary>Clears every filter; the sort order stays.</summary>
@@ -161,7 +179,8 @@ public sealed class MovieGridFilterState
         SortField, SortDescending, [.. NfoDriftKinds],
         ActorAttributes, [.. ActorIds], ActorTagFilter: [.. ActorTagIds], MatchAllGenres: MatchAllGenres, MatchAllActorTags: MatchAllActorTags, Counts: Counts,
         Ranges: Ranges, ExcludedStudioFilter: [.. ExcludedStudios], ExcludedGenreFilter: [.. ExcludedGenres],
-        ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes]);
+        ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes],
+        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors]);
 
     /// <summary>Applies a saved selection; a list the state doesn't carry (a cookie written before
     /// that filter existed) keeps its current value.</summary>
@@ -175,6 +194,9 @@ public sealed class MovieGridFilterState
         if (state.ExcludedContentTypeFilter is not null) ExcludedContentTypes = [.. state.ExcludedContentTypeFilter];
         if (state.CodecFilter is not null) Codecs = new HashSet<string>(state.CodecFilter, StringComparer.OrdinalIgnoreCase);
         if (state.StudioFilter is not null) Studios = new HashSet<string>(state.StudioFilter, StringComparer.OrdinalIgnoreCase);
+        if (state.LabelFilter is not null) Labels = [.. state.LabelFilter];
+        if (state.SeriesFilter is not null) Series = [.. state.SeriesFilter];
+        if (state.DirectorFilter is not null) Directors = [.. state.DirectorFilter];
         if (state.GenreFilter is not null) Genres = new HashSet<string>(state.GenreFilter, StringComparer.OrdinalIgnoreCase);
         if (state.FeatureFilter is not null) Features = [.. state.FeatureFilter];
         if (state.NfoDriftFilter is not null) NfoDriftKinds = [.. state.NfoDriftFilter];
@@ -235,7 +257,23 @@ public sealed record MoviesViewState(
     List<int>? ExcludedActorFilter = null,
     List<int>? ExcludedActorTagFilter = null,
     List<MovieContentType>? ContentTypeFilter = null,
-    List<MovieContentType>? ExcludedContentTypeFilter = null)
+    List<MovieContentType>? ExcludedContentTypeFilter = null,
+    List<string>? LabelFilter = null,
+    List<string>? SeriesFilter = null,
+    List<string>? DirectorFilter = null)
 {
     public const string CookieName = "javbuddy-movies-view";
+
+    /// <summary>Without the filters by name, which can be too many for a cookie. The browser would refuse it and keep the
+    /// previous one, bringing back a selection the user has changed since.</summary>
+    public MoviesViewState WithoutNames() => this with
+    {
+        StudioFilter = null,
+        ExcludedStudioFilter = null,
+        LabelFilter = null,
+        SeriesFilter = null,
+        DirectorFilter = null,
+        GenreFilter = null,
+        ExcludedGenreFilter = null,
+    };
 }
