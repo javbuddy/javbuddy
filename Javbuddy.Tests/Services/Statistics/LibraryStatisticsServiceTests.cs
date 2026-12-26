@@ -240,7 +240,11 @@ public class LibraryStatisticsServiceTests
             highlight.HighlightActors.Add(new HighlightActor { MovieId = movie.Id, ActorId = actors[1].Id });
             var apex = new MovieApex { MovieId = movie.Id, Seconds = 500 };
             apex.ApexActors.Add(new ApexActor { MovieId = movie.Id, ActorId = actors[2].Id });
-            db.AddRange(highlight, new MovieHighlight { MovieId = movie.Id, StartSeconds = 300, EndSeconds = 400 }, apex, new MovieApex { MovieId = movie.Id, Seconds = 600 });
+            var grouped = new MovieApex { MovieId = movie.Id, Seconds = 600 };
+            db.AddRange(highlight, new MovieHighlight { MovieId = movie.Id, StartSeconds = 300, EndSeconds = 400 }, apex, grouped);
+            await db.SaveChangesAsync();
+            // Plays as one clip with the other apex, but still counts on its own.
+            grouped.GroupLeaderId = apex.Id;
             await db.SaveChangesAsync();
             await ClipActorSync.RefreshStaleAsync(db, NullLogger.Instance);
         }

@@ -4,10 +4,10 @@
 <StatisticsPanel TStats="ActorStatistics" Load="StatisticsService.GetActorsAsync">
     <Cards Context="stats">
         <StatCard Title="Top actors" Options="TopOptions" Wide="true" Context="option"
-                  Note="Movies includes wanted ones. A movie counts in full for each of its actors.">
+                  Note="Movies includes wanted ones. A movie counts in full for each of its actors, a highlight or apex only for those it is about. Grouped apexes count one by one.">
             <ActorRanking Actors="@Ranked(stats?.Top, option)" Format="@(value => Format(value, option))" />
         </StatCard>
-        <StatCard Title="Age at release" Note="Only actors with a known birth date. Includes wanted movies.">
+        <StatCard Title="Age at release" Note="Only actors with a known birth date. Includes wanted movies. Ages under 18 or over 100 are left out, because one of the dates must be wrong.">
             <ColumnChart Label="Age at release" Points="@Points(stats?.AgeAtRelease)" />
         </StatCard>
         <StatCard Title="Height" Note="In cm. Only actors with a known height.">
