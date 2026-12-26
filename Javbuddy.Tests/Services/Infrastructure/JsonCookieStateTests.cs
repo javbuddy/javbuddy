@@ -100,6 +100,7 @@ public class JsonCookieStateTests
     [InlineData("z:")]
     [InlineData("z:not base64!")]
     [InlineData("z:AAAA")]
+    [InlineData("z:eyJwbGFpbiI6MSwianNvbiI6WzEsMiwzXX0")] // valid base64 of plain JSON, not Brotli
     public void TryParse_IgnoresABrokenCompressedCookie(string raw) => Assert.Null(JsonCookieState.TryParse<TestState>(raw));
 
     [Fact]

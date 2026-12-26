@@ -266,12 +266,12 @@ else
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
     /// empty frame, then the page. The filmography's first window goes with it (<see cref="PrerenderedMovies"/>); the
     /// photo gallery hands over its own list.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public ActorDetailHeader? PrerenderedHeader { get; set; }
 
     /// <summary>The filmography's first window (a compressed <see cref="PersistedFilmography"/>), all the prerender
     /// loads of it: the interactive render shows it while it loads the whole filmography, which the filters need.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public byte[]? PrerenderedMovies { get; set; }
 
     public sealed record ActorDetailHeader(

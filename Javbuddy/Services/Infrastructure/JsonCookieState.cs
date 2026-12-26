@@ -27,7 +27,8 @@ public static class JsonCookieState
                 ? JsonSerializer.Deserialize<T>(Decompress(raw[CompressedPrefix.Length..]))
                 : JsonSerializer.Deserialize<T>(raw);
         }
-        catch (Exception ex) when (ex is JsonException or FormatException or InvalidDataException)
+        // InvalidOperationException is what Brotli's decoder throws for bytes that aren't its own.
+        catch (Exception ex) when (ex is JsonException or FormatException or InvalidDataException or InvalidOperationException)
         {
             return null;
         }
