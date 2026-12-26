@@ -1,4 +1,5 @@
 using Bunit;
+using Javbuddy.Components.Pages.ActorDetailSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
@@ -8,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.ActorDetailSections;
 
 public class ActorPhotoGalleryTests : InteractiveBunitContext
 {
@@ -590,7 +591,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
             .Add(component => component.ActorName, "Mikami Yua"));
 
         cut.WaitForAssertion(() => Assert.Contains("No photos in this selection yet.", cut.Markup));
-        Assert.DoesNotContain(JSInterop.Invocations, inv => inv.Identifier == "import" && inv.Arguments.Any(a => a?.ToString() == "./Components/Shared/ActorPhotoGallery.razor.js"));
+        Assert.DoesNotContain(JSInterop.Invocations, inv => inv.Identifier == "import" && inv.Arguments.Any(a => a?.ToString() == "./Components/Pages/ActorDetailSections/ActorPhotoGallery.razor.js"));
 
         // Simulate uploading 10 photos
         photos.AddRange(Enumerable.Range(1, 10).Select(id => new ActorPhotoSummary(id, null, DateTime.UtcNow)));
@@ -600,7 +601,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         cut.WaitForAssertion(() =>
         {
             Assert.Equal(10, cut.FindAll(".actor-photo-tile").Count);
-            Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "import" && inv.Arguments.Any(a => a?.ToString() == "./Components/Shared/ActorPhotoGallery.razor.js"));
+            Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "import" && inv.Arguments.Any(a => a?.ToString() == "./Components/Pages/ActorDetailSections/ActorPhotoGallery.razor.js"));
         });
 
         // Click "Show all 10 photos"
@@ -722,7 +723,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     public void WhenTheSentinelCannotBeWatched_ExpandedGalleryOffersALoadMoreButton()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        var module = JSInterop.SetupModule("./Components/Shared/ActorPhotoGallery.razor.js");
+        var module = JSInterop.SetupModule("./Components/Pages/ActorDetailSections/ActorPhotoGallery.razor.js");
         module.Setup<bool>("init", _ => true).SetResult(true);
         var cut = RenderLargeGallery(800);
         Assert.Empty(cut.FindAll(".actor-photo-gallery-load-more"));

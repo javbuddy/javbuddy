@@ -1,8 +1,8 @@
 using Bunit;
-using Javbuddy.Components.Shared;
+using Javbuddy.Components.Pages.SystemStatisticsSections;
 using Javbuddy.Services.Statistics;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.SystemStatisticsSections;
 
 public class BarListTests : BunitContext
 {

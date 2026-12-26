@@ -39,7 +39,7 @@ public class SystemStatusTests : InteractiveBunitContext
     {
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        JSInterop.SetupModule("./Components/Shared/UptimeClock.razor.js").Mode = JSRuntimeMode.Loose;
+        JSInterop.SetupModule("./Components/Pages/SystemStatusSections/UptimeClock.razor.js").Mode = JSRuntimeMode.Loose;
 
         var javinizer = Substitute.For<IJavinizerClient>();
         var prowlarr = Substitute.For<IProwlarrClient>();

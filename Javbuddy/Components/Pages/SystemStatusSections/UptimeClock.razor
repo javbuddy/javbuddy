@@ -12,7 +12,7 @@
 
     private readonly string key = Guid.NewGuid().ToString("N");
     private ElementReference element;
-    private readonly JsModule jsModule = new("./Components/Shared/UptimeClock.razor.js");
+    private readonly JsModule jsModule = new("./Components/Pages/SystemStatusSections/UptimeClock.razor.js");
 
     private TimeSpan Elapsed => TimeProvider.GetUtcNow().UtcDateTime - Since.ToUniversalTime();
 

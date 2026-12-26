@@ -1,12 +1,12 @@
 using Bunit;
-using Javbuddy.Components.Shared;
+using Javbuddy.Components.Pages.SystemStatusSections;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Javbuddy.Tests.Components.Shared;
+namespace Javbuddy.Tests.Components.Pages.SystemStatusSections;
 
 public class UptimeClockTests : BunitContext
 {
-    private const string ModulePath = "./Components/Shared/UptimeClock.razor.js";
+    private const string ModulePath = "./Components/Pages/SystemStatusSections/UptimeClock.razor.js";
 
     private readonly BunitJSModuleInterop module;
 
