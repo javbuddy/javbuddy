@@ -20,7 +20,7 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 
 ## Service layering
 
-`Services/` holds concrete app services and pure-function helpers — anything with knowledge of Javbuddy's domain model. For the current, concrete list of what's in `Services/` (and `Components/Pages/`, `Components/Shared/`, and where each area's tests live), see **docs/codebase-map.md** — kept separate from this file specifically so an added/renamed service doesn't require touching the architectural narrative below.
+`Services/` holds concrete app services and pure-function helpers — anything with knowledge of Javbuddy's domain model. For the current, concrete list of what's in `Services/` (and `Components/Pages/`, `Components/Shared/`, and where each area's tests live), see **docs/codebase-map.md** (what each shared component is for is in **docs/ui-guidelines.md**) — kept separate from this file specifically so an added/renamed service doesn't require touching the architectural narrative below.
 
 `Services/Infrastructure/` holds generic, reusable infrastructure with **no** app-domain knowledge:
 - `ApiClientBase<TSettings>` — shared settings lookup (through `EffectiveSettingsResolver<TSettings>`), HTTP timeout/error handling and connection test (`ConnectionTestResult`) for integration clients.
