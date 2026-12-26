@@ -192,8 +192,8 @@ public class ActivityQueueTests : InteractiveBunitContext
         var second = SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-002", jobId: "j2");
         var downloading = SeedTorrent(factory, TorrentDownloadStatus.Downloading, code: "ABCD-003");
         foreach (var (id, job) in new[] { (first.Id, "j1"), (second.Id, "j2") }) tracker.Set(id, new SortReadiness(job, SortReadinessState.Ready, []));
-        readiness.SortAsync(first.Id, false, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
-        readiness.SortAsync(second.Id, false, Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("No actresses."));
+        readiness.SortAsync(first.Id, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        readiness.SortAsync(second.Id, Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("No actresses."));
         var cut = Render<ActivityQueue>();
         Assert.True(Button(cut, "Sort selected").HasAttribute("disabled"));
 
@@ -201,8 +201,8 @@ public class ActivityQueueTests : InteractiveBunitContext
         await cut.Find("input[aria-label='Select ABCD-003']").ChangeAsync(new ChangeEventArgs { Value = true });
         await Button(cut, "Sort 2 selected").ClickAsync();
 
-        await readiness.Received(1).SortAsync(first.Id, false, Arg.Any<CancellationToken>());
-        await readiness.DidNotReceive().SortAsync(downloading.Id, Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await readiness.Received(1).SortAsync(first.Id, Arg.Any<CancellationToken>());
+        await readiness.DidNotReceive().SortAsync(downloading.Id, Arg.Any<CancellationToken>());
         Assert.Contains("ABCD-002: No actresses.", cut.Find("div.alert-danger").TextContent);
     }
 

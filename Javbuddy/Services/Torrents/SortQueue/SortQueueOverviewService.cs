@@ -17,7 +17,8 @@ public enum SortQueueGroup
 }
 
 /// <summary>One download on the Queue page.</summary>
-public sealed record SortQueueRow(TorrentDownload Download, string? Title, string? PosterVersion, QueuedSort? Sort)
+/// <param name="HasMovie">The movie is in the library already, so this is a second copy.</param>
+public sealed record SortQueueRow(TorrentDownload Download, string? Title, string? PosterVersion, QueuedSort? Sort, bool HasMovie = false)
 {
     public int Id => Download.Id;
 
@@ -63,14 +64,14 @@ public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbF
             .Select(d => new
             {
                 Download = d,
-                Movie = new Movie { Code = d.Movie!.Code, Title = d.Movie.Title, MetaTitle = d.Movie.MetaTitle, MetaCoverUrl = d.Movie.MetaCoverUrl },
+                Movie = new Movie { Code = d.Movie!.Code, Title = d.Movie.Title, MetaTitle = d.Movie.MetaTitle, MetaCoverUrl = d.Movie.MetaCoverUrl, Status = d.Movie.Status },
             })
             .ToListAsync(ct);
         await PosterVersion.ApplyAsync(db, [.. rows.Select(r => r.Movie)], ct);
 
         return
         [
-            .. rows.Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id)))
+            .. rows.Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got))
                 .OrderByDescending(r => r.Sort is { } sort && SortQueueService.RunningStages.Contains(sort.Stage))
                 .ThenBy(r => r.Sort is { Stage: SortStage.Waiting } sort ? sort.Position : int.MaxValue)
                 .ThenByDescending(r => r.Sort?.FinishedAt ?? r.Download.SortedAt ?? r.Download.CompletedAt ?? r.Download.GrabbedAt),

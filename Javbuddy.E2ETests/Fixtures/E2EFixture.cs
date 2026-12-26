@@ -55,6 +55,8 @@ public sealed class E2EFixture : IAsyncLifetime
                 ["Javinizer:ApiKey"] = FakeJavinizerServer.ApiToken,
                 ["Javinizer:DestinationAliases:0:Name"] = "jav",
                 ["Javinizer:DestinationAliases:0:Path"] = "/synthetic-library",
+                // The tests look their downloads up themselves.
+                ["AutomaticSorting:PrepareFinished"] = "false",
                 ["Jellyfin:BaseUrl"] = FakeJellyfin.Address,
                 ["Jellyfin:ApiKey"] = FakeJellyfinServer.ApiKey,
                 ["QBittorrent:BaseUrl"] = FakeQBittorrent.Address,

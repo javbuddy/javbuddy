@@ -24,6 +24,7 @@ public sealed class TorrentSortWizardState
     private readonly ILibraryFolderResolver folderResolver;
     private readonly IDbContextFactory<AppDbContext> dbFactory;
     private readonly SortReadinessTracker readiness;
+    private bool started;
 
     public TorrentSortWizardState(
         ITorrentSortService torrentSortService,
@@ -37,7 +38,8 @@ public sealed class TorrentSortWizardState
         TaskActivityTracker activities,
         TimeProvider timeProvider,
         ISortEditorLookupService sortEditorLookup,
-        SortReadinessTracker readiness)
+        SortReadinessTracker readiness,
+        IAutomaticSortSettingsService automaticSort)
     {
         this.torrentSortService = torrentSortService;
         this.pathMappingService = pathMappingService;
@@ -46,7 +48,7 @@ public sealed class TorrentSortWizardState
         this.readiness = readiness;
 
         Session = new WizardSession(activities);
-        Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration);
+        Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration, automaticSort);
         Lookup = new LookupStep(Session, torrentSortService, timeProvider, Result.ReloadAsync);
         Files = new FilesStep(Session, torrentSortService, planService, Lookup.StartPolling);
         Review = new ReviewStep(Session, torrentSortService, Result.ReloadAsync);
@@ -87,7 +89,7 @@ public sealed class TorrentSortWizardState
         Session.Torrent = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(t => t.Id == torrentDownloadId, ct);
         if (Session.Torrent is { } torrent)
         {
-            Result.LoadDestinations();
+            await Result.LoadDefaultsAsync(torrent, ct);
             if (!string.IsNullOrWhiteSpace(torrent.MovieCode))
             {
                 LocalRootHint = await folderResolver.ResolveRootForCodeAsync(torrent.MovieCode, ct);
@@ -102,6 +104,8 @@ public sealed class TorrentSortWizardState
     public async Task StartAsync(CancellationToken ct = default)
     {
         if (Session.Torrent is not { } torrent) return;
+        started = true;
+        readiness.Open(TorrentDownloadId);
 
         var rawPath = TorrentSourcePath.Resolve(torrent.ContentPath, torrent.SavePath);
         var path = await pathMappingService.TranslateAsync(rawPath, ct);
@@ -125,7 +129,8 @@ public sealed class TorrentSortWizardState
     {
         await Lookup.DisposeAsync();
         EditModal.CancelPreview();
-        // The Queue page's result is from before the visit.
-        if (JobData is not null) readiness.Request(TorrentDownloadId);
+        if (!started) return;
+        started = false;
+        readiness.Close(TorrentDownloadId);
     }
 }

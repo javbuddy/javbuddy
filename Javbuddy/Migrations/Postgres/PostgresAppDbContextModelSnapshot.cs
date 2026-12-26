@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093311_AddSortQueue";
+    public override string LastMigrationId => "20261228093731_AddAutomaticSorting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -467,6 +467,38 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TagId", "ApexId");
 
                 b.ToTable("ApexTagExclusions");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.AutomaticSortSettings", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("DeleteAfterSorting")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Destination")
+                    .HasColumnType("text");
+
+                b.Property<string>("ExcludedIndexers")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("OnlyMissingMovies")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("PrepareFinished")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("SortWhenReady")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.ToTable("AutomaticSortSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.BackupSettings", b =>
@@ -2660,6 +2692,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("Size")
                     .HasColumnType("bigint");
+
+                b.Property<bool>("SortByHand")
+                    .HasColumnType("boolean");
 
                 b.Property<DateTime?>("SortedAt")
                     .HasColumnType("timestamp with time zone");

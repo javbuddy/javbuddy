@@ -229,6 +229,9 @@ public static class ServiceRegistration
         services.AddSingleton<SortQueueSignal>();
         services.AddScoped<ISortQueueService, SortQueueService>();
         services.AddSingleton<SortReadinessTracker>();
+        services.AddSingleton<AutomaticSortMemory>();
+        services.AddScoped<IAutomaticSortSettingsService, AutomaticSortSettingsService>();
+        services.AddScoped<IAutomaticSortService, AutomaticSortService>();
         services.AddScoped<ISortReadinessService, SortReadinessService>();
         services.AddScoped<ISortQueueOverviewService, SortQueueOverviewService>();
         services.AddScoped<IVideoRepairService, VideoRepairService>();
@@ -243,6 +246,7 @@ public static class ServiceRegistration
         // After the recovery, which removes what an interrupted merge left behind.
         services.AddHostedService<SortQueueWorker>();
         services.AddHostedService<SortReadinessWorker>();
+        services.AddHostedService<AutomaticSortWorker>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();

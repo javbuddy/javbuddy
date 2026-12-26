@@ -116,6 +116,24 @@ public sealed class SortQueueTests : IDisposable
     }
 
     [Fact]
+    public async Task TakenOutByTheUser_IsLeftToThem_UntilTheyAddItAgain()
+    {
+        async Task<bool> SortByHandAsync(int id)
+        {
+            await using var db = factory.CreateDbContext();
+            return await db.TorrentDownloads.Where(d => d.Id == id).Select(d => d.SortByHand).SingleAsync();
+        }
+
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        Assert.True((await queue.RemoveAsync(id)).Success);
+        Assert.True(await SortByHandAsync(id));
+
+        await queue.AddAsync(Request(id));
+        Assert.False(await SortByHandAsync(id));
+    }
+
+    [Fact]
     public async Task LookedUpAgainWhileWaiting_IsNotSortedUnseen()
     {
         var id = await DownloadAsync("ABCD-001");

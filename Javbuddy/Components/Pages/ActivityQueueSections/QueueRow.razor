@@ -43,6 +43,10 @@
                 {
                     <span class="text-muted small">merges @Readiness.Merges.Sum(m => m.Parts.Count) parts</span>
                 }
+                @if (Row.HasMovie)
+                {
+                    <span class="text-muted small">You already have this movie</span>
+                }
                 break;
             case SortQueueGroup.SortedToday:
                 <span class="activity-badge activity-badge-completed me-1">Got</span>
@@ -188,16 +192,13 @@
     </text>;
 
     private RenderFragment NotReadyStatus => @<text>
-        @if (Row.IsDownloaded && Download.JavinizerBatchJobId is not null && Readiness?.State != SortReadinessState.NotLookedUp)
+        @if (Row.IsDownloaded && Readiness?.State == SortReadinessState.Unavailable)
         {
-            @if (Readiness?.State == SortReadinessState.Unavailable)
-            {
-                <span class="text-danger text-break">@Readiness.Questions[0]</span>
-            }
-            else
-            {
-                @Working(Readiness is null ? "Checking…" : "Looking up the movie…")
-            }
+            <span class="text-danger text-break">@Readiness.Questions[0]</span>
+        }
+        else if (Row.IsDownloaded && Download.JavinizerBatchJobId is not null && Readiness?.State != SortReadinessState.NotLookedUp)
+        {
+            @Working(Readiness is null ? "Checking…" : "Looking up the movie…")
         }
         else
         {

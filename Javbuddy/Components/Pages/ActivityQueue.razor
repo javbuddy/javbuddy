@@ -317,7 +317,7 @@ else
         foreach (var id in SelectedReady)
         {
             var row = rows!.First(r => r.Id == id);
-            if (await ActAsync(row, () => Readiness.SortAsync(id, deleteAfterwards: false)) is { } reason) refused.Add($"{row.Download.MovieCode}: {reason}");
+            if (await ActAsync(row, () => Readiness.SortAsync(id)) is { } reason) refused.Add($"{row.Download.MovieCode}: {reason}");
             else selected.Set(id, false);
         }
 
@@ -330,7 +330,7 @@ else
         var id = row.Id;
         error = await ActAsync(row, () => action switch
         {
-            QueueRowAction.Sort => Readiness.SortAsync(id, deleteAfterwards: false),
+            QueueRowAction.Sort => Readiness.SortAsync(id),
             QueueRowAction.LookUp => LookUpAsync(id),
             QueueRowAction.SamePerson when ReadinessOf(row)?.ActorConflict is { } conflict => Readiness.ConfirmSamePersonAsync(id, conflict),
             QueueRowAction.Retry => SortQueue.RetryAsync(id),

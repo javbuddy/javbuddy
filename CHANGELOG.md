@@ -17,12 +17,15 @@ Conventions:
 - **A download can be deleted by itself after sorting.** Tick **Delete the download afterwards** before sorting, and the torrent and its files are removed from qBittorrent once the movie is in your library. It stays if its files could be the only copy. (#552)
 - **Torrent Sort has a file browser.** Open other folders than the download's own, filter, switch between list and grid, tick whole folders and let **Auto-select** pick every movie. A video without a code in its name can be given one. (#553)
 - **Activity > Queue sorts downloads without opening each one.** Javbuddy checks a looked-up download: the match, the metadata, the folder it will get, its VR parts and the disk space. If all is well, **Quick sort** adds it to the sort queue, and **Sort selected** does so for several. Finished downloads can be looked up from the list too. (#554)
+- **Finished downloads can be sorted without you.** On the new **Settings > Automatic sorting** page, turn on **Sort them when every check passes**; a download that fails a check waits on the Queue page. It is off by default. By default it only sorts movies you don't have yet, and you can exclude indexers whose torrents have to keep seeding. Torrents you added to qBittorrent yourself are always left to you. (#555)
+- **Deleting downloads after sorting can be made the default** on the same page, for every sort you or Javbuddy starts. It is off until you turn it on. (#555)
 
 ### Changed
 
 - **Torrent Sort is one page instead of seven steps.** It looks up the movie by itself when nothing about the files is unclear, which moves nothing, and shows the files, the match and the resulting folder together. Questions appear where they belong, with a count next to the sort button, and a movie of several files is listed once. (#553)
 - **VR parts are merged after you have checked the movie, not before.** The merge runs in the queue, so you no longer wait for it before the lookup. The order and the merge name can be changed until then. (#553)
 - **Activity > Queue is grouped by what has to happen next:** Sorting, Needs you, Ready to sort, Not ready yet and Sorted today. A download that can't be sorted yet says why, a question about one actor is answered in the list, and the sorts that wait can be reordered, taken out or set to delete their download. **Refresh** is now at the right end of the toolbar. (#554)
+- **Javbuddy looks up the movie of a download as soon as it finishes**, so it is ready when you open the Queue page. Nothing is moved. To look them up yourself as before, turn off **Get finished downloads ready** under **Settings > Automatic sorting**. (#555)
 
 ### Fixed
 

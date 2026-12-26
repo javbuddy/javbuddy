@@ -10,6 +10,7 @@ public sealed class SortReadinessTracker(ILogger<SortReadinessTracker> logger)
 {
     private readonly ConcurrentDictionary<int, SortReadiness> results = [];
     private readonly ConcurrentDictionary<int, bool> requested = [];
+    private readonly ConcurrentDictionary<int, int> open = [];
     private readonly Channel<int> requests = Channel.CreateUnbounded<int>(new UnboundedChannelOptions { SingleReader = true });
 
     /// <summary>Raised when a result changed. Handlers run on the caller's thread.</summary>
@@ -30,6 +31,19 @@ public sealed class SortReadinessTracker(ILogger<SortReadinessTracker> logger)
         results[torrentDownloadId] = result;
         SafeEvent.Raise(Changed, logger, "SortReadinessTracker.Changed");
     }
+
+    /// <summary>A sort page of this download was opened.</summary>
+    public void Open(int torrentDownloadId) => open.AddOrUpdate(torrentDownloadId, 1, (_, count) => count + 1);
+
+    /// <summary>One of its sort pages was closed. What a result says is from before the visit.</summary>
+    public void Close(int torrentDownloadId)
+    {
+        open.AddOrUpdate(torrentDownloadId, 0, (_, count) => count - 1);
+        Request(torrentDownloadId);
+    }
+
+    /// <summary>Whether the download's sort page is open somewhere, so nothing should happen to it unattended.</summary>
+    public bool IsOpen(int torrentDownloadId) => open.GetValueOrDefault(torrentDownloadId) > 0;
 
     /// <summary>The next download to check. It can be requested again from now on.</summary>
     public async Task<int> NextAsync(CancellationToken ct)

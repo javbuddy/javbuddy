@@ -13,7 +13,7 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 | Settings | Keys | How environment variables apply |
 |---|---|---|
 | javinizer-go, Prowlarr, Jellyfin, qBittorrent, challenge solver | `Javinizer__BaseUrl`/`ExternalUrl`/`ApiKey`, `Prowlarr__…`, `Jellyfin__Enabled`/`BaseUrl`/`ExternalUrl`/`ApiKey`, `QBittorrent__BaseUrl`/`ExternalUrl`/`ApiKey`/`Category`, `ChallengeSolver__BaseUrl`/`MaxTimeoutMs` | Per field |
-| Backups, DeoVR, trickplay, new-movie artwork, apex playback, watch history, r18.dev, minnano-av.com | `Backup__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `WatchHistory__Enabled`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
+| Backups, automatic sorting, DeoVR, trickplay, new-movie artwork, apex playback, watch history, r18.dev, minnano-av.com | `Backup__*`, `AutomaticSorting__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `WatchHistory__Enabled`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
 | Local library roots | `LocalLibrary__RootPaths__0`, `__1`, … | The whole list: any entry set replaces the saved list |
 | Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once both prefixes are set, it replaces every mapping saved in the UI |
 | Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*` including `Mcp__Key`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
@@ -264,6 +264,17 @@ It overrides, and locks, **Record what is watched** under **Watch history** on *
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `WatchHistory:Enabled` | `WatchHistory__Enabled` | `true` | Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of **System > Statistics**, the Watched filters and sort orders, and the plays shown on movies and clips. Off, all of these are hidden and nothing more is recorded; what was recorded before is kept until you clear it. |
+
+### Automatic sorting
+
+What Javbuddy does with finished downloads by itself (see [Sorting unattended](library-guide.md#sorting-unattended)). Each variable overrides, and locks, its switch on **Settings > Automatic sorting**; the destination and the indexers to leave alone are only set there.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `AutomaticSorting:PrepareFinished` | `AutomaticSorting__PrepareFinished` | `true` | Look up the movie of a download as soon as it finishes. Moves nothing. |
+| `AutomaticSorting:SortWhenReady` | `AutomaticSorting__SortWhenReady` | `false` | Sort a download by itself once every check passes. |
+| `AutomaticSorting:OnlyMissingMovies` | `AutomaticSorting__OnlyMissingMovies` | `true` | Don't sort a movie by itself that is already in your library. |
+| `AutomaticSorting:DeleteAfterSorting` | `AutomaticSorting__DeleteAfterSorting` | `false` | Start every sort with **Delete the download afterwards** ticked. |
 
 ### DeoVR
 

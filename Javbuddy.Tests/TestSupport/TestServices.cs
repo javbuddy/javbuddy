@@ -756,7 +756,8 @@ public static class TestServices
         TaskActivityTracker? activities = null,
         TimeProvider? timeProvider = null,
         ISortEditorLookupService? sortEditorLookup = null,
-        SortReadinessTracker? readiness = null) =>
+        SortReadinessTracker? readiness = null,
+        IAutomaticSortSettingsService? automaticSort = null) =>
         new(
             torrentSortService,
             planService ?? SortPageFixture.CreatePlanService(),
@@ -769,7 +770,8 @@ public static class TestServices
             activities ?? TaskActivityTracker(),
             timeProvider ?? TimeProvider.System,
             sortEditorLookup ?? NullSortEditorLookup.Instance,
-            readiness ?? SortReadinessTracker());
+            readiness ?? SortReadinessTracker(),
+            automaticSort ?? new AutomaticSortSettingsService(dbFactory, configuration ?? TestConfig.Empty, TestServices.TorrentChangeNotifier()));
 
     public static SortReadinessTracker SortReadinessTracker() => new(NullLogger<SortReadinessTracker>.Instance);
 

@@ -77,7 +77,7 @@ The `Path` is the folder **as javinizer-go sees it**, and it should be one of th
 
 ### Sorting from the Queue page
 
-**Activity > Queue** sorts downloads without opening each one. **Look up** finds a finished download's movie, which moves nothing. Javbuddy then checks whether anything needs your attention:
+**Activity > Queue** sorts downloads without opening each one. Javbuddy looks up the movie of a download as soon as it finishes, which moves nothing; for the others, for example torrents you added to qBittorrent yourself, press **Look up**. It then checks whether anything needs your attention:
 
 - every file has a match, and it is the movie you downloaded
 - no actor is unclear, and the title, date, cast and maker are there
@@ -86,6 +86,16 @@ The `Path` is the folder **as javinizer-go sees it**, and it should be one of th
 - there is enough disk space
 
 A download that passes is listed under **Ready to sort**. **Quick sort** adds it to the sort queue with the destination it was looked up for; **Sort selected** adds every ticked one that is ready. Anything else is under **Needs you** with the reason. If the only question is whether two names are the same actor, **Same person** answers it there; for the rest press **Review**.
+
+### Sorting unattended
+
+**Settings > Automatic sorting** decides what happens without you:
+
+- **Get finished downloads ready** (on by default) looks up each finished download, one at a time.
+- **Sort them when every check passes** (off by default) also adds it to the sort queue. The checks are those of the Queue page, plus that you don't have the movie yet, which can be turned off. A download that fails one waits under **Needs you**. A download you take out of the queue, or whose page you have open, is left to you.
+- **Delete downloads after sorting** (off by default) ticks **Delete the download afterwards** for every sort, also those you start yourself. You can change it for each one.
+- **Sort into** is the destination to use.
+- **Leave these indexers to me**: downloads from a ticked indexer are never sorted or deleted unattended. Tick the ones whose torrents have to keep seeding. Torrents you added to qBittorrent yourself are always left to you.
 
 ## When the services see different paths
 

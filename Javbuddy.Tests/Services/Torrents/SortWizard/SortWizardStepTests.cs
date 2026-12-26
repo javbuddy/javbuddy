@@ -337,7 +337,7 @@ public sealed class SortWizardStepTests
         Assert.False(result.FixingLayout);
     }
 
-    private ResultStep Result() => new(session, sortService, planService, sortQueue, TestConfig.Empty);
+    private ResultStep Result() => new(session, sortService, planService, sortQueue, TestConfig.Empty, Substitute.For<IAutomaticSortSettingsService>());
 
     private static BatchJobResponseDto Matched() =>
         new() { Id = "job", Results = new() { ["a"] = SortPageFixture.Result("1", new MovieViewDto { Id = "ABCD-123" }) } };

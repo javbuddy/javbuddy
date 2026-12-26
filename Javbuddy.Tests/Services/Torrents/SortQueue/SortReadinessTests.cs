@@ -32,7 +32,7 @@ public sealed class SortReadinessTests : IDisposable
     public void Dispose() => page.Dispose();
 
     private SortReadinessService Create(Microsoft.Extensions.Configuration.IConfiguration configuration) =>
-        new(page.Factory, page.SortService, page.PlanService, page.SortQueue, SortPageFixture.CreatePathMapping(), tracker, TestServices.TorrentChangeNotifier(), configuration);
+        new(page.Factory, page.SortService, page.PlanService, page.SortQueue, SortPageFixture.CreatePathMapping(), tracker, TestServices.TorrentChangeNotifier(), new AutomaticSortSettingsService(page.Factory, configuration, TestServices.TorrentChangeNotifier()));
 
     private static MovieViewDto Movie(string code = "ABCD-123") => new()
     {
@@ -68,8 +68,8 @@ public sealed class SortReadinessTests : IDisposable
         // Looked up again since.
         Assert.Null(tracker.Get(page.TorrentId, "job-124"));
 
-        Assert.True((await service.SortAsync(page.TorrentId, deleteAfterwards: true)).Success);
-        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.Destination == "/media/jav" && r.DeleteAfterwards && r.Merges.Count == 0), Arg.Any<CancellationToken>());
+        Assert.True((await service.SortAsync(page.TorrentId)).Success);
+        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.Destination == "/media/jav" && !r.DeleteAfterwards && r.Merges.Count == 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class SortReadinessTests : IDisposable
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie("WXYZ-001")));
 
         Assert.Equal("The files belong to WXYZ-001, but ABCD-123 was downloaded.", await QuestionAsync());
-        Assert.False((await service.SortAsync(page.TorrentId, false)).Success);
+        Assert.False((await service.SortAsync(page.TorrentId)).Success);
         await page.SortQueue.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
     }
 
@@ -200,6 +200,28 @@ public sealed class SortReadinessTests : IDisposable
 
         Assert.Contains("DestinationAliases", Assert.Single((await Create(TestConfig.Empty).PrepareAsync(page.TorrentId)).Questions));
         await page.PlanService.DidNotReceiveWithAnyArgs().LookUpAsync(default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Prepare_WhenJavinizerIsDown_IsUnavailable_ButAFolderItCannotReadNeedsYou()
+    {
+        page.SortService.ScanAsync(page.TorrentId, "/dl/ABCD-123", true, Arg.Any<CancellationToken>()).Returns(new TorrentScanResult(false, null, "refused"));
+        page.SortService.GetScrapersAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerScrapersResult(false, null, "refused"));
+        Assert.Equal(SortReadinessState.Unavailable, (await service.PrepareAsync(page.TorrentId)).State);
+
+        page.SortService.GetScrapersAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerScrapersResult(true, [], null));
+        Assert.Equal(SortReadinessState.NeedsYou, (await service.PrepareAsync(page.TorrentId)).State);
+    }
+
+    [Fact]
+    public async Task QuickSort_DeletesAfterwards_WhenTheSettingSaysSo()
+    {
+        await new AutomaticSortSettingsService(page.Factory, SortPageFixture.Destinations, TestServices.TorrentChangeNotifier()).SaveAsync(new AutomaticSortSettings { DeleteAfterSorting = true });
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+
+        Assert.True((await service.SortAsync(page.TorrentId)).Success);
+
+        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.DeleteAfterwards), Arg.Any<CancellationToken>());
     }
 
     private void SetScan(params FileInfoDto[] files) =>

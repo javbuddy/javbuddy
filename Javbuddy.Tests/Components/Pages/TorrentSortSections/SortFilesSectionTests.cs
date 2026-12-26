@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages.TorrentSortSections;
+using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Torrents;
@@ -29,7 +30,7 @@ public sealed class SortFilesSectionTests : BunitContext
             .Returns(new TorrentScanResult(true, [.. files.Where(f => !f.IsDir)], null));
         page.SortService.BrowseAsync("/dl", Arg.Any<CancellationToken>())
             .Returns(new JavinizerBrowseResult(true, new BrowseResponseDto { CurrentPath = "/dl", ParentPath = "/", Items = [.. files] }, null));
-        page.State.Result.LoadDestinations();
+        await page.State.Result.LoadDefaultsAsync(new TorrentDownload());
         page.State.Files.SetDownloadPath("/dl", mapped: false);
         await page.State.Files.OpenDownloadAsync(lookUpWhenClear: false);
         return Render();

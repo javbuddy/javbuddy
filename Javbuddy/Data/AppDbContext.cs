@@ -79,6 +79,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<TagSettings> TagSettings => Set<TagSettings>();
     public DbSet<TrickplaySettings> TrickplaySettings => Set<TrickplaySettings>();
     public DbSet<NewMovieArtworkSettings> NewMovieArtworkSettings => Set<NewMovieArtworkSettings>();
+    public DbSet<AutomaticSortSettings> AutomaticSortSettings => Set<AutomaticSortSettings>();
     public DbSet<BackupSettings> BackupSettings => Set<BackupSettings>();
     public DbSet<ApexPlaybackSettings> ApexPlaybackSettings => Set<ApexPlaybackSettings>();
     public DbSet<WatchHistorySettings> WatchHistorySettings => Set<WatchHistorySettings>();
@@ -127,6 +128,11 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var stringListComparer = new ValueComparer<List<string>>(
+            (left, right) => left != null && right != null ? left.SequenceEqual(right) : left == right,
+            list => list.Aggregate(0, (hash, item) => HashCode.Combine(hash, StringComparer.Ordinal.GetHashCode(item))),
+            list => list.ToList());
+
         modelBuilder.Entity<DeletedMovie>(entity =>
         {
             entity.HasIndex(m => m.NormalizedCode).IsUnique();
@@ -180,11 +186,6 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
 
         modelBuilder.Entity<DiscoveredMovieCandidate>(entity =>
         {
-            var stringListComparer = new ValueComparer<List<string>>(
-                (left, right) => left != null && right != null ? left.SequenceEqual(right) : left == right,
-                urls => urls.Aggregate(0, (hash, url) => HashCode.Combine(hash, StringComparer.Ordinal.GetHashCode(url))),
-                urls => urls.ToList());
-
             CaseInsensitive(entity.Property(c => c.Code));
             entity.HasIndex(c => c.Code).IsUnique();
             entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
@@ -201,6 +202,12 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .HasMaxLength(500)
                 .Metadata.SetValueComparer(stringListComparer);
         });
+
+        modelBuilder.Entity<AutomaticSortSettings>().Property(s => s.ExcludedIndexers)
+            .HasConversion(
+                names => JsonSerializer.Serialize(names, (JsonSerializerOptions?)null),
+                json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null) ?? new List<string>())
+            .Metadata.SetValueComparer(stringListComparer);
 
         modelBuilder.Entity<Actor>(entity =>
         {

@@ -1,3 +1,4 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.VrMerge;
@@ -38,7 +39,8 @@ public sealed class ResultStep(
     ITorrentSortService torrentSortService,
     ISortPlanService planService,
     ISortQueueService sortQueue,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    IAutomaticSortSettingsService automaticSort)
 {
     private int load;
 
@@ -73,10 +75,11 @@ public sealed class ResultStep(
 
     public ResultMerge? MergeFor(BatchFileResultDto result) => result.FilePath is { } path ? Merges.GetValueOrDefault(path) : null;
 
-    public void LoadDestinations()
+    public async Task LoadDefaultsAsync(TorrentDownload torrent, CancellationToken ct = default)
     {
         Destinations = JavinizerEnvConfig.GetDestinationAliases(configuration);
-        if (string.IsNullOrWhiteSpace(session.Destination)) session.Destination = Destinations.FirstOrDefault()?.Path ?? "";
+        if (string.IsNullOrWhiteSpace(session.Destination)) session.Destination = await automaticSort.GetDestinationAsync(ct);
+        DeleteAfterwards = await automaticSort.DeletesAfterSortingAsync(torrent, ct);
     }
 
     public async Task SelectDestinationAsync(string path, CancellationToken ct = default)

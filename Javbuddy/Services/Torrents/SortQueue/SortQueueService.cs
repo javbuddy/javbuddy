@@ -58,8 +58,8 @@ public sealed class SortQueueService(
         using (await signal.LockOrderAsync(ct))
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var jobId = await db.TorrentDownloads.Where(d => d.Id == request.TorrentDownloadId).Select(d => d.JavinizerBatchJobId).FirstOrDefaultAsync(ct);
-            if (string.IsNullOrEmpty(jobId)) return OperationResult.Fail("Look up the movie before sorting this download.");
+            var download = await db.TorrentDownloads.FirstOrDefaultAsync(d => d.Id == request.TorrentDownloadId, ct);
+            if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return OperationResult.Fail("Look up the movie before sorting this download.");
 
             var existing = await db.QueuedSorts.FirstOrDefaultAsync(s => s.TorrentDownloadId == request.TorrentDownloadId, ct);
             if (existing is not null)
@@ -68,6 +68,7 @@ public sealed class SortQueueService(
                 db.QueuedSorts.Remove(existing);
             }
 
+            download.SortByHand = false;
             await ReplacePlannedMergesAsync(db, request, ct);
             db.QueuedSorts.Add(new QueuedSort
             {
@@ -125,6 +126,8 @@ public sealed class SortQueueService(
     public async Task<OperationResult> RemoveAsync(int torrentDownloadId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // First, so that it isn't added again unattended in between.
+        await db.TorrentDownloads.Where(d => d.Id == torrentDownloadId).ExecuteUpdateAsync(s => s.SetProperty(d => d.SortByHand, true), ct);
         var removed = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && !RunningStages.Contains(s.Stage))
             .ExecuteDeleteAsync(ct);

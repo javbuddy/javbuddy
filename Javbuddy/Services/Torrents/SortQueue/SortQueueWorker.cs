@@ -313,6 +313,8 @@ public sealed class SortQueueWorker(
     {
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
+            // First, so that it isn't added again unattended in between.
+            await db.TorrentDownloads.Where(d => d.Id == sort.TorrentDownloadId).ExecuteUpdateAsync(s => s.SetProperty(d => d.SortByHand, true), ct);
             await db.QueuedSorts.Where(s => s.Id == sort.Id).ExecuteDeleteAsync(ct);
         }
 

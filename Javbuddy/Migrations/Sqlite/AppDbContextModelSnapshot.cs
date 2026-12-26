@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093309_AddSortQueue";
+    public override string LastMigrationId => "20261228093729_AddAutomaticSorting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -468,6 +468,37 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TagId", "ApexId");
 
                 b.ToTable("ApexTagExclusions");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.AutomaticSortSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("DeleteAfterSorting")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Destination")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ExcludedIndexers")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("OnlyMissingMovies")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("PrepareFinished")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SortWhenReady")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("AutomaticSortSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.BackupSettings", b =>
@@ -2684,6 +2715,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<long?>("Size")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SortByHand")
                     .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("SortedAt")

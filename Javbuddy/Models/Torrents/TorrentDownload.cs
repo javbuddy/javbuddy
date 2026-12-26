@@ -61,6 +61,9 @@ public sealed class TorrentDownload
     /// delete-via-qBittorrent cleanup asks for an extra confirmation.</summary>
     public bool AddedOutsideJavbuddy { get; set; }
 
+    /// <summary>The user took this download out of the sort queue, so it only goes back in when the user adds it.</summary>
+    public bool SortByHand { get; set; }
+
     public TorrentDownloadStatus Status { get; set; } = TorrentDownloadStatus.Queued;
 
     /// <summary>0-1, from qBittorrent's live progress. Null once RemovedFromClientAt is set.</summary>

@@ -18,8 +18,9 @@ public interface ISortReadinessService
     /// <summary>Finds the download's movie and has javinizer-go look it up, unless it isn't clear which files belong to it.</summary>
     Task<SortReadiness> PrepareAsync(int torrentDownloadId, CancellationToken ct = default);
 
-    /// <summary>Checks the download again and adds it to the sort queue if it is ready.</summary>
-    Task<OperationResult> SortAsync(int torrentDownloadId, bool deleteAfterwards, CancellationToken ct = default);
+    /// <summary>Checks the download again and adds it to the sort queue if it is ready. The settings say whether it is deleted
+    /// afterwards.</summary>
+    Task<OperationResult> SortAsync(int torrentDownloadId, CancellationToken ct = default);
 
     /// <summary>Settles the download's <see cref="SortReadiness.ActorConflict"/>: both names are the same person.</summary>
     Task<OperationResult> ConfirmSamePersonAsync(int torrentDownloadId, SortActorConflict conflict, CancellationToken ct = default);
@@ -34,7 +35,7 @@ public sealed class SortReadinessService(
     IPathMappingService pathMapping,
     SortReadinessTracker tracker,
     TorrentChangeNotifier changeNotifier,
-    IConfiguration configuration) : ISortReadinessService
+    IAutomaticSortSettingsService settings) : ISortReadinessService
 {
     public async Task<SortReadiness> CheckAsync(int torrentDownloadId, CancellationToken ct = default) =>
         Publish(torrentDownloadId, await EvaluateAsync(torrentDownloadId, ct));
@@ -76,7 +77,7 @@ public sealed class SortReadinessService(
                 : "This sort was undone in javinizer-go.");
         }
 
-        var destination = !string.IsNullOrWhiteSpace(job.Destination) ? job.Destination : DefaultDestination();
+        var destination = !string.IsNullOrWhiteSpace(job.Destination) ? job.Destination : await settings.GetDestinationAsync(ct);
         if (destination.Length == 0) return SortReadiness.NeedsYou(jobId, NoDestination);
 
         var matches = SortMatch.Of(job, sortFailed);
@@ -174,12 +175,17 @@ public sealed class SortReadinessService(
         var path = download is null ? "" : await pathMapping.TranslateAsync(TorrentSourcePath.Resolve(download.ContentPath, download.SavePath), ct);
         if (path.Length == 0) return SortReadiness.NeedsYou(jobId, "Javbuddy doesn't know where this download's files are.");
 
-        var destination = DefaultDestination();
+        var destination = await settings.GetDestinationAsync(ct);
         if (destination.Length == 0) return SortReadiness.NeedsYou(jobId, NoDestination);
 
         var folder = SortSelection.FolderToScan(path);
         var scan = await torrentSortService.ScanAsync(id, folder, recursive: folder == path, ct);
-        if (!scan.Success) return SortReadiness.NeedsYou(jobId, scan.ErrorMessage ?? "Scan failed.");
+        if (!scan.Success)
+        {
+            // Trying again later only helps when it wasn't about this folder.
+            var reachable = (await torrentSortService.GetScrapersAsync(ct)).Success;
+            return new SortReadiness(jobId, reachable ? SortReadinessState.NeedsYou : SortReadinessState.Unavailable, [scan.ErrorMessage ?? "Scan failed."]);
+        }
 
         var selection = new SortSelection { MergeUnavailableReason = await planService.GetMergeUnavailableReasonAsync(folder, ct) };
         selection.SuggestDownload(path, scan.Files ?? []);
@@ -193,13 +199,17 @@ public sealed class SortReadinessService(
         return new SortReadiness((await FindAsync(id, ct))?.JavinizerBatchJobId, SortReadinessState.LookingUp, []);
     }
 
-    public async Task<OperationResult> SortAsync(int torrentDownloadId, bool deleteAfterwards, CancellationToken ct = default)
+    public async Task<OperationResult> SortAsync(int torrentDownloadId, CancellationToken ct = default)
     {
         // What was shown can be hours old.
         var readiness = await CheckAsync(torrentDownloadId, ct);
-        return readiness.State == SortReadinessState.Ready
-            ? await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.Destination, deleteAfterwards, readiness.Merges), ct)
-            : OperationResult.Fail(readiness.Questions.FirstOrDefault() ?? "This download isn't ready to be sorted yet.");
+        if (readiness.State != SortReadinessState.Ready || await FindAsync(torrentDownloadId, ct) is not { } download)
+        {
+            return OperationResult.Fail(readiness.Questions.FirstOrDefault() ?? "This download isn't ready to be sorted yet.");
+        }
+
+        var delete = await settings.DeletesAfterSortingAsync(download, ct);
+        return await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.Destination, delete, readiness.Merges), ct);
     }
 
     public async Task<OperationResult> ConfirmSamePersonAsync(int torrentDownloadId, SortActorConflict conflict, CancellationToken ct = default)
@@ -211,8 +221,6 @@ public sealed class SortReadinessService(
     }
 
     private const string NoDestination = "Javbuddy doesn't know where to sort to. Set the Javinizer__DestinationAliases environment variables first.";
-
-    private string DefaultDestination() => JavinizerEnvConfig.GetDestinationAliases(configuration).FirstOrDefault()?.Path ?? "";
 
     private async Task<TorrentDownload?> FindAsync(int id, CancellationToken ct)
     {
