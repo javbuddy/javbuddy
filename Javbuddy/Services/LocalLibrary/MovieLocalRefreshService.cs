@@ -366,7 +366,7 @@ public class MovieLocalRefreshService(
     private static MovieContentType ContentTypeForNewVersion(Movie movie) =>
         movie.ContentType == MovieContentType.Decensored
             && movie.MovieFiles.Any(f => f.IsPrimary && f.JasnaContentTypeApplied && f.JasnaVersion is not null)
-            ? MovieAddService.ContentTypeFor(movie.Code!)
+            ? MovieAddService.ContentTypeFor(movie.Code)
             : movie.ContentType;
 
     /// <summary>The rows whose file was renamed, keyed by the new file name. A rename keeps size and
@@ -456,7 +456,7 @@ public class MovieLocalRefreshService(
 
     private async Task<OperationResult> SyncNfoCoreAsync(AppDbContext db, Movie movie, string folder, CancellationToken ct)
     {
-        var code = movie.Code!;
+        var code = movie.Code;
         var nfoPath = MovieFolderFiles.FindNfoFile(folder, code);
         if (nfoPath is null)
         {

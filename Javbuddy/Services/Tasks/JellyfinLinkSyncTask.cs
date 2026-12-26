@@ -80,9 +80,9 @@ public class JellyfinLinkSyncTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             targets = await db.Movies
-                .Where(m => m.Status == MovieStatus.Got && m.Code != null && m.Code != "" && m.JellyfinItemId == null
+                .Where(m => m.Status == MovieStatus.Got && m.Code != "" && m.JellyfinItemId == null
                     && (m.JellyfinRetryAt == null || m.JellyfinRetryAt <= dueBy))
-                .Select(m => new LinkTarget(m.Id, m.Code!, m.JellyfinCheckedAt, m.JellyfinRetryAt))
+                .Select(m => new LinkTarget(m.Id, m.Code, m.JellyfinCheckedAt, m.JellyfinRetryAt))
                 .ToListAsync(ct);
         }
 

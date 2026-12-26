@@ -47,7 +47,7 @@ public class ActorImportService(
 
         var matched = identities.FirstOrDefault(actor =>
         {
-            var displayName = ActorDisplayName.Format(actor.FirstName ?? string.Empty, actor.LastName);
+            var displayName = ActorDisplayName.Format(actor.FirstName, actor.LastName);
             if (string.Equals(displayName, cleanName, StringComparison.OrdinalIgnoreCase)) return true;
 
             if (!string.IsNullOrWhiteSpace(actor.LastName))

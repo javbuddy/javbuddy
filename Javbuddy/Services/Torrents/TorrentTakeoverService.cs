@@ -121,7 +121,7 @@ public class TorrentTakeoverService(
             {
                 var normalized = CodeNormalization.Normalize(code);
                 movie = await db.Movies.AsNoTracking()
-                    .Where(m => m.Code != null && DbText.NoCase(m.Code.Replace("-", "").Replace(" ", "")) == normalized)
+                    .Where(m => DbText.NoCase(m.Code.Replace("-", "").Replace(" ", "")) == normalized)
                     .OrderBy(m => m.Id)
                     .FirstOrDefaultAsync(ct);
             }
@@ -144,7 +144,7 @@ public class TorrentTakeoverService(
         var row = new TorrentDownload
         {
             MovieId = movie.Id,
-            MovieCode = movie.Code ?? code,
+            MovieCode = movie.Code,
             ReleaseTitle = live.Name,
             Size = live.Size,
             Hash = live.Hash,

@@ -29,7 +29,7 @@ public static class PosterVersion
     /// movies with one query for all their cached posters.</summary>
     public static async Task ApplyAsync(AppDbContext db, IReadOnlyCollection<Movie> movies, CancellationToken ct = default)
     {
-        var codes = movies.Select(m => m.Code).OfType<string>().ToList();
+        var codes = movies.Select(m => m.Code).ToList();
         var posters = await db.CachedImages
             .Where(c => c.Role == LocalImageCacheService.RolePoster && c.Index == 0 && codes.Contains(c.Code))
             .GroupBy(c => c.Code)
@@ -42,7 +42,7 @@ public static class PosterVersion
             .ToDictionaryAsync(x => x.Code, StringComparer.OrdinalIgnoreCase, ct);
         foreach (var movie in movies)
         {
-            var poster = movie.Code is not null && posters.TryGetValue(movie.Code, out var found) ? found : null;
+            var poster = posters.TryGetValue(movie.Code, out var found) ? found : null;
             movie.PosterVersion = Compute(poster?.UpdatedAt, movie.MetaCoverUrl);
             movie.PosterBlurHash = poster?.BlurHash;
         }

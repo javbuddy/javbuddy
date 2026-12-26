@@ -157,7 +157,7 @@ public sealed class TagLibraryPassInterleavingTests
         Assert.Equal(untouched.Where(m => !IsInFirstChunk(m.Key)), stopped.Where(m => !IsInFirstChunk(m.Key)));
         // Nothing is pruned, and only the finished movies wait for the stored-actor refresh.
         Assert.Contains("Old", await library.TagNamesAsync());
-        Assert.Equal(["MOV-1", "MOV-2"], await library.ReadAsync(db => db.Movies.Where(m => m.ClipActorsStale).OrderBy(m => m.Code).Select(m => m.Code!)));
+        Assert.Equal(["MOV-1", "MOV-2"], await library.ReadAsync(db => db.Movies.Where(m => m.ClipActorsStale).OrderBy(m => m.Code).Select(m => m.Code)));
 
         // The lock is free again.
         Assert.Equal(MovieCount, await library.ApplyAsync().WaitAsync(TimeSpan.FromSeconds(30)));
@@ -453,7 +453,7 @@ public sealed class TagLibraryPassInterleavingTests
             // An opt-out of a tag nothing uses goes with the tag when it's pruned, which is up to the end of the pass.
             var optOuts = (await db.ApexTagExclusions.Where(e => e.Tag.Name != "Old").Select(e => new { e.Apex.Movie.Code, e.Tag.Name }).ToListAsync()).ToLookup(e => e.Code, e => e.Name);
             static string Sorted(IEnumerable<string> items) => string.Join(", ", items.Order(StringComparer.Ordinal));
-            return (await db.Movies.OrderBy(m => m.Code).Select(m => new { m.Code, m.MetaTitle, m.MetaGenres }).ToListAsync()).ToDictionary(m => m.Code!,
+            return (await db.Movies.OrderBy(m => m.Code).Select(m => new { m.Code, m.MetaTitle, m.MetaGenres }).ToListAsync()).ToDictionary(m => m.Code,
                 m => $"{m.MetaTitle} | {m.MetaGenres} | {Sorted(links[m.Code])} | {Sorted(scenes[m.Code])} | {Sorted(optOuts[m.Code])}");
         }
 

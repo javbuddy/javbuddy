@@ -50,7 +50,7 @@ public class ScopedActorSyncTests
         await db.SaveChangesAsync();
         await MovieActorAssociation.SynchronizeAllAsync(db);
         await db.SaveChangesAsync();
-        return (factory, actorList.ToDictionary(a => a.FirstName!, a => a.Id));
+        return (factory, actorList.ToDictionary(a => a.FirstName, a => a.Id));
     }
 
     private static ActorUpdateModel Model(Actor actor, Action<ActorUpdateModel> edit)
@@ -58,7 +58,7 @@ public class ScopedActorSyncTests
         var model = new ActorUpdateModel
         {
             Id = actor.Id,
-            FirstName = actor.FirstName!,
+            FirstName = actor.FirstName,
             LastName = actor.LastName,
             JapaneseNameKanji = actor.JapaneseNameKanji,
             JapaneseNameKana = actor.JapaneseNameKana,

@@ -96,7 +96,7 @@ public sealed class TrickplayBackfillTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var rows = await db.Movies.AsNoTracking()
-                .Where(m => m.Code != null && m.Code != "")
+                .Where(m => m.Code != "")
                 .AsSingleQuery()
                 .Select(m => new
                 {
@@ -117,7 +117,7 @@ public sealed class TrickplayBackfillTask(
                     .SelectMany(file => highlights[m.Id].Select(h => HighlightTrickplay.Identity(file, h.StartSeconds, h.EndSeconds)))
                     .OfType<string>()
                     .ToHashSet(StringComparer.Ordinal);
-                return (m.Code!, m.HasLocalVideo, identities, clipIdentities);
+                return (m.Code, m.HasLocalVideo, identities, clipIdentities);
             }).ToList();
         }
         var byFolder = movies.ToLookup(m => TrickplayStore.CodeFolder(m.Code), StringComparer.Ordinal);

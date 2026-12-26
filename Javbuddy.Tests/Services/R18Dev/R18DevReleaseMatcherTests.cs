@@ -104,7 +104,7 @@ public class R18DevReleaseMatcherTests
     [Fact]
     public void Classify_LocalMovieWithoutCode_IsIgnored()
     {
-        var rows = R18DevReleaseMatcher.Classify(new[] { Entry("MIDE-001") }, new[] { new Movie { Code = null } });
+        var rows = R18DevReleaseMatcher.Classify(new[] { Entry("MIDE-001") }, new[] { new Movie { Code = null! } });
 
         Assert.Equal("missing", Assert.Single(rows).StatusClass);
     }

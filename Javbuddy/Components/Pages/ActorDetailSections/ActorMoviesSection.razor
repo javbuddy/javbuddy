@@ -263,7 +263,7 @@
         {
             var term = filters.Text.Trim();
             query = query.Where(m =>
-                (m.Code != null && m.Code.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                m.Code.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 (m.MetaTitle != null && m.MetaTitle.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                 (m.Title != null && m.Title.Contains(term, StringComparison.OrdinalIgnoreCase)));
         }

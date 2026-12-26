@@ -51,10 +51,10 @@
                 @foreach (var movie in results)
                 {
                     var hasImage = !string.IsNullOrWhiteSpace(movie.MetaSourceName) && !string.IsNullOrWhiteSpace(movie.Code);
-                    <a class="search-result" href="@($"/movies/{Uri.EscapeDataString(movie.Code ?? string.Empty)}")">
+                    <a class="search-result" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")">
                         @if (hasImage)
                         {
-                            <img class="search-result-poster" src="@MoviePosterText.ThumbUrl(movie.Code!, movie.PosterVersion)" alt="" loading="lazy" />
+                            <img class="search-result-poster" src="@MoviePosterText.ThumbUrl(movie.Code, movie.PosterVersion)" alt="" loading="lazy" />
                         }
                         else
                         {

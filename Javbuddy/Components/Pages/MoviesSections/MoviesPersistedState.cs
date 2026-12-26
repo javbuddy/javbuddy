@@ -51,7 +51,7 @@ public sealed record MoviesPersistedState(
     // even for real (non-null) production data.
     public sealed record PersistedMovie(
         int Id,
-        string? Code,
+        string Code,
         MovieStatus Status,
         string? MetaSourceName,
         string? MetaTitle,

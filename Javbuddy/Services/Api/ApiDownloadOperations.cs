@@ -125,7 +125,7 @@ public static class ApiDownloadOperations
             claim.Restore();
             return ApiError.Unprocessable(result.ErrorMessage);
         }
-        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code!, release.Title, release.Indexer, release.Size));
+        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code, release.Title, release.Indexer, release.Size));
     }
 
     /// <summary>The queue with qBittorrent's live progress copied on when it answers.</summary>

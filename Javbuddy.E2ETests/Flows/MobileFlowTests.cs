@@ -259,7 +259,7 @@ public class MobileFlowTests(E2EFixture fixture)
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, $"Mobileviewer{width}");
         await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 120, [(Guid.NewGuid(), 0.7)]);
         var page = await fixture.NewPhonePageAsync(width, 740);
-        await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString(actor.FirstName!)}");
+        await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString(actor.FirstName)}");
         await page.Locator(".actor-photo-tile").First.ClickAsync();
 
         var index = page.Locator(".gallery-index");
@@ -322,8 +322,8 @@ public class MobileFlowTests(E2EFixture fixture)
         await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 120, [(Guid.NewGuid(), 0.7)]);
         var page = await fixture.NewPhonePageAsync(320, 640);
         await page.GotoInteractiveAsync("/actors/photos");
-        await page.FilterActorPhotosAsync(actor.FirstName!);
-        await page.GetByRole(AriaRole.Img, new() { Name = actor.FirstName! }).First.ClickAsync();
+        await page.FilterActorPhotosAsync(actor.FirstName);
+        await page.GetByRole(AriaRole.Img, new() { Name = actor.FirstName }).First.ClickAsync();
 
         var counter = page.Locator(".gallery-index");
         await Expect(counter).ToBeVisibleAsync();

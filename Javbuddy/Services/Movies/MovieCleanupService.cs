@@ -497,7 +497,7 @@ public class MovieCleanupService(
     {
         var raw = await db.Actors
             .AsNoTracking()
-            .Where(a => a.FirstName != null && a.IsFavorite)
+            .Where(a => a.IsFavorite)
             .AsSingleQuery()
             .Select(a => new
             {
@@ -513,7 +513,7 @@ public class MovieCleanupService(
 
         return raw.Select(a => new ActorMatching.ActorLookup(
             a.Id,
-            ActorDisplayName.Format(a.FirstName!, a.LastName),
+            ActorDisplayName.Format(a.FirstName, a.LastName),
             !string.IsNullOrWhiteSpace(a.LastName) ? $"{a.FirstName} {a.LastName}" : null,
             a.JapaneseNameKanji,
             a.JapaneseNameKana,

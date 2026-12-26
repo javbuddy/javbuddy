@@ -326,7 +326,7 @@ public class ActorTagsFlowTests
 
         // Nor does the movie grid: a cast of only unidentified performers isn't "No actors listed".
         await page.GotoInteractiveAsync("/");
-        await page.Locator("main input[type=search]").First.FillAsync(movie.Code!);
+        await page.Locator("main input[type=search]").First.FillAsync(movie.Code);
         await Expect(page.Locator(".poster-card", new() { HasText = movie.Code })).ToBeVisibleAsync();
         await Expect(page.Locator(".poster-card", new() { HasText = movie.Code }).Locator("[title='No actors listed']")).ToHaveCountAsync(0);
 

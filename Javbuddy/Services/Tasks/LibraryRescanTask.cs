@@ -173,10 +173,10 @@ public class LibraryRescanTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var missing = await db.Movies
-                .Where(m => m.Status == MovieStatus.Missing && m.Code != null)
+                .Where(m => m.Status == MovieStatus.Missing)
                 .Select(m => new { m.Id, m.Code })
                 .ToListAsync(ct);
-            candidates = missing.Where(m => folders.Matches(m.Code!)).Select(m => (m.Id, m.Code!)).ToList();
+            candidates = missing.Where(m => folders.Matches(m.Code)).Select(m => (m.Id, m.Code)).ToList();
         }
 
         var promoted = new List<PromotedMovie>();
@@ -254,7 +254,7 @@ public class LibraryRescanTask(
             {
                 await tags.ApplyAsync(movie, metadata.Genres, ct);
             }
-            promoted.Add(new PromotedMovie(id, movie.Code!, metadata.IsGenerated, metadata.NfoReadError));
+            promoted.Add(new PromotedMovie(id, movie.Code, metadata.IsGenerated, metadata.NfoReadError));
             logger.LogDebug("Local video file found for Wanted movie {Code} — marked Got", movie.Code);
         }
 
@@ -292,7 +292,7 @@ public class LibraryRescanTask(
         List<string> trackedCodes;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            trackedCodes = await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
+            trackedCodes = await db.Movies.Select(m => m.Code).ToListAsync(ct);
         }
 
         var tracked = new FolderCodeMatcher(trackedCodes);
@@ -448,8 +448,8 @@ public class LibraryRescanTask(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Only what the check needs, untracked: the Got movies are most of the library.
         var gotMovies = await db.Movies
-            .Where(m => m.Status == MovieStatus.Got && m.Code != null)
-            .Select(m => new { m.Id, Location = new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder) })
+            .Where(m => m.Status == MovieStatus.Got)
+            .Select(m => new { m.Id, Location = new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder) })
             .ToListAsync(ct);
 
         var candidates = new List<(int Id, MovieLocation Location)>();
@@ -581,7 +581,7 @@ public class LibraryRescanTask(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             movieIds = await db.Movies
-                .Where(m => m.Status == MovieStatus.Got && m.Code != null)
+                .Where(m => m.Status == MovieStatus.Got)
                 .Select(m => m.Id)
                 .ToListAsync(ct);
         }

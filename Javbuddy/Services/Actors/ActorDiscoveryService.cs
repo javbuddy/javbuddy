@@ -196,9 +196,7 @@ public class ActorDiscoveryService(
                 await gate.WaitAsync(ct);
                 try
                 {
-                    movieActorLists[index] = movie.Code is not null
-                        ? await nfoStore.GetMovieActorsAsync(movie.Code, ct)
-                        : [];
+                    movieActorLists[index] = await nfoStore.GetMovieActorsAsync(movie.Code, ct);
                 }
                 finally
                 {

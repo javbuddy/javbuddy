@@ -114,7 +114,7 @@ public class ActorPlaceholderIntegrationTests
 
         var result = await TestServices.ActorService(factory).CreatePlaceholderAsync(1, new string('x', 300));
 
-        Assert.Equal(100, result.Actor!.FirstName!.Length);
+        Assert.Equal(100, result.Actor!.FirstName.Length);
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public class ActorPlaceholderIntegrationTests
         await TestServices.ActorService(factory).UpdateAsync(new ActorUpdateModel { Id = placeholderId, FirstName = new string('x', 150) });
 
         await using var db = await factory.CreateDbContextAsync();
-        Assert.Equal(100, (await db.Actors.SingleAsync()).FirstName!.Length);
+        Assert.Equal(100, (await db.Actors.SingleAsync()).FirstName.Length);
     }
 
     [Fact]

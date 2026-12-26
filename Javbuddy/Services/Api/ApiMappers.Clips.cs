@@ -14,7 +14,7 @@ public static partial class ApiMappers
     /// <paramref name="movie"/> gives the code, title, duration (for an apex's range) and whether it can stream.</summary>
     public static MovieClipList ToMovieClipList(Movie movie, MovieClipsWithTags clips)
     {
-        var code = movie.Code ?? "";
+        var code = movie.Code;
         var title = TitleOf(movie);
         var stream = movie.HasLocalVideo ? MovieStreamUrl(movie.Id) : null;
         return new MovieClipList(

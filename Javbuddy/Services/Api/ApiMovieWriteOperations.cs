@@ -76,7 +76,7 @@ public static class ApiMovieWriteOperations
             return ApiError.MovieNotFound(id);
         }
         var result = await movies.DeleteAsync(id, deleteFiles, ct);
-        return result.Success ? ApiOutcome.Ok(movie.Code ?? $"movie {id}") : ApiError.Refused(result);
+        return result.Success ? ApiOutcome.Ok(movie.Code) : ApiError.Refused(result);
     }
 
     /// <summary>Applies one status, favorite and tag edit to up to <paramref name="maxMovies"/> movies, with a result

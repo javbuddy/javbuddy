@@ -158,7 +158,7 @@ public class LibraryFolderResolver(
         List<MovieLocation> movies;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var got = db.Movies.Where(m => m.Status == MovieStatus.Got && m.Code != null && m.LocalRootPath != null);
+            var got = db.Movies.Where(m => m.Status == MovieStatus.Got && m.LocalRootPath != null);
             var folders = await got.Where(m => m.LocalGroupFolder != null)
                 .Select(m => new { m.LocalRootPath, m.LocalGroupFolder })
                 .Distinct()
@@ -168,7 +168,7 @@ public class LibraryFolderResolver(
             movies =
             [
                 .. folders.Select(f => new MovieLocation("", f.LocalRootPath, f.LocalGroupFolder)),
-                .. unrecorded.Select(m => new MovieLocation(m.Code!, m.LocalRootPath, null)),
+                .. unrecorded.Select(m => new MovieLocation(m.Code, m.LocalRootPath, null)),
             ];
         }
         return await FindUnreachableAsync(movies, ct);

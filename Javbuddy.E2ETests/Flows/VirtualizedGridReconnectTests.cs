@@ -55,7 +55,7 @@ public class VirtualizedGridReconnectTests(E2EFixture fixture)
         {
             await fixture.CloseOpenPagesAsync();
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
-            await db.Movies.Where(m => m.Code!.StartsWith(CodePrefix)).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith(CodePrefix)).ExecuteDeleteAsync();
         }
     }
 
@@ -100,7 +100,7 @@ public class VirtualizedGridReconnectTests(E2EFixture fixture)
         {
             await fixture.CloseOpenPagesAsync();
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
-            await db.Movies.Where(m => m.Code!.StartsWith(CodePrefix)).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith(CodePrefix)).ExecuteDeleteAsync();
         }
     }
 

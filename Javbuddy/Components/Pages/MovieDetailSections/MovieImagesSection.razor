@@ -37,7 +37,7 @@
 
 <MovieImageUploadModal Show="@showImageUploadModal"
                        MovieId="@Movie.Id"
-                       Code="@(Movie.Code ?? "")"
+                       Code="@Movie.Code"
                        CanGenerateStills="@(Movie.MediaDurationSeconds is > 0 && Movie.Status != MovieStatus.Missing)"
                        OnGenerateStills="OnGenerateStillsRequested"
                        OnClose="() => showImageUploadModal = false"
@@ -63,7 +63,7 @@
     /// <summary>Raised when the Add Images dialog's "Generate stills" option is chosen; the page hosts that dialog.</summary>
     [Parameter] public EventCallback OnGenerateStillsRequested { get; set; }
 
-    private (int MovieId, string? Code, int Token)? loadedFor;
+    private (int MovieId, string Code, int Token)? loadedFor;
     private List<string> extraFanartFiles = new();
     private bool hasLocalFolder;
     private bool showImageUploadModal;
@@ -117,7 +117,7 @@
     // (delete the last fanartN, then add one: it gets the same name), so every change on this
     // page also bumps a generation.
     private string FanartUrl(int index, string variant) =>
-        $"/image-cache/{Uri.EscapeDataString(Movie.Code!)}/extrafanart/{index}/{variant}?v={Uri.EscapeDataString(extraFanartFiles[index])}"
+        $"/image-cache/{Uri.EscapeDataString(Movie.Code)}/extrafanart/{index}/{variant}?v={Uri.EscapeDataString(extraFanartFiles[index])}"
         + (extraFanartGeneration > 0 ? $"&g={extraFanartGeneration}" : "");
 
     /// <summary>Reloads the gallery after something outside this section (Movie Detail's Generate stills) changed the folder.</summary>

@@ -43,7 +43,7 @@ public class ActorMergeService(
 
         var query = db.Actors
             .AsNoTracking()
-            .Where(a => a.Id != sourceActorId && a.FirstName != null && a.PlaceholderMovieId == null);
+            .Where(a => a.Id != sourceActorId && a.PlaceholderMovieId == null);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -68,10 +68,10 @@ public class ActorMergeService(
 
         return actors.Select(a =>
         {
-            var displayName = ActorDisplayName.Format(a.FirstName!, a.LastName);
+            var displayName = ActorDisplayName.Format(a.FirstName, a.LastName);
             var hasImage = a.HasCustomOrCachedImage;
             // A placeholder's label and movie code say nothing about who they are, so nobody is suggested for them.
-            var isSuggested = !source.IsPlaceholder && IsSuggestedMatch(sourceTokens, a.FirstName!, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana);
+            var isSuggested = !source.IsPlaceholder && IsSuggestedMatch(sourceTokens, a.FirstName, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana);
             return new ActorMergeCandidate(
                 a.Id,
                 displayName,

@@ -164,7 +164,7 @@ public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory,
             ByCodec: byCodec,
             TopTags: topTags.Select(t => new StatRow(TagLabel.Format(t.ParentName, t.Name), t.Count)).ToList(),
             TopActors: topActors
-                .Select(a => new StatRow(Actors.ActorDisplayName.Format(a.FirstName ?? string.Empty, a.LastName), a.Count))
+                .Select(a => new StatRow(Actors.ActorDisplayName.Format(a.FirstName, a.LastName), a.Count))
                 .ToList(),
             AddedPerMonth: addedPerMonth);
     }

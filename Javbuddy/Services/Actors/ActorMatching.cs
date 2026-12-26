@@ -169,7 +169,7 @@ public static class ActorMatching
 
     public static async Task<List<ActorLookup>> LoadActorLookupsAsync(AppDbContext db, CancellationToken ct = default) =>
         (await db.Actors
-            .Where(actor => actor.FirstName != null && actor.PlaceholderMovieId == null)
+            .Where(actor => actor.PlaceholderMovieId == null)
             .AsSingleQuery()
             .Select(actor => new
             {
@@ -184,7 +184,7 @@ public static class ActorMatching
             .ToListAsync(ct))
             .Select(actor => new ActorLookup(
                 actor.Id,
-                ActorDisplayName.Format(actor.FirstName!, actor.LastName),
+                ActorDisplayName.Format(actor.FirstName, actor.LastName),
                 !string.IsNullOrWhiteSpace(actor.LastName) ? $"{actor.FirstName} {actor.LastName}" : null,
                 actor.JapaneseNameKanji,
                 actor.JapaneseNameKana,

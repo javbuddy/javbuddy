@@ -43,7 +43,7 @@ public sealed partial class SceneWallQueryService
 
         return [.. rows
             .Where(r => resolved.ContainsKey(r.Id))
-            .Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty, resolved[r.Id].DisplayTitle,
+            .Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code, resolved[r.Id].DisplayTitle,
                 resolved[r.Id].Scene.StartSeconds, resolved[r.Id].EffectiveEndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds))];
     }
 
@@ -73,7 +73,7 @@ public sealed partial class SceneWallQueryService
                 .ToListAsync(ct))
             .ToLookup(t => t.Owner, t => t.Name);
 
-        return [.. rows.Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty,
+        return [.. rows.Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code,
             HighlightRanges.DisplayTitle(r.Title, positions.GetValueOrDefault(r.Id, 1), actors[r.Id],
                 tags[r.Id].OrderBy(n => n, StringComparer.OrdinalIgnoreCase)),
             r.StartSeconds, r.EndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds))];
@@ -123,7 +123,7 @@ public sealed partial class SceneWallQueryService
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
             // The wall names the actors even in a solo movie, like its cards.
             var title = ApexGroup.FormatTitle(groupMembers.Count, groupActors, groupTags);
-            return new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty, title, start, end, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds);
+            return new WallPlaylistClip(r.Id, r.MovieId, r.Code, title, start, end, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds);
         })];
     }
 

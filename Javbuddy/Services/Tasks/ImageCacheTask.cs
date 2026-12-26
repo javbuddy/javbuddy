@@ -161,8 +161,8 @@ public class ImageCacheTask(
         List<MovieLocation> gotMovies;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var movies = await db.Movies.Where(m => m.Code != null)
-                .Select(m => new { m.Status, Location = new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder) })
+            var movies = await db.Movies
+                .Select(m => new { m.Status, Location = new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder) })
                 .ToListAsync(ct);
             codes = movies.Select(m => m.Location.Code).ToList();
             gotMovies = movies.Where(m => m.Status == MovieStatus.Got).Select(m => m.Location).ToList();

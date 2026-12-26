@@ -147,7 +147,7 @@ else
     </div>
     @if (movie.Status != MovieStatus.Missing)
     {
-        <NfoEditor Code="@(movie.Code ?? "")" MovieId="@movie.Id"
+        <NfoEditor Code="@movie.Code" MovieId="@movie.Id"
                    Show="@(IsOpen(MovieDetailDialog.NfoEditor) || IsOpen(MovieDetailDialog.NfoConflictReview))"
                    ConflictReview="IsOpen(MovieDetailDialog.NfoConflictReview)"
                    LoadingChanged="@(v => loadingRawNfo = v)"
@@ -175,13 +175,13 @@ else
 
     <MovieStillsGenerateModal Show="@IsOpen(MovieDetailDialog.Stills)"
                               MovieId="@movie.Id"
-                              Code="@(movie.Code ?? "")"
+                              Code="@movie.Code"
                               IsVr="@IsSideBySideVr"
                               OnClose="() => CloseDialog(MovieDetailDialog.Stills)"
                               OnSaved="OnStillsSavedAsync" />
 
     <MovieCoverCropModal Show="@IsOpen(MovieDetailDialog.CoverCrop)"
-                         Code="@(movie.Code ?? "")"
+                         Code="@movie.Code"
                          Title="@movie.DisplayName"
                          OnClose="() => CloseDialog(MovieDetailDialog.CoverCrop)"
                          OnCoverChanged="OnCoverChangedAsync" />
@@ -428,9 +428,9 @@ else
 
     private bool HasFetchedMetadata => !string.IsNullOrWhiteSpace(movie?.MetaSourceName) && !string.IsNullOrWhiteSpace(movie?.Code);
 
-    private string PosterFullUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code!)}/poster/full?v={posterVersion}";
+    private string PosterFullUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code)}/poster/full?v={posterVersion}";
 
-    private string BackdropFullUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code!)}/fanart/full";
+    private string BackdropFullUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code)}/fanart/full";
 
 
     private Task ReloadAllAsync() => LoadAsync(MovieParts.All);

@@ -94,7 +94,7 @@ public static class BenchmarkSeeder
             }));
             await db.SaveChangesAsync(ct);
             actorIds.AddRange(batch.Select(a => a.Id));
-            foreach (var actor in batch) actorNames[actor.Id] = ActorDisplayName.Format(actor.FirstName!, actor.LastName);
+            foreach (var actor in batch) actorNames[actor.Id] = ActorDisplayName.Format(actor.FirstName, actor.LastName);
             rows += batch.Count + (batch.Count + 2) / 3 + pictured.Count * 2;
         }
         log($"  actors: {actorIds.Count}");
@@ -175,7 +175,7 @@ public static class BenchmarkSeeder
                         {
                             db.CachedImages.Add(new CachedImage
                             {
-                                Code = movie.Code!,
+                                Code = movie.Code,
                                 Role = role,
                                 Variant = variant,
                                 StorageId = Guid.NewGuid(),
@@ -253,7 +253,7 @@ public static class BenchmarkSeeder
 
     private static TrickplaySet NewTrickplaySet(Movie movie, string identity, string? sourceIdentity, double start) => new()
     {
-        CodeFolder = TrickplayStore.CodeFolder(movie.Code!),
+        CodeFolder = TrickplayStore.CodeFolder(movie.Code),
         Identity = identity,
         SourceIdentity = sourceIdentity,
         StartSeconds = start,

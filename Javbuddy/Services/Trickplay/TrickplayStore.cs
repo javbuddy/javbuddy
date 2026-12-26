@@ -101,7 +101,7 @@ public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IO
     /// file stays until the Trickplay Backfill task deletes it, and one of a non-primary version counts; a highlight's
     /// own set (SourceIdentity) doesn't.</summary>
     public static IQueryable<Movie> WhereStored(IQueryable<Movie> movies, IQueryable<TrickplaySet> sets) =>
-        movies.Where(m => m.Code != null && sets.Any(s => s.SourceIdentity == null
+        movies.Where(m => sets.Any(s => s.SourceIdentity == null
             && s.CodeFolder == m.Code.Trim().ToUpper().Replace("/", "_").Replace("\\", "_")));
 
     public static string SheetName(int index) => index.ToString(CultureInfo.InvariantCulture) + ".webp";

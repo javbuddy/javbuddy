@@ -162,7 +162,7 @@ public class NfoEditorFlowTests : IAsyncLifetime
         var page = await fixture.NewPageAsync();
 
         await page.GotoInteractiveAsync("/");
-        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movie.Code!);
+        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movie.Code);
         await page.Locator($"a[href='/movies/{movie.Code}']").ClickAsync();
 
         await OpenNfoEditorAsync(page);
@@ -408,12 +408,12 @@ public class NfoEditorFlowTests : IAsyncLifetime
         // In-page (enhanced) navigation to movie B — no GotoAsync, so the same circuit/JS runtime
         // (and its Monaco ModelService) carries over from movie A above.
         await page.Locator("nav.nav a.nav-link", new() { HasText = "Movies" }).ClickAsync();
-        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movieB.Code!);
+        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movieB.Code);
         await page.Locator($"a[href='/movies/{movieB.Code}']").ClickAsync();
 
         // Enhanced navigation shows movie B's prerendered page before its circuit takes over, and a click in
         // that window is dropped (#155): wait for B's page to be the live one before clicking its badge.
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToContainTextAsync(movieB.Code!);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToContainTextAsync(movieB.Code);
         await conflictBadge.WaitForInteractiveAsync();
         await conflictBadge.ClickAsync();
 
@@ -486,7 +486,7 @@ public class NfoEditorFlowTests : IAsyncLifetime
         // Movies grid → movie A by in-page navigation, so the whole test stays on one circuit and
         // one Monaco ModelService, exactly where leaked models would accumulate.
         await page.GotoInteractiveAsync("/");
-        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movieA.Code!);
+        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movieA.Code);
         await page.Locator($"a[href='/movies/{movieA.Code}']").ClickAsync();
         // Monaco is only loaded once the editor opens, and its warm-up editor leaves no model.
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Tools", Exact = true })).ToBeEnabledAsync();
@@ -541,7 +541,7 @@ public class NfoEditorFlowTests : IAsyncLifetime
         await Expect(modal).ToBeHiddenAsync();
         await ExpectMonacoModelCountAsync(page, baseline);
 
-        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movieB.Code!);
+        await page.GetByPlaceholder("Filter by code or title…").FillAsync(movieB.Code);
         await page.Locator($"a[href='/movies/{movieB.Code}']").ClickAsync();
         await OpenNfoEditorAsync(page);
         await Expect(modal).ToContainTextAsync("E2E NFO Lifecycle Movie B");

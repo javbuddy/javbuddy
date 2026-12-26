@@ -387,7 +387,7 @@ public class MovieRescanService(
         MovieLocation? movie;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder)).FirstOrDefaultAsync(ct);
+            movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder)).FirstOrDefaultAsync(ct);
         }
         if (movie is null) return false;
 
@@ -400,8 +400,8 @@ public class MovieRescanService(
         var pattern = SqlLike.EndsWith(code);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.Movies
-            .Where(m => m.Id != movieId && m.Status == MovieStatus.Got && m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
-            .Select(m => m.Code!)
+            .Where(m => m.Id != movieId && m.Status == MovieStatus.Got && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+            .Select(m => m.Code)
             .ToListAsync(ct);
     }
 }

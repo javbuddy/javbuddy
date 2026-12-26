@@ -35,10 +35,10 @@ public class SearchService(IDbContextFactory<AppDbContext> dbFactory) : ISearchS
 
         var matches = await db.Movies
             .AsNoTracking()
-            .Where(m => (m.Code != null && DbText.Like(m.Code, contains, esc))
+            .Where(m => DbText.Like(m.Code, contains, esc)
                      || (m.MetaTitle != null && DbText.Like(m.MetaTitle, contains, esc))
                      || (m.Title != null && DbText.Like(m.Title, contains, esc)))
-            .OrderByDescending(m => m.Code != null && DbText.Like(m.Code, startsWith, esc))
+            .OrderByDescending(m => DbText.Like(m.Code, startsWith, esc))
             .ThenBy(m => m.Code)
             .Take(limit)
             .ToListAsync(ct);
@@ -48,15 +48,15 @@ public class SearchService(IDbContextFactory<AppDbContext> dbFactory) : ISearchS
         // An unidentified placeholder is shown on its own movie only, not found by search.
         var actorMatches = await db.Actors
             .Where(a => a.PlaceholderMovieId == null
-                     && (DbText.Like(a.FirstName!, contains, esc)
+                     && (DbText.Like(a.FirstName, contains, esc)
                          || (a.LastName != null && DbText.Like(a.LastName + " " + a.FirstName, contains, esc))))
-            .OrderByDescending(a => DbText.Like(a.FirstName!, startsWith, esc)
+            .OrderByDescending(a => DbText.Like(a.FirstName, startsWith, esc)
                                   || (a.LastName != null && DbText.Like(a.LastName + " " + a.FirstName, startsWith, esc)))
             .ThenBy(a => a.LastName)
             .ThenBy(a => a.FirstName)
             .Select(a => new ActorSearchResult(
                 a.Id,
-                a.FirstName ?? string.Empty,
+                a.FirstName,
                 a.LastName,
                 db.ActorImages.Any(ai => ai.ActorId == a.Id && ai.Variant == "thumb")))
             .Take(limit)

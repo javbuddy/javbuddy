@@ -23,7 +23,7 @@ public class TorrentSortPageTests(E2EFixture fixture)
         await page.GotoInteractiveAsync($"/activity/sort/{download.Id}");
 
         await Expect(page).ToHaveTitleAsync($"Sort {movie.Code} · Javbuddy");
-        await Expect(page.Locator("h1.sort-title")).ToContainTextAsync(movie.Code!);
+        await Expect(page.Locator("h1.sort-title")).ToContainTextAsync(movie.Code);
 
         // The seeded torrent has no real folder on disk, so if ffmpeg is available the wizard
         // opens on the Merge step first, letting the user type an override path. Skip past it

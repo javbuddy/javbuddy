@@ -104,12 +104,12 @@ public static partial class ApiMappers
 
     private static SearchMovie ToSearchMovie(Movie movie) => new(
         movie.Id,
-        movie.Code!,
+        movie.Code,
         movie.MetaTitle ?? movie.Title,
         ToApiMovieStatus(movie.Status),
         movie.IsFavorite,
-        string.IsNullOrWhiteSpace(movie.MetaSourceName) ? null : PosterThumbUrl(movie.Code!, movie.PosterVersion),
-        MovieWebUrl(movie.Code!));
+        string.IsNullOrWhiteSpace(movie.MetaSourceName) ? null : PosterThumbUrl(movie.Code, movie.PosterVersion),
+        MovieWebUrl(movie.Code));
 
     public static string MovieWebUrl(string code) => $"/movies/{Uri.EscapeDataString(code)}";
 

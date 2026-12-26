@@ -211,7 +211,7 @@ public class MovieSceneServiceTests
     }
 
     private static async Task<string[]> CodesAsync(MovieGridQueryService grid, MovieCountSelection counts) =>
-        [.. (await grid.GetRangeAsync(new MovieGridFilter(Counts: counts), new MovieGridSort("title", false, 1), 0, 10)).Select(m => m.Code!)];
+        [.. (await grid.GetRangeAsync(new MovieGridFilter(Counts: counts), new MovieGridSort("title", false, 1), 0, 10)).Select(m => m.Code)];
 
     [Theory]
     [InlineData(null, null, new[] { "HIGH-001", "NONE-001", "ONE-001", "TWO-001" })]

@@ -153,7 +153,7 @@ public static class DbSeeding
     public static async Task SeedPlayableVideoAsync(IServiceProvider appServices, IDbContextFactory<AppDbContext> dbFactory, Movie movie)
     {
         var fileName = movie.Code + ".webm";
-        var folder = Directory.CreateDirectory(Path.Combine(PlayableLibraryRoot, movie.Code!)).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(PlayableLibraryRoot, movie.Code)).FullName;
         var path = Path.Combine(folder, fileName);
         File.Copy(Path.Combine(AppContext.BaseDirectory, "Fixtures", "VrVideo", "sbs-fisheye.webm"), path, overwrite: true);
         await SeedLocalLibraryRootPathAsync(appServices, PlayableLibraryRoot);
@@ -186,7 +186,7 @@ public static class DbSeeding
         }
 
         var identity = TrickplayIdentity.For(fileName, 3, 512, 256)!;
-        var codeFolder = TrickplayStore.CodeFolder(movie.Code!);
+        var codeFolder = TrickplayStore.CodeFolder(movie.Code);
         var folder = Directory.CreateDirectory(Path.Combine(ObjectStoreRoot, "trickplay", codeFolder, identity)).FullName;
         // The 3 thumbnails are spread over as many sheets as the tile grid needs.
         var sheetCount = (int)Math.Ceiling(3d / (tileWidth * tileHeight));
@@ -232,7 +232,7 @@ public static class DbSeeding
         var download = new TorrentDownload
         {
             MovieId = movie.Id,
-            MovieCode = movie.Code!,
+            MovieCode = movie.Code,
             ReleaseTitle = $"{movie.Code} Test Release 1080p",
             Indexer = "Fake Indexer",
             Size = 2_000_000_000,

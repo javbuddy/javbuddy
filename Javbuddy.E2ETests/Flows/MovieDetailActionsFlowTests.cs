@@ -126,7 +126,7 @@ public class MovieDetailActionsFlowTests
         static async Task ExpectOnlyAsync(IPage page, Movie movie)
         {
             await Expect(page.Locator(".poster-card")).ToHaveCountAsync(1);
-            await Expect(page.Locator(".poster-card")).ToContainTextAsync(movie.Code!);
+            await Expect(page.Locator(".poster-card")).ToContainTextAsync(movie.Code);
         }
     }
 
@@ -205,7 +205,7 @@ public class MovieDetailActionsFlowTests
 
             var modalTitle = page.Locator(".modal-shell-title");
             await Expect(modalTitle).ToBeVisibleAsync();
-            await Expect(modalTitle).ToContainTextAsync(movie.Code!);
+            await Expect(modalTitle).ToContainTextAsync(movie.Code);
 
             var titleField = page.Locator(".import-field-item:has(#field-title)");
             await Expect(titleField).ToContainTextAsync("Refreshed Title");
@@ -269,7 +269,7 @@ public class MovieDetailActionsFlowTests
 
             var modalBackdrop = page.Locator(".video-player-modal-backdrop");
             await Expect(modalBackdrop).ToBeVisibleAsync();
-            await Expect(page.Locator(".video-player-modal-code")).ToContainTextAsync(movie.Code!);
+            await Expect(page.Locator(".video-player-modal-code")).ToContainTextAsync(movie.Code);
             await Expect(page.Locator("video.video-player-video")).ToBeVisibleAsync();
 
             // Press Escape -> closes modal (the key handling is bound in the browser a moment after it opens)

@@ -371,9 +371,9 @@ public class ActorImageCacheService(
 
     private static Task<List<string>> LoadCandidateCodesAsync(AppDbContext db, int actorId, CancellationToken ct) =>
         db.MovieActors
-            .Where(link => link.ActorId == actorId && link.Movie.Code != null)
+            .Where(link => link.ActorId == actorId)
             .OrderByDescending(link => link.Movie.CreatedAt)
-            .Select(link => link.Movie.Code!)
+            .Select(link => link.Movie.Code)
             .ToListAsync(ct);
 
     /// <summary>Every name the actor's file in a ".actors" folder can have.</summary>

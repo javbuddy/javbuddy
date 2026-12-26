@@ -39,7 +39,7 @@ public sealed class ApiDownloadOperationsTests
 
     private Movie GivenMovie(int id, string? code)
     {
-        var movie = new Movie { Id = id, Code = code };
+        var movie = new Movie { Id = id, Code = code! };
         details.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(movie);
         return movie;
     }

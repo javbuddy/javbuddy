@@ -1707,7 +1707,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "BBB-003", "Comedy");
             foreach (var movie in db.Movies)
             {
-                movie.MetaStudio = movie.Code!.StartsWith("AAA") ? "Studio A" : "Studio B";
+                movie.MetaStudio = movie.Code.StartsWith("AAA") ? "Studio A" : "Studio B";
                 movie.Status = movie.Code == "AAA-001" ? MovieStatus.Missing : MovieStatus.Got;
                 movie.ContentType = movie.Code == "AAA-002" ? MovieContentType.Censored : MovieContentType.Uncensored;
             }

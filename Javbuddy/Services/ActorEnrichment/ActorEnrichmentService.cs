@@ -69,8 +69,8 @@ public class ActorEnrichmentService(
         // Only the codes: loading the movies themselves would read and track every one of them, whole, for each actor
         // of a batch.
         var linkedMovieCodes = (await db.MovieActors
-            .Where(ma => ma.ActorId == actorId && ma.Movie.Code != null)
-            .Select(ma => ma.Movie.Code!)
+            .Where(ma => ma.ActorId == actorId)
+            .Select(ma => ma.Movie.Code)
             .ToListAsync(ct))
             .Where(c => !string.IsNullOrWhiteSpace(c))
             .Distinct()

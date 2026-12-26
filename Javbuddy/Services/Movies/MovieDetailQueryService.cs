@@ -143,7 +143,7 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
             .ToListAsync(ct);
         var castIndex = new ActorMatching.ActorIndex([.. linkedActors.Select(link => new ActorMatching.ActorLookup(
             link.Id,
-            ActorDisplayName.Format(link.FirstName ?? string.Empty, link.LastName),
+            ActorDisplayName.Format(link.FirstName, link.LastName),
             !string.IsNullOrWhiteSpace(link.LastName) ? $"{link.FirstName} {link.LastName}" : null,
             link.JapaneseNameKanji,
             link.JapaneseNameKana,
@@ -167,7 +167,7 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
             return new MovieCastEntry(name, match?.Id, hasImage, imageVersion, age, birthDate);
         }).ToList();
         entries.AddRange(placeholders.Select(placeholder => new MovieCastEntry(
-            ActorDisplayName.Placeholder(placeholder.FirstName ?? string.Empty, placeholder.LastName),
+            ActorDisplayName.Placeholder(placeholder.FirstName, placeholder.LastName),
             placeholder.Id,
             actorThumbnails.ContainsKey(placeholder.Id),
             actorThumbnails.TryGetValue(placeholder.Id, out var version) ? version : null,

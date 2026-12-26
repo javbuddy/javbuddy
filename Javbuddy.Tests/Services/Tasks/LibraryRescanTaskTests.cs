@@ -370,7 +370,7 @@ public class LibraryRescanTaskTests
         Assert.Equal(["ABCD-123 Got", "ABCD-123-F Got"], await RescanTwiceAsync(factory, library));
 
         await using var db = await factory.CreateDbContextAsync();
-        var files = await db.MovieFiles.Select(f => new { f.Movie.Code, f.FileName }).ToDictionaryAsync(f => f.Code!, f => f.FileName);
+        var files = await db.MovieFiles.Select(f => new { f.Movie.Code, f.FileName }).ToDictionaryAsync(f => f.Code, f => f.FileName);
         Assert.Equal("shorter.mp4", files["ABCD-123"]);
         Assert.Equal("longer.mp4", files["ABCD-123-F"]);
     }
@@ -586,7 +586,7 @@ public class LibraryRescanTaskTests
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
-        var movies = await verifyDb.Movies.ToDictionaryAsync(m => m.Code!);
+        var movies = await verifyDb.Movies.ToDictionaryAsync(m => m.Code);
         Assert.Equal(MovieStatus.Got, movies["NEW-001"].Status);
         Assert.Equal(1_000, movies["NEW-001"].LocalFileSizeBytes);
         Assert.Equal(MovieStatus.Missing, movies["GONE-001"].Status);
@@ -656,7 +656,7 @@ public class LibraryRescanTaskTests
         Assert.Equal(movies.Count, await verifyDb.MovieActors.CountAsync());
         foreach (var movie in movies)
         {
-            if (movie.Code!.EndsWith('0'))
+            if (movie.Code.EndsWith('0'))
             {
                 Assert.Equal("Sora Aoi, Unknown Person", movie.MetaActresses);
                 Assert.True(movie.HasUnmatchedActors);

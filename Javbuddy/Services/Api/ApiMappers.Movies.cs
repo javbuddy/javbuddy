@@ -85,7 +85,7 @@ public static partial class ApiMappers
     /// <summary>From the Movies grid's projection (<see cref="IMovieGridQueryService.GetRangeAsync"/>).</summary>
     public static MovieSummary ToMovieSummary(Movie movie) => new(
         movie.Id,
-        movie.Code ?? "",
+        movie.Code,
         TitleOf(movie),
         movie.MetaStudio,
         DateOf(movie.MetaReleaseDate),
@@ -95,21 +95,21 @@ public static partial class ApiMappers
         ToApiContentType(movie.ContentType),
         movie.FileCount,
         PosterUrlOf(movie),
-        MovieWebUrl(movie.Code ?? ""));
+        MovieWebUrl(movie.Code));
 
     /// <summary>From <see cref="IMovieGridQueryService.GetMissingPageAsync"/>'s projection.</summary>
     public static MissingMovie ToMissingMovie(Movie movie) => new(
         movie.Id,
-        movie.Code ?? "",
+        movie.Code,
         TitleOf(movie),
         movie.MetaStudio,
         DateOf(movie.MetaReleaseDate),
-        MovieWebUrl(movie.Code ?? ""));
+        MovieWebUrl(movie.Code));
 
     /// <summary>A movie read with its files and tags (<see cref="IMovieDetailQueryService.GetByIdAsync"/>).</summary>
     public static MovieDetail ToMovieDetail(Movie movie, IEnumerable<MovieCastEntry> cast, string? jellyfinUrl, string? matchedCode) => new(
         movie.Id,
-        movie.Code ?? "",
+        movie.Code,
         TitleOf(movie),
         movie.MetaOriginalTitle,
         movie.MetaDescription,
@@ -137,7 +137,7 @@ public static partial class ApiMappers
         ToMovieVersions(movie.MovieFiles),
         ToApiNfoDrift(movie.NfoDriftKind),
         PosterUrlOf(movie),
-        MovieWebUrl(movie.Code ?? ""),
+        MovieWebUrl(movie.Code),
         jellyfinUrl,
         movie.HasLocalVideo ? MovieStreamUrl(movie.Id) : null,
         matchedCode);

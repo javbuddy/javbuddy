@@ -18,7 +18,8 @@ public class Actor
 
     [Required]
     [StringLength(200)]
-    public string? FirstName { get; set; }
+    // null! rather than "": one saved without it is refused by the database instead of stored blank.
+    public string FirstName { get; set; } = null!;
 
     [StringLength(200)]
     public string? LastName { get; set; }

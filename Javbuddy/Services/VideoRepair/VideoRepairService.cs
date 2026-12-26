@@ -56,7 +56,7 @@ public class VideoRepairService(
                 .Select(f => new VideoRepairCandidate
                 {
                     MovieId = movie.Id,
-                    MovieCode = movie.Code!,
+                    MovieCode = movie.Code,
                     MovieFileId = f.Id,
                     FileName = f.FileName,
                     VersionTag = f.VersionTag,
@@ -74,7 +74,7 @@ public class VideoRepairService(
                 candidates.Add(new VideoRepairCandidate
                 {
                     MovieId = movie.Id,
-                    MovieCode = movie.Code!,
+                    MovieCode = movie.Code,
                     MovieFileId = null,
                     FileName = $"All versions ({candidates.Count} files)",
                     VersionTag = "All versions",
@@ -94,7 +94,7 @@ public class VideoRepairService(
                 new VideoRepairCandidate
                 {
                     MovieId = movie.Id,
-                    MovieCode = movie.Code!,
+                    MovieCode = movie.Code,
                     MovieFileId = null,
                     FileName = movie.MediaVideoFileName,
                     VersionTag = "Original",

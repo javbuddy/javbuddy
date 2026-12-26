@@ -82,7 +82,7 @@ public sealed class LibraryMaintenanceTask(
         async Task<List<string>> ReadMovieCodesAsync()
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            return await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
+            return await db.Movies.Select(m => m.Code).ToListAsync(ct);
         }
     }
 }

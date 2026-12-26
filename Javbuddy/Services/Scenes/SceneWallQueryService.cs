@@ -859,10 +859,10 @@ public sealed partial class SceneWallQueryService(
     private static Expression<Func<T, bool>> TextMatches<T>(string pattern, bool hasTitle) where T : class =>
         hasTitle
             ? x => (EF.Property<string?>(x, nameof(Scene.Title)) != null && DbText.Like(EF.Property<string>(x, nameof(Scene.Title)), pattern, SqlLike.EscapeChar))
-                || (EF.Property<Movie>(x, MovieNavigation).Code != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code!, pattern, SqlLike.EscapeChar))
+                || DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code, pattern, SqlLike.EscapeChar)
                 || (EF.Property<Movie>(x, MovieNavigation).MetaTitle != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).MetaTitle!, pattern, SqlLike.EscapeChar))
                 || (EF.Property<Movie>(x, MovieNavigation).Title != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Title!, pattern, SqlLike.EscapeChar))
-            : x => (EF.Property<Movie>(x, MovieNavigation).Code != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code!, pattern, SqlLike.EscapeChar))
+            : x => DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code, pattern, SqlLike.EscapeChar)
                 || (EF.Property<Movie>(x, MovieNavigation).MetaTitle != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).MetaTitle!, pattern, SqlLike.EscapeChar))
                 || (EF.Property<Movie>(x, MovieNavigation).Title != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Title!, pattern, SqlLike.EscapeChar));
 

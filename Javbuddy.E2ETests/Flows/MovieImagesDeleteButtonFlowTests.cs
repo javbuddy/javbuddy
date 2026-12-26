@@ -20,7 +20,7 @@ public class MovieImagesDeleteButtonFlowTests(E2EFixture fixture)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-IMGDEL-1", MovieStatus.Got);
         await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
-        var folder = Directory.CreateDirectory(Path.Combine(DbSeeding.PlayableLibraryRoot, movie.Code!, "extrafanart")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(DbSeeding.PlayableLibraryRoot, movie.Code, "extrafanart")).FullName;
         foreach (var n in new[] { "fanart1.png", "fanart2.png" })
         {
             await File.WriteAllBytesAsync(Path.Combine(folder, n), Png);

@@ -58,7 +58,7 @@ public class MovieDetailHoverPreviewFlowTests(E2EFixture fixture)
             {
                 var row = new CachedImage
                 {
-                    Code = movie.Code!,
+                    Code = movie.Code,
                     Role = role,
                     Index = index,
                     Variant = variant,

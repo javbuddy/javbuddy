@@ -545,14 +545,14 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         {
             var pattern = SqlLike.Contains(filter.Text.Trim());
             query = query.Where(m =>
-                (m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+                DbText.Like(m.Code, pattern, SqlLike.EscapeChar)
                 || (m.MetaTitle != null && DbText.Like(m.MetaTitle, pattern, SqlLike.EscapeChar))
                 || (m.Title != null && DbText.Like(m.Title, pattern, SqlLike.EscapeChar)));
         }
         if (!string.IsNullOrWhiteSpace(filter.CodePrefix))
         {
             var codePrefix = SqlLike.StartsWith(filter.CodePrefix);
-            query = query.Where(m => m.Code != null && DbText.Like(m.Code, codePrefix, SqlLike.EscapeChar));
+            query = query.Where(m => DbText.Like(m.Code, codePrefix, SqlLike.EscapeChar));
         }
 
         return query;

@@ -69,7 +69,7 @@ public class CaseInsensitiveTextTests
 
         // Postgres's replace() turns a citext column into case-sensitive text.
         string[] names = ["meiito"];
-        Assert.True(await db.Actors.AnyAsync(a => names.Contains(DbText.NoCase(a.FirstName!.Replace(" ", "")))));
+        Assert.True(await db.Actors.AnyAsync(a => names.Contains(DbText.NoCase(a.FirstName.Replace(" ", "")))));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public class CaseInsensitiveTextTests
         static Task<List<string>> Codes(AppDbContext db, string pattern) => db.Movies
             .Where(m => m.Title != null && DbText.Like(m.Title, pattern, SqlLike.EscapeChar))
             .OrderBy(m => m.Code)
-            .Select(m => m.Code!)
+            .Select(m => m.Code)
             .ToListAsync();
     }
 

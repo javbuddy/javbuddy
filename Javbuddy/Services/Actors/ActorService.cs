@@ -37,7 +37,7 @@ public class ActorUpdateModel
     public static ActorUpdateModel From(Actor actor) => new()
     {
         Id = actor.Id,
-        FirstName = actor.FirstName ?? "",
+        FirstName = actor.FirstName,
         LastName = actor.LastName,
         JapaneseNameKanji = actor.JapaneseNameKanji,
         JapaneseNameKana = actor.JapaneseNameKana,
@@ -210,11 +210,10 @@ public class ActorService(
             .AsNoTracking()
             .Include(a => a.Aliases)
             .Include(a => a.CupSizePeriods)
-            .FirstOrDefaultAsync(a => a.FirstName != null
-                && ((a.LastName == null && a.FirstName == route)
-                    || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
-                    || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
-                    || a.Aliases.Any(al => al.Name == route)), ct), ct);
+            .FirstOrDefaultAsync(a => (a.LastName == null && a.FirstName == route)
+                || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
+                || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
+                || a.Aliases.Any(al => al.Name == route), ct), ct);
     }
 
     public async Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
@@ -770,7 +769,7 @@ public class ActorService(
 
         var actors = await db.Actors
             .AsNoTracking()
-            .Where(a => a.FirstName != null && a.PlaceholderMovieId == null)
+            .Where(a => a.PlaceholderMovieId == null)
             .Where(ActorSearch.Matches(search))
             .Select(a => new
             {
@@ -785,7 +784,7 @@ public class ActorService(
             .ToListAsync(ct);
 
         return actors
-            .Select(a => new ActorSearchItem(a.Id, ActorDisplayName.Format(a.FirstName!, a.LastName), a.HasImage))
+            .Select(a => new ActorSearchItem(a.Id, ActorDisplayName.Format(a.FirstName, a.LastName), a.HasImage))
             .ToList();
     }
 
@@ -870,7 +869,7 @@ public class ActorService(
             select new
             {
                 a.Id,
-                FirstName = a.FirstName ?? string.Empty,
+                a.FirstName,
                 a.LastName,
                 a.IsFavorite,
                 a.CreatedAt,

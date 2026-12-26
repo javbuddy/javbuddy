@@ -531,16 +531,16 @@
     }
 
     private PlayerClip SceneClip(SceneItem scene) =>
-        new(PlayerClipKind.Scene, scene.Id, Movie.Id, Movie.Code ?? "", scene.DisplayTitle, scene.StartSeconds, scene.EffectiveEndSeconds,
+        new(PlayerClipKind.Scene, scene.Id, Movie.Id, Movie.Code, scene.DisplayTitle, scene.StartSeconds, scene.EffectiveEndSeconds,
             Movie.JellyfinItemId, Movie.JellyfinServerId, DurationSeconds);
 
     private PlayerClip HighlightClip(HighlightItem highlight) =>
-        new(PlayerClipKind.Highlight, highlight.Id, Movie.Id, Movie.Code ?? "", highlight.DisplayTitle, highlight.StartSeconds, highlight.EndSeconds,
+        new(PlayerClipKind.Highlight, highlight.Id, Movie.Id, Movie.Code, highlight.DisplayTitle, highlight.StartSeconds, highlight.EndSeconds,
             Movie.JellyfinItemId, Movie.JellyfinServerId, DurationSeconds);
 
     // The few seconds around an apex, or the merged range of an opted-in overlap group.
     private PlayerClip ApexGroupClip(ApexGroup group) =>
-        new(PlayerClipKind.Apex, group.LeaderId, Movie.Id, Movie.Code ?? "", group.DisplayLabel(), group.StartSeconds, group.EndSeconds,
+        new(PlayerClipKind.Apex, group.LeaderId, Movie.Id, Movie.Code, group.DisplayLabel(), group.StartSeconds, group.EndSeconds,
             Movie.JellyfinItemId, Movie.JellyfinServerId, DurationSeconds);
 
     // A scene plays among the movie's scenes, a highlight among its highlights, an apex among its

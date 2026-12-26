@@ -52,7 +52,7 @@
         string? failure = null;
         var added = await UiGuard.RunAsync(async () =>
         {
-            var result = await ActorService.CreateAsync(newActor.FirstName!, newActor.LastName);
+            var result = await ActorService.CreateAsync(newActor.FirstName, newActor.LastName);
             if (result.Success) Nav.NavigateTo($"/actors/{Uri.EscapeDataString(result.Actor!.DisplayName)}");
             else failure = result.ErrorMessage;
         }, Logger, e => addError = e, "Could not add the actor");
