@@ -147,7 +147,7 @@ else
     /// <summary>The queue, handed from the prerender to the interactive render, so an in-app navigation keeps it instead
     /// of blanking while it loads it again. The rows carry only what the table and the live poll use, and only when
     /// small enough to hand over (a long queue loads again behind the slots instead).</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public QueueFirstScreen? PrerenderedFirstScreen { get; set; }
 
     public sealed record QueueFirstScreen(string? QBittorrentUrl, List<TorrentDownload> Rows);

@@ -62,7 +62,7 @@
 
     /// <summary>The tiles' statuses, handed from the prerender to the interactive render, so an in-app navigation keeps
     /// them instead of blanking while it loads them again. Only the tile text (a service's address, never a key).</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public List<ConnectionStatus>? PrerenderedStatuses { get; set; }
 
     protected override async Task OnInitializedAsync()

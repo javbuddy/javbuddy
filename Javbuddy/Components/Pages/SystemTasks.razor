@@ -229,7 +229,7 @@ else
     /// <summary>The tables, handed from the prerender to the interactive render, so an in-app navigation keeps them
     /// instead of blanking while it loads them again. The runs' result and error text, which this page doesn't show,
     /// are left out: up to 2,000 characters each, they would make it too big to hand over.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public ScheduledTaskOverview? PrerenderedOverview { get; set; }
 
     protected override async Task OnInitializedAsync()

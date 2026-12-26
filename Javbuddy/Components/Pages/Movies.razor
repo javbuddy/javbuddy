@@ -201,6 +201,7 @@ else
     private bool initialLoadStarted;
     private bool initialized;
     private bool restoredFromPersistedState;
+    private bool refreshRestoredWindow;
 
     // The target this page was opened with, kept for OnParametersSetAsync: while OnInitializedAsync awaits its queries the
     // page renders once, and that first render consumes the pending one. Prerendered state already carries it.
@@ -292,13 +293,25 @@ else
             if (TakePersistedState() is { } persisted)
             {
                 RestoreFromPersisted(persisted);
+                restoredFromPersistedState = true;
+                if (persisted.FromCircuit)
+                {
+                    // Resumed after a long disconnect: the view is still right, the data is as old as the snapshot.
+                    // OnParametersSetAsync refreshes the grid.
+                    refreshRestoredWindow = true;
+                    await LoadLibraryOptionsAsync();
+                    NormalizeFiltersToLibrary();
+                    await LoadStatusCountsAsync();
+                    await LoadDownloadingCodesAsync();
+                    return;
+                }
+
                 availableStudios = await GridQueries.GetStudioOptionsAsync();
                 creditOptions = await GridQueries.GetCreditOptionsAsync();
                 availableGenres = await GridQueries.GetGenreOptionsAsync();
                 availableActors = await GridQueries.GetActorOptionsAsync();
                 availableActorTags = await GridQueries.GetActorTagOptionsAsync();
                 libraryListsLoaded = true;
-                restoredFromPersistedState = true;
                 return;
             }
         }
@@ -321,7 +334,7 @@ else
                 ? MoviesPersistedState.FromBytes(bytes)
                 : null;
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException)
         {
             Logger.LogWarning(ex, "Ignoring unreadable prerendered Movies page state; loading the page instead.");
             return null;
@@ -330,7 +343,8 @@ else
 
     // Captures exactly what the prerendered response already fetched, so the interactive circuit
     // that reconnects right after can restore it synchronously in OnInitializedAsync instead of
-    // re-running the same DB queries (and showing the loading frame again in the meantime). Only
+    // re-running the same DB queries (and showing the loading frame again in the meantime). Also runs
+    // when a circuit is paused or evicted: FromCircuit then has the resumed page load its data again. Only
     // ever registered when applicationState is non-null, so it's safe to assume that here.
     private Task PersistState()
     {
@@ -338,7 +352,7 @@ else
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
             totalCount, missingCount, gotCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
             availableCodecs, actorAttributeOptions, countOptions,
-            ViewState, filters.RandomSortSeed, rangeOptions).ToBytes());
+            ViewState, filters.RandomSortSeed, rangeOptions, FromCircuit: RendererInfo.IsInteractive).ToBytes());
         return Task.CompletedTask;
     }
 
@@ -591,8 +605,9 @@ else
             if (!otherFiltersCleared && newTextFilter == filters.Text && newCodePrefixFilter == filters.CodePrefix && newStudioFilter.SetEquals(filters.Studios) && newGenreFilter.SetEquals(filters.Genres))
             {
                 // Prerendering already loaded the right window for this exact request/URL —
-                // nothing to redo (this is the case that avoids the reconnect flash).
+                // nothing to redo (this is the case that avoids the reconnect flash), except on a resumed circuit.
                 initialized = true;
+                if (refreshRestoredWindow) await RefreshWindowInPlaceAsync();
                 return;
             }
             // Restored state doesn't match this request's filter — shouldn't normally happen,

@@ -321,7 +321,7 @@
     /// <summary>What the tiles and drawers show, handed from the prerender to the interactive render, so an in-app
     /// navigation keeps the tiles instead of blanking while it loads them again. None of these settings holds a key or
     /// password.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public MetadataFirstScreen? PrerenderedFirstScreen { get; set; }
 
     public sealed record MetadataFirstScreen(

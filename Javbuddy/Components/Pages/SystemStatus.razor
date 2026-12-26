@@ -319,7 +319,7 @@ else
 
     /// <summary>The health report, handed from the prerender to the interactive render, so an in-app navigation keeps
     /// the Health section instead of blanking while it checks again. The slow sections only ever load interactively.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public SystemHealthReport? PrerenderedHealth { get; set; }
 
     protected override async Task OnInitializedAsync()

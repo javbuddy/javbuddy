@@ -194,7 +194,7 @@ else
     /// <summary>The settings and the groups, handed from the prerender to the interactive render, so an in-app
     /// navigation keeps them instead of blanking while it loads them again. Only when small enough to hand over (many
     /// groups with long filters load again behind the slots instead).</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public DeoVrFirstScreen? PrerenderedFirstScreen { get; set; }
 
     // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
