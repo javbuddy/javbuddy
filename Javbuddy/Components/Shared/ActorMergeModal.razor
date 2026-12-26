@@ -66,7 +66,7 @@
 
                 <div class="col-md-6">
                     <label class="form-label text-muted small text-uppercase fw-semibold mb-1">Target (Canonical)</label>
-                    @if (!candidatesLoaded)
+                    @if (!picker.Loaded)
                     {
                         @* The suggested target, if there is one, is picked once the candidates are in: a slot until then
                            rather than "Select an actor" flipping to it. *@
@@ -78,30 +78,30 @@
                             </div>
                         </div>
                     }
-                    else if (selectedTarget is not null)
+                    else if (picker.Selected is not null)
                     {
                         <div class="actor-card target-card">
-                            @if (selectedTarget.HasImage)
+                            @if (picker.Selected.HasImage)
                             {
                                 <div class="actor-card-avatar actor-card-avatar-photo">
-                                    <img src="@($"/actor-image/{selectedTarget.Id}/thumb")" alt="@selectedTarget.DisplayName" />
+                                    <img src="@($"/actor-image/{picker.Selected.Id}/thumb")" alt="@picker.Selected.DisplayName" />
                                 </div>
                             }
                             else
                             {
-                                <div class="actor-card-avatar avatar-target">@ActorMatching.Initials(selectedTarget.DisplayName)</div>
+                                <div class="actor-card-avatar avatar-target">@ActorMatching.Initials(picker.Selected.DisplayName)</div>
                             }
                             <div class="actor-card-info">
-                                <div class="actor-card-name text-truncate">@selectedTarget.DisplayName</div>
-                                @if (!string.IsNullOrWhiteSpace(selectedTarget.JapaneseNameKanji) || !string.IsNullOrWhiteSpace(selectedTarget.JapaneseNameKana))
+                                <div class="actor-card-name text-truncate">@picker.Selected.DisplayName</div>
+                                @if (!string.IsNullOrWhiteSpace(picker.Selected.JapaneseNameKanji) || !string.IsNullOrWhiteSpace(picker.Selected.JapaneseNameKana))
                                 {
                                     <div class="actor-card-sub text-truncate">
-                                        @selectedTarget.JapaneseNameKanji @selectedTarget.JapaneseNameKana
+                                        @picker.Selected.JapaneseNameKanji @picker.Selected.JapaneseNameKana
                                     </div>
                                 }
                                 <div class="actor-card-meta">
                                     <span class="badge bg-success">Canonical target</span>
-                                    <span class="text-muted small ms-2">@selectedTarget.MovieCount movie@(selectedTarget.MovieCount == 1 ? "" : "s")</span>
+                                    <span class="text-muted small ms-2">@picker.Selected.MovieCount movie@(picker.Selected.MovieCount == 1 ? "" : "s")</span>
                                 </div>
                             </div>
                         </div>
@@ -124,13 +124,13 @@
                     <input type="text"
                            class="form-control bg-dark text-light border-secondary"
                            placeholder="Filter actors by name, kanji, kana..."
-                           value="@searchQuery"
+                           value="@picker.Query"
                            @oninput="OnSearchInput"
                            disabled="@isMerging" />
                 </div>
 
-                <div class="candidate-list @(CandidatesPending ? "is-loading" : null)">
-                    @if (CandidatesPending)
+                <div class="candidate-list @(picker.Pending ? "is-loading" : null)">
+                    @if (picker.Pending)
                     {
                         @* Slots shaped like candidate rows while the list loads (on open or for a new filter), never
                            "No candidate actors found." (docs/ui-guidelines.md, "Loading states"). *@
@@ -148,15 +148,15 @@
                             }
                         </div>
                     }
-                    else if (candidates.Count == 0)
+                    else if (picker.Candidates.Count == 0)
                     {
                         <div class="p-3 text-center text-muted">No candidate actors found.</div>
                     }
                     else
                     {
-                        @foreach (var candidate in candidates)
+                        @foreach (var candidate in picker.Candidates)
                         {
-                            var isSelected = selectedTarget?.Id == candidate.Id;
+                            var isSelected = picker.Selected?.Id == candidate.Id;
                             <div class="candidate-item @(isSelected ? "selected" : "")"
                                  @onclick="() => SelectTarget(candidate)">
                                 @if (candidate.HasImage)
@@ -193,21 +193,21 @@
                 </div>
             </div>
 
-            @if (selectedTarget is not null)
+            @if (picker.Selected is not null)
             {
                 <div class="merge-preview-summary mt-3">
                     <h6 class="fw-semibold text-light mb-2">Merge Summary</h6>
                     <ul class="list-unstyled mb-0 small text-muted">
                         @if (SourceActor.IsPlaceholder)
                         {
-                            <li><span class="text-success me-1">✓</span> <strong>@selectedTarget.DisplayName</strong> will be added to this movie's cast, with the tags given to @SourceActor.DisplayName.</li>
-                            <li><span class="text-success me-1">✓</span> Their gallery photos and albums move to @selectedTarget.DisplayName; their portrait is only used when @selectedTarget.DisplayName has none.</li>
+                            <li><span class="text-success me-1">✓</span> <strong>@picker.Selected.DisplayName</strong> will be added to this movie's cast, with the tags given to @SourceActor.DisplayName.</li>
+                            <li><span class="text-success me-1">✓</span> Their gallery photos and albums move to @picker.Selected.DisplayName; their portrait is only used when @picker.Selected.DisplayName has none.</li>
                             <li><span class="text-danger me-1">✕</span> The unidentified performer will be deleted; their name is not kept as an alias.</li>
                         }
                         else
                         {
-                            <li><span class="text-success me-1">✓</span> <strong>@SourceActor.DisplayName</strong> will be registered as an alias on <strong>@selectedTarget.DisplayName</strong>.</li>
-                            <li><span class="text-success me-1">✓</span> Associated movies from @SourceActor.DisplayName will be transferred to @selectedTarget.DisplayName.</li>
+                            <li><span class="text-success me-1">✓</span> <strong>@SourceActor.DisplayName</strong> will be registered as an alias on <strong>@picker.Selected.DisplayName</strong>.</li>
+                            <li><span class="text-success me-1">✓</span> Associated movies from @SourceActor.DisplayName will be transferred to @picker.Selected.DisplayName.</li>
                             <li><span class="text-success me-1">✓</span> Missing Japanese names, external IDs, and photos will be merged.</li>
                             <li><span class="text-danger me-1">✕</span> Duplicate actor record #@SourceActor.Id will be deleted.</li>
                         }
@@ -228,8 +228,8 @@
             <button type="button"
                     class="btn btn-danger"
                     @onclick="ConfirmMergeAsync"
-                    disabled="@(selectedTarget is null || isMerging)">
-                @(isMerging ? (SourceActor.IsPlaceholder ? "Identifying…" : "Merging…") : $"{(SourceActor.IsPlaceholder ? "Identify as" : "Merge into")} {selectedTarget?.DisplayName ?? "Target"}")
+                    disabled="@(picker.Selected is null || isMerging)">
+                @(isMerging ? (SourceActor.IsPlaceholder ? "Identifying…" : "Merging…") : $"{(SourceActor.IsPlaceholder ? "Identify as" : "Merge into")} {picker.Selected?.DisplayName ?? "Target"}")
             </button>
         </FooterContent>
     </ModalShell>
@@ -251,14 +251,7 @@
     [Parameter]
     public EventCallback<Actor> OnMerged { get; set; }
 
-    private string searchQuery = "";
-    private IReadOnlyList<ActorMergeCandidate> candidates = [];
-    private ActorMergeCandidate? selectedTarget;
-    private bool isSearching;
-    private bool candidatesLoaded;
-    private bool CandidatesPending => isSearching || !candidatesLoaded;
-    private int loadVersion;
-    private readonly Debouncer searchDebouncer = new();
+    private MergeCandidatePicker<ActorMergeCandidate> picker = null!;
     private bool isMerging;
     private string? errorMessage;
     private int? loadedForActorId;
@@ -266,21 +259,22 @@
     private bool? sourceHasImage;
     private bool updateNfoOnDisk = true;
 
+    protected override void OnInitialized() => picker = new(
+        () => SourceActor is not null,
+        (query, ct) => ActorMergeService.GetMergeCandidatesAsync(SourceActor!.Id, query, ct),
+        candidate => candidate.IsSuggested);
+
     protected override async Task OnParametersSetAsync()
     {
         if (Show && SourceActor is not null && loadedForActorId != SourceActor.Id)
         {
             var actorId = SourceActor.Id;
             loadedForActorId = actorId;
-            searchDebouncer.Cancel();
-            searchQuery = "";
-            selectedTarget = null;
+            picker.Reset();
             errorMessage = null;
             updateNfoOnDisk = true;
-            candidates = [];
-            candidatesLoaded = false;
 
-            var version = loadVersion;
+            var version = picker.Version;
             await UiGuard.RunAsync(async () =>
             {
                 if (SourceHasImage is true)
@@ -293,8 +287,8 @@
                     sourceHasImage = await ActorService.HasImageAsync(actorId);
                 }
 
-                version = loadVersion + 1;
-                await LoadCandidatesAsync();
+                version = picker.Version + 1;
+                await picker.LoadAsync();
             }, Logger, e =>
             {
                 // Not when the dialog has moved on to another actor meanwhile.
@@ -302,9 +296,9 @@
                 // No slots that never fill: the initials, and an empty list. Searching loads the list again.
                 sourceHasImage ??= false;
                 // A search started meanwhile owns the list and the error.
-                if (version != loadVersion) return;
+                if (version != picker.Version) return;
                 errorMessage = e;
-                candidatesLoaded = true;
+                picker.StopWaiting();
             }, "Could not load the actors");
         }
         else if (Show && SourceActor is not null && SourceHasImage.HasValue && sourceHasImage != SourceHasImage.Value)
@@ -317,58 +311,26 @@
         }
     }
 
-    private async Task LoadCandidatesAsync(CancellationToken ct = default)
-    {
-        if (SourceActor is null) return;
-        // A slower, older response must not overwrite a newer one: only the latest load applies its result.
-        var version = ++loadVersion;
-        isSearching = true;
-        try
-        {
-            var loaded = await ActorMergeService.GetMergeCandidatesAsync(SourceActor.Id, searchQuery, ct);
-            if (version != loadVersion) return;
-            candidates = loaded;
-            if (selectedTarget is null && candidates.Count > 0 && candidates[0].IsSuggested)
-            {
-                selectedTarget = candidates[0];
-            }
-        }
-        finally
-        {
-            // Only the latest load owns the flags; a superseded one leaves them for its successor.
-            if (version == loadVersion)
-            {
-                isSearching = false;
-                candidatesLoaded = true;
-            }
-        }
-    }
+    private Task OnSearchInput(ChangeEventArgs e) =>
+        picker.SearchAsync(e.Value?.ToString(), Logger, error => errorMessage = error, "Could not search the actors");
 
-    private async Task OnSearchInput(ChangeEventArgs e)
-    {
-        searchQuery = e.Value?.ToString() ?? "";
-        // Debounced, so a lookup doesn't run per keystroke.
-        await searchDebouncer.RunAsync(ct => UiGuard.RunAsync(() => LoadCandidatesAsync(ct), Logger,
-            e => { if (!ct.IsCancellationRequested) errorMessage = e; }, "Could not search the actors"));
-    }
-
-    public void Dispose() => searchDebouncer.Dispose();
+    public void Dispose() => picker.Dispose();
 
     private void SelectTarget(ActorMergeCandidate candidate)
     {
         if (isMerging) return;
-        selectedTarget = candidate;
+        picker.Selected = candidate;
     }
 
     private async Task ConfirmMergeAsync()
     {
-        if (SourceActor is null || selectedTarget is null || isMerging) return;
+        if (SourceActor is null || picker.Selected is null || isMerging) return;
 
         isMerging = true;
 
         ActorOperationResult? result = null;
         var completed = await UiGuard.RunAsync(
-            async () => result = await ActorMergeService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder),
+            async () => result = await ActorMergeService.MergeAsync(SourceActor.Id, picker.Selected.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder),
             Logger, e => errorMessage = e, "Could not merge the actor");
         isMerging = false;
         if (!completed) return;

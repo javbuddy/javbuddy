@@ -35,7 +35,7 @@ public sealed class DeoVrTimelineService(
     InFlightImageConversions inFlightConversions,
     ILogger<DeoVrTimelineService> logger) : IDeoVrTimelineService
 {
-    private const int CacheIndex = 0;
+    private readonly DeoVrJpegCache cache = new(dbFactory, imageCache, cacheMaintenance, DeoVrTimeline.CacheRole, DeoVrTimeline.CacheVariant);
 
     /// <summary>Cached: whether it was written to the image cache (a request still serves one that wasn't).</summary>
     private sealed record Mosaic(byte[] Bytes, DateTimeOffset LastModified, bool Cached);
@@ -51,23 +51,19 @@ public sealed class DeoVrTimelineService(
         }
         if (string.IsNullOrWhiteSpace(code) || await store.GetSetAsync(code, identity, ct) is not { } set) return null;
 
-        var caches = imageCache.Settings.Mode != ImageCacheMode.Disabled;
-        if (caches && await OpenCachedAsync(code, identity, ct) is { } cached) return cached;
+        var caches = cache.IsEnabled;
+        if (caches && await cache.OpenAsync(code, row => row.SourceIdentity == identity, ct) is { } cached) return cached;
 
         // Built detached from this request's cancellation (see RunOnceAsync), so the build shared with
         // concurrent requests for the same set isn't lost when the first one goes away.
         var mosaic = await inFlightConversions.RunOnceAsync(
             $"deovr-timeline:{code}:{identity}", () => BuildAsync(code, set, caches, CancellationToken.None), ct);
-        if (mosaic is null) return null;
-
-        var key = $"{DeoVrTimeline.CacheRole}/{code}/{identity}";
-        return new StoredObject(key, new MemoryStream(mosaic.Bytes, writable: false), mosaic.Bytes.Length, mosaic.LastModified,
-            FileSystemObjectStore.ETagFor(mosaic.LastModified, mosaic.Bytes.Length));
+        return mosaic is null ? null : DeoVrJpegCache.FromMemory($"{DeoVrTimeline.CacheRole}/{code}/{identity}", mosaic.Bytes, mosaic.LastModified);
     }
 
     public async Task<bool?> PregenerateAsync(string code, CancellationToken ct = default)
     {
-        if (imageCache.Settings.Mode == ImageCacheMode.Disabled) return null;
+        if (!cache.IsEnabled) return null;
 
         List<MovieFile> files;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -79,38 +75,12 @@ public sealed class DeoVrTimelineService(
         var identity = primary is null ? null : TrickplayIdentity.For(primary.FileName, primary.DurationSeconds, primary.Width, primary.Height);
         if (identity is null || await store.GetSetAsync(code, identity, ct) is not { } set) return null;
 
-        var row = await FindRowAsync(code, ct);
-        if (row is not null && row.SourceIdentity == identity && !imageCache.Settings.IsExpired(row.UpdatedAt) && File.Exists(imageCache.GetStoragePath(row)))
-        {
-            return true;
-        }
+        if (await cache.HasCurrentAsync(code, row => row.SourceIdentity == identity, ct)) return true;
 
         // Same key as OpenAsync, so a request arriving meanwhile shares this build.
         var mosaic = await inFlightConversions.RunOnceAsync(
             $"deovr-timeline:{code}:{identity}", () => BuildAsync(code, set, caches: true, CancellationToken.None), ct);
         return mosaic?.Cached ?? false;
-    }
-
-    /// <summary>The cached mosaic when it was built from this set, hasn't expired and is still on disk.</summary>
-    private async Task<StoredObject?> OpenCachedAsync(string code, string identity, CancellationToken ct)
-    {
-        var row = await FindRowAsync(code, ct);
-        if (row is null || row.SourceIdentity != identity || imageCache.Settings.IsExpired(row.UpdatedAt)) return null;
-
-        var path = imageCache.GetStoragePath(row);
-        FileStream stream;
-        try
-        {
-            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 81920, useAsync: true);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-
-        imageCache.MarkServed(new FileInfo(path));
-        var lastModified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        return new StoredObject(path, stream, stream.Length, lastModified, FileSystemObjectStore.ETagFor(lastModified, stream.Length));
     }
 
     private async Task<Mosaic?> BuildAsync(string code, TrickplaySet set, bool caches, CancellationToken ct)
@@ -131,52 +101,14 @@ public sealed class DeoVrTimelineService(
         }
 
         var bytes = await ImageConversionGate.RunAsync(() => DeoVrTimeline.Compose(set, sheets), ct);
-        var written = caches ? await TryCacheAsync(code, set.Identity, bytes, ct) : null;
+        var written = caches
+            ? await cache.TryWriteAsync(
+                code,
+                bytes,
+                row => row.SourceIdentity = set.Identity,
+                ex => logger.LogWarning(ex, "Couldn't cache the DeoVR timeline for {Code}", code),
+                ct)
+            : null;
         return new Mosaic(bytes, written ?? DateTimeOffset.UtcNow, written is not null);
-    }
-
-    /// <summary>Writes the mosaic over the movie's cache entry and stamps it with the set's identity;
-    /// returns the file's write time, or null when it couldn't be cached (it's still served).</summary>
-    private async Task<DateTimeOffset?> TryCacheAsync(string code, string identity, byte[] bytes, CancellationToken ct)
-    {
-        try
-        {
-            var storageId = (await FindRowAsync(code, ct))?.StorageId ?? Guid.NewGuid();
-            var destination = imageCache.GetStoragePath(storageId, DeoVrTimeline.CacheVariant);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            await ILocalImageCache.WriteFileAtomicallyAsync(destination, bytes, ct);
-
-            await UpsertRowAsync(code, identity, storageId, ct);
-            cacheMaintenance.ReportWritten(bytes.Length);
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(destination), TimeSpan.Zero);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException)
-        {
-            logger.LogWarning(ex, "Couldn't cache the DeoVR timeline for {Code}", code);
-            return null;
-        }
-    }
-
-    private async Task<CachedImage?> FindRowAsync(string code, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.CachedImages.AsNoTracking().FirstOrDefaultAsync(
-            c => c.Code == code && c.Role == DeoVrTimeline.CacheRole && c.Index == CacheIndex && c.Variant == DeoVrTimeline.CacheVariant, ct);
-    }
-
-    private async Task UpsertRowAsync(string code, string identity, Guid storageId, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var row = await db.CachedImages.FirstOrDefaultAsync(
-            c => c.Code == code && c.Role == DeoVrTimeline.CacheRole && c.Index == CacheIndex && c.Variant == DeoVrTimeline.CacheVariant, ct);
-        if (row is null)
-        {
-            row = new CachedImage { Code = code, Role = DeoVrTimeline.CacheRole, Index = CacheIndex, Variant = DeoVrTimeline.CacheVariant };
-            db.CachedImages.Add(row);
-        }
-        row.StorageId = storageId;
-        row.SourceIdentity = identity;
-        row.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
     }
 }

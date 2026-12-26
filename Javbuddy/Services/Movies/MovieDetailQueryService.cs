@@ -1,7 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Jellyfin;
 using Microsoft.EntityFrameworkCore;
 
@@ -127,7 +126,7 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
             .ToListAsync(ct);
         if (castNames.Count == 0 && placeholders.Count == 0) return [];
 
-        var linkedActors = (await db.MovieActors
+        var linkedActors = await db.MovieActors
             .Where(link => link.MovieId == movie.Id && link.Actor.PlaceholderMovieId == null)
             .AsSingleQuery()
             .Select(link => new
@@ -141,19 +140,16 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
                 link.Actor.BirthDate,
                 Aliases = link.Actor.Aliases.Select(a => a.Name).ToList()
             })
-            .ToListAsync(ct))
-            .Select(link => new
-            {
-                link.Id,
-                DisplayName = ActorDisplayName.Format(link.FirstName ?? string.Empty, link.LastName),
-                ReversedName = !string.IsNullOrWhiteSpace(link.LastName) ? $"{link.FirstName} {link.LastName}" : null,
-                link.JapaneseNameKanji,
-                link.JapaneseNameKana,
-                link.R18DevName,
-                link.BirthDate,
-                link.Aliases
-            })
-            .ToList();
+            .ToListAsync(ct);
+        var castIndex = new ActorMatching.ActorIndex([.. linkedActors.Select(link => new ActorMatching.ActorLookup(
+            link.Id,
+            ActorDisplayName.Format(link.FirstName ?? string.Empty, link.LastName),
+            !string.IsNullOrWhiteSpace(link.LastName) ? $"{link.FirstName} {link.LastName}" : null,
+            link.JapaneseNameKanji,
+            link.JapaneseNameKana,
+            link.R18DevName,
+            link.Aliases))]);
+        var birthDates = linkedActors.ToDictionary(a => a.Id, a => a.BirthDate);
 
         var linkedIds = linkedActors.Select(a => a.Id).Concat(placeholders.Select(p => p.Id)).ToList();
         var actorThumbnails = await db.ActorImages
@@ -163,18 +159,12 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
 
         var entries = castNames.Select(name =>
         {
-            var compactName = name.CompactName();
-            var match = linkedActors.FirstOrDefault(actor =>
-                string.Equals(actor.DisplayName, name, StringComparison.OrdinalIgnoreCase)
-                || (actor.ReversedName is not null && string.Equals(actor.ReversedName, name, StringComparison.OrdinalIgnoreCase))
-                || (actor.JapaneseNameKanji is not null && (string.Equals(actor.JapaneseNameKanji, name, StringComparison.OrdinalIgnoreCase) || actor.JapaneseNameKanji.CompactName().Equals(compactName, StringComparison.OrdinalIgnoreCase)))
-                || (actor.JapaneseNameKana is not null && (string.Equals(actor.JapaneseNameKana, name, StringComparison.OrdinalIgnoreCase) || actor.JapaneseNameKana.CompactName().Equals(compactName, StringComparison.OrdinalIgnoreCase)))
-                || (actor.R18DevName is not null && string.Equals(actor.R18DevName, name, StringComparison.OrdinalIgnoreCase))
-                || actor.Aliases.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase) || a.CompactName().Equals(compactName, StringComparison.OrdinalIgnoreCase)));
+            var match = castIndex.FindMatch(name);
             var hasImage = match is not null && actorThumbnails.ContainsKey(match.Id);
             var imageVersion = match is not null && actorThumbnails.TryGetValue(match.Id, out var v) ? v : (long?)null;
-            var age = ActorPhysicalAttributesHelper.CalculateAgeAtRelease(match?.BirthDate, movie.MetaReleaseDate);
-            return new MovieCastEntry(name, match?.Id, hasImage, imageVersion, age, match?.BirthDate);
+            var birthDate = match is not null ? birthDates[match.Id] : null;
+            var age = ActorPhysicalAttributesHelper.CalculateAgeAtRelease(birthDate, movie.MetaReleaseDate);
+            return new MovieCastEntry(name, match?.Id, hasImage, imageVersion, age, birthDate);
         }).ToList();
         entries.AddRange(placeholders.Select(placeholder => new MovieCastEntry(
             ActorDisplayName.Placeholder(placeholder.FirstName ?? string.Empty, placeholder.LastName),

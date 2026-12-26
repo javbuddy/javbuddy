@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NSubstitute;
@@ -184,5 +185,26 @@ public class VirtualizedGridTests : BunitContext
         import.SetException(failure);
 
         await disposing;
+    }
+
+    [Theory]
+    [InlineData("60", null, 60)]
+    [InlineData("0", null, 0)]
+    [InlineData("-5", null, 0)]
+    [InlineData("junk", null, 0)]
+    [InlineData("60:Yua", null, 0)]
+    [InlineData("60:Yua", "Yua", 60)]
+    [InlineData("60:Yua", "Mio", 0)]
+    [InlineData("60", "Yua", 0)]
+    public void ReadWindowStart_TakesOnlyAPositiveStartOfTheSameScope(string cookie, string? scope, int expected)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Cookie = $"window-start={cookie}";
+        var accessor = Substitute.For<IHttpContextAccessor>();
+        accessor.HttpContext.Returns(context);
+
+        Assert.Equal(expected, VirtualizedGrid.ReadWindowStart(accessor, "window-start", scope));
+        Assert.Equal(0, VirtualizedGrid.ReadWindowStart(accessor, "other-cookie", scope));
+        Assert.Equal(0, VirtualizedGrid.ReadWindowStart(null, "window-start", scope));
     }
 }

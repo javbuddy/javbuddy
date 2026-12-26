@@ -387,28 +387,42 @@ public sealed partial class SceneWallQueryService(
         // those rolled up from highlights and apexes, actors their stored effective ones.
         var shown = db.Scenes.Where(s => includeHidden || !s.IsHiddenFromOverview);
         var shownSceneIds = shown.Select(s => s.Id);
-        var tags = await TagOptionsQuery(db, ClipRollupQueries.SceneTags(db).Where(r => shownSceneIds.Contains(r.OwnerId))).ToListAsync(ct);
-        var actors = await ActorsOf(db, ClipRollupQueries.SceneActors(db).Where(r => shownSceneIds.Contains(r.OwnerId))).ToListAsync(ct);
-        var studios = await shown
-            .Where(s => s.Movie.MetaStudio != null && s.Movie.MetaStudio != "")
-            .Select(s => s.Movie.MetaStudio!)
+        return await LoadOptionsAsync(
+            db,
+            shown,
+            ClipRollupQueries.SceneTags(db).Where(r => shownSceneIds.Contains(r.OwnerId)),
+            ClipRollupQueries.SceneActors(db).Where(r => shownSceneIds.Contains(r.OwnerId)),
+            db.MovieActors.Where(ma => db.SceneEffectiveActors.Any(r =>
+                r.MovieId == ma.MovieId && r.ActorId == ma.ActorId && (includeHidden || !r.Scene.IsHiddenFromOverview))),
+            db.SceneEffectiveActorTags.Where(r => includeHidden || !r.Scene.IsHiddenFromOverview).Select(r => r.Tag),
+            ct);
+    }
+
+    /// <summary>What a view's filter menus offer: the tags, actors, studios and actress attributes of its
+    /// <paramref name="clips"/>, from the view's own (owner, tag) and (owner, actor) rows, the cast links behind its
+    /// effective actors and the tags those actors have. The apex view passes no <paramref name="tags"/>: its tags are
+    /// the apex tags every view offers.</summary>
+    private static async Task<SceneWallOptions> LoadOptionsAsync<T>(AppDbContext db, IQueryable<T> clips, IQueryable<OwnerTag>? tags,
+        IQueryable<OwnerActor> actorRows, IQueryable<MovieActor> castLinks, IQueryable<Tag> actorTags, CancellationToken ct) where T : class
+    {
+        var tagOptions = tags is null ? [] : TagOptions(await TagOptionsQuery(db, tags).ToListAsync(ct));
+        var actors = await ActorsOf(db, actorRows).ToListAsync(ct);
+        var studios = await clips
+            .Where(c => EF.Property<Movie>(c, MovieNavigation).MetaStudio != null && EF.Property<Movie>(c, MovieNavigation).MetaStudio != "")
+            .Select(c => EF.Property<Movie>(c, MovieNavigation).MetaStudio!)
             .Distinct()
             .ToListAsync(ct);
-        var attributes = await ActorAttributeOptionsQuery.LoadAsync(
-            db, CastAppearances(db.MovieActors.Where(ma => db.SceneEffectiveActors.Any(r =>
-                r.MovieId == ma.MovieId && r.ActorId == ma.ActorId && (includeHidden || !r.Scene.IsHiddenFromOverview)))),
-            DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, CastAppearances(castLinks), DateOnly.FromDateTime(DateTime.UtcNow), ct);
 
         return new SceneWallOptions(
-            TagOptions(tags),
+            tagOptions,
             actors.Select(a => new SceneWallOption(a.Id, a.DisplayName))
                 .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList(),
             studios.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
             attributes)
         {
             ApexTags = await ApexTagOptionsAsync(db, ct),
-            ActorTags = await ActorTagOptionsAsync(
-                db.SceneEffectiveActorTags.Where(r => includeHidden || !r.Scene.IsHiddenFromOverview).Select(r => r.Tag), ct),
+            ActorTags = await ActorTagOptionsAsync(actorTags, ct),
         };
     }
 
@@ -560,25 +574,14 @@ public sealed partial class SceneWallQueryService(
     public async Task<SceneWallOptions> GetApexOptionsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var actors = await ActorsOf(db, ClipRollupQueries.ApexActors(db)).ToListAsync(ct);
-        var studios = await db.MovieApexes
-            .Where(a => a.Movie.MetaStudio != null && a.Movie.MetaStudio != "")
-            .Select(a => a.Movie.MetaStudio!)
-            .Distinct()
-            .ToListAsync(ct);
-        var appearances = CastAppearances(db.MovieActors.Where(ma => db.ApexEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)));
-        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, appearances, DateOnly.FromDateTime(DateTime.UtcNow), ct);
-
-        return new SceneWallOptions(
-            [],
-            actors.Select(a => new SceneWallOption(a.Id, a.DisplayName))
-                .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList(),
-            studios.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
-            attributes)
-        {
-            ApexTags = await ApexTagOptionsAsync(db, ct),
-            ActorTags = await ActorTagOptionsAsync(db.ApexEffectiveActorTags.Select(r => r.Tag), ct),
-        };
+        return await LoadOptionsAsync(
+            db,
+            db.MovieApexes,
+            tags: null,
+            ClipRollupQueries.ApexActors(db),
+            db.MovieActors.Where(ma => db.ApexEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)),
+            db.ApexEffectiveActorTags.Select(r => r.Tag),
+            ct);
     }
 
     // The tags some clip of the view has for an actor.
@@ -618,26 +621,14 @@ public sealed partial class SceneWallQueryService(
     public async Task<SceneWallOptions> GetHighlightOptionsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var tags = await TagOptionsQuery(db, ClipRollupQueries.HighlightTags(db)).ToListAsync(ct);
-        var actors = await ActorsOf(db, ClipRollupQueries.HighlightActors(db)).ToListAsync(ct);
-        var studios = await db.MovieHighlights
-            .Where(h => h.Movie.MetaStudio != null && h.Movie.MetaStudio != "")
-            .Select(h => h.Movie.MetaStudio!)
-            .Distinct()
-            .ToListAsync(ct);
-        var appearances = CastAppearances(db.MovieActors.Where(ma => db.HighlightEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)));
-        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, appearances, DateOnly.FromDateTime(DateTime.UtcNow), ct);
-
-        return new SceneWallOptions(
-            TagOptions(tags),
-            actors.Select(a => new SceneWallOption(a.Id, a.DisplayName))
-                .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList(),
-            studios.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
-            attributes)
-        {
-            ApexTags = await ApexTagOptionsAsync(db, ct),
-            ActorTags = await ActorTagOptionsAsync(db.HighlightEffectiveActorTags.Select(r => r.Tag), ct),
-        };
+        return await LoadOptionsAsync(
+            db,
+            db.MovieHighlights,
+            ClipRollupQueries.HighlightTags(db),
+            ClipRollupQueries.HighlightActors(db),
+            db.MovieActors.Where(ma => db.HighlightEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)),
+            db.HighlightEffectiveActorTags.Select(r => r.Tag),
+            ct);
     }
 
     /// <summary>Metadata titles usually start with the code ("MIH-006 If You Want…"), which the card
@@ -723,7 +714,7 @@ public sealed partial class SceneWallQueryService(
     private static IQueryable<T> WhereIdNotIn<T>(IQueryable<T> query, IQueryable<int> ids) where T : class =>
         query.Where(x => !ids.Contains(EF.Property<int>(x, "Id")));
 
-    /// <summary>The actor, actor-tag and actor-attribute filters, shared by the three walls: each is a set of
+    /// <summary>The actor, actor-tag and actor-attribute filters: each is a set of
     /// matching clip ids over the wall's own effective actors, tags and movie release dates.</summary>
     private static IQueryable<T> WhereActors<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter,
         IQueryable<OwnerActor> actors, IQueryable<TaggedRow> actorTags, IQueryable<OwnerRelease> releases) where T : class
@@ -756,6 +747,23 @@ public sealed partial class SceneWallQueryService(
     /// <summary>LIKE (with % and _ taken literally), as on the Movies grid, for SQLite's case-insensitive ASCII matching.</summary>
     private static string TextPattern(SceneWallFilter filter) => SqlLike.Contains(filter.Text!.Trim());
 
+    /// <summary>The clips' navigation to their movie, read by name so one query serves scenes, highlights and apexes alike.</summary>
+    private const string MovieNavigation = nameof(Scene.Movie);
+
+    /// <summary>What a view filters its clips by. <paramref name="TagIds"/> are matched against <paramref name="Tags"/>;
+    /// <paramref name="ApexPairs"/> are the (apex, clip) pairs behind the "contains an apex" filters, null for the apex
+    /// view itself.</summary>
+    private sealed record ClipFilterSource<T>(
+        IReadOnlyCollection<int>? TagIds,
+        bool MatchAllTags,
+        IQueryable<OwnerTag> Tags,
+        IQueryable<OwnerActor> Actors,
+        IQueryable<TaggedRow> ActorTags,
+        bool HasTitle,
+        Expression<Func<T, bool>> IsFavorite,
+        Expression<Func<T, bool>> IsNotFavorite,
+        IQueryable<ClipPair>? ApexPairs) where T : class;
+
     private static IQueryable<Scene> Filter(AppDbContext db, SceneWallFilter filter)
     {
         var query = db.Scenes.AsNoTracking();
@@ -763,102 +771,100 @@ public sealed partial class SceneWallQueryService(
         {
             query = query.Where(s => !s.IsHiddenFromOverview);
         }
-        // Tags rolled up from highlights and apexes, actors falling back to the cast.
-        if (filter.TagIds is { Count: > 0 } tagIds)
-        {
-            // Non-correlated IN (…) so SQLite evaluates the roll-up once, not once per scene.
-            var rows = ClipRollupQueries.SceneTags(db).Select(r => new TaggedRow { OwnerId = r.OwnerId, HolderId = 0, TagId = r.TagId });
-            query = WhereIdIn(query, TagFilterQueries.OwnersWith(db, rows, tagIds, filter.MatchAllTags));
-        }
-        query = WhereActors(db, query, filter,
+        return FilterClips(db, query, filter, new ClipFilterSource<Scene>(
+            filter.TagIds,
+            filter.MatchAllTags,
+            // Tags rolled up from highlights and apexes, actors falling back to the cast.
+            ClipRollupQueries.SceneTags(db),
             ClipRollupQueries.SceneActors(db),
             db.SceneEffectiveActorTags.Select(r => new TaggedRow { OwnerId = r.SceneId, HolderId = r.ActorId, TagId = r.TagId }),
-            db.Scenes.Select(x => new OwnerRelease { OwnerId = x.Id, Release = x.Movie.MetaReleaseDate }));
+            HasTitle: true,
+            s => s.IsFavorite,
+            s => !s.IsFavorite,
+            // In the scene's effective range, by the same rule the roll-up uses.
+            ClipRollupQueries.ApexScenes(db)));
+    }
+
+    private static IQueryable<MovieHighlight> FilterHighlights(AppDbContext db, SceneWallFilter filter) =>
+        FilterClips(db, db.MovieHighlights.AsNoTracking(), filter, new ClipFilterSource<MovieHighlight>(
+            filter.TagIds,
+            filter.MatchAllTags,
+            // Tags rolled up from its apexes, actors inherited when it has none.
+            ClipRollupQueries.HighlightTags(db),
+            ClipRollupQueries.HighlightActors(db),
+            db.HighlightEffectiveActorTags.Select(r => new TaggedRow { OwnerId = r.HighlightId, HolderId = r.ActorId, TagId = r.TagId }),
+            HasTitle: true,
+            h => h.IsFavorite,
+            h => !h.IsFavorite,
+            ClipRollupQueries.ApexHighlights(db)));
+
+    // One row per apex unit (singletons and each overlap group's leader); group filters run over the union of members.
+    private static IQueryable<MovieApex> FilterApexes(AppDbContext db, SceneWallFilter filter) =>
+        FilterClips(db, db.MovieApexes.AsNoTracking().Where(a => a.GroupLeaderId == null), filter, new ClipFilterSource<MovieApex>(
+            filter.ApexTagIds,
+            filter.MatchAllApexTags,
+            ClipRollupQueries.ApexGroupTags(db),
+            // Actors inherited when it has none.
+            ClipRollupQueries.ApexGroupActors(db),
+            ClipRollupQueries.ApexGroupActorTags(db),
+            HasTitle: false,
+            // The leader itself, else a follower by the indexed GroupLeaderId (a COALESCE key can't use the index).
+            leader => leader.IsFavorite || db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite),
+            leader => !leader.IsFavorite && !db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite),
+            ApexPairs: null));
+
+    /// <summary>The wall's filters over one kind of clip, combined with AND.</summary>
+    private static IQueryable<T> FilterClips<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter, ClipFilterSource<T> source) where T : class
+    {
+        if (source.TagIds is { Count: > 0 } tagIds)
+        {
+            // Non-correlated IN (…) so SQLite evaluates the roll-up once, not once per clip.
+            var rows = source.Tags.Select(r => new TaggedRow { OwnerId = r.OwnerId, HolderId = 0, TagId = r.TagId });
+            query = WhereIdIn(query, TagFilterQueries.OwnersWith(db, rows, tagIds, source.MatchAllTags));
+        }
+        query = WhereActors(db, query, filter, source.Actors, source.ActorTags,
+            db.Set<T>().Select(x => new OwnerRelease { OwnerId = EF.Property<int>(x, "Id"), Release = EF.Property<Movie>(x, MovieNavigation).MetaReleaseDate }));
         if (filter.Studios is { Count: > 0 } studios)
         {
-            query = query.Where(s => s.Movie.MetaStudio != null && studios.Contains(s.Movie.MetaStudio));
+            query = query.Where(x => EF.Property<Movie>(x, MovieNavigation).MetaStudio != null && studios.Contains(EF.Property<Movie>(x, MovieNavigation).MetaStudio!));
         }
         if (filter.ContentTypes is { Count: > 0 } contentTypes)
         {
-            query = query.Where(s => contentTypes.Contains(s.Movie.ContentType));
+            query = query.Where(x => contentTypes.Contains(EF.Property<Movie>(x, MovieNavigation).ContentType));
         }
         if (filter.MovieIds is { Count: > 0 } movieIds)
         {
-            query = query.Where(s => movieIds.Contains(s.MovieId));
+            query = query.Where(x => movieIds.Contains(EF.Property<int>(x, nameof(Scene.MovieId))));
         }
         if (!string.IsNullOrWhiteSpace(filter.Text))
         {
-            var pattern = TextPattern(filter);
-            query = query.Where(s =>
-                (s.Title != null && DbText.Like(s.Title, pattern, SqlLike.EscapeChar))
-                || (s.Movie.Code != null && DbText.Like(s.Movie.Code, pattern, SqlLike.EscapeChar))
-                || (s.Movie.MetaTitle != null && DbText.Like(s.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (s.Movie.Title != null && DbText.Like(s.Movie.Title, pattern, SqlLike.EscapeChar)));
+            query = query.Where(TextMatches<T>(TextPattern(filter), source.HasTitle));
         }
         if (filter.FavoritesOnly)
         {
-            query = query.Where(s => s.IsFavorite);
+            query = query.Where(source.IsFavorite);
         }
         if (filter.NonFavoritesOnly)
         {
-            query = query.Where(s => !s.IsFavorite);
+            query = query.Where(source.IsNotFavorite);
         }
-        if (WantsApex(filter))
+        if (source.ApexPairs is not null && WantsApex(filter))
         {
-            // In the scene's effective range, by the same rule the roll-up uses (ClipRollupQueries.ApexScenes).
-            query = WhereIdIn(query, WithApex(db, filter, ClipRollupQueries.ApexScenes(db)));
+            query = WhereIdIn(query, WithApex(db, filter, source.ApexPairs));
         }
         return query;
     }
 
-    private static IQueryable<MovieHighlight> FilterHighlights(AppDbContext db, SceneWallFilter filter)
-    {
-        var query = db.MovieHighlights.AsNoTracking();
-        // Tags rolled up from its apexes, actors inherited when it has none.
-        if (filter.TagIds is { Count: > 0 } tagIds)
-        {
-            var rows = ClipRollupQueries.HighlightTags(db).Select(r => new TaggedRow { OwnerId = r.OwnerId, HolderId = 0, TagId = r.TagId });
-            query = WhereIdIn(query, TagFilterQueries.OwnersWith(db, rows, tagIds, filter.MatchAllTags));
-        }
-        query = WhereActors(db, query, filter,
-            ClipRollupQueries.HighlightActors(db),
-            db.HighlightEffectiveActorTags.Select(r => new TaggedRow { OwnerId = r.HighlightId, HolderId = r.ActorId, TagId = r.TagId }),
-            db.MovieHighlights.Select(x => new OwnerRelease { OwnerId = x.Id, Release = x.Movie.MetaReleaseDate }));
-        if (filter.Studios is { Count: > 0 } studios)
-        {
-            query = query.Where(h => h.Movie.MetaStudio != null && studios.Contains(h.Movie.MetaStudio));
-        }
-        if (filter.ContentTypes is { Count: > 0 } contentTypes)
-        {
-            query = query.Where(h => contentTypes.Contains(h.Movie.ContentType));
-        }
-        if (filter.MovieIds is { Count: > 0 } movieIds)
-        {
-            query = query.Where(h => movieIds.Contains(h.MovieId));
-        }
-        if (!string.IsNullOrWhiteSpace(filter.Text))
-        {
-            var pattern = TextPattern(filter);
-            query = query.Where(h =>
-                (h.Title != null && DbText.Like(h.Title, pattern, SqlLike.EscapeChar))
-                || (h.Movie.Code != null && DbText.Like(h.Movie.Code, pattern, SqlLike.EscapeChar))
-                || (h.Movie.MetaTitle != null && DbText.Like(h.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (h.Movie.Title != null && DbText.Like(h.Movie.Title, pattern, SqlLike.EscapeChar)));
-        }
-        if (filter.FavoritesOnly)
-        {
-            query = query.Where(h => h.IsFavorite);
-        }
-        if (filter.NonFavoritesOnly)
-        {
-            query = query.Where(h => !h.IsFavorite);
-        }
-        if (WantsApex(filter))
-        {
-            query = WhereIdIn(query, WithApex(db, filter, ClipRollupQueries.ApexHighlights(db)));
-        }
-        return query;
-    }
+    /// <summary>The movie's code or titles, or the clip's own title where it has one.</summary>
+    private static Expression<Func<T, bool>> TextMatches<T>(string pattern, bool hasTitle) where T : class =>
+        hasTitle
+            ? x => (EF.Property<string?>(x, nameof(Scene.Title)) != null && DbText.Like(EF.Property<string>(x, nameof(Scene.Title)), pattern, SqlLike.EscapeChar))
+                || (EF.Property<Movie>(x, MovieNavigation).Code != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code!, pattern, SqlLike.EscapeChar))
+                || (EF.Property<Movie>(x, MovieNavigation).MetaTitle != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).MetaTitle!, pattern, SqlLike.EscapeChar))
+                || (EF.Property<Movie>(x, MovieNavigation).Title != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Title!, pattern, SqlLike.EscapeChar))
+            : x => (EF.Property<Movie>(x, MovieNavigation).Code != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Code!, pattern, SqlLike.EscapeChar))
+                || (EF.Property<Movie>(x, MovieNavigation).MetaTitle != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).MetaTitle!, pattern, SqlLike.EscapeChar))
+                || (EF.Property<Movie>(x, MovieNavigation).Title != null && DbText.Like(EF.Property<Movie>(x, MovieNavigation).Title!, pattern, SqlLike.EscapeChar));
 
     /// <summary>Ids of the scenes or highlights (the pairs' other side) that contain one of the filter's apexes.</summary>
     private static IQueryable<int> WithApex(AppDbContext db, SceneWallFilter filter, IQueryable<ClipPair> apexPairs)
@@ -884,52 +890,6 @@ public sealed partial class SceneWallQueryService(
             apexes = WhereIdIn(apexes, TagFilterQueries.OwnersWith(db, rows, tagIds, filter.MatchAllApexTags));
         }
         return apexes;
-    }
-
-    private static IQueryable<MovieApex> FilterApexes(AppDbContext db, SceneWallFilter filter)
-    {
-        // One row per apex unit (singletons and each overlap group's leader); group filters run over the union of members.
-        IQueryable<MovieApex> query = db.MovieApexes.AsNoTracking().Where(a => a.GroupLeaderId == null);
-        if (filter.ApexTagIds is { Count: > 0 } tagIds)
-        {
-            var rows = ClipRollupQueries.ApexGroupTags(db).Select(r => new TaggedRow { OwnerId = r.OwnerId, HolderId = 0, TagId = r.TagId });
-            query = WhereIdIn(query, TagFilterQueries.OwnersWith(db, rows, tagIds, filter.MatchAllApexTags));
-        }
-        // Actors inherited when it has none.
-        query = WhereActors(db, query, filter,
-            ClipRollupQueries.ApexGroupActors(db),
-            ClipRollupQueries.ApexGroupActorTags(db),
-            db.MovieApexes.Select(x => new OwnerRelease { OwnerId = x.Id, Release = x.Movie.MetaReleaseDate }));
-        if (filter.Studios is { Count: > 0 } studios)
-        {
-            query = query.Where(a => a.Movie.MetaStudio != null && studios.Contains(a.Movie.MetaStudio));
-        }
-        if (filter.ContentTypes is { Count: > 0 } contentTypes)
-        {
-            query = query.Where(a => contentTypes.Contains(a.Movie.ContentType));
-        }
-        if (filter.MovieIds is { Count: > 0 } movieIds)
-        {
-            query = query.Where(a => movieIds.Contains(a.MovieId));
-        }
-        if (!string.IsNullOrWhiteSpace(filter.Text))
-        {
-            var pattern = TextPattern(filter);
-            query = query.Where(a =>
-                (a.Movie.Code != null && DbText.Like(a.Movie.Code, pattern, SqlLike.EscapeChar))
-                || (a.Movie.MetaTitle != null && DbText.Like(a.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (a.Movie.Title != null && DbText.Like(a.Movie.Title, pattern, SqlLike.EscapeChar)));
-        }
-        if (filter.FavoritesOnly)
-        {
-            // The leader itself, else a follower by the indexed GroupLeaderId (a COALESCE key can't use the index).
-            query = query.Where(leader => leader.IsFavorite || db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite));
-        }
-        if (filter.NonFavoritesOnly)
-        {
-            query = query.Where(leader => !leader.IsFavorite && !db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite));
-        }
-        return query;
     }
 
     /// <summary>Newest first for the date sorts; within a movie, clips stay in playback order. Shared by the

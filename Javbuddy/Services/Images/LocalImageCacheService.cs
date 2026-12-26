@@ -1,6 +1,5 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
-using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Metrics;
 using Microsoft.EntityFrameworkCore;
@@ -162,45 +161,29 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
         var thumbStorageId = thumbCached?.StorageId ?? Guid.NewGuid();
         var fullStorageId = fullCached?.StorageId ?? Guid.NewGuid();
 
-        var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
-        var destFullPath = imageCache.GetStoragePath(fullStorageId);
-
-        Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
-
-        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        if (!thumbnailsOnly) await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
-        metrics.ImageCacheConversions.Add(1);
-
-        var updatedAt = DateTime.UtcNow;
-        await db.UpsertCachedImagePairAsync(
-            code: code,
-            role: role,
-            index: index,
-            thumbStorageId: thumbStorageId,
-            fullStorageId: fullStorageId,
-            sourceLength: srcInfo.Length,
-            sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
-            updatedAt: updatedAt,
-            blurHash: role == RolePoster ? BlurHashes.FromEncoded(thumbBytes) : null,
-            ct: ct);
-
-        var resultFullPath = destFullPath;
-        var addedBytes = (long)thumbBytes.Length + fullBytes.Length;
-        if (thumbnailsOnly)
-        {
-            addedBytes = thumbBytes.Length;
-            // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
-            BestEffortFile.TryDeleteFile(destFullPath);
-            await db.CachedImages.Where(image =>
+        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
+            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
+            upsertRows: async () =>
+            {
+                metrics.ImageCacheConversions.Add(1);
+                await db.UpsertCachedImagePairAsync(
+                    code: code,
+                    role: role,
+                    index: index,
+                    thumbStorageId: thumbStorageId,
+                    fullStorageId: fullStorageId,
+                    sourceLength: srcInfo.Length,
+                    sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
+                    updatedAt: DateTime.UtcNow,
+                    blurHash: role == RolePoster ? BlurHashes.FromEncoded(thumbBytes) : null,
+                    ct: ct);
+            },
+            deleteFullRow: !thumbnailsOnly ? null : () => db.CachedImages.Where(image =>
                 image.Code == code && image.Role == role && image.Index == index && image.Variant == VariantFull)
-                .ExecuteDeleteAsync(ct);
-            resultFullPath = srcPath;
-        }
+                .ExecuteDeleteAsync(ct),
+            ct);
 
-        cacheMaintenance.ReportWritten(addedBytes);
-
-        return (destThumbPath, resultFullPath);
+        return (destThumbPath, thumbnailsOnly ? srcPath : destFullPath);
     }
 
     private static bool IsFresh(CachedImage cached, FileInfo srcInfo) =>

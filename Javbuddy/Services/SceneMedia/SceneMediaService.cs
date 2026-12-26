@@ -50,14 +50,14 @@ public interface ISceneMediaService
 /// from the movie's current main file (SourceIdentity);
 /// anything missing, moved, from another file or expired is regenerated in the background (SceneMediaQueue) the next
 /// time it's needed. This class holds the scene rules (effective ends from neighboring scenes); the
-/// ffmpeg and cache work is ClipMediaGenerator's, shared with HighlightMediaService.</summary>
+/// flow is ClipMediaService's, shared with highlights and apexes.</summary>
 public class SceneMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
-    SceneMediaQueue queue) : ISceneMediaService
+    SceneMediaQueue queue) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, SceneMediaService.Role), ISceneMediaService
 {
     public const string Role = "scene";
     public const string VariantThumb = LocalImageCacheService.VariantThumb;
@@ -74,83 +74,30 @@ public class SceneMediaService(
     public static SceneMediaWindow Window(double startSeconds, double? effectiveEndSeconds, ClipMediaSource source) =>
         new(StartMs(startSeconds), effectiveEndSeconds is { } end ? StartMs(end) : null, source);
 
-    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
+    protected override async Task<ClipWindow?> LoadWindowAsync(AppDbContext db, int sceneId, CancellationToken ct) =>
+        await LoadSampleAsync(db, sceneId, ct) is { } scene ? new ClipWindow(sceneId, scene.MovieId, scene.Window) : null;
 
-    private IReadOnlyList<string> EnabledVariants => generator.EnabledVariants;
-
-    public bool IsCurrent(CachedImage row, SceneMediaWindow window) => generator.IsCurrent(row, window);
-
-    public bool ServesVariant(string variant) => EnabledVariants.Contains(variant);
-
-    public async Task<string?> GetFilePathAsync(int sceneId, string variant, CancellationToken ct = default)
+    public override async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
-        if (!ServesVariant(variant)) return null;
+        if (EnabledVariants.Count == 0 || movieIds.Count == 0) return;
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (await LoadSceneAsync(db, sceneId, ct) is not { } scene) return null;
-
-        var row = await db.CachedImages.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Role == Role && c.Index == sceneId && c.Variant == variant, ct);
-        if (row is not null && IsCurrent(row, scene.Window))
-        {
-            return imageCache.GetStoragePath(row);
-        }
-
-        queue.Enqueue(sceneId, scene.MovieId, scene.Window);
-        return null;
-    }
-
-    public Task EnsureQueuedAsync(int movieId, CancellationToken ct = default) => EnsureQueuedForMoviesAsync([movieId], ct);
-
-    public async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
-    {
-        var variants = EnabledVariants;
-        if (variants.Count == 0 || movieIds.Count == 0) return;
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        await using var db = await DbFactory.CreateDbContextAsync(ct);
         var windows = await ResolveWindowsAsync(db, movieIds, ct);
         if (windows.Count == 0) return;
 
-        var sceneIds = windows.Select(w => w.SceneId).ToList();
-        var rows = (await db.CachedImages.AsNoTracking()
-                .Where(c => c.Role == Role && sceneIds.Contains(c.Index))
-                .ToListAsync(ct))
-            .ToLookup(r => r.Index);
-        foreach (var (sceneId, movieId, window) in windows)
-        {
-            var current = rows[sceneId].Where(r => IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
-            if (!variants.All(current.Contains))
-            {
-                queue.Enqueue(sceneId, movieId, window);
-            }
-        }
+        await EnqueueMissingAsync(db, [.. windows.Select(w => w.ClipId)], () => Task.FromResult<IEnumerable<ClipWindow>>(windows), ct);
     }
 
-    public async Task<int?> GenerateAsync(int sceneId, CancellationToken ct = default)
-    {
-        var variants = EnabledVariants;
-        if (variants.Count == 0) return null;
+    public override async Task<int?> GenerateAsync(int sceneId, CancellationToken ct = default) =>
+        EnabledVariants.Count == 0 ? null : await base.GenerateAsync(sceneId, ct);
 
-        List<CachedImage> rows;
-        SceneToSample scene;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            if (await LoadSceneAsync(db, sceneId, ct) is not { } loaded) return null;
-            scene = loaded;
-            rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && c.Index == sceneId).ToListAsync(ct);
-        }
+    protected override void Enqueue(ClipWindow clip) => queue.Enqueue(clip.ClipId, clip.MovieId, clip.Window);
 
-        var outcome = await generator.GenerateAsync(Role, sceneId, scene.MovieId, scene.StartSeconds, scene.EndSeconds, scene.Window, rows, ct);
-        if (outcome.FailedAny) queue.MarkFailed(sceneId, scene.Window);
-        return outcome.WroteAny ? scene.MovieId : null;
-    }
-
-    /// <summary>One scene with its effective end and current sample window.</summary>
-    private sealed record SceneToSample(int MovieId, double StartSeconds, double? EndSeconds, SceneMediaWindow Window);
+    protected override void MarkFailed(int sceneId, SceneMediaWindow window) => queue.MarkFailed(sceneId, window);
 
     /// <summary>The scene, its siblings (for its effective end) and the movie's files in one query: this runs for every
     /// scene image served and every scene the worker generates. Null when the scene is gone.</summary>
-    private static async Task<SceneToSample?> LoadSceneAsync(AppDbContext db, int sceneId, CancellationToken ct)
+    protected override async Task<ClipSample?> LoadSampleAsync(AppDbContext db, int sceneId, CancellationToken ct)
     {
         var target = await db.Scenes.AsNoTracking()
             .Where(s => s.Id == sceneId)
@@ -168,7 +115,7 @@ public class SceneMediaService(
 
         var resolved = SceneRanges.ResolveEffectiveRanges(target.Siblings, target.MediaDurationSeconds).First(r => r.Scene.Id == sceneId);
         var (start, end) = (resolved.Scene.StartSeconds, resolved.EffectiveEndSeconds);
-        return new SceneToSample(target.MovieId, start, end, Window(start, end, ClipMediaSource.From(target.Files)));
+        return new ClipSample(target.MovieId, start, end, Window(start, end, ClipMediaSource.From(target.Files)));
     }
 
     /// <summary>Where to sample a scene: the preview runs for up to four seconds
@@ -190,11 +137,11 @@ public class SceneMediaService(
 
     public void NoteScenesChanged(int movieId) => queue.NoteScenesChanged(movieId);
 
-    public Task DeleteForSceneAsync(int sceneId, CancellationToken ct = default) => generator.DeleteAsync(Role, sceneId, ct);
+    public Task DeleteForSceneAsync(int sceneId, CancellationToken ct = default) => DeleteAsync(sceneId, ct);
 
     /// <summary>Each of the movies' scenes with its current sample window, in the order the movies were passed (see
     /// <see cref="MovieOrder"/>): one query for the movies' durations and files, one for their scenes.</summary>
-    private static async Task<List<(int SceneId, int MovieId, SceneMediaWindow Window)>> ResolveWindowsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    private static async Task<List<ClipWindow>> ResolveWindowsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
         var movies = await db.Movies.AsNoTracking()
             .Where(m => movieIds.Contains(m.Id))
@@ -203,13 +150,13 @@ public class SceneMediaService(
             .Select(m => new { m.Id, m.MediaDurationSeconds, Files = m.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList() })
             .ToListAsync(ct);
         var scenes = (await db.Scenes.AsNoTracking().Where(s => movieIds.Contains(s.MovieId)).ToListAsync(ct)).ToLookup(s => s.MovieId);
-        var windows = new List<(int, int, SceneMediaWindow)>();
+        var windows = new List<ClipWindow>();
         foreach (var movie in MovieOrder.As(movies, movieIds, m => m.Id))
         {
             var source = ClipMediaSource.From(movie.Files);
             foreach (var r in SceneRanges.ResolveEffectiveRanges([.. scenes[movie.Id]], movie.MediaDurationSeconds))
             {
-                windows.Add((r.Scene.Id, movie.Id, Window(r.Scene.StartSeconds, r.EffectiveEndSeconds, source)));
+                windows.Add(new ClipWindow(r.Scene.Id, movie.Id, Window(r.Scene.StartSeconds, r.EffectiveEndSeconds, source)));
             }
         }
         return windows;

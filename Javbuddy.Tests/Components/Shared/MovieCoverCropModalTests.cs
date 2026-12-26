@@ -467,7 +467,7 @@ public class MovieCoverCropModalTests : BunitContext
     public void MovieCoverCropModal_Save_PassesTheStraightenAngle_AndANewSourceResetsIt()
     {
         var module = SetUpCropperModule();
-        module.Setup<MovieCoverCropModal.CropRectDto>("getCropRect").SetResult(new MovieCoverCropModal.CropRectDto(0.1, 0.2, 0.3, 0.4));
+        module.Setup<CropRectDto>("getCropRect").SetResult(new CropRectDto(0.1, 0.2, 0.3, 0.4));
         // The angle the user set on the slider, which lives in the browser.
         module.Setup<double>("getRotation").SetResult(-12.3);
         var cropService = Substitute.For<IMovieCoverCropService>();
@@ -524,7 +524,7 @@ public class MovieCoverCropModalTests : BunitContext
     {
         var module = SetUpCropperModule();
         // The cropper session returns null until the image has loaded and has a crop box.
-        module.Setup<MovieCoverCropModal.CropRectDto>("getCropRect").SetResult(null!);
+        module.Setup<CropRectDto>("getCropRect").SetResult(null!);
         var cut = RenderWithLoadedImage(module);
         var cropService = Services.GetRequiredService<IMovieCoverCropService>();
 

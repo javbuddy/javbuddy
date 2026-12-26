@@ -419,41 +419,17 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
-        LoadInitialWindowStartFromCookie(httpContextAccessor);
-        if (JsonCookieState.TryLoad<ActorsViewState>(httpContextAccessor, ActorsViewState.CookieName) is { } saved)
-        {
-            ApplyViewState(saved);
-        }
-
-        // The cookie read above only sees the live cookies on the prerendered pass. The second pass, where
-        // the interactive circuit resumes this component, reuses the HttpContext captured when the circuit
-        // connected, which never sees a cookie written afterwards, and its stale read would clobber the
-        // correct one. Round-tripping the first pass through PersistentComponentState (as Movies.razor
-        // does) lets the second pass restore from that instead.
-        applicationState = ServiceProvider.GetService<PersistentComponentState>();
-        if (applicationState is not null)
-        {
-            persistingSubscription = applicationState.RegisterOnPersisting(PersistViewState);
-            if (applicationState.TryTakeFromJson<ActorsViewState>(PersistStateKey, out var persisted) && persisted is not null)
-            {
-                ApplyViewState(persisted);
-            }
-        }
+        // Written by VirtualizedGrid.razor.js on every scroll, so the first render after a back-navigation
+        // already shows the window the user left rather than starting at 0 and swapping it a round trip later.
+        windowStart = VirtualizedGrid.ReadWindowStart(ServiceProvider.GetService<IHttpContextAccessor>(), WindowStartCookieName);
+        viewState = new(ServiceProvider, ActorsViewState.CookieName, "actors-view-state");
+        viewState.Restore(ApplyViewState, CurrentViewState);
 
         jellyfinEnabled = await ActorService.IsJellyfinEnabledAsync();
         await ReloadListAsync();
     }
 
-    private const string PersistStateKey = "actors-view-state";
-    private PersistentComponentState? applicationState;
-    private PersistingComponentStateSubscription persistingSubscription;
-
-    private Task PersistViewState()
-    {
-        applicationState!.PersistAsJson(PersistStateKey, CurrentViewState());
-        return Task.CompletedTask;
-    }
+    private PrerenderedViewState<ActorsViewState>? viewState;
 
     private void ApplyViewState(ActorsViewState state)
     {
@@ -471,17 +447,6 @@ else
         filter.ToViewState() with { ViewMode = viewMode, SizeStep = sizeStep, TableColumns = extraColumns.ToList() };
 
     private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ActorsViewState.CookieName, CurrentViewState());
-
-    // Written by VirtualizedGrid.razor.js on every scroll, so the first render after a back-navigation
-    // already shows the window the user left rather than starting at 0 and swapping it a round trip later.
-    private void LoadInitialWindowStartFromCookie(IHttpContextAccessor? httpContextAccessor)
-    {
-        var raw = httpContextAccessor?.HttpContext?.Request.Cookies[WindowStartCookieName];
-        if (int.TryParse(raw, out var start) && start > 0)
-        {
-            windowStart = AlignDown(start);
-        }
-    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -506,10 +471,7 @@ else
     public ValueTask DisposeAsync()
     {
         textFilterDebouncer.Dispose();
-        if (applicationState is not null)
-        {
-            persistingSubscription.Dispose();
-        }
+        viewState?.Dispose();
         return ValueTask.CompletedTask;
     }
 

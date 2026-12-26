@@ -38,7 +38,8 @@ public sealed class DeoVrThumbnailService(
     public const string CacheVariant = "deovr-thumb";
     public const int MaxEdge = 800;
     public const int JpegQuality = 80;
-    private const int CacheIndex = 0;
+
+    private readonly DeoVrJpegCache cache = new(dbFactory, imageCache, cacheMaintenance, CacheRole, CacheVariant);
 
     private sealed record Thumbnail(byte[] Bytes, DateTimeOffset LastModified);
 
@@ -67,17 +68,13 @@ public sealed class DeoVrThumbnailService(
 
     public async Task<bool?> PregenerateAsync(string code, CancellationToken ct = default)
     {
-        if (imageCache.Settings.Mode == ImageCacheMode.Disabled) return null;
+        if (!cache.IsEnabled) return null;
 
         var sourcePath = await imageCacheService.ResolveSourcePathAsync(code, LocalImageCacheService.RoleFanart, 0, ct);
         var source = string.IsNullOrEmpty(sourcePath) ? null : new FileInfo(sourcePath);
         if (source is not { Exists: true }) return null;
 
-        var row = await FindRowAsync(code, ct);
-        if (row is not null && MatchesSource(row, source) && !imageCache.Settings.IsExpired(row.UpdatedAt) && File.Exists(imageCache.GetStoragePath(row)))
-        {
-            return true;
-        }
+        if (await cache.HasCurrentAsync(code, row => MatchesSource(row, source), ct)) return true;
 
         var thumbnail = await inFlightConversions.RunOnceAsync(
             $"deovr-thumb:{code}", () => BuildAsync(code, source, caches: true, CancellationToken.None), ct);
@@ -86,39 +83,14 @@ public sealed class DeoVrThumbnailService(
 
     private async Task<StoredObject?> OpenAsync(string code, FileInfo source, CancellationToken ct)
     {
-        var caches = imageCache.Settings.Mode != ImageCacheMode.Disabled;
-        if (caches && await OpenCachedAsync(code, source, ct) is { } cached) return cached;
+        var caches = cache.IsEnabled;
+        if (caches && await cache.OpenAsync(code, row => MatchesSource(row, source), ct) is { } cached) return cached;
 
         // Built detached from this request's cancellation (see RunOnceAsync), so the build shared with
         // concurrent requests for the same movie isn't lost when the first one goes away.
         var thumbnail = await inFlightConversions.RunOnceAsync(
             $"deovr-thumb:{code}", () => BuildAsync(code, source, caches, CancellationToken.None), ct);
-        if (thumbnail is null) return null;
-
-        return new StoredObject($"{CacheRole}/{code}", new MemoryStream(thumbnail.Bytes, writable: false), thumbnail.Bytes.Length,
-            thumbnail.LastModified, FileSystemObjectStore.ETagFor(thumbnail.LastModified, thumbnail.Bytes.Length));
-    }
-
-    /// <summary>The cached thumbnail when it was built from this source file, hasn't expired and is still on disk.</summary>
-    private async Task<StoredObject?> OpenCachedAsync(string code, FileInfo source, CancellationToken ct)
-    {
-        var row = await FindRowAsync(code, ct);
-        if (row is null || !MatchesSource(row, source) || imageCache.Settings.IsExpired(row.UpdatedAt)) return null;
-
-        var path = imageCache.GetStoragePath(row);
-        FileStream stream;
-        try
-        {
-            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 81920, useAsync: true);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-
-        imageCache.MarkServed(new FileInfo(path));
-        var lastModified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        return new StoredObject(path, stream, stream.Length, lastModified, FileSystemObjectStore.ETagFor(lastModified, stream.Length));
+        return thumbnail is null ? null : DeoVrJpegCache.FromMemory($"{CacheRole}/{code}", thumbnail.Bytes, thumbnail.LastModified);
     }
 
     private static bool MatchesSource(CachedImage row, FileInfo source) =>
@@ -140,54 +112,13 @@ public sealed class DeoVrThumbnailService(
         var lastModified = DateTimeOffset.UtcNow;
         if (caches)
         {
-            lastModified = await TryCacheAsync(code, source, bytes, ct) ?? lastModified;
+            lastModified = await cache.TryWriteAsync(
+                code,
+                bytes,
+                row => (row.SourceLength, row.SourceLastWriteUtc) = (source.Length, source.LastWriteTimeUtc),
+                ex => logger.LogWarning(ex, "Couldn't cache the DeoVR thumbnail for {Code}", code),
+                ct) ?? lastModified;
         }
         return new Thumbnail(bytes, lastModified);
-    }
-
-    /// <summary>Writes the thumbnail over the movie's cache entry and stamps it with the source file;
-    /// returns the file's write time, or null when it couldn't be cached (it's still served).</summary>
-    private async Task<DateTimeOffset?> TryCacheAsync(string code, FileInfo source, byte[] bytes, CancellationToken ct)
-    {
-        try
-        {
-            var storageId = (await FindRowAsync(code, ct))?.StorageId ?? Guid.NewGuid();
-            var destination = imageCache.GetStoragePath(storageId, CacheVariant);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            await ILocalImageCache.WriteFileAtomicallyAsync(destination, bytes, ct);
-
-            await UpsertRowAsync(code, source, storageId, ct);
-            cacheMaintenance.ReportWritten(bytes.Length);
-            return new DateTimeOffset(File.GetLastWriteTimeUtc(destination), TimeSpan.Zero);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException)
-        {
-            logger.LogWarning(ex, "Couldn't cache the DeoVR thumbnail for {Code}", code);
-            return null;
-        }
-    }
-
-    private async Task<CachedImage?> FindRowAsync(string code, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.CachedImages.AsNoTracking().FirstOrDefaultAsync(
-            c => c.Code == code && c.Role == CacheRole && c.Index == CacheIndex && c.Variant == CacheVariant, ct);
-    }
-
-    private async Task UpsertRowAsync(string code, FileInfo source, Guid storageId, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var row = await db.CachedImages.FirstOrDefaultAsync(
-            c => c.Code == code && c.Role == CacheRole && c.Index == CacheIndex && c.Variant == CacheVariant, ct);
-        if (row is null)
-        {
-            row = new CachedImage { Code = code, Role = CacheRole, Index = CacheIndex, Variant = CacheVariant };
-            db.CachedImages.Add(row);
-        }
-        row.StorageId = storageId;
-        row.SourceLength = source.Length;
-        row.SourceLastWriteUtc = source.LastWriteTimeUtc;
-        row.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
     }
 }

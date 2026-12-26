@@ -1,7 +1,6 @@
 @page "/missing"
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
-@using Microsoft.AspNetCore.Http
 @using System.Text.Json
 @inject IMovieGridQueryService MovieQuery
 @inject IJSRuntime JS
@@ -116,6 +115,8 @@
 
     private sealed record MissingViewState(bool SortDescending = true);
 
+    private PrerenderedViewState<MissingViewState>? viewState;
+
     private void OpenSearch(Movie movie)
     {
         selectedMovie = movie;
@@ -126,33 +127,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        LoadViewStateFromCookie();
-
-        // The circuit's second OnInitializedAsync pass after an in-app navigation reads cookies from
-        // the HttpContext captured when the circuit first connected, which never sees one written
-        // since. The prerendered pass's state, round-tripped
-        // through PersistentComponentState, is the one to trust.
-        applicationState = ServiceProvider.GetService<PersistentComponentState>();
-        if (applicationState is not null)
-        {
-            persistingSubscription = applicationState.RegisterOnPersisting(PersistViewState);
-            if (applicationState.TryTakeFromJson<MissingViewState>(PersistStateKey, out var persisted) && persisted is not null)
-            {
-                sortDescending = persisted.SortDescending;
-            }
-        }
+        viewState = new(ServiceProvider, ViewStateCookieName, "missing-view-state");
+        viewState.Restore(state => sortDescending = state.SortDescending, () => new(sortDescending));
 
         await LoadWindowAsync(0, InitialWindowSize, sortDescending);
-    }
-
-    private const string PersistStateKey = "missing-view-state";
-    private PersistentComponentState? applicationState;
-    private PersistingComponentStateSubscription persistingSubscription;
-
-    private Task PersistViewState()
-    {
-        applicationState!.PersistAsJson(PersistStateKey, new MissingViewState(sortDescending));
-        return Task.CompletedTask;
     }
 
     /// <summary>VirtualizedGrid's LoadRange: moves the window to the range the viewport needs. The grid
@@ -191,16 +169,6 @@
         return true;
     }
 
-    /// <summary>Resolved defensively like every other per-browser cookie preference in this
-    /// codebase: bUnit's DI container doesn't register the real IHttpContextAccessor, so this
-    /// degrades to "no cookie, keep the default" rather than a hard DI failure.</summary>
-    private void LoadViewStateFromCookie()
-    {
-        var httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
-        var state = JsonCookieState.TryLoad<MissingViewState>(httpContextAccessor, ViewStateCookieName);
-        if (state is not null) sortDescending = state.SortDescending;
-    }
-
     private Task ToggleSort() => UiGuard.RunAsync(async () =>
     {
         if (!await LoadWindowAsync(0, InitialWindowSize, !sortDescending)) return;
@@ -210,11 +178,5 @@
 
     private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, new MissingViewState(sortDescending));
 
-    public void Dispose()
-    {
-        if (applicationState is not null)
-        {
-            persistingSubscription.Dispose();
-        }
-    }
+    public void Dispose() => viewState?.Dispose();
 }

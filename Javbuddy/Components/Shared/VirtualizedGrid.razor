@@ -135,11 +135,12 @@
     }
 
     /// <summary>The window start the JS saved in <paramref name="cookieName"/> for <paramref name="scope"/>
-    /// (<see cref="WindowStartScope"/>), or 0 when there is none or it is another scope's.</summary>
-    internal static int ReadWindowStart(IHttpContextAccessor? httpContextAccessor, string cookieName, string scope)
+    /// (<see cref="WindowStartScope"/>; null for a grid without one), or 0 when there is none or it is another scope's.</summary>
+    public static int ReadWindowStart(IHttpContextAccessor? httpContextAccessor, string cookieName, string? scope = null)
     {
-        var parts = httpContextAccessor?.HttpContext?.Request.Cookies[cookieName]?.Split(':', 2);
-        return parts is [var raw, var savedScope] && savedScope == scope && int.TryParse(raw, out var start) && start > 0 ? start : 0;
+        var raw = httpContextAccessor?.HttpContext?.Request.Cookies[cookieName];
+        if (scope is not null) raw = raw?.Split(':', 2) is [var savedStart, var savedScope] && savedScope == scope ? savedStart : null;
+        return int.TryParse(raw, out var start) && start > 0 ? start : 0;
     }
 
     /// <summary>Jumps to the top of the page, for a page that just replaced its list (a filter change).

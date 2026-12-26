@@ -55,104 +55,67 @@ public static class ClipMediaExtensions
 /// and a WebM of the few seconds around the apex, as CachedImage rows with Role "apex", Index =
 /// MovieApex.Id and Variant "thumb" or "preview". The wall shows the still, as a plain lazy image, and
 /// plays the preview only on hover. A row is stamped with the apex's time and the movie's main file, so moving
-/// the apex or changing that file makes it stale. Generation shares ClipMediaGenerator and the single SceneMediaQueue worker.</summary>
+/// the apex or changing that file makes it stale. The flow is ClipMediaService's, and generation
+/// shares the single SceneMediaQueue worker.</summary>
 public class ApexMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
-    SceneMediaQueue queue) : IApexMediaService
+    SceneMediaQueue queue) : ClipMediaService(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance, ApexMediaService.Role), IApexMediaService
 {
     public const string Role = "apex";
 
     /// <summary>The clip runs this long either side of the apex, inside the movie.</summary>
     public const double HalfSpanSeconds = 2;
 
-    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
-
     public static SceneMediaWindow Window(double seconds, ClipMediaSource source) =>
         new(SceneMediaService.StartMs(seconds), SceneMediaService.StartMs(seconds), source);
 
-    public bool ServesVariant(string variant) => generator.EnabledVariants.Contains(variant);
-
-    public bool IsCurrent(CachedImage row, SceneMediaWindow window) => generator.IsCurrent(row, window);
-
-    public async Task<string?> GetFilePathAsync(int apexId, string variant, CancellationToken ct = default)
+    // One query with the movie's files: this runs for every apex image served.
+    protected override async Task<ClipWindow?> LoadWindowAsync(AppDbContext db, int apexId, CancellationToken ct)
     {
-        if (!ServesVariant(variant)) return null;
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        // One query with the movie's files: this runs for every apex image served.
         var apex = await db.MovieApexes.AsNoTracking()
             .Where(a => a.Id == apexId)
             // The app splits queries by default.
             .AsSingleQuery()
             .Select(a => new { a.MovieId, a.Seconds, Files = a.Movie.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList() })
             .FirstOrDefaultAsync(ct);
-        if (apex is null) return null;
-
-        var window = Window(apex.Seconds, ClipMediaSource.From(apex.Files));
-        var row = await db.CachedImages.AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Role == Role && c.Index == apexId && c.Variant == variant, ct);
-        if (row is not null && generator.IsCurrent(row, window))
-        {
-            return imageCache.GetStoragePath(row);
-        }
-
-        queue.EnqueueApex(apexId, apex.MovieId, window);
-        return null;
+        return apex is null ? null : new ClipWindow(apexId, apex.MovieId, Window(apex.Seconds, ClipMediaSource.From(apex.Files)));
     }
 
-    public Task EnsureQueuedAsync(int movieId, CancellationToken ct = default) => EnsureQueuedForMoviesAsync([movieId], ct);
-
-    public async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
+    public override async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
-        if (movieIds.Count == 0) return;
-        var variants = generator.EnabledVariants;
-        if (variants.Count == 0) return;
+        if (movieIds.Count == 0 || EnabledVariants.Count == 0) return;
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        await using var db = await DbFactory.CreateDbContextAsync(ct);
         var apexes = await db.MovieApexes.AsNoTracking().Where(a => movieIds.Contains(a.MovieId)).ToListAsync(ct);
         if (apexes.Count == 0) return;
-        var ids = apexes.Select(a => a.Id).ToList();
-        var rows = (await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct))
-            .ToLookup(r => r.Index);
-        var sources = await ClipMediaSource.LoadAsync(db, [.. apexes.Select(a => a.MovieId).Distinct()], ct);
-        foreach (var apex in MovieOrder.As(apexes, movieIds, a => a.MovieId))
+        await EnqueueMissingAsync(db, [.. apexes.Select(a => a.Id)], async () =>
         {
-            var window = Window(apex.Seconds, sources[apex.MovieId]);
-            var current = rows[apex.Id].Where(r => generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
-            if (!variants.All(current.Contains))
-            {
-                queue.EnqueueApex(apex.Id, apex.MovieId, window);
-            }
-        }
+            var sources = await ClipMediaSource.LoadAsync(db, [.. apexes.Select(a => a.MovieId).Distinct()], ct);
+            return MovieOrder.As(apexes, movieIds, a => a.MovieId)
+                .Select(a => new ClipWindow(a.Id, a.MovieId, Window(a.Seconds, sources[a.MovieId])));
+        }, ct);
     }
 
-    public async Task<int?> GenerateAsync(int apexId, CancellationToken ct = default)
+    protected override async Task<ClipSample?> LoadSampleAsync(AppDbContext db, int apexId, CancellationToken ct)
     {
-        MovieApex? apex;
-        double? duration;
-        List<CachedImage> rows;
-        ClipMediaSource source;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            apex = await db.MovieApexes.AsNoTracking().FirstOrDefaultAsync(a => a.Id == apexId, ct);
-            if (apex is null) return null;
-            duration = await db.Movies.Where(m => m.Id == apex.MovieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
-            source = await ClipMediaSource.LoadAsync(db, apex.MovieId, ct);
-            rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && c.Index == apexId).ToListAsync(ct);
-        }
+        var apex = await db.MovieApexes.AsNoTracking().FirstOrDefaultAsync(a => a.Id == apexId, ct);
+        if (apex is null) return null;
+        var duration = await db.Movies.Where(m => m.Id == apex.MovieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
+        var source = await ClipMediaSource.LoadAsync(db, apex.MovieId, ct);
 
         var start = Math.Max(apex.Seconds - HalfSpanSeconds, 0);
         var end = apex.Seconds + HalfSpanSeconds;
         if (duration is > 0 and var d) end = Math.Min(end, d);
-        var window = Window(apex.Seconds, source);
-        var outcome = await generator.GenerateAsync(Role, apexId, apex.MovieId, start, end, window, rows, ct);
-        if (outcome.FailedAny) queue.MarkApexFailed(apexId, window);
-        return outcome.WroteAny ? apex.MovieId : null;
+        return new ClipSample(apex.MovieId, start, end, Window(apex.Seconds, source));
     }
 
-    public Task DeleteForApexAsync(int apexId, CancellationToken ct = default) => generator.DeleteAsync(Role, apexId, ct);
+    protected override void Enqueue(ClipWindow clip) => queue.EnqueueApex(clip.ClipId, clip.MovieId, clip.Window);
+
+    protected override void MarkFailed(int apexId, SceneMediaWindow window) => queue.MarkApexFailed(apexId, window);
+
+    public Task DeleteForApexAsync(int apexId, CancellationToken ct = default) => DeleteAsync(apexId, ct);
 }

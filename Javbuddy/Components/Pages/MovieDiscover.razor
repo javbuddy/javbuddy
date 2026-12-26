@@ -3,7 +3,6 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.MovieDiscovery
-@using Microsoft.AspNetCore.Http
 @inject IMovieDiscoveryService DiscoveryService
 @inject IDiscoverySettingsService DiscoverySettings
 @inject MovieDiscoveryLauncher Launcher
@@ -316,9 +315,7 @@ else
     private readonly DiscoverFilter filter = new();
     private readonly ToolbarMenus menus = new();
     private readonly Debouncer textDebouncer = new();
-    private const string PersistStateKey = "discover-view-state";
-    private PersistentComponentState? applicationState;
-    private PersistingComponentStateSubscription persistingSubscription;
+    private PrerenderedViewState<DiscoverViewState>? viewState;
     private int? addingCandidateId;
     private int? dismissingCandidateId;
     private string? errorMessage;
@@ -353,31 +350,10 @@ else
         // running is shown when they come back.
         Launcher.Changed += OnLauncherChanged;
         loadedScan = Launcher.CompletedScans;
-        RestoreView();
+        viewState = new(ServiceProvider, DiscoverViewState.CookieName, "discover-view-state");
+        viewState.Restore(filter.Restore, filter.ToViewState);
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
         await LoadCandidatesAsync();
-    }
-
-    // The cookie is only current on the prerendered pass; the interactive one gets that pass's view handed over, since its
-    // HttpContext dates from when the circuit connected (as in Actors.razor).
-    private void RestoreView()
-    {
-        if (JsonCookieState.TryLoad<DiscoverViewState>(ServiceProvider.GetService<IHttpContextAccessor>(), DiscoverViewState.CookieName) is { } saved)
-        {
-            filter.Restore(saved);
-        }
-        applicationState = ServiceProvider.GetService<PersistentComponentState>();
-        if (applicationState is null) return;
-
-        persistingSubscription = applicationState.RegisterOnPersisting(() =>
-        {
-            applicationState.PersistAsJson(PersistStateKey, filter.ToViewState());
-            return Task.CompletedTask;
-        });
-        if (applicationState.TryTakeFromJson<DiscoverViewState>(PersistStateKey, out var persisted) && persisted is not null)
-        {
-            filter.Restore(persisted);
-        }
     }
 
     private IReadOnlyList<FilterButtonOption> ReleaseOptions =>
@@ -575,9 +551,6 @@ else
         disposed = true;
         Launcher.Changed -= OnLauncherChanged;
         textDebouncer.Dispose();
-        if (applicationState is not null)
-        {
-            persistingSubscription.Dispose();
-        }
+        viewState?.Dispose();
     }
 }
