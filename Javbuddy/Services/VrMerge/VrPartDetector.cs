@@ -19,9 +19,13 @@ public static partial class VrPartDetector
     /// 1. Only video extensions are considered.
     /// 2. Only the extension of the largest candidate file is kept (concat + -c copy needs one
     ///    container) — this alone rejects a differently-named/typed spam file in most cases.
-    /// 3. Files smaller than 25% of the remaining candidates' median size are dropped — this is
-    ///    what rejects a same-extension spam file sitting alongside much larger real parts.
-    /// 4. The survivors must share a non-empty longest-common filename prefix, or they're treated
+    /// 3. Files with different movie codes in their names belong to different movies. In a pack, the parts are
+    ///    those of the movie with the largest file that has any. A group of nothing but small files
+    ///    (<see cref="ReleaseFileRules.IsSmall"/>) is ads next to the movie.
+    /// 4. Files smaller than 25% of their movie's median size are dropped — this is what rejects a
+    ///    same-extension spam file sitting alongside much larger real parts. The median and not the largest
+    ///    file, because the last part is often short and a merge without it would be incomplete.
+    /// 5. The survivors must share a non-empty longest-common filename prefix, or they're treated
     ///    as unrelated files rather than parts of one release.
     /// Returns the parts in merge order (natural-sorted on the first differing numeric token, e.g.
     /// "..._1_8k.mp4" &lt; "..._2_8k.mp4" &lt; "..._3_8k.mp4"), or an empty list if fewer than 2
@@ -37,14 +41,15 @@ public static partial class VrPartDetector
             .ToList();
         if (sameExtension.Count < 2) return [];
 
-        var median = MedianSize(sameExtension);
-        var threshold = median * 0.25;
-        var survivors = sameExtension.Where(f => f.SizeBytes >= threshold).ToList();
-        if (survivors.Count < 2) return [];
+        var largest = sameExtension.Max(f => f.SizeBytes);
+        var parts = sameExtension
+            .GroupBy(f => ReleaseFileRules.GetMovieKey(f.Name))
+            .Where(movie => !ReleaseFileRules.IsSmall(movie.Max(f => f.SizeBytes), largest))
+            .OrderByDescending(movie => movie.Max(f => f.SizeBytes))
+            .Select(movie => WithoutSmallFiles([.. movie]))
+            .FirstOrDefault(movie => movie.Count > 1 && LongestCommonPrefixLength(movie.Select(f => f.Name).ToList()) > 0);
 
-        if (LongestCommonPrefixLength(survivors.Select(f => f.Name).ToList()) == 0) return [];
-
-        return survivors.OrderBy(f => f.Name, NaturalFilenameComparer).ToList();
+        return parts is null ? [] : parts.OrderBy(f => f.Name, NaturalFilenameComparer).ToList();
     }
 
     /// <summary>A-Z for the first 26 parts, then the 1-based part number beyond that.</summary>
@@ -98,6 +103,12 @@ public static partial class VrPartDetector
     public static bool HasControlCharacter(string path) => path.Any(char.IsControl);
 
     public static bool IsVideoFile(string name) => MediaFileTypes.IsReleaseVideo(name);
+
+    private static List<VrFileEntry> WithoutSmallFiles(List<VrFileEntry> files)
+    {
+        var threshold = MedianSize(files) * 0.25;
+        return files.Where(f => f.SizeBytes >= threshold).ToList();
+    }
 
     private static long MedianSize(IReadOnlyList<VrFileEntry> files)
     {

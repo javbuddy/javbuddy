@@ -54,6 +54,45 @@ public class VrPartDetectorTests
         Assert.Equal([mp4Part1, mp4Part2], result);
     }
 
+    [Fact]
+    public void DetectParts_DifferentMovies_AreNotParts()
+    {
+        Assert.Empty(VrPartDetector.DetectParts([Entry("ABCD-041.mp4", 5_000), Entry("ABCD-077.mp4", 5_000)]));
+    }
+
+    [Fact]
+    public void DetectParts_Pack_ReturnsThePartsOfOneMovie()
+    {
+        VrFileEntry[] files = [Entry("ABCD-041_1.mp4", 4_000), Entry("ABCD-041_2.mp4", 4_000), Entry("ABCD-077_1.mp4", 5_000), Entry("ABCD-077_2.mp4", 3_000), Entry("ABCD-099.mp4", 6_000)];
+
+        Assert.Equal(["ABCD-077_1.mp4", "ABCD-077_2.mp4"], VrPartDetector.DetectParts(files).Select(f => f.Name));
+    }
+
+    [Fact]
+    public void DetectParts_ShortLastPart_IsKept()
+    {
+        VrFileEntry[] files = [Entry("ABCD-041_1.mp4", 9_000), Entry("ABCD-041_2.mp4", 8_000), Entry("ABCD-041_3.mp4", 2_000)];
+
+        Assert.Equal(files, VrPartDetector.DetectParts(files));
+    }
+
+    [Fact]
+    public void DetectParts_SeveralAdsNextToOneMovie_AreNotParts()
+    {
+        Assert.Empty(VrPartDetector.DetectParts([Entry("ad_1.mp4", 2), Entry("ad_2.mp4", 2), Entry("ABCD-041.mp4", 5_000)]));
+    }
+
+    [Theory]
+    [InlineData("abcd00041-01.mp4", "abcd00041-02.mp4")]
+    [InlineData("movie part-01.mp4", "movie part-02.mp4")]
+    [InlineData("ABCD-041A.mp4", "ABCD-041B.mp4")]
+    public void DetectParts_PartNumberIsNotTakenForAMovieCode(string first, string second)
+    {
+        Assert.Equal([first, second], VrPartDetector.DetectParts([Entry(second, 5_000), Entry(first, 5_000)]).Select(f => f.Name));
+    }
+
+    private static VrFileEntry Entry(string name, long size) => new($"/dl/{name}", name, size);
+
     [Theory]
     [InlineData(0, "DEVR-041-A")]
     [InlineData(1, "DEVR-041-B")]

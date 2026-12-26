@@ -81,18 +81,33 @@ else
             </div>
         </div>
 
+        @if (nonDirFiles.Count(f => Step.VerdictFor(f).Kind == ScanFileKind.Unclear) is > 0 and var unclearCount)
+        {
+            <div class="alert alert-warning py-2 sort-scan-unclear">
+                @(unclearCount == 1 ? "1 video is" : $"{unclearCount} videos are") marked "Check" because it isn't clear whether @(unclearCount == 1 ? "it belongs" : "they belong") to the movie. Select what you want to sort.
+            </div>
+        }
+
         <div class="sort-file-list">
             @foreach (var f in filteredFiles)
             {
                 var path = f.Path ?? "";
+                var verdict = Step.VerdictFor(f);
+                var (badgeClass, badgeText) = Badge(verdict.Kind);
                 var isSelected = Step.SelectedFilePaths.Contains(path);
-                <div class="sort-file-row @(isSelected ? "" : "sort-file-row-unselected")" @key="f">
+                <div class="sort-file-row @(isSelected || verdict.Kind == ScanFileKind.Unclear ? "" : "sort-file-row-unselected")" @key="f">
                     <span>
                         <input type="checkbox" aria-label="Select @f.Name" checked="@isSelected" @onchange="e => Step.ToggleFileSelection(path, (bool)e.Value!)" />
                     </span>
-                    <span class="sort-file-name" title="@f.Name">@f.Name</span>
-                    <span class="sort-badge @(f.Matched ? "sort-badge-matched" : "sort-badge-unmatched")">@(f.Matched ? "Matched" : "Unmatched")</span>
-                    <span class="text-muted">@(f.MovieId ?? "—")</span>
+                    <span class="sort-file-name" title="@f.Name">
+                        @f.Name
+                        @if (verdict.Reason is not null)
+                        {
+                            <span class="sort-file-reason">@verdict.Reason</span>
+                        }
+                    </span>
+                    <span class="sort-badge @badgeClass">@badgeText</span>
+                    <span class="text-muted">@(verdict.Kind == ScanFileKind.LikelyAd ? "—" : f.MovieId ?? "—")</span>
                     <span class="text-muted">@ByteSizeFormatter.Format(f.Size)</span>
                 </div>
             }
@@ -111,4 +126,12 @@ else
     [Parameter] public string? MergedFilePath { get; set; }
 
     [Parameter] public EventCallback OnBack { get; set; }
+
+    private static (string CssClass, string Text) Badge(ScanFileKind kind) => kind switch
+    {
+        ScanFileKind.Movie => ("sort-badge-matched", "Matched"),
+        ScanFileKind.Unclear => ("sort-badge-check", "Check"),
+        ScanFileKind.LikelyAd => ("", "Likely an ad"),
+        _ => ("sort-badge-unmatched", "Unmatched"),
+    };
 }

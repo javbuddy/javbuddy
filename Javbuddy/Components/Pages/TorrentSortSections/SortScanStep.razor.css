@@ -30,6 +30,17 @@
     white-space: nowrap;
 }
 
+.sort-file-reason {
+    display: block;
+    font-size: 0.8rem;
+    white-space: normal;
+}
+
+.sort-badge-check {
+    background-color: #ffc107;
+    color: #212529;
+}
+
 :root[data-theme="dark"] .sort-file-row {
     border-bottom-color: var(--jb-dark-border);
 }

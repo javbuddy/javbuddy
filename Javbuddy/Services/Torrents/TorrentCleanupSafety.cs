@@ -1,3 +1,4 @@
+using Javbuddy.Services.Common;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.VrMerge;
 
@@ -44,15 +45,11 @@ public sealed record TorrentCleanupWarning(
 /// one, so this is a warning and not a refusal.</summary>
 public static class TorrentCleanupSafety
 {
-    /// <summary>Files smaller than this fraction of the torrent's largest file are treated as extras (samples,
-    /// covers, subtitles, .nfo) that javinizer-go doesn't organize, not as the movie itself.</summary>
-    public const int SignificantFileDivisor = 4;
-
     /// <summary>How far a merged video's size may be from its parts' together. Merging copies the streams, so only the
     /// container's overhead differs.</summary>
     private const double MergedSizeTolerance = 0.02;
 
-    /// <summary>The torrent's significant files (at least 1/<see cref="SignificantFileDivisor"/> of its largest
+    /// <summary>The torrent's significant files (not <see cref="ReleaseFileRules.IsSmall"/> next to its largest
     /// file) whose size matches none of <paramref name="libraryVideoSizes"/>, by name. Empty when every one has a
     /// counterpart, or when the torrent lists no files.</summary>
     public static List<TorrentCleanupFile> FindFilesMissingFromLibrary(IEnumerable<QBittorrentFileDto> torrentFiles, IEnumerable<long> libraryVideoSizes)
@@ -60,9 +57,9 @@ public static class TorrentCleanupSafety
         var files = torrentFiles.Where(f => f.Size > 0 && !string.IsNullOrWhiteSpace(f.Name)).ToList();
         if (files.Count == 0) return [];
 
-        var threshold = files.Max(f => f.Size) / SignificantFileDivisor;
+        var largest = files.Max(f => f.Size);
         var sizes = libraryVideoSizes.ToHashSet();
-        return Sorted(files.Where(f => f.Size >= threshold && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
+        return Sorted(files.Where(f => !ReleaseFileRules.IsSmall(f.Size, largest) && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
     }
 
     /// <summary>Recognizes a merge from the files alone, since Javbuddy keeps no record of one: the parts that the merge

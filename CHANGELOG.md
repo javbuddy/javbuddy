@@ -13,6 +13,8 @@ Conventions:
 
 ### Fixed
 
+- **Torrent Sort no longer picks an ad as the movie.** A small ad video in a folder named after the movie was shown as matched and selected along with it. It is now marked "Likely an ad" and left out; you can still select it. A video that could be either is marked "Check" and left for you to decide. (#551)
+- **Two different movies in one folder are no longer offered as parts to merge.** Files with different codes in their names, such as `ABCD-041.mp4` and `ABCD-077.mp4`, count as separate movies. (#551)
 - **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor. It also notices a source picked there for another part of the same movie.
 - **Saving in Torrent Sort's Review step works after an actor conflict was decided.** (#606) If you then picked another source or fanart, or removed a screenshot, current javinizer-go versions could refuse the save because they had updated the cast themselves.
 - **Saving in Torrent Sort's Review step works after taking the cast from another source.** (#606) Current javinizer-go versions could refuse that save because the cast had changed.

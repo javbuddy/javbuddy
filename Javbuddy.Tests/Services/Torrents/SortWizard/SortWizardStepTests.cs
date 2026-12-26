@@ -33,6 +33,45 @@ public class SortWizardStepTests
     }
 
     [Fact]
+    public async Task ScanStep_LeavesOutAnAdMatchedByItsFolder_ButLetsTheUserSelectIt()
+    {
+        var sortService = Substitute.For<ITorrentSortService>();
+        sortService.ScanAsync(Arg.Any<int>(), "/dl", Arg.Any<CancellationToken>()).Returns(new TorrentScanResult(true,
+        [
+            new FileInfoDto { Name = "ad.mp4", Path = "/dl/ad.mp4", Size = 1_900_000, Matched = true, MovieId = "ABCD-123" },
+            new FileInfoDto { Name = "ABCD-123.mp4", Path = "/dl/ABCD-123.mp4", Size = 2_900_000_000, Matched = true, MovieId = "ABCD-123" },
+        ], null));
+        var scan = new ScanStep(new WizardSession(TestServices.TaskActivityTracker()), sortService);
+        scan.SetSourcePath("/dl", mapped: false);
+
+        await scan.ScanAsync();
+        Assert.Equal(["/dl/ABCD-123.mp4"], scan.SelectedFilePaths);
+
+        scan.ToggleFileSelection("/dl/ad.mp4", true);
+        Assert.Equal(2, scan.SelectedFilePaths.Count);
+
+        scan.SelectMatchedFiles();
+        Assert.Equal(["/dl/ABCD-123.mp4"], scan.SelectedFilePaths);
+    }
+
+    [Fact]
+    public async Task ScanStep_WhenEveryMatchedVideoIsUnclear_SelectsNothing()
+    {
+        var sortService = Substitute.For<ITorrentSortService>();
+        sortService.ScanAsync(Arg.Any<int>(), "/dl", Arg.Any<CancellationToken>()).Returns(new TorrentScanResult(true,
+        [
+            new FileInfoDto { Name = "one.mp4", Path = "/dl/one.mp4", Size = 2_900_000_000, Matched = true, MovieId = "ABCD-123" },
+            new FileInfoDto { Name = "two.mp4", Path = "/dl/two.mp4", Size = 2_800_000_000, Matched = true, MovieId = "ABCD-123" },
+        ], null));
+        var scan = new ScanStep(new WizardSession(TestServices.TaskActivityTracker()), sortService);
+        scan.SetSourcePath("/dl", mapped: false);
+
+        await scan.ScanAsync();
+
+        Assert.Empty(scan.SelectedFilePaths);
+    }
+
+    [Fact]
     public async Task OrganizeStep_TickerNotifiesEverySecondUntilOrganizeReturns()
     {
         var time = new SignalingFakeTimeProvider();

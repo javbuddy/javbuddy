@@ -19,6 +19,10 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
 
     public string ScanFileFilter { get; set; } = "";
     public List<FileInfoDto>? ScannedFiles { get; private set; }
+
+    /// <summary>What each scanned file is taken for, by path.</summary>
+    public IReadOnlyDictionary<string, ScanFileVerdict> Verdicts { get; private set; } = new Dictionary<string, ScanFileVerdict>();
+
     public HashSet<string> SelectedFilePaths { get; } = new();
 
     public void SetSourcePath(string path, bool mapped)
@@ -58,6 +62,7 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
         }
 
         ScannedFiles = result.Files ?? new List<FileInfoDto>();
+        Verdicts = ScanFileClassifier.Classify(ScannedFiles);
 
         var nonDirs = ScannedFiles.Where(f => !f.IsDir && f.Path is not null).ToList();
         if (!string.IsNullOrEmpty(targetSingleFile))
@@ -75,9 +80,9 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
         else
         {
             SelectMatchedFiles();
-            if (SelectedFilePaths.Count == 0)
+            if (!nonDirs.Any(f => f.Matched))
             {
-                SelectVideoFiles();
+                SelectUnmatchedVideos();
             }
         }
 
@@ -119,12 +124,13 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
         session.NotifyStateChanged();
     }
 
+    /// <summary>Selects the files taken for the movie, which leaves out matched files that look like an ad or are unclear.</summary>
     public void SelectMatchedFiles()
     {
         SelectedFilePaths.Clear();
         if (ScannedFiles is not null)
         {
-            foreach (var f in ScannedFiles.Where(f => !f.IsDir && f.Matched && f.Path is not null))
+            foreach (var f in ScannedFiles.Where(f => VerdictFor(f).Kind == ScanFileKind.Movie))
             {
                 SelectedFilePaths.Add(f.Path!);
             }
@@ -168,6 +174,18 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
     {
         session.Step = WizardStep.Destination;
         session.NotifyStateChanged();
+    }
+
+    public ScanFileVerdict VerdictFor(FileInfoDto file) =>
+        file.Path is not null && Verdicts.TryGetValue(file.Path, out var verdict) ? verdict : new ScanFileVerdict(ScanFileKind.Unmatched);
+
+    /// <summary>For a download javinizer-go found no code in at all: every video that doesn't look like an ad.</summary>
+    private void SelectUnmatchedVideos()
+    {
+        foreach (var f in ScannedFiles!.Where(f => !f.IsDir && f.Path is not null && IsVideoFile(f.Name) && VerdictFor(f).Kind == ScanFileKind.Unmatched))
+        {
+            SelectedFilePaths.Add(f.Path!);
+        }
     }
 
     public static bool IsVideoFile(string? name) => MediaFileTypes.IsReleaseVideo(name);
