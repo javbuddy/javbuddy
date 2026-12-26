@@ -84,6 +84,33 @@ public class JsonCookieStateTests
     }
 
     [Fact]
+    public async Task SaveAsync_CompressesALongState_WhichLoadsAgain()
+    {
+        var state = new TestState(string.Concat(Enumerable.Range(0, 900).Select(i => (char)('一' + i % 90))), 3);
+        var js = Substitute.For<IJSRuntime>();
+
+        await JsonCookieState.SaveAsync(js, "test-cookie", state);
+
+        var saved = (string)((object?[])Assert.Single(js.ReceivedCalls()).GetArguments()[1]!)[1]!;
+        Assert.InRange(Uri.EscapeDataString(saved).Length, 1, 3800);
+        Assert.Equal(state, JsonCookieState.TryParse<TestState>(saved));
+    }
+
+    [Theory]
+    [InlineData("z:")]
+    [InlineData("z:not base64!")]
+    [InlineData("z:AAAA")]
+    public void TryParse_IgnoresABrokenCompressedCookie(string raw) => Assert.Null(JsonCookieState.TryParse<TestState>(raw));
+
+    [Fact]
+    public void Fits_IsFalse_ForAStateThatIsTooLongEvenCompressed()
+    {
+        var random = new Random(1);
+        Assert.True(JsonCookieState.Fits(new TestState("short", 1)));
+        Assert.False(JsonCookieState.Fits(new TestState(string.Concat(Enumerable.Range(0, 5000).Select(_ => (char)random.Next(0x4E00, 0x9000))), 1)));
+    }
+
+    [Fact]
     public async Task SaveAsync_IgnoresADisconnectedCircuit()
     {
         await JsonCookieState.SaveAsync(new DisconnectedJs(), "test-cookie", new TestState());

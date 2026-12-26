@@ -61,9 +61,10 @@ public sealed partial class LibraryStatisticsService
 
         var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
         var until = since.AddMonths(MonthStat.Months); // a file with a future creation time must not add a 13th month
-        var addedPerMonth = (await db.MovieFiles.AsNoTracking()
-                .Where(f => f.FileAddedAt != null && f.FileAddedAt >= since && f.FileAddedAt < until)
-                .GroupBy(f => new { f.FileAddedAt!.Value.Year, f.FileAddedAt!.Value.Month })
+        // By the movie's own date, as in Library growth: replacing its file or adding a version adds no movie.
+        var addedPerMonth = (await local
+                .Where(m => m.FileAddedAt != null && m.FileAddedAt >= since && m.FileAddedAt < until)
+                .GroupBy(m => new { m.FileAddedAt!.Value.Year, m.FileAddedAt!.Value.Month })
                 .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
                 .ToListAsync(ct))
             .Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count));

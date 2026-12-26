@@ -43,7 +43,7 @@ public class SystemStatisticsTests : BunitContext
             new TopActors(
                 [.. Enumerable.Range(1, 5).Select(i => new ActorStat(i, $"Sample Actor{i}", i == 2 ? 77 : null, 60 - i * 10))],
                 [new ActorStat(2, "Sample Actor2", 77, 131.2 * 3600)], [new ActorStat(1, "Sample Actor1", null, 910 * Gb)], [], [new ActorStat(3, "Sample Actor3", null, 9)]),
-            [new RangeStat("20–24", 4, 20, 24)], [new RangeStat("150–154", 3, 150, 154)], [new CupSizeStat("H+", 2, ["H", "M"])],
+            [new RangeStat("20–24", 4, 20, 24), new RangeStat("25–29", 1, 25, 29)], [new RangeStat("150–154", 3, 150, 154), new RangeStat("155–159", 1, 155, 159)], [new CupSizeStat("H+", 2, ["H", "M"])],
             [new StatRow("One movie", 1), new StatRow("Two to four", 2), new StatRow("Five or more", 1)]));
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(Scenes);
     }
@@ -260,9 +260,9 @@ public class SystemStatisticsTests : BunitContext
 
         Open(0);
         Assert.Equal(new(ActorAge: new(20, 24)), OpenedFilter);
-        Open(1);
-        Assert.EndsWith("/actors?heightMin=150&heightMax=154", Navigation.Uri);
         Open(2);
+        Assert.EndsWith("/actors?heightMin=150&heightMax=154", Navigation.Uri);
+        Open(4);
         Assert.EndsWith("/actors?cup=H&cup=M", Navigation.Uri);
     }
 
@@ -379,7 +379,7 @@ public class SystemStatisticsTests : BunitContext
     {
         var cut = RenderAt("/system/statistics?view=actors");
 
-        cut.WaitForAssertion(() => Assert.Equal(["20–24: 4", "150–154: 3", "H+: 2"], cut.FindAll(".chart-hit").Select(h => h.GetAttribute("data-tip"))));
+        cut.WaitForAssertion(() => Assert.Equal(["20–24: 4", "25–29: 1", "150–154: 3", "155–159: 1", "H+: 2"], cut.FindAll(".chart-hit").Select(h => h.GetAttribute("data-tip"))));
         Assert.Equal(["1 · 25%", "2 · 50%", "1 · 25%"], cut.FindAll(".stat-card")[^1].QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
     }
 

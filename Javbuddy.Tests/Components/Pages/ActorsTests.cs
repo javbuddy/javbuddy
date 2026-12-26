@@ -80,7 +80,8 @@ public class ActorsTests : BunitContext
         var cut = Render<Actors>();
 
         cut.WaitForAssertion(() => Assert.Equal(["Aoi"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim())));
-        cut.WaitForAssertion(() => Assert.EndsWith("/actors", navigation.Uri));
+        cut.WaitForAssertion(() => Assert.Equal(["cup=H", "heightMin=150", "heightMax=154"],
+            JSInterop.Invocations["lsAddress.removeQueryParameter"].Select(i => $"{i.Arguments[0]}={i.Arguments[1]}")));
         Assert.Equal(["Aoi"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim()));
     }
 

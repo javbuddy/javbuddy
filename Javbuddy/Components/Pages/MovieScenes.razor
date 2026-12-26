@@ -471,18 +471,7 @@
 
     private async Task ApplyViewStateAsync(string? json)
     {
-        if (string.IsNullOrWhiteSpace(json) || options is null) return;
-
-        ScenesViewState? state;
-        try
-        {
-            state = System.Text.Json.JsonSerializer.Deserialize<ScenesViewState>(json);
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return;
-        }
-        if (state is null) return;
+        if (options is null || JsonCookieState.TryParse<ScenesViewState>(json) is not { } state) return;
 
         // Hidden scenes offer their own tags, actors and studios, so the options follow the toggle.
         showHidden = state.ShowHidden;

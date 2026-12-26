@@ -36,7 +36,7 @@
         </StatCard>
         <StatCard Title="Release year" Wide="true" Note="Includes wanted movies.">
             <ColumnChart Label="Release year" LabelEvery="@YearLabelEvery(stats?.ReleaseYears.PerYear.Count ?? 0)"
-                         Points="@stats?.ReleaseYears.PerYear.Select(y => new ChartPoint(y.Label, y.Count, y.Count.ToString("N0"), OnOpen: Open(new(ReleaseYear: int.Parse(y.Label, CultureInfo.InvariantCulture))))).ToList()" />
+                         Points="@YearColumns(stats?.ReleaseYears.PerYear)" />
             @if (stats is null)
             {
                 <p class="stats-years-ends"><Skeleton Width="18rem" /></p>
@@ -65,6 +65,11 @@
         names?.Select(n => ChartRow.Count(n) with { OnOpen = Open(target(n.Label)) }).ToList();
 
     private Action? Open(MovieFilterNavigationTarget? target) => Navigation.To(FilterNavigationState, target);
+
+    private List<ChartPoint>? YearColumns(IReadOnlyList<StatRow>? years) => years is null
+        ? null
+        : ChartPoint.ForRanges(years.Select(y =>
+            new ChartPoint(y.Label, y.Count, y.Count.ToString("N0"), OnOpen: Open(new(ReleaseYear: int.Parse(y.Label, CultureInfo.InvariantCulture))))));
 
     // At most eight labels, which fit on a phone.
     private static int YearLabelEvery(int years) => Math.Max(1, (years + 7) / 8);

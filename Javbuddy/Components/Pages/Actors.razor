@@ -490,7 +490,10 @@ else
             if (firstRender && HasLinkedFilter)
             {
                 await SaveViewStateAsync();
-                Navigation.NavigateTo("/actors", replace: true);
+                // Each goes by its first value, all of the name's are removed.
+                if (LinkedCupSizes is [var cup, ..]) await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", "cup", cup);
+                if (LinkedHeightMin is { } min) await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", "heightMin", $"{min}");
+                if (LinkedHeightMax is { } max) await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", "heightMax", $"{max}");
             }
         }
         catch (JSDisconnectedException)

@@ -11,10 +11,10 @@
             <ActorRanking Actors="@Ranked(stats?.Top, option)" Format="@(value => Format(value, option))" />
         </StatCard>
         <StatCard Title="Age at release" Note="Counts a movie once for each of its actors with a known birth date. Includes wanted movies. Ages under 18 or over 100 are left out, because one of the dates must be wrong.">
-            <ColumnChart Label="Age at release" Points="@stats?.AgeAtRelease.Select(a => Point(a, Navigation.To(FilterNavigationState, new(ActorAge: new(a.Min, a.Max))))).ToList()" />
+            <ColumnChart Label="Age at release" Points="@Columns(stats?.AgeAtRelease, a => Navigation.To(FilterNavigationState, new(ActorAge: new(a.Min, a.Max))))" />
         </StatCard>
         <StatCard Title="Height" Note="In cm. Only actors with a known height.">
-            <ColumnChart Label="Height in cm" Points="@stats?.Height.Select(h => Point(h, () => Navigation.NavigateTo(Actors.FilteredAddress(heightMin: h.Min, heightMax: h.Max)))).ToList()" />
+            <ColumnChart Label="Height in cm" Points="@Columns(stats?.Height, h => () => Navigation.NavigateTo(Actors.FilteredAddress(heightMin: h.Min, heightMax: h.Max)))" />
         </StatCard>
         <StatCard Title="Cup size" Note="Only actors with a known cup size.">
             <ColumnChart Label="Cup size" Points="@stats?.CupSize.Select(c => new ChartPoint(c.Label, c.Count, c.Count.ToString("N0"), OnOpen: () => Navigation.NavigateTo(Actors.FilteredAddress(cupSizes: c.Sizes)))).ToList()" />
@@ -48,5 +48,7 @@
         _ => value.ToString("N0"),
     };
 
-    private static ChartPoint Point(RangeStat range, Action? onOpen) => new(range.Label, range.Count, range.Count.ToString("N0"), OnOpen: onOpen);
+    private static List<ChartPoint>? Columns(IReadOnlyList<RangeStat>? ranges, Func<RangeStat, Action?> open) => ranges is null
+        ? null
+        : ChartPoint.ForRanges(ranges.Select(r => new ChartPoint(r.Label, r.Count, r.Count.ToString("N0"), OnOpen: open(r))));
 }

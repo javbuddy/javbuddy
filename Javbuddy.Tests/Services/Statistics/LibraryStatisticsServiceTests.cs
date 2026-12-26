@@ -365,17 +365,14 @@ public class LibraryStatisticsServiceTests
         var monthStart = new DateTime(now.Year, now.Month, 1);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            var movie = new Movie { Code = "AAA-006" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            db.MovieFiles.AddRange(
-                new MovieFile { MovieId = movie.Id, FileName = "1.mkv", FileAddedAt = now },
-                new MovieFile { MovieId = movie.Id, FileName = "2.mkv", FileAddedAt = now },
-                new MovieFile { MovieId = movie.Id, FileName = "3.mkv", FileAddedAt = now.AddMonths(-3) },
-                new MovieFile { MovieId = movie.Id, FileName = "4.mkv", FileAddedAt = now.AddMonths(-24) },
-                new MovieFile { MovieId = movie.Id, FileName = "5.mkv", FileAddedAt = monthStart.AddMonths(-11) },
-                new MovieFile { MovieId = movie.Id, FileName = "6.mkv", FileAddedAt = monthStart.AddMonths(-11).AddTicks(-1) },
-                new MovieFile { MovieId = movie.Id, FileName = "7.mkv", FileAddedAt = monthStart.AddMonths(1) });
+            DateTime[] dates =
+            [
+                now, now, now.AddMonths(-3), now.AddMonths(-24), monthStart.AddMonths(-11), monthStart.AddMonths(-11).AddTicks(-1), monthStart.AddMonths(1),
+            ];
+            db.AddRange(dates.Select((date, i) => new Movie { Code = $"AAA-{i:D3}", LocalFileSizeBytes = 1, FileAddedAt = date }));
+            // A replaced file or another version adds no movie, nor does one whose file is gone.
+            db.Add(new MovieFile { Movie = new Movie { Code = "AAA-010", LocalFileSizeBytes = 1, FileAddedAt = now.AddMonths(-24) }, FileName = "new.mkv", FileAddedAt = now });
+            db.Add(new Movie { Code = "AAA-011", FileAddedAt = now });
             await db.SaveChangesAsync();
         }
 

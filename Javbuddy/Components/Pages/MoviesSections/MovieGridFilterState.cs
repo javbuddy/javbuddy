@@ -263,4 +263,17 @@ public sealed record MoviesViewState(
     List<string>? DirectorFilter = null)
 {
     public const string CookieName = "javbuddy-movies-view";
+
+    /// <summary>Without the filters by name, which can be too many for a cookie. The browser would refuse it and keep the
+    /// previous one, bringing back a selection the user has changed since.</summary>
+    public MoviesViewState WithoutNames() => this with
+    {
+        StudioFilter = null,
+        ExcludedStudioFilter = null,
+        LabelFilter = null,
+        SeriesFilter = null,
+        DirectorFilter = null,
+        GenreFilter = null,
+        ExcludedGenreFilter = null,
+    };
 }
