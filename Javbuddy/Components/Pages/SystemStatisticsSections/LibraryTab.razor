@@ -1,8 +1,14 @@
+@using System.Globalization
 @using Javbuddy.Services.Statistics
 @inject ILibraryStatisticsService StatisticsService
+@inject MovieFilterNavigationState FilterNavigationState
+@inject NavigationManager Navigation
 
 <StatisticsPanel TStats="LibraryTabStatistics" Load="StatisticsService.GetLibraryAsync">
     <Cards Context="stats">
+        <StatCard Title="Top makers" Options="MakerOptions" Context="option" Note="Includes wanted movies.">
+            <BarList Rows="@MakerRows(stats?.Makers, option)" />
+        </StatCard>
         <StatCard Title="Resolution">
             <BarList Rows="@stats?.ByResolution.Select(ChartRow.Count).ToList()" />
         </StatCard>
@@ -12,5 +18,54 @@
         <StatCard Title="Added per month">
             <ColumnChart Label="Added per month" Points="@stats?.AddedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Count, m.Count.ToString("N0"))).ToList()" />
         </StatCard>
+        <StatCard Title="Subtitles" Note="Share of the movies with a file. A movie can have both kinds.">
+            <ShareMeters Rows="@stats?.Subtitles" Total="@(stats?.LocalMovies ?? 0)" />
+        </StatCard>
+        <StatCard Title="Movies with several versions">
+            <div class="stats-versions">
+                <div>
+                    <span class="stats-versions-value"><StatValue Text="@stats?.ExtraVersions.Movies.ToString("N0")" /></span>
+                    <span class="stats-versions-label">@(stats?.ExtraVersions.Movies == 1 ? "movie" : "movies")</span>
+                </div>
+                <div>
+                    <span class="stats-versions-value"><StatValue Text="@(stats is null ? null : ByteSizeFormatter.Format(stats.ExtraVersions.Bytes))" /></span>
+                    <span class="stats-versions-label">in the extra versions</span>
+                </div>
+            </div>
+        </StatCard>
+        <StatCard Title="Release year" Wide="true" Note="Includes wanted movies.">
+            <ColumnChart Label="Release year" LabelEvery="@YearLabelEvery(stats?.ReleaseYears.PerYear.Count ?? 0)"
+                         Points="@stats?.ReleaseYears.PerYear.Select(y => new ChartPoint(y.Label, y.Count, y.Count.ToString("N0"))).ToList()" />
+            @if (stats is null)
+            {
+                <p class="stats-years-ends"><Skeleton Width="18rem" /></p>
+            }
+            else if (stats.ReleaseYears is { Oldest: { } oldest, Newest: { } newest })
+            {
+                <p class="stats-years-ends">Oldest: @MovieLink(oldest). Newest: @MovieLink(newest).</p>
+            }
+        </StatCard>
     </Cards>
 </StatisticsPanel>
+
+@code {
+    private const string Studio = "Studio";
+    private static readonly string[] MakerOptions = [Studio, "Label", "Series", "Director"];
+
+    // Only studios have a filter on the Movies page to open.
+    private List<ChartRow>? MakerRows(TopMakers? makers, string option) => option switch
+    {
+        Studio => makers?.Studios.Select(s => ChartRow.Count(s) with { OnOpen = () => ShowMovies(s.Label) }).ToList(),
+        "Label" => makers?.Labels.Select(ChartRow.Count).ToList(),
+        "Series" => makers?.Series.Select(ChartRow.Count).ToList(),
+        _ => makers?.Directors.Select(ChartRow.Count).ToList(),
+    };
+
+    private void ShowMovies(string studio) => Navigation.NavigateTo(FilterNavigationState.SetPendingFilter(studio: studio));
+
+    // At most eight labels, which fit on a phone.
+    private static int YearLabelEvery(int years) => Math.Max(1, (years + 7) / 8);
+
+    private static RenderFragment MovieLink(ReleasedMovie movie) =>
+        @<text><a class="data-table-link" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")">@movie.Code</a> (@movie.ReleaseDate.ToString("MMMM yyyy", CultureInfo.InvariantCulture))</text>;
+}

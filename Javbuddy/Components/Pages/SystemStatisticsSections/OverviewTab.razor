@@ -13,6 +13,18 @@
         <StatTile Value="@stats?.Tags.ToString("N0")">Tags (<StatValue Text="@stats?.TagsNeedingReview.ToString("N0")" Width="1.5em" /> to review)</StatTile>
     </Tiles>
     <Cards Context="stats">
+        <StatCard Title="Library growth" Options="GrowthOptions" Wide="true" Context="option"
+                  Note="Based on when each file was added. Files deleted or replaced since then are not in the earlier sizes, nor deleted movies in the earlier numbers.">
+            @if (option == Movies)
+            {
+                <LineChart Label="Library growth, movies" Points="@GrowthPoints(stats, m => m.Count, m => m.Count.ToString("N0"))" Format="@(v => v.ToString("#,0.#"))" />
+            }
+            else
+            {
+                var (unitBytes, unit) = ByteSizeFormatter.UnitFor(stats?.TotalBytes ?? 0);
+                <LineChart Label="Library growth, size" Points="@GrowthPoints(stats, m => m.Bytes / unitBytes, m => ByteSizeFormatter.Format(m.Bytes))" Format="@(v => $"{v:0.#} {unit}")" />
+            }
+        </StatCard>
         <StatCard Title="Status">
             @if (stats is null)
             {
@@ -33,5 +45,28 @@
                 </div>
             }
         </StatCard>
+        <StatCard Title="Scene coverage" Note="Share of the movies with a file.">
+            <ShareMeters Rows="@stats?.SceneCoverage" Total="@(stats?.LocalMovies ?? 0)" />
+        </StatCard>
     </Cards>
 </StatisticsPanel>
+
+@code {
+    private const string Movies = "Movies";
+    private static readonly string[] GrowthOptions = ["Size", Movies];
+
+    private static List<ChartPoint>? GrowthPoints(OverviewStatistics? stats, Func<MonthStat, double> value, Func<MonthStat, string> text) =>
+        stats?.Growth.Select((m, i) => ChartPoint.ForMonth(m.Month, value(m), text(m)) with { AxisLabel = GrowthAxisLabel(stats.Growth, i) }).ToList();
+
+    // Each year where it starts, or every other one when there are many, and "Now" at the end. A year too close to either
+    // end to fit beside its label has none.
+    private static string? GrowthAxisLabel(IReadOnlyList<MonthStat> growth, int index)
+    {
+        var last = growth.Count - 1;
+        if (index == last) return "Now";
+        var room = last / 8.0;
+        var month = growth[index].Month;
+        if (index == 0) return Enumerable.Range(1, (int)room).Any(i => growth[i].Month.Month == 1) ? null : $"{month.Year}";
+        return month.Month == 1 && last - index >= room && (last <= 72 || (growth[last].Month.Year - month.Year) % 2 == 0) ? $"{month.Year}" : null;
+    }
+}

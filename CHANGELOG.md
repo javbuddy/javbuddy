@@ -14,6 +14,7 @@ Conventions:
 ### Added
 
 - **Statistics shows what removing scenes has saved.** (#559) The Storage tab has the disk space, movies, scenes and length, the average per movie, how much larger the library would be otherwise, the movies that saved the most, and the space saved per month. Only movies that are still trimmed count: one that was deleted, lost its file or was replaced by a full-length file saves nothing. Counting starts with this version; scenes removed earlier weren't recorded.
+- **Statistics shows how the library grew and what is in it.** (#561) Overview has the library's size or number of movies over time (up to ten years back), and how many movies have scenes, highlights, apexes or none of them. Library has the top studios, labels, series and directors, the movies per release year with the oldest and newest one, how much space extra versions take, and how many movies have subtitles. A studio opens the Movies page with its movies. Growth goes by the date each file was added, so files deleted or replaced since then are missing from the earlier totals.
 
 ### Changed
 
