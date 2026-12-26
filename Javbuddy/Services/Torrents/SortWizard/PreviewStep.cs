@@ -57,10 +57,17 @@ public sealed class PreviewStep(WizardSession session, ITorrentSortService torre
             return;
         }
 
-        var unresolvable = activeResults.FirstOrDefault(r => r.Status == JavinizerJobStatus.Failed || r.Movie is null);
+        var unresolvable = activeResults.FirstOrDefault(r => !r.IsMatched);
         if (unresolvable is not null)
         {
             session.ReviewError = $"The file \"{TorrentSortPreviewHelper.GetFileName(unresolvable.FilePath)}\" could not be matched. Please fix the match code or exclude it before continuing to preview.";
+            session.NotifyStateChanged();
+            return;
+        }
+
+        if (session.ActorConflicts.Count > 0)
+        {
+            session.ReviewError = $"Decide who {string.Join(", ", session.ActorConflicts.Select(c => $"\"{c.ScrapedName}\"").Distinct())} is before continuing. javinizer-go doesn't organize the movie until then.";
             session.NotifyStateChanged();
             return;
         }

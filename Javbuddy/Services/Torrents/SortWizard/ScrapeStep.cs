@@ -73,6 +73,11 @@ public sealed class ScrapeStep(
             _ => WizardStep.Scraping
         };
 
+        if (session.Step == WizardStep.Review)
+        {
+            session.ActorConflicts = await torrentSortService.SettleActorConflictsAsync(session.TorrentDownloadId, ct);
+        }
+
         session.NotifyStateChanged();
 
         if (session.Step == WizardStep.Scraping)
@@ -141,6 +146,8 @@ public sealed class ScrapeStep(
 
                 if (poll.Data.Status is JavinizerJobStatus.Completed or JavinizerJobStatus.Failed or JavinizerJobStatus.Cancelled)
                 {
+                    // Before reading the results, whose cast this can change.
+                    session.ActorConflicts = await torrentSortService.SettleActorConflictsAsync(session.TorrentDownloadId, ct);
                     var full = await torrentSortService.PollJobAsync(session.TorrentDownloadId, includeData: true, ct);
                     if (full.Success && full.Data is not null)
                     {

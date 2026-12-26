@@ -20,6 +20,11 @@ public sealed class FakeJavinizerServer : FakeHttpServer
 
     public ConcurrentDictionary<string, BatchJobResponseDto> BatchResponses { get; } = new();
 
+    /// <summary>The open actor conflicts by the movie's content id; resolving one removes it and records the decision.</summary>
+    public ConcurrentDictionary<string, List<ActressConflictDto>> ActressConflicts { get; } = new();
+
+    public ConcurrentQueue<(long Id, string Resolution)> ResolvedConflicts { get; } = new();
+
     /// <summary>When set, /api/v1/scrape returns this error for every code instead of a movie.</summary>
     public string? ScrapeError { get; set; }
 
@@ -39,6 +44,19 @@ public sealed class FakeJavinizerServer : FakeHttpServer
             BatchResponses.TryGetValue(jobId, out var job) && job.Results?.ContainsKey(resultId) == true
                 ? Results.Ok(new OrganizePreviewResponseDto { FolderName = resultId, FileName = $"{resultId}.mp4" })
                 : Results.NotFound());
+
+        app.MapGet("/api/v1/actresses/collisions", (string movie_id) =>
+            Results.Ok(new ActressConflictListDto { Conflicts = ActressConflicts.GetValueOrDefault(movie_id) ?? [] }));
+
+        app.MapPost("/api/v1/actresses/collisions/{id:long}/resolve", (long id, ResolveActressConflictRequestDto request) =>
+        {
+            foreach (var (movieId, conflicts) in ActressConflicts)
+            {
+                ActressConflicts[movieId] = conflicts.Where(c => c.Id != id).ToList();
+            }
+            ResolvedConflicts.Enqueue((id, request.Resolution));
+            return Results.Ok(new { resolved = true, remaining_open = 0 });
+        });
 
         app.MapPost("/api/v1/scrape", async (HttpContext ctx) =>
         {
@@ -91,6 +109,8 @@ public sealed class FakeJavinizerServer : FakeHttpServer
     {
         ScrapeResponses.Clear();
         BatchResponses.Clear();
+        ActressConflicts.Clear();
+        ResolvedConflicts.Clear();
         ScrapeError = null;
         ConnectionSucceeds = true;
         LastAuthorizationHeader = null;

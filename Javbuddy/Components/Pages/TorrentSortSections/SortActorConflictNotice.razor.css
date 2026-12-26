@@ -1,0 +1,9 @@
+.sort-actor-conflict {
+    margin: 0;
+    border-width: 0 0 1px;
+    border-radius: 0;
+}
+
+.sort-actor-conflict-input {
+    max-width: 260px;
+}

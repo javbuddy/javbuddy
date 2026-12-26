@@ -299,6 +299,34 @@ public class JavinizerClientTests
     }
 
     [Fact]
+    public async Task ActressConflicts_AreReadAndResolved()
+    {
+        using var factory = await SeededFactoryAsync();
+        var requests = new List<string>();
+        var handler = new FakeHttpMessageHandler(async (req, ct) =>
+        {
+            requests.Add($"{req.Method} {req.RequestUri!.PathAndQuery} {(req.Content is null ? "" : await req.Content.ReadAsStringAsync(ct))}".Trim());
+            return req.Method == HttpMethod.Get
+                ? Json("""{"collisions":[{"id":7,"credit_id":3,"movie_content_id":"abc00123","field":"credited_name","reported_value":"Alias","canonical_value":"Main Name","status":"open","allowed_resolutions":["keep_identity","adopt_alias"],"current_actress_id":4,"current_actress":{"id":4,"dmm_id":99,"first_name":"Name","last_name":"Main","japanese_name":"","verified":true}}]}""")
+                : Json("""{"resolved":true,"remaining_open":0}""");
+        });
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
+
+        var conflict = Assert.Single((await client.GetActressConflictsAsync("abc00123")).Conflicts!);
+        Assert.True((await client.ResolveActressConflictAsync(7, JavinizerConflictResolution.AddAlias)).Success);
+        Assert.True((await client.ResolveActressConflictAsync(7, JavinizerConflictResolution.Reassign, 12)).Success);
+
+        Assert.Equal((7L, "Alias", "Main Name", 99), (conflict.Id, conflict.ReportedValue, conflict.CanonicalValue, conflict.CurrentActress!.DmmId));
+        Assert.Equal(["keep_identity", "adopt_alias"], conflict.AllowedResolutions!);
+        Assert.Equal(
+        [
+            "GET /api/v1/actresses/collisions?movie_id=abc00123",
+            """POST /api/v1/actresses/collisions/7/resolve {"resolution":"adopt_alias"}""",
+            """POST /api/v1/actresses/collisions/7/resolve {"resolution":"reassign","target_actress_id":12}"""
+        ], requests);
+    }
+
+    [Fact]
     public async Task GetScrapersAsync_ReturnsList()
     {
         using var factory = await SeededFactoryAsync();

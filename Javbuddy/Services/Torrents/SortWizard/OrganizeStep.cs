@@ -36,6 +36,8 @@ public sealed class OrganizeStep(
             if (!result.Success)
             {
                 OrganizeError = result.ErrorMessage ?? "Organize failed.";
+                // For the way back to Review, in case that is what it failed on.
+                session.ActorConflicts = await torrentSortService.SettleActorConflictsAsync(session.TorrentDownloadId, ct);
                 session.CompleteActivity(activityId, OrganizeError, failed: true);
                 activityCompleted = true;
                 return;

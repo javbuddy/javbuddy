@@ -37,11 +37,13 @@ public sealed class TorrentSortServiceTests : IDisposable
         DatabaseMaintenanceGate? maintenanceGate = null,
         IJavinizerLayoutProfileService? layoutProfile = null,
         IJavinizerDestinationAccessService? destinationAccess = null,
+        ISortActorConflictService? actorConflicts = null,
         params (string Key, string Value)[] pathMapping) =>
         new(
             javinizerClient,
             layoutProfile ?? Substitute.For<IJavinizerLayoutProfileService>(),
             destinationAccess ?? Substitute.For<IJavinizerDestinationAccessService>(),
+            actorConflicts ?? Substitute.For<ISortActorConflictService>(),
             localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
             localLibraryClient,
             localLibraryClient,
@@ -197,6 +199,73 @@ public sealed class TorrentSortServiceTests : IDisposable
         await localLibraryClient.DidNotReceive().RefreshLocalMetadataAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         await using var db = await factory.CreateDbContextAsync();
         Assert.Null((await db.TorrentDownloads.FindAsync(torrentId))!.SortedAt);
+    }
+
+    private static JavinizerBatchJobResult FailedJob() => new(true, new BatchJobResponseDto
+    {
+        Status = JavinizerJobStatus.Completed,
+        Results = new()
+        {
+            ["moved"] = FileResult("moved", JavinizerJobStatus.Completed),
+            ["rescraped"] = FileResult("rescraped", JavinizerJobStatus.Completed),
+            ["blocked"] = FileResult("blocked", JavinizerJobStatus.Failed),
+            ["excluded"] = FileResult("excluded", JavinizerJobStatus.Failed)
+        },
+        Excluded = new() { ["excluded"] = true }
+    }, null);
+
+    private static BatchFileResultDto FileResult(string id, string status) =>
+        new() { ResultId = id, FilePath = $"/dl/{id}.mp4", Movie = new MovieViewDto { Id = id }, Status = status };
+
+    [Fact]
+    public async Task OrganizeAsync_AfterAFailedAttempt_NamesEveryFileThatIsNotOrganizedYet()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        javinizerClient.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(FailedJob());
+        javinizerClient.GetJobOperationsAsync("job-1", Arg.Any<CancellationToken>()).Returns(new JavinizerJobOperationsResult(true, new JobOperationsResponseDto
+        {
+            JobStatus = JavinizerJobStatus.Organized,
+            Operations = [new() { Id = 1, OriginalPath = "/dl/moved.mp4", RevertStatus = "applied" }]
+        }, null));
+
+        await CreateService(factory, javinizerClient, localLibraryClient).OrganizeAsync(torrentId, "/media/dest").WaitAsync(TimeSpan.FromSeconds(30));
+
+        await javinizerClient.Received(1).OrganizeAsync("job-1",
+            Arg.Is<OrganizePreviewRequestDto>(r => r.RetryFilePaths!.Order().SequenceEqual(new[] { "/dl/blocked.mp4", "/dl/rescraped.mp4" })), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_AfterAFailedAttempt_DoesNotStartWithoutKnowingWhatIsOrganized()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        javinizerClient.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(FailedJob());
+        javinizerClient.GetJobOperationsAsync("job-1", Arg.Any<CancellationToken>()).Returns(new JavinizerJobOperationsResult(false, null, "down"));
+
+        var result = await CreateService(factory, javinizerClient, localLibraryClient).OrganizeAsync(torrentId, "/media/dest");
+
+        Assert.Equal((false, "down"), (result.Success, result.ErrorMessage));
+        await javinizerClient.DidNotReceiveWithAnyArgs().OrganizeAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_WithAnOpenActorConflict_DoesNotStart()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        var conflicts = Substitute.For<ISortActorConflictService>();
+        conflicts.SettleAsync(Arg.Any<BatchJobResponseDto>(), Arg.Any<CancellationToken>())
+            .Returns([new SortActorConflict(1, "abc00123", "ABC-123", false, "Somebody New", "Somebody Else", [])]);
+
+        var result = await CreateService(factory, javinizerClient, localLibraryClient, actorConflicts: conflicts).OrganizeAsync(torrentId, "/media/dest");
+
+        Assert.False(result.Success);
+        Assert.Contains("\"Somebody New\" in ABC-123", result.ErrorMessage);
+        await javinizerClient.DidNotReceiveWithAnyArgs().OrganizeAsync(default!, default!, default);
     }
 
     /// <summary>What <c>GET /jobs/{id}/operations</c> lists: one operation per status, all for the same file.</summary>
