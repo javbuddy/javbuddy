@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
@@ -9,7 +10,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class ActorsTests : BunitContext
+public class ActorsTests : InteractiveBunitContext
 {
     private readonly IActorService actorService = Substitute.For<IActorService>();
 
@@ -1174,5 +1175,50 @@ public class ActorsTests : BunitContext
         var rows = cut.FindAll(".actor-row").Where(r => !r.ClassList.Contains("actor-table-header")).ToList();
         Assert.Equal(2, rows.Count);
         Assert.Single(rows, r => r.QuerySelector(".actor-row-favorite") is not null);
+    }
+
+    [Fact]
+    public void ThePrerender_HandsOverTheCountsAndTheFirstWindow()
+    {
+        Interactive = false;
+        ServeCards([.. Enumerable.Range(1, 200).Select(i => new ActorCardModel(i, $"三上悠亜 {i:000}", 1, false, HeightCm: 150 + i % 20, CupSize: "F"))]);
+
+        var cut = Render<Actors>();
+
+        var handedOver = CompressedJson.FromBytes<Actors.ActorsFirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
+        Assert.Equal((200, 200, 0, 60), (handedOver.Facets.ActorCount, handedOver.FilteredCount, handedOver.WindowStart, handedOver.Cards.Count));
+        Assert.Equal(new Actors.HeightRange(150, 169), handedOver.HeightBounds);
+        Assert.Contains("F", handedOver.Facets.CupSizes);
+        Assert.Equal(("三上悠亜 001", 151), (handedOver.Cards[0].DisplayName, handedOver.Cards[0].HeightCm));
+    }
+
+    [Fact]
+    public void TheScreenHandedOverByThePrerender_ShowsAtOnce_WithoutLoadingItAgain()
+    {
+        var facets = new ActorListFacets(200, 200, 7, 0, 0, 0, null, ["F"]);
+        // bUnit doesn't supply [PersistentState] values, so the component starts with them.
+        ComponentFactories.Add(() => new Actors
+        {
+            PrerenderedFirstScreen = CompressedJson.ToBytes(new Actors.ActorsFirstScreen(
+                false, facets, new(150, 169), 60, 200, [new(61, "Aoi", 1, true), new(62, "Mana", 5, true)])),
+        });
+
+        var cut = Render<Actors>();
+
+        Assert.Equal(["Aoi", "Mana"], cut.FindAll(".actor-card .actor-name-text").Select(n => n.TextContent.Trim()));
+        Assert.Equal("60", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
+        Assert.Contains("No photo 7", cut.Find(".actor-attention-chips").TextContent);
+        Assert.Empty(actorService.ReceivedCalls());
+    }
+
+    [Fact]
+    public void AnUnreadableHandover_LoadsTheListInstead()
+    {
+        ServeCards([new(1, "Aoi", 1, true)]);
+        ComponentFactories.Add(() => new Actors { PrerenderedFirstScreen = [1, 2, 3] });
+
+        var cut = Render<Actors>();
+
+        Assert.Equal("Aoi", cut.Find(".actor-card .actor-name-text").TextContent.Trim());
     }
 }

@@ -1,5 +1,6 @@
 @page "/movies/tags"
 @using Javbuddy.Components.Pages.MovieTagsSections
+@using Javbuddy.Services.Infrastructure
 @inject ITagService TagService
 @inject ITagRuleService TagRuleService
 @inject TagLibraryPassLauncher PassLauncher
@@ -78,10 +79,26 @@
     private TagsPageState state = null!;
     private TagListPanel? tagList;
 
-    protected override Task OnInitializedAsync()
+    /// <summary>The page's lists (a compressed <see cref="TagsPageState.FirstScreen"/>), handed from the prerender to the
+    /// interactive render, so opening the page keeps the counts and the table instead of blanking while it loads them
+    /// again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public byte[]? PrerenderedFirstScreen { get; set; }
+
+    protected override async Task OnInitializedAsync()
     {
         state = new TagsPageState(TagService, TagRuleService, ActorTagService, PassLauncher, Logger, StateHasChanged);
-        return state.LoadAsync();
+        if (CompressedJson.FromHandoverBytes<TagsPageState.FirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
+        {
+            state.Apply(prerendered);
+            return;
+        }
+
+        await state.LoadAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(state.ToFirstScreen());
+        }
     }
 
     private static RenderFragment RailCount(int? count) => __builder =>

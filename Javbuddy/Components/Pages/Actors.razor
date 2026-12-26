@@ -422,12 +422,14 @@ else
     // unidentified placeholder has no metadata or filmography to chase, so it only counts once it is shown.
     private bool? facetsShowUnidentified;
 
-    private async Task LoadFacetsAsync()
+    private async Task LoadFacetsAsync() => ApplyFacets(await ActorService.GetActorListFacetsAsync(filter.ShowUnidentified));
+
+    private void ApplyFacets(ActorListFacets loaded)
     {
-        facets = await ActorService.GetActorListFacetsAsync(filter.ShowUnidentified);
+        facets = loaded;
         facetsShowUnidentified = filter.ShowUnidentified;
-        filter.HeightBounds = facets.HeightBounds;
-        availableCupSizes = facets.CupSizes;
+        filter.HeightBounds = loaded.HeightBounds;
+        availableCupSizes = loaded.CupSizes;
     }
 
     private async Task ReloadListAsync()
@@ -454,8 +456,41 @@ else
             windowStart = 0;
         }
 
+        if (CompressedJson.FromHandoverBytes<ActorsFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
+        {
+            jellyfinEnabled = prerendered.JellyfinEnabled;
+            ApplyFacets(prerendered.Facets with { HeightBounds = prerendered.HeightBounds?.ToBounds() });
+            windowStart = prerendered.WindowStart;
+            filteredCount = prerendered.FilteredCount;
+            visibleActors = prerendered.Cards;
+            return;
+        }
+
         jellyfinEnabled = await ActorService.IsJellyfinEnabledAsync();
         await ReloadListAsync();
+        if (!RendererInfo.IsInteractive && facets is not null)
+        {
+            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(new ActorsFirstScreen(
+                jellyfinEnabled, facets, HeightRange.From(facets.HeightBounds), EffectiveWindowStart, filteredCount, visibleActors));
+        }
+    }
+
+    /// <summary>The counts and the grid's first window (a compressed <see cref="ActorsFirstScreen"/>), handed from the
+    /// prerender to the interactive render, so opening the page keeps the cards instead of blanking while it loads them
+    /// again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public byte[]? PrerenderedFirstScreen { get; set; }
+
+    /// <summary>The height bounds travel on their own: JSON drops a tuple's values, so the ones in
+    /// <paramref name="Facets"/> arrive as zeros.</summary>
+    public sealed record ActorsFirstScreen(
+        bool JellyfinEnabled, ActorListFacets Facets, HeightRange? HeightBounds, int WindowStart, int FilteredCount, List<ActorCardModel> Cards);
+
+    public sealed record HeightRange(int Min, int Max)
+    {
+        public static HeightRange? From((int Min, int Max)? bounds) => bounds is { } b ? new(b.Min, b.Max) : null;
+
+        public (int Min, int Max) ToBounds() => (Min, Max);
     }
 
     private PrerenderedViewState<ActorsViewState>? viewState;

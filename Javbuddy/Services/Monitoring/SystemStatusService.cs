@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Javbuddy.Data;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
@@ -12,6 +13,10 @@ namespace Javbuddy.Services.Monitoring;
 public sealed record ConfiguredIntegrations(bool Javinizer, bool Prowlarr, bool QBittorrent, bool Jellyfin, bool ChallengeSolver)
 {
     public static ConfiguredIntegrations None { get; } = new(false, false, false, false, false);
+
+    /// <summary>How many are configured.</summary>
+    [JsonIgnore]
+    public int Count => new[] { Javinizer, Prowlarr, QBittorrent, Jellyfin, ChallengeSolver }.Count(configured => configured);
 }
 
 public sealed record SubServiceHealth(string Name, bool Configured, bool Success, string Message, string? Url, string? Version = null);

@@ -117,6 +117,13 @@
 
     private PrerenderedViewState<MissingViewState>? viewState;
 
+    /// <summary>The first window (a compressed <see cref="MissingFirstScreen"/>), handed from the prerender to the
+    /// interactive render, so opening the page keeps the list instead of blanking while it loads it again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public byte[]? PrerenderedFirstScreen { get; set; }
+
+    public sealed record MissingFirstScreen(bool SortDescending, MissingMoviesPage Page);
+
     private void OpenSearch(Movie movie)
     {
         selectedMovie = movie;
@@ -130,7 +137,18 @@
         viewState = new(ServiceProvider, ViewStateCookieName, "missing-view-state");
         viewState.Restore(state => sortDescending = state.SortDescending, () => new(sortDescending));
 
+        if (CompressedJson.FromHandoverBytes<MissingFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
+        {
+            sortDescending = prerendered.SortDescending;
+            ShowWindow(prerendered.Page, 0);
+            return;
+        }
+
         await LoadWindowAsync(0, InitialWindowSize, sortDescending);
+        if (!RendererInfo.IsInteractive)
+        {
+            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(new MissingFirstScreen(sortDescending, new(movies, total)));
+        }
     }
 
     /// <summary>VirtualizedGrid's LoadRange: moves the window to the range the viewport needs. The grid
@@ -162,11 +180,16 @@
             sortDescending = descending;
             windowGeneration++;
         }
+        ShowWindow(page, skip);
+        return true;
+    }
+
+    private void ShowWindow(MissingMoviesPage page, int start)
+    {
         total = page.TotalCount;
         movies = page.Movies;
-        windowStart = skip;
+        windowStart = start;
         loaded = true;
-        return true;
     }
 
     private Task ToggleSort() => UiGuard.RunAsync(async () =>

@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
@@ -90,8 +91,7 @@ public class ActivityHistoryTests : InteractiveBunitContext
 
         var cut = Render<ActivityHistory>();
 
-        var handedOver = cut.Instance.PrerenderedFirstScreen;
-        Assert.NotNull(handedOver);
+        var handedOver = CompressedJson.FromBytes<ActivityHistory.HistoryFirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
         Assert.Equal((false, 1), (handedOver.Deleted, handedOver.Page));
         var row = Assert.Single(handedOver.History!.Rows);
         Assert.Equal(("Completed Release", TorrentDownloadStatus.Completed), (row.ReleaseTitle, row.Status));
@@ -381,5 +381,37 @@ public class ActivityHistoryTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.EndsWith("/activity/history?view=deleted", nav.Uri));
         cut.WaitForAssertion(() => Assert.Equal(DeletedMovieService.PageSize, cut.FindAll(".activity-row-deleted:not(.activity-header)").Count));
         Assert.DoesNotContain("Page 2 of", cut.Markup);
+    }
+
+    [Fact]
+    public void ThePrerender_HandsOverAFullPageOfLongJapaneseTitles()
+    {
+        Interactive = false;
+        using var factory = SetUpServices();
+        using (var db = factory.CreateDbContext())
+        {
+            var movie = new Movie { Code = "AAA-001", Status = MovieStatus.Missing };
+            var random = new Random(1);
+            for (var i = 0; i < 50; i++)
+            {
+                db.TorrentDownloads.Add(new TorrentDownload
+                {
+                    Movie = movie,
+                    MovieCode = movie.Code,
+                    // Random kanji, so the titles compress no better than real ones.
+                    ReleaseTitle = new string([.. Enumerable.Range(0, 80).Select(_ => (char)random.Next(0x4E00, 0x9FA0))]),
+                    Status = TorrentDownloadStatus.Completed,
+                    RemovedFromClientAt = DateTime.UtcNow,
+                });
+            }
+            db.SaveChanges();
+        }
+
+        var cut = Render<ActivityHistory>();
+
+        var handedOver = CompressedJson.FromBytes<ActivityHistory.HistoryFirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
+        Assert.Equal(50, handedOver.History!.Rows.Count);
+        // As plain JSON the page would be over the budget.
+        Assert.True(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(handedOver, System.Text.Json.JsonSerializerOptions.Web).Length > CompressedJson.HandoverBudgetBytes);
     }
 }

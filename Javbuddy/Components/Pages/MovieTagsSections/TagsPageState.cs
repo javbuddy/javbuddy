@@ -62,6 +62,26 @@ public sealed class TagsPageState(
         Loaded = true;
     }
 
+    /// <summary>Everything <see cref="LoadAsync"/> loads, as the page hands it from the prerender to the interactive
+    /// render.</summary>
+    public sealed record FirstScreen(
+        List<TagListItem> AllTags, List<ActorTagListItem> ActorTags, List<TagReplacementRuleItem> Rules, List<IgnoredTagItem> IgnoredTags,
+        bool AutoIgnoreNonLatin);
+
+    /// <summary>What to hand over; only once <see cref="Loaded"/>.</summary>
+    public FirstScreen ToFirstScreen() => new([.. AllTags ?? []], [.. ActorTags], [.. Rules ?? []], [.. IgnoredTags ?? []], AutoIgnoreNonLatin);
+
+    /// <summary>Takes the prerender's data instead of loading it again.</summary>
+    public void Apply(FirstScreen screen)
+    {
+        AllTags = screen.AllTags;
+        ActorTags = screen.ActorTags;
+        Rules = screen.Rules;
+        IgnoredTags = screen.IgnoredTags;
+        AutoIgnoreNonLatin = screen.AutoIgnoreNonLatin;
+        Loaded = true;
+    }
+
     /// <summary>One query for the whole catalog, refreshed whenever it could have changed (a rename, merge, approve,
     /// create, discovery...). The tag table, the rail's counts and the bulk merge all read from it, and searching or
     /// re-sorting never comes back here.</summary>

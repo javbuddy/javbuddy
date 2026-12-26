@@ -27,6 +27,10 @@ Conventions:
 - **Long filter selections are remembered.** (#567) A page with many studios, genres or other names picked in its filters no longer comes back with an older selection. The Movies page forgets the names when there are too many for the browser to store.
 - **Statistics groups resolutions by width.** (#567) Before, it went by height, so a 7680×3840 VR movie counted as 4K while the Movies page's filter lists it under 8K.
 
+### Fixed
+
+- **Pages no longer flicker when you open them.** (#576) Actors, Missing, Activity > History and Movies > Tags showed their list, blanked to grey placeholders and showed it again, which was most visible on PostgreSQL. System > Status no longer jumps down when the sub-service checks come in.
+
 ## [0.19.3] - 2026-12-26
 
 **Updating from 0.19.2** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first.

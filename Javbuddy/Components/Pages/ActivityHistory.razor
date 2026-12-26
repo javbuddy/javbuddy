@@ -1,6 +1,6 @@
 @page "/activity/history"
-@using System.Text.Json
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @implements IDisposable
 @inject ITorrentHistoryService HistoryService
 @inject TorrentChangeNotifier ChangeNotifier
@@ -202,22 +202,20 @@ else
     // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
     private bool handoverTaken;
 
-    /// <summary>The page shown, handed from the prerender to the interactive render, so an in-app navigation keeps the
-    /// table instead of blanking while it loads it again. The rows carry only the table's columns, and only when small
-    /// enough to hand over (long release titles load again behind the slots instead).</summary>
+    /// <summary>The page shown (a compressed <see cref="HistoryFirstScreen"/>), handed from the prerender to the interactive
+    /// render, so an in-app navigation keeps the table instead of blanking while it loads it again. The rows carry only
+    /// the table's columns. Compressed, because as plain JSON a full page of Japanese release titles was too big to hand
+    /// over.</summary>
     [PersistentState(AllowUpdates = true)]
-    public HistoryFirstScreen? PrerenderedFirstScreen { get; set; }
+    public byte[]? PrerenderedFirstScreen { get; set; }
 
     public sealed record HistoryFirstScreen(bool Deleted, int Page, TorrentHistoryPage? History, DeletedMoviePage? DeletedMovies);
-
-    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
-    // times its JSON.
-    private const int FirstScreenBudgetBytes = 40 * 1024;
 
     private async Task LoadAsync()
     {
         // The prerender's page, when it is this one (the instance is reused from one page or view to the next).
-        if (!handoverTaken && PrerenderedFirstScreen is { } prerendered && prerendered.Deleted == ShowDeleted && prerendered.Page == CurrentPage)
+        if (!handoverTaken && CompressedJson.FromHandoverBytes<HistoryFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered
+            && prerendered.Deleted == ShowDeleted && prerendered.Page == CurrentPage)
         {
             handoverTaken = true;
             history = prerendered.History ?? history;
@@ -245,9 +243,7 @@ else
     private void HandOver(HistoryFirstScreen screen)
     {
         if (RendererInfo.IsInteractive) return;
-        PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
-            ? screen
-            : null;
+        PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(screen);
     }
 
     // A row with only what the table shows.

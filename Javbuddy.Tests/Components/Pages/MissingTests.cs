@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Torrents;
@@ -16,7 +17,7 @@ using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class MissingTests : BunitContext
+public class MissingTests : InteractiveBunitContext
 {
     private TestDbContextFactory SetUpServices()
     {
@@ -267,5 +268,42 @@ public class MissingTests : BunitContext
 
         cut.WaitForAssertion(
             () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set"));
+    }
+
+    [Fact]
+    public void ThePrerender_HandsOverTheFirstWindow()
+    {
+        Interactive = false;
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 120);
+
+        var cut = Render<Missing>();
+
+        var handedOver = CompressedJson.FromBytes<Missing.MissingFirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
+        Assert.True(handedOver.SortDescending);
+        Assert.Equal((120, 48), (handedOver.Page.TotalCount, handedOver.Page.Movies.Count));
+        Assert.Equal(("MIS-120", new DateTime(2000, 1, 1).AddDays(120)), (handedOver.Page.Movies[0].Code, handedOver.Page.Movies[0].MetaReleaseDate));
+    }
+
+    [Fact]
+    public void TheWindowHandedOverByThePrerender_ShowsAtOnce_WithoutLoadingItAgain()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieGridQueryService>();
+        Services.AddSingleton(query);
+        // bUnit doesn't supply [PersistentState] values, so the component starts with them.
+        ComponentFactories.Add(() => new Missing
+        {
+            PrerenderedFirstScreen = CompressedJson.ToBytes(new Missing.MissingFirstScreen(
+                false, new([new Movie { Id = 1, Code = "AAA-001", Status = MovieStatus.Missing, MetaStudio = "Studio" }], 120))),
+        });
+
+        var cut = Render<Missing>();
+
+        Assert.Equal(["AAA-001"], Codes(cut));
+        Assert.Equal("120", cut.Find(".virtualized-grid-spacer").GetAttribute("data-total-count"));
+        Assert.Contains("oldest first", cut.Find(".missing-sortable").GetAttribute("aria-label"));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.Empty(query.ReceivedCalls());
     }
 }
