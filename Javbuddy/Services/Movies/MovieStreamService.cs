@@ -31,9 +31,22 @@ public sealed record MovieVersionOption(int FileId, string Label, bool IsPrimary
 
 public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver) : IMovieStreamService
 {
-    /// <summary>The player's stream URL for a movie: its main file, or the version fileId.</summary>
+    /// <summary>The stream URL for a movie: its main file, or the version fileId.</summary>
     public static string StreamUrl(int movieId, int? fileId = null) =>
         fileId is null ? $"/stream/movies/{movieId}" : $"/stream/movies/{movieId}?fileId={fileId}";
+
+    /// <summary><see cref="StreamUrl"/> for a player in the page, with the version of the file at <paramref name="path"/> in
+    /// it: a browser replays a video it has in memory for the same URL without asking the server, so a file rewritten in
+    /// place (scenes removed, B-frames repaired, chapters written) needs another one. The endpoint ignores the value.</summary>
+    public static string PlayerUrl(int movieId, string path, int? fileId = null)
+    {
+        var url = StreamUrl(movieId, fileId);
+        var file = new FileInfo(path);
+        return file.Exists ? $"{url}{(fileId is null ? '?' : '&')}v={FileVersion(file)}" : url;
+    }
+
+    /// <summary>Changes whenever the file is rewritten; also the stream's ETag.</summary>
+    public static string FileVersion(FileInfo file) => $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}";
 
     public async Task<string?> GetMainFilePathAsync(int movieId, CancellationToken ct = default) =>
         await InsideRootsAsync(await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct), ct);

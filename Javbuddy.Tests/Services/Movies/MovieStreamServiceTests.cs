@@ -155,6 +155,35 @@ public class MovieStreamServiceTests : IDisposable
         Assert.Equal("/stream/movies/7?fileId=3", MovieStreamService.StreamUrl(7, 3));
     }
 
+    [Fact]
+    public void PlayerUrl_ChangesWhenTheFileIsRewritten()
+    {
+        var folder = Directory.CreateTempSubdirectory("javbuddy-player-url-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "a.mp4");
+            File.WriteAllText(path, "original");
+            var written = File.GetLastWriteTimeUtc(path);
+            var before = MovieStreamService.PlayerUrl(7, path);
+
+            Assert.StartsWith("/stream/movies/7?v=", before);
+            Assert.Equal(before, MovieStreamService.PlayerUrl(7, path));
+            Assert.StartsWith("/stream/movies/7?fileId=3&v=", MovieStreamService.PlayerUrl(7, path, 3));
+
+            File.WriteAllText(path, "cut");
+            File.SetLastWriteTimeUtc(path, written);
+            var shortened = MovieStreamService.PlayerUrl(7, path);
+            Assert.NotEqual(before, shortened);
+
+            File.SetLastWriteTimeUtc(path, written.AddMinutes(1));
+            Assert.NotEqual(shortened, MovieStreamService.PlayerUrl(7, path));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("a.MP4", "video/mp4")]
     [InlineData("a.m4v", "video/mp4")]

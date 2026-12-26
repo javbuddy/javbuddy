@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **A movie plays right away after its scenes were removed or its video was repaired.** If you had already played it since opening the page, the browser kept using the old video from its memory, and the movie only played properly after a page reload. This also applies to writing scene chapters.
+
 ## [0.19.2] - 2026-12-26
 
 **Updating from 0.19.1** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first.
