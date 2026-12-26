@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Actors;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -62,6 +63,25 @@ public class ActorsTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(["Mana"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim())));
 
         actorService.Received().GetActorListPageAsync(Arg.Is<ActorListQuery>(q => q.Text == "an"), Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ALinkedFilter_IsTheOnlyOne_AndLeavesTheAddress()
+    {
+        ServeCards(
+        [
+            new(1, "Aoi", 1, true, HeightCm: 152, CupSize: "H"),
+            new(2, "Mana", 5, true, HeightCm: 160, CupSize: "H"),
+            new(3, "Yui", 2, true, HeightCm: 152, CupSize: "A"),
+        ]);
+        var navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(Actors.FilteredAddress(["H", "I"], 150, 154));
+
+        var cut = Render<Actors>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Aoi"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim())));
+        cut.WaitForAssertion(() => Assert.EndsWith("/actors", navigation.Uri));
+        Assert.Equal(["Aoi"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim()));
     }
 
     [Fact]

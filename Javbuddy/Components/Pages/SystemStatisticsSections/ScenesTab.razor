@@ -59,12 +59,10 @@
     // The Scenes page has no address that opens it filtered.
     private List<ChartRow>? TagRows(TopTags? tags, string option) => option switch
     {
-        Movies => tags?.OnMovies.Select(t => TagRow(t) with { OnOpen = () => ShowMovies(t.Name) }).ToList(),
+        Movies => tags?.OnMovies.Select(t => TagRow(t) with { OnOpen = Navigation.To(FilterNavigationState, new(Genre: t.Name)) }).ToList(),
         Scenes => tags?.OnScenes.Select(TagRow).ToList(),
         _ => tags?.OnHighlights.Select(TagRow).ToList(),
     };
 
     private static ChartRow TagRow(TagStat tag) => new(tag.Label, tag.Count, tag.Count.ToString("N0"));
-
-    private void ShowMovies(string tagName) => Navigation.NavigateTo(FilterNavigationState.SetPendingFilter(genre: tagName));
 }

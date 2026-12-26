@@ -3,12 +3,14 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
 @using Microsoft.AspNetCore.Http
+@using Microsoft.AspNetCore.WebUtilities
 @using System.Text.Json
 @implements IAsyncDisposable
 @inject IActorService ActorService
 @inject IJSRuntime JS
 @inject ILogger<Actors> Logger
 @inject IServiceProvider ServiceProvider
+@inject NavigationManager Navigation
 @rendermode InteractiveServer
 
 <PageTitle>Actors · Javbuddy</PageTitle>
@@ -338,6 +340,28 @@ else
     // A heart that couldn't be saved.
     private string? actionError;
 
+    /// <summary>The cup sizes and heights to show only, from a link on the Statistics page. Taken out of the address once
+    /// they are applied, so that going back to the page keeps later changes to the filters.</summary>
+    [SupplyParameterFromQuery(Name = "cup")]
+    [Parameter] public string[]? LinkedCupSizes { get; set; }
+
+    [SupplyParameterFromQuery(Name = "heightMin")]
+    [Parameter] public int? LinkedHeightMin { get; set; }
+
+    [SupplyParameterFromQuery(Name = "heightMax")]
+    [Parameter] public int? LinkedHeightMax { get; set; }
+
+    private bool HasLinkedFilter => LinkedCupSizes is { Length: > 0 } || LinkedHeightMin is not null || LinkedHeightMax is not null;
+
+    /// <summary>The address that opens this page with only this filter.</summary>
+    public static string FilteredAddress(IEnumerable<string>? cupSizes = null, int? heightMin = null, int? heightMax = null) =>
+        QueryHelpers.AddQueryString("/actors",
+        [
+            .. (cupSizes ?? []).Select(cup => KeyValuePair.Create("cup", (string?)cup)),
+            .. heightMin is null ? [] : new[] { KeyValuePair.Create("heightMin", (string?)$"{heightMin}") },
+            .. heightMax is null ? [] : new[] { KeyValuePair.Create("heightMax", (string?)$"{heightMax}") },
+        ]);
+
     /// <summary>Empty cards shown while the actors load: enough to fill a screen.</summary>
     private const int LoadingCardCount = 24;
 
@@ -424,6 +448,11 @@ else
         windowStart = VirtualizedGrid.ReadWindowStart(ServiceProvider.GetService<IHttpContextAccessor>(), WindowStartCookieName);
         viewState = new(ServiceProvider, ActorsViewState.CookieName, "actors-view-state");
         viewState.Restore(ApplyViewState, CurrentViewState);
+        if (HasLinkedFilter)
+        {
+            filter.ShowOnly(LinkedCupSizes ?? [], LinkedHeightMin, LinkedHeightMax);
+            windowStart = 0;
+        }
 
         jellyfinEnabled = await ActorService.IsJellyfinEnabledAsync();
         await ReloadListAsync();
@@ -457,6 +486,11 @@ else
             {
                 scrollToTopPending = false;
                 await grid.ScrollToTopAsync();
+            }
+            if (firstRender && HasLinkedFilter)
+            {
+                await SaveViewStateAsync();
+                Navigation.NavigateTo("/actors", replace: true);
             }
         }
         catch (JSDisconnectedException)

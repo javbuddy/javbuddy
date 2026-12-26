@@ -201,7 +201,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
             nameof(MovieGridFilter.Status), nameof(MovieGridFilter.CodePrefix), nameof(MovieGridFilter.ActorTagIds),
             nameof(MovieGridFilter.ExcludedActorTagIds), nameof(MovieGridFilter.ExcludedContentTypes),
             nameof(MovieGridFilter.MatchAllGenres), nameof(MovieGridFilter.MatchAllActorTags),
-            nameof(MovieGridFilter.NonFavoritesOnly),
+            nameof(MovieGridFilter.NonFavoritesOnly), nameof(MovieGridFilter.Maker),
         ];
         foreach (var property in typeof(MovieGridFilter).GetProperties().Where(p => !notInDeoVr.Contains(p.Name)))
         {

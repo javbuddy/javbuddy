@@ -10,10 +10,16 @@ namespace Javbuddy.Services.Statistics;
 /// <param name="ByMovieCount">How many actors have one, a few or many movies.</param>
 public sealed record ActorStatistics(
     TopActors Top,
-    IReadOnlyList<StatRow> AgeAtRelease,
-    IReadOnlyList<StatRow> Height,
-    IReadOnlyList<StatRow> CupSize,
+    IReadOnlyList<RangeStat> AgeAtRelease,
+    IReadOnlyList<RangeStat> Height,
+    IReadOnlyList<CupSizeStat> CupSize,
     IReadOnlyList<StatRow> ByMovieCount);
+
+/// <summary>How many values are from <paramref name="Min"/> to <paramref name="Max"/>, where null is no limit.</summary>
+public sealed record RangeStat(string Label, int Count, int? Min, int? Max);
+
+/// <param name="Sizes">The sizes counted: more than one for "H+".</param>
+public sealed record CupSizeStat(string Label, int Count, IReadOnlyList<string> Sizes);
 
 /// <summary>The actors with the most of each. A movie counts in full for each of its actors, a highlight or apex only for
 /// the ones it is about.</summary>
@@ -73,8 +79,8 @@ public sealed partial class LibraryStatisticsService
         return new ActorStatistics(
             top,
             await ComputeAgeAtReleaseAsync(db, ct),
-            CountPer(["<150", "150–154", "155–159", "160–164", "165–169", "170+"], bodies.Select(b => HeightGroup(b.HeightCm))),
-            CountPer(["A", "B", "C", "D", "E", "F", "G", "H+"], bodies.Select(b => CupSizeGroup(b.CupSize))),
+            CountRanges([(null, 149), (150, 154), (155, 159), (160, 164), (165, 169), (170, null)], bodies.Where(b => b.HeightCm > 0).Select(b => b.HeightCm!.Value)),
+            CountCupSizes(bodies.Select(b => ActorPhysicalAttributesHelper.NormalizeCupSize(b.CupSize))),
             [
                 new("One movie", totals.Count(t => t.Movies == 1)),
                 new("Two to four", totals.Count(t => t.Movies is >= 2 and <= 4)),
@@ -123,7 +129,7 @@ public sealed partial class LibraryStatisticsService
             })];
     }
 
-    private async Task<IReadOnlyList<StatRow>> ComputeAgeAtReleaseAsync(AppDbContext db, CancellationToken ct)
+    private async Task<IReadOnlyList<RangeStat>> ComputeAgeAtReleaseAsync(AppDbContext db, CancellationToken ct)
     {
         // The ages are worked out here: the date arithmetic is slow in SQLite.
         var releases = await Released(db.Movies.AsNoTracking())
@@ -131,41 +137,29 @@ public sealed partial class LibraryStatisticsService
             .Where(r => r.PlaceholderMovieId == null && r.BirthDate != null)
             .Select(r => new { Birth = r.BirthDate!.Value, Release = r.MetaReleaseDate!.Value })
             .ToListAsync(ct);
-        return CountPer(
-            ["18–19", "20–24", "25–29", "30–34", "35–39", "40–44", "45+"],
-            releases.Select(r => AgeGroup(ActorPhysicalAttributesHelper.CalculateAge(r.Birth, DateOnly.FromDateTime(r.Release)))));
+        return CountRanges(
+            [(ActorPhysicalAttributesHelper.MinimumActorAge, 19), (20, 24), (25, 29), (30, 34), (35, 39), (40, 44), (45, null)],
+            // One of the two dates is wrong when they give an age outside these.
+            releases.Select(r => ActorPhysicalAttributesHelper.CalculateAge(r.Birth, DateOnly.FromDateTime(r.Release)))
+                .OfType<int>().Where(age => age is >= ActorPhysicalAttributesHelper.MinimumActorAge and <= MaxAge));
     }
 
-    // One of the two dates is wrong when they give an age outside these.
-    private static string? AgeGroup(int? age) => age switch
+    private static List<RangeStat> CountRanges(IEnumerable<(int? Min, int? Max)> ranges, IEnumerable<int> values)
     {
-        null or < ActorPhysicalAttributesHelper.MinimumActorAge or > MaxAge => null,
-        < 20 => "18–19",
-        >= 45 => "45+",
-        { } years => FiveFrom(years),
-    };
+        var counts = values.CountBy(v => v).ToList();
+        return [.. ranges.Select(r => new RangeStat(
+            r.Min is null ? $"<{r.Max + 1}" : r.Max is null ? $"{r.Min}+" : $"{r.Min}–{r.Max}",
+            counts.Where(c => (r.Min is null || c.Key >= r.Min) && (r.Max is null || c.Key <= r.Max)).Sum(c => c.Value),
+            r.Min,
+            r.Max))];
+    }
 
-    private static string? HeightGroup(int? cm) => cm switch
+    private static List<CupSizeStat> CountCupSizes(IEnumerable<string?> cupSizes)
     {
-        null or <= 0 => null,
-        < 150 => "<150",
-        >= 170 => "170+",
-        { } height => FiveFrom(height),
-    };
-
-    private static string FiveFrom(int value) => $"{value - value % 5}–{value - value % 5 + 4}";
-
-    private static string? CupSizeGroup(string? cupSize) => ActorPhysicalAttributesHelper.NormalizeCupSize(cupSize) switch
-    {
-        [>= 'A' and < 'H'] and var cup => cup,
-        [>= 'H' and <= 'Z'] => "H+",
-        _ => null, // not a cup size
-    };
-
-    /// <summary>How many of <paramref name="values"/> are in each group; null is in none.</summary>
-    private static List<StatRow> CountPer(IEnumerable<string> groups, IEnumerable<string?> values)
-    {
-        var counts = values.OfType<string>().CountBy(v => v).ToDictionary();
-        return [.. groups.Select(g => new StatRow(g, counts.GetValueOrDefault(g)))];
+        var groups = cupSizes
+            .Where(cup => cup is [>= 'A' and <= 'Z']) // anything else is not a cup size
+            .ToLookup(cup => cup![0] < 'H' ? cup : "H+", cup => cup!);
+        return [.. new[] { "A", "B", "C", "D", "E", "F", "G", "H+" }
+            .Select(g => new CupSizeStat(g, groups[g].Count(), [.. groups[g].Distinct().Order(StringComparer.Ordinal)]))];
     }
 }

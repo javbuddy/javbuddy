@@ -7,7 +7,8 @@ namespace Javbuddy.Services.Movies;
 /// <summary><paramref name="CatalogSeries"/>/<paramref name="CatalogLabel"/> open the Movies page in its
 /// "All releases (r18.dev)" browse, narrowed to that r18.dev series or label. <paramref name="ActorTagId"/> filters
 /// the library by an actor tag (Tag.IsActorTag), which the Genre filter doesn't list. <paramref name="ContentType"/>
-/// filters it by one content type.</summary>
+/// filters it by one content type; <paramref name="Library"/>, <paramref name="Resolution"/>, <paramref name="Codec"/>,
+/// <paramref name="Maker"/>, <paramref name="ActorAge"/> and <paramref name="ReleaseYear"/> are clicked on the Statistics page.</summary>
 public sealed record MovieFilterNavigationTarget(
     string? Studio = null,
     string? Genre = null,
@@ -15,7 +16,13 @@ public sealed record MovieFilterNavigationTarget(
     R18DevCatalogRef? CatalogSeries = null,
     R18DevCatalogRef? CatalogLabel = null,
     int? ActorTagId = null,
-    MovieContentType? ContentType = null)
+    MovieContentType? ContentType = null,
+    string? Library = null,
+    MovieResolutionFilterOption? Resolution = null,
+    string? Codec = null,
+    MovieMaker? Maker = null,
+    IntRange? ActorAge = null,
+    int? ReleaseYear = null)
 {
     public bool IsCatalogTarget => CatalogSeries is not null || CatalogLabel is not null;
 }
@@ -46,7 +53,9 @@ public sealed class MovieFilterNavigationState(TimeProvider timeProvider)
     /// <summary>Opens the Movies grid filtered by one studio, genre or code prefix. Like the other setters, returns the
     /// address to navigate to.</summary>
     public string SetPendingFilter(string? studio = null, string? genre = null, string? codePrefix = null) =>
-        Add(new MovieFilterNavigationTarget(studio, genre, codePrefix));
+        SetPendingFilter(new MovieFilterNavigationTarget(studio, genre, codePrefix));
+
+    public string SetPendingFilter(MovieFilterNavigationTarget target) => Add(target);
 
     /// <summary>Opens the Movies page's r18.dev catalog browse narrowed to one series or label.</summary>
     public string SetPendingCatalogFilter(R18DevCatalogRef? series = null, R18DevCatalogRef? label = null) =>

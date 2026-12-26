@@ -9,11 +9,11 @@
         <StatCard Title="Top makers" Options="MakerOptions" Context="option" Note="Includes wanted movies.">
             <BarList LoadingRows="10" Rows="@MakerRows(stats?.Makers, option)" />
         </StatCard>
-        <StatCard Title="Resolution">
-            <BarList Rows="@stats?.ByResolution.Select(ChartRow.Count).ToList()" />
+        <StatCard Title="Resolution" Note="1080p and 720p both open HD, which is one filter on the Movies page.">
+            <BarList Rows="@stats?.ByResolution.Select(r => ChartRow.Count(r) with { OnOpen = Open(MovieLinks.Resolution(r.Label)) }).ToList()" />
         </StatCard>
         <StatCard Title="Video codec">
-            <BarList Rows="@stats?.ByCodec.Select(ChartRow.Count).ToList()" />
+            <BarList Rows="@stats?.ByCodec.Select(r => ChartRow.Count(r) with { OnOpen = Open(MovieLinks.Codec(r.Label)) }).ToList()" />
         </StatCard>
         <StatCard Title="Added per month">
             <ColumnChart Label="Added per month" Points="@stats?.AddedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Count, m.Count.ToString("N0"))).ToList()" />
@@ -35,7 +35,7 @@
         </StatCard>
         <StatCard Title="Release year" Wide="true" Note="Includes wanted movies.">
             <ColumnChart Label="Release year" LabelEvery="@YearLabelEvery(stats?.ReleaseYears.PerYear.Count ?? 0)"
-                         Points="@stats?.ReleaseYears.PerYear.Select(y => new ChartPoint(y.Label, y.Count, y.Count.ToString("N0"))).ToList()" />
+                         Points="@stats?.ReleaseYears.PerYear.Select(y => new ChartPoint(y.Label, y.Count, y.Count.ToString("N0"), OnOpen: Open(new(ReleaseYear: int.Parse(y.Label, CultureInfo.InvariantCulture))))).ToList()" />
             @if (stats is null)
             {
                 <p class="stats-years-ends"><Skeleton Width="18rem" /></p>
@@ -52,16 +52,18 @@
     private const string Studio = "Studio";
     private static readonly string[] MakerOptions = [Studio, "Label", "Series", "Director"];
 
-    // Only studios have a filter on the Movies page to open.
     private List<ChartRow>? MakerRows(TopMakers? makers, string option) => option switch
     {
-        Studio => makers?.Studios.Select(s => ChartRow.Count(s) with { OnOpen = () => ShowMovies(s.Label) }).ToList(),
-        "Label" => makers?.Labels.Select(ChartRow.Count).ToList(),
-        "Series" => makers?.Series.Select(ChartRow.Count).ToList(),
-        _ => makers?.Directors.Select(ChartRow.Count).ToList(),
+        Studio => Rows(makers?.Studios, name => new(Studio: name)),
+        "Label" => Rows(makers?.Labels, name => new(Maker: new(MovieMakerKind.Label, name))),
+        "Series" => Rows(makers?.Series, name => new(Maker: new(MovieMakerKind.Series, name))),
+        _ => Rows(makers?.Directors, name => new(Maker: new(MovieMakerKind.Director, name))),
     };
 
-    private void ShowMovies(string studio) => Navigation.NavigateTo(FilterNavigationState.SetPendingFilter(studio: studio));
+    private List<ChartRow>? Rows(IReadOnlyList<StatRow>? names, Func<string, MovieFilterNavigationTarget> target) =>
+        names?.Select(n => ChartRow.Count(n) with { OnOpen = Open(target(n.Label)) }).ToList();
+
+    private Action? Open(MovieFilterNavigationTarget? target) => Navigation.To(FilterNavigationState, target);
 
     // At most eight labels, which fit on a phone.
     private static int YearLabelEvery(int years) => Math.Max(1, (years + 7) / 8);

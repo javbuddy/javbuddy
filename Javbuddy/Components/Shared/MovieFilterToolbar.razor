@@ -16,6 +16,12 @@
            value="@localTextFilter"
            @oninput="HandleTextInput" />
 
+    @if (!ReleasesBrowseMode && State.Maker is { } maker)
+    {
+        <button type="button" class="btn btn-sm btn-outline-primary text-truncate mw-100" title="Remove this filter" aria-label="Remove the filter @maker.Kind: @maker.Name"
+                @onclick="() => ChangeAsync(() => State.Maker = null)">@maker.Kind: @maker.Name ×</button>
+    }
+
     @* One backdrop for both menus, before their wrappers (see the dropdown convention in docs/ui-guidelines.md). *@
     @if (showFilterDropdown || showSortDropdown)
     {

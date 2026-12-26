@@ -15,8 +15,9 @@ public sealed record ChartRow(string Label, double Value, string Text, string? H
 }
 
 /// <summary>One column of a <see cref="ColumnChart"/> or one point of a <see cref="LineChart"/>.
-/// <paramref name="AxisLabel"/> is what stands under it: a column without one shows its label, a point nothing.</summary>
-public sealed record ChartPoint(string Label, double Value, string Text, string? AxisLabel = null)
+/// <paramref name="AxisLabel"/> is what stands under it: a column without one shows its label, a point nothing. A column
+/// with <paramref name="OnOpen"/> can be clicked.</summary>
+public sealed record ChartPoint(string Label, double Value, string Text, string? AxisLabel = null, Action? OnOpen = null)
 {
     public static ChartPoint ForMonth(DateTime month, double value, string text) =>
         new(month.ToString("MMM yyyy", CultureInfo.InvariantCulture), value, text, month.ToString("MMM", CultureInfo.InvariantCulture));

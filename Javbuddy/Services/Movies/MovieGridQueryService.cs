@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
@@ -35,7 +36,14 @@ public sealed record MovieGridFilter(
     IReadOnlyCollection<int>? ExcludedActorTagIds = null,
     IReadOnlyCollection<MovieContentType>? ContentTypes = null,
     IReadOnlyCollection<MovieContentType>? ExcludedContentTypes = null,
-    bool NonFavoritesOnly = false);
+    bool NonFavoritesOnly = false,
+    [property: JsonIgnore] MovieMaker? Maker = null); // a DeoVR group, which saves this record, never has one
+
+// Saved in the Movies page's view-state cookie as its integer value, so only ever append.
+public enum MovieMakerKind { Label, Series, Director }
+
+/// <summary>The one label, series or director the grid shows the movies of, spelled exactly.</summary>
+public sealed record MovieMaker(MovieMakerKind Kind, string Name);
 
 /// <summary>A tracked actor offered by an actor-name filter.</summary>
 public sealed record MovieActorOption(int Id, string Name);
@@ -495,6 +503,13 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereCodecs(query, filter.Codecs);
         query = MovieFilterPredicates.WhereStudios(query, filter.Studios);
         query = MovieFilterPredicates.WhereNotStudios(query, filter.ExcludedStudios);
+        query = filter.Maker switch
+        {
+            { Kind: MovieMakerKind.Label, Name: var label } => query.Where(m => m.MetaLabel == label),
+            { Kind: MovieMakerKind.Series, Name: var series } => query.Where(m => m.MetaSeries == series),
+            { Kind: MovieMakerKind.Director, Name: var director } => query.Where(m => m.MetaDirector == director),
+            _ => query,
+        };
         query = MovieFilterPredicates.WhereGenres(query, filter.Genres, filter.MatchAllGenres);
         query = MovieFilterPredicates.WhereNotGenres(query, filter.ExcludedGenres);
         query = MovieFilterPredicates.WhereFeatures(query, filter.Features, db.TrickplaySets);

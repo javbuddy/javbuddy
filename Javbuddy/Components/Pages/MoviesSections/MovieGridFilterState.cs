@@ -34,6 +34,9 @@ public sealed class MovieGridFilterState
     public HashSet<int> ExcludedActorTagIds { get; private set; } = [];
     public string Text { get; set; } = "";
     public string? CodePrefix { get; set; }
+
+    /// <summary>Set by a link from the Statistics page only; the toolbar shows it as a chip that removes it.</summary>
+    public MovieMaker? Maker { get; set; }
     public string SortField { get; set; } = "added";
     public bool SortDescending { get; set; } = true;
 
@@ -68,7 +71,8 @@ public sealed class MovieGridFilterState
         [.. ExcludedActorIds],
         [.. ExcludedActorTagIds],
         [.. ContentTypes],
-        [.. ExcludedContentTypes]);
+        [.. ExcludedContentTypes],
+        Maker: Maker);
 
     public MovieGridSort ToSort() => new(SortField, SortDescending, RandomSortSeed);
 
@@ -81,44 +85,49 @@ public sealed class MovieGridFilterState
         || !string.IsNullOrEmpty(Library)
         || !string.IsNullOrWhiteSpace(Text)
         || !string.IsNullOrWhiteSpace(CodePrefix)
+        || Maker is not null
         || ActiveFilterCount > 0;
 
-    /// <summary>Clears every filter a MovieFilterNavigationState target doesn't set itself (text,
-    /// code prefix, studio and genre are set by the page, so genre match-all and the excluded studios
-    /// and genres are reset here), and
-    /// makes the actor-tag filter just actorTagTarget when there is one. Returns whether that
-    /// changed anything.</summary>
-    public bool ClearBesidesNavigationTargets(int? actorTagTarget = null, MovieContentType? contentTypeTarget = null)
+    /// <summary>Makes a MovieFilterNavigationState target the only filter, except for what the page sets itself: text, code
+    /// prefix, studio and genre (genre match-all and the excluded studios and genres are reset here). Without a target it
+    /// clears the rest. Returns whether that changed anything.</summary>
+    public bool ClearBesidesNavigationTargets(MovieFilterNavigationTarget? target = null)
     {
-        var actorTagsChanged = actorTagTarget is { } target ? !(ActorTagIds.Count == 1 && ActorTagIds.Contains(target)) : ActorTagIds.Count > 0;
-        var contentTypesChanged = ExcludedContentTypes.Count > 0 || (contentTypeTarget is { } contentType ? !(ContentTypes.Count == 1 && ContentTypes.Contains(contentType)) : ContentTypes.Count > 0);
-        var anyActive = Status is not null || !string.IsNullOrEmpty(Library) || Resolutions.Count > 0
-            || ScanTypes.Count > 0 || contentTypesChanged || NfoDriftKinds.Count > 0 || Codecs.Count > 0 || Features.Count > 0
-            || ActorIds.Count > 0 || actorTagsChanged || ActorAttributes.Count > 0 || Counts.Count > 0 || Ranges.Count > 0
+        MovieResolutionFilterOption[] resolutions = target?.Resolution is { } resolution ? [resolution] : [];
+        MovieContentType[] contentTypes = target?.ContentType is { } contentType ? [contentType] : [];
+        string[] codecs = target?.Codec is { } codec ? [codec] : [];
+        int[] actorTags = target?.ActorTagId is { } actorTag ? [actorTag] : [];
+        var attributes = target?.ActorAge is { } age ? new ActorAttributeSelection { Age = age } : ActorAttributeSelection.Empty;
+        var ranges = target?.ReleaseYear is { } year ? new MovieRangeSelection { ReleaseYear = new IntRange(year, year) } : MovieRangeSelection.Empty;
+
+        var changed = Status is not null || (Library ?? "") != (target?.Library ?? "") || Maker != target?.Maker
+            || !Resolutions.SetEquals(resolutions) || !ContentTypes.SetEquals(contentTypes) || !Codecs.SetEquals(codecs) || !ActorTagIds.SetEquals(actorTags)
+            || !ActorAttributes.SameAs(attributes) || Ranges != ranges
+            || ScanTypes.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || Features.Count > 0
+            || ActorIds.Count > 0 || Counts.Count > 0
             || ExcludedStudios.Count > 0 || ExcludedGenres.Count > 0 || ExcludedActorIds.Count > 0 || ExcludedActorTagIds.Count > 0;
         Status = null;
-        Library = null;
-        Resolutions.Clear();
+        Library = target?.Library;
+        Maker = target?.Maker;
+        Resolutions = [.. resolutions];
         ScanTypes.Clear();
-        ContentTypes.Clear();
+        ContentTypes = [.. contentTypes];
         ExcludedContentTypes.Clear();
         NfoDriftKinds.Clear();
-        Codecs.Clear();
+        Codecs = new HashSet<string>(codecs, StringComparer.OrdinalIgnoreCase);
         Features.Clear();
         ActorIds.Clear();
-        ActorTagIds.Clear();
+        ActorTagIds = [.. actorTags];
         MatchAllGenres = false;
         MatchAllActorTags = false;
-        if (actorTagTarget is { } actorTag) ActorTagIds.Add(actorTag);
-        if (contentTypeTarget is { } contentTypeToKeep) ContentTypes.Add(contentTypeToKeep);
-        ActorAttributes = ActorAttributeSelection.Empty;
+        ActorAttributes = attributes;
         Counts = MovieCountSelection.Empty;
-        Ranges = MovieRangeSelection.Empty;
+        Ranges = ranges;
         ExcludedStudios.Clear();
         ExcludedGenres.Clear();
         ExcludedActorIds.Clear();
         ExcludedActorTagIds.Clear();
-        return anyActive;
+        return changed;
     }
 
     /// <summary>Clears every filter; the sort order stays.</summary>
@@ -161,7 +170,7 @@ public sealed class MovieGridFilterState
         SortField, SortDescending, [.. NfoDriftKinds],
         ActorAttributes, [.. ActorIds], ActorTagFilter: [.. ActorTagIds], MatchAllGenres: MatchAllGenres, MatchAllActorTags: MatchAllActorTags, Counts: Counts,
         Ranges: Ranges, ExcludedStudioFilter: [.. ExcludedStudios], ExcludedGenreFilter: [.. ExcludedGenres],
-        ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes]);
+        ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes], MakerFilter: Maker);
 
     /// <summary>Applies a saved selection; a list the state doesn't carry (a cookie written before
     /// that filter existed) keeps its current value.</summary>
@@ -194,6 +203,7 @@ public sealed class MovieGridFilterState
         Counts = MovieFilterOptions.MigrateLegacyHasScenes(Features, Counts);
         Text = state.TextFilter;
         CodePrefix = state.CodePrefixFilter;
+        Maker = state.MakerFilter;
         SortField = state.SortField;
         SortDescending = state.SortDescending;
     }
@@ -235,7 +245,8 @@ public sealed record MoviesViewState(
     List<int>? ExcludedActorFilter = null,
     List<int>? ExcludedActorTagFilter = null,
     List<MovieContentType>? ContentTypeFilter = null,
-    List<MovieContentType>? ExcludedContentTypeFilter = null)
+    List<MovieContentType>? ExcludedContentTypeFilter = null,
+    MovieMaker? MakerFilter = null)
 {
     public const string CookieName = "javbuddy-movies-view";
 }

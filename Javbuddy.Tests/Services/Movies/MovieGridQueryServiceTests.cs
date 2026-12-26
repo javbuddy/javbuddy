@@ -40,6 +40,22 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["ABC-001"], Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10)));
     }
 
+    [Fact]
+    public async Task Maker_KeepsTheMoviesOfThatLabelSeriesOrDirector()
+    {
+        await factory.AddRangeAsync(
+            new Movie { Code = "ABC-001", MetaLabel = "North", MetaSeries = "South", MetaDirector = "East" },
+            new Movie { Code = "ABC-002", MetaLabel = "South", MetaSeries = "East", MetaDirector = "North" },
+            new Movie { Code = "ABC-003", MetaStudio = "North" });
+
+        async Task<string> Matching(MovieMakerKind kind) =>
+            string.Join(",", Codes(await service.GetRangeAsync(new MovieGridFilter(Maker: new(kind, "North")), CodeAscending, 0, 10)));
+
+        Assert.Equal("ABC-001", await Matching(MovieMakerKind.Label));
+        Assert.Equal("", await Matching(MovieMakerKind.Series));
+        Assert.Equal("ABC-002", await Matching(MovieMakerKind.Director));
+    }
+
     [Theory]
     [InlineData("title")]
     [InlineData("code")]

@@ -99,6 +99,18 @@ public class MovieFilterToolbarTests : BunitContext
     }
 
     [Fact]
+    public void AMaker_ShowsAsAChip_ThatRemovesIt()
+    {
+        var state = new MovieGridFilterState { Maker = new(MovieMakerKind.Series, "Sample Series") };
+        var cut = RenderToolbar(state);
+
+        cut.FindAll("button").Single(b => b.TextContent == "Series: Sample Series ×").Click();
+
+        Assert.Null(state.Maker);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
     public void TextInput_DebouncesThenSetsTheTextAndDropsTheCodePrefix()
     {
         var state = new MovieGridFilterState { CodePrefix = "ABC" };
