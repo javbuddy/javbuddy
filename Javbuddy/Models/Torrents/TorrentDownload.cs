@@ -68,6 +68,27 @@ public sealed class TorrentDownload
     /// <summary>What the user chose about deleting the download when they sorted only a part of its movies, for the rest.</summary>
     public bool? DeleteWhenSorted { get; set; }
 
+    /// <summary>The host of the tracker it uses, from qBittorrent. Never the whole address, which holds a private tracker's
+    /// passkey.</summary>
+    [StringLength(255)]
+    public string? TrackerHost { get; set; }
+
+    /// <summary>The seeding goal it was queued for sorting with (<see cref="SeedRule"/>); its files then stay where they are and
+    /// the library gets copies. Kept here so that changing the rules doesn't get downloads deleted that are already seeding.</summary>
+    public double? SeedRatio { get; set; }
+
+    /// <inheritdoc cref="SeedRatio"/>
+    public int? SeedDays { get; set; }
+
+    /// <summary>Delete the download once it has reached its seeding goal.</summary>
+    public bool DeleteWhenSeeded { get; set; }
+
+    /// <summary>qBittorrent's share ratio; -1 when it is too large to matter.</summary>
+    public double? Ratio { get; set; }
+
+    /// <summary>How long it has been seeding, as qBittorrent counts it.</summary>
+    public long? SeedingSeconds { get; set; }
+
     public TorrentDownloadStatus Status { get; set; } = TorrentDownloadStatus.Queued;
 
     /// <summary>0-1, from qBittorrent's live progress. Null once RemovedFromClientAt is set.</summary>

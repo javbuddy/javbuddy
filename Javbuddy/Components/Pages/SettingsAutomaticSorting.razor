@@ -83,12 +83,38 @@ else
             </div>
         </div>
 
+        <h2 class="automatic-heading">Keep seeding</h2>
+        <div class="card automatic-card">
+            <div class="card-body">
+                <p class="text-muted">
+                    For trackers that ask you to seed for a while. The files stay in the download and your library gets a copy,
+                    which needs the space twice. If downloads are deleted after sorting, these wait until they reach the ratio or
+                    the days, whichever comes first.
+                </p>
+                <datalist id="automatic-seed-trackers">
+                    @foreach (var indexer in screen.Indexers)
+                    {
+                        <option value="@indexer"></option>
+                    }
+                </datalist>
+                @foreach (var rule in seedRules)
+                {
+                    <div class="automatic-seed-rule" @key="rule">
+                        <label>Tracker<input class="form-control form-control-sm" list="automatic-seed-trackers" placeholder="Indexer or tracker.example" @bind="rule.Tracker" /></label>
+                        <label>Ratio<input class="form-control form-control-sm" type="number" min="0" step="any" @bind="rule.Ratio" /></label>
+                        <label>Days<input class="form-control form-control-sm" type="number" min="0" step="1" @bind="rule.Days" /></label>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Remove @(rule.Tracker is { Length: > 0 } ? rule.Tracker : "this tracker")" @onclick="() => seedRules.Remove(rule)">Remove</button>
+                    </div>
+                }
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => seedRules.Add(new SeedRuleForm())">Add a tracker</button>
+            </div>
+        </div>
+
         <h2 class="automatic-heading">Leave these indexers to me</h2>
         <div class="card automatic-card">
             <div class="card-body">
                 <p class="text-muted">
-                    Downloads from a ticked indexer are never sorted or deleted unattended, for example because they have to
-                    keep seeding. The same goes for torrents you added to qBittorrent yourself.
+                    Downloads from a ticked indexer are never sorted or deleted unattended. The same goes for torrents you added to qBittorrent yourself.
                 </p>
                 @if (screen.Indexers.Count == 0)
                 {
@@ -131,6 +157,7 @@ else
 
     private AutomaticSortingScreen? screen;
     private List<DestinationAlias> destinations = [];
+    private List<SeedRuleForm> seedRules = [];
     private bool saved;
     private string? error;
 
@@ -149,12 +176,26 @@ else
         if (PrerenderedScreen is { } prerendered)
         {
             PrerenderedScreen = null;
-            screen = prerendered;
+            Show(prerendered);
             return;
         }
 
-        screen = await LoadAsync();
+        Show(await LoadAsync());
         if (!RendererInfo.IsInteractive) PrerenderedScreen = screen;
+    }
+
+    /// <summary>A rule being edited. A class, so that two rows with the same content stay apart.</summary>
+    private sealed class SeedRuleForm
+    {
+        public string? Tracker { get; set; } = "";
+        public double? Ratio { get; set; }
+        public int? Days { get; set; }
+    }
+
+    private void Show(AutomaticSortingScreen loaded)
+    {
+        screen = loaded;
+        seedRules = [.. loaded.Stored.SeedRules.Select(r => new SeedRuleForm { Tracker = r.Tracker, Ratio = r.Ratio, Days = r.Days })];
     }
 
     private async Task<AutomaticSortingScreen> LoadAsync() =>
@@ -189,10 +230,17 @@ else
     private async Task SaveAsync()
     {
         saved = false;
+        if (seedRules.Any(r => r.Tracker?.Trim().Length > 0 != (r.Ratio > 0 || r.Days > 0)))
+        {
+            error = "Under Keep seeding, each line needs a tracker and a ratio or days.";
+            return;
+        }
+
         saved = await UiGuard.RunAsync(async () =>
         {
-            await SettingsService.SaveAsync(screen!.Stored);
-            screen = await LoadAsync();
+            screen!.Stored.SeedRules = [.. seedRules.Select(r => new SeedRule { Tracker = r.Tracker ?? "", Ratio = r.Ratio > 0 ? r.Ratio : null, Days = r.Days > 0 ? r.Days : null })];
+            await SettingsService.SaveAsync(screen.Stored);
+            Show(await LoadAsync());
         }, Logger, e => error = e, "Could not save the settings");
     }
 }

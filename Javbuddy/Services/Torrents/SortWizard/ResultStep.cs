@@ -59,6 +59,9 @@ public sealed class ResultStep(
     public IReadOnlyDictionary<string, ResultMerge> Merges { get; private set; } = new Dictionary<string, ResultMerge>();
 
     public bool DeleteAfterwards { get; set; }
+
+    /// <summary>How long the download keeps seeding after it is sorted; null when it doesn't have to.</summary>
+    public SeedRule? KeepSeeding { get; private set; }
     public bool Adding { get; private set; }
     public string? AddError { get; private set; }
 
@@ -93,6 +96,7 @@ public sealed class ResultStep(
         Destinations = JavinizerEnvConfig.GetDestinationAliases(configuration);
         if (string.IsNullOrWhiteSpace(session.Destination)) session.Destination = await automaticSort.GetDestinationAsync(ct);
         DeleteAfterwards = await automaticSort.DeletesAfterSortingAsync(torrent, ct);
+        KeepSeeding = await automaticSort.FindSeedRuleAsync(torrent, ct);
     }
 
     public async Task SelectDestinationAsync(string path, CancellationToken ct = default)
@@ -207,6 +211,7 @@ public sealed class ResultStep(
             var result = await sortQueue.AddAsync(new SortRequest(session.TorrentDownloadId, session.Destination, DeleteAfterwards, [.. ready.SelectMany(MergeRequests)])
             {
                 Movies = [.. ready.Select(m => m.ToRequest())],
+                KeepSeeding = KeepSeeding,
                 LaterMerges = [.. later.SelectMany(MergeRequests)],
                 LeftOut = [.. LeftOut.Select(r => new SortMovieRequest(r.Movie?.Id, MergeFor(r) is { } merge ? [.. merge.Parts.Select(p => p.Path)] : [r.FilePath ?? ""]))],
             }, ct);

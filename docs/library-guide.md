@@ -97,7 +97,17 @@ A download that passes is listed under **Ready to sort**. **Quick sort** adds it
 - **Sort them when every check passes** (off by default) also adds it to the sort queue. The checks are those of the Queue page, plus that you don't have the movie yet, which can be turned off. A download that fails one waits under **Needs you**. A download you take out of the queue, or whose page you have open, is left to you.
 - **Delete downloads after sorting** (off by default) ticks **Delete the download afterwards** for every sort, also those you start yourself. You can change it for each one.
 - **Sort into** is the destination to use.
-- **Leave these indexers to me**: downloads from a ticked indexer are never sorted or deleted unattended. Tick the ones whose torrents have to keep seeding. Torrents you added to qBittorrent yourself are always left to you.
+- **Leave these indexers to me**: downloads from a ticked indexer are never sorted or deleted unattended. For trackers that only want you to seed for a while, see [Keeping torrents seeding](#keeping-torrents-seeding). Torrents you added to qBittorrent yourself are always left to you.
+
+### Keeping torrents seeding
+
+Some trackers ask you to seed for a while. Under **Settings > Automatic sorting > Keep seeding**, press **Add a tracker** and enter the indexer's name as Prowlarr has it, or the tracker's host such as `tracker.example`, which also covers torrents you added to qBittorrent yourself. Then enter a ratio, a number of days, or both; with both, whichever is reached first counts.
+
+- The torrent's files stay in the download, and your library gets a copy of them. They take up the space twice until the download is deleted. A merged VR video isn't part of the torrent, so it is moved as usual while its parts keep seeding.
+- **Activity > Queue** lists these torrents under **Sorted, still seeding** with their ratio and days from qBittorrent.
+- **Delete the download afterwards** waits until the goal is reached, and you can change your mind on the Queue page until then. Without it, the download stays. The checks before deleting are the same as for any other download; if one fails, the download is kept and its sort page says why.
+
+A rule applies to downloads sorted after you saved it. Changing or removing it doesn't affect those already seeding. If qBittorrent stops a torrent at its own share limit first, the goal isn't reached, so set that limit at least as high.
 
 ## When the services see different paths
 

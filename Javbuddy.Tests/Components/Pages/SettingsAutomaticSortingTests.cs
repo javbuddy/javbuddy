@@ -88,4 +88,26 @@ public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll("#automatic-destination"));
         Assert.Contains("Javinizer__DestinationAliases", cut.Markup);
     }
+
+    [Fact]
+    public async Task SeedRules_NeedATrackerAndAGoal()
+    {
+        var service = UseSettings(TwoDestinations);
+        var cut = Render<SettingsAutomaticSorting>();
+
+        cut.FindAll("button").Single(b => b.TextContent == "Add a tracker").Click();
+        cut.Find(".automatic-seed-rule input").Change(" Indexer A ");
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("each line needs a tracker and a ratio or days", cut.Markup));
+
+        cut.FindAll(".automatic-seed-rule input")[1].Change("1.5");
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        Assert.Equal([new SeedRule { Tracker = "Indexer A", Ratio = 1.5 }], (await service.GetEffectiveAsync()).SeedRules);
+
+        cut.Find("button[aria-label='Remove Indexer A']").Click();
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        Assert.Empty((await service.GetStoredAsync()).SeedRules);
+    }
 }

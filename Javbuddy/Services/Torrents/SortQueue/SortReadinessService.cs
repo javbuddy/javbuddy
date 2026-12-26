@@ -171,7 +171,9 @@ public sealed class SortReadinessService(
         }
 
         var size = merges.Count > 0 ? merges.Sum(m => m.Parts.Sum(p => p.SizeBytes)) : download.Size ?? 0;
-        if (files.Count > 0 && await planService.CheckDestinationSpaceAsync(files[0], destination, size, ct) is { } full) questions.Add(full);
+        // Merged videos are moved, unless other files of the download are copied with them.
+        var copies = files.Count > merges.Count && await settings.FindSeedRuleAsync(download, ct) is not null;
+        if (files.Count > 0 && await planService.CheckDestinationSpaceAsync(files[0], destination, size, copies, ct) is { } full) questions.Add(full);
         return questions;
     }
 
@@ -228,6 +230,7 @@ public sealed class SortReadinessService(
         {
             Movies = readiness.Movies,
             LeftOut = readiness.LeftOut,
+            KeepSeeding = await settings.FindSeedRuleAsync(download, ct),
         }, ct);
     }
 

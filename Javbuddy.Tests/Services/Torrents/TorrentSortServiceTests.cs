@@ -2033,4 +2033,103 @@ public sealed class TorrentSortServiceTests : IDisposable
         if (allowed) Assert.Null((await service.PreviewCleanupAsync(torrentId)).Warning);
         else Assert.Contains("XYZ-789", check.ErrorMessage);
     }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    // The torrent doesn't know the merged video, so it is moved as usual.
+    [InlineData(true, true, false)]
+    public async Task OrganizeAsync_CopiesTheFiles_WhenTheDownloadKeepsSeeding(bool keepsSeeding, bool merged, bool copies)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"), PackMovie("XYZ-789"), PackMovie("unknown"));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            if (keepsSeeding) (await db.TorrentDownloads.FindAsync(torrentId))!.SeedDays = 30;
+            await db.SaveChangesAsync();
+        }
+
+        if (merged)
+        {
+            foreach (var code in new[] { "ABC-123", "XYZ-789", "unknown" })
+            {
+                await factory.AddAsync(new TorrentMerge { TorrentDownloadId = torrentId, OutputPath = $"/dl/{code}.mp4", ChapterName = code, MergedAt = DateTime.UtcNow, MergedSize = 5 });
+            }
+        }
+
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789", "unknown");
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+
+        await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        await client.Received(1).OrganizeAsync("job-1", Arg.Is<OrganizePreviewRequestDto>(r => r.CopyOnly == copies && r.LinkMode == "none"), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("copied", true)]
+    [InlineData("not in the library", false)]
+    [InlineData("same folder", false)]
+    public async Task OrganizeAsync_AfterCopying_RemovesAMergedVideoOnlyWhenTheLibraryHasIt(string state, bool removed)
+    {
+        using var factory = new TestDbContextFactory();
+        var download = library.CreateSubdirectory("download").FullName;
+        var output = Path.Combine(download, "ABC-123.mp4");
+        File.WriteAllBytes(output, new byte[50]);
+        var row = PackMovie("ABC-123");
+        var (movieId, torrentId) = await SetUpPackAsync(factory, row, PackMovie("XYZ-789"), PackMovie("unknown"));
+        await factory.AddAsync(new TorrentMerge { TorrentDownloadId = torrentId, OutputPath = output, ChapterName = "ABC-123", MergedAt = DateTime.UtcNow, MergedSize = 50 });
+        var movieFolder = state == "same folder" ? download : library.CreateSubdirectory("ABC-123").FullName;
+        File.WriteAllText(Path.Combine(movieFolder, "ABC-123.nfo"), "x");
+        if (state == "copied") File.Copy(output, Path.Combine(movieFolder, "ABC-123.mp4"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789", "unknown");
+        var local = LibraryWithVideo(videoSize: state == "not in the library" ? 49 : 50, folder: movieFolder);
+        local.RefreshLocalMetadataAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        local.TryGetMetadataAsync(Arg.Is<string>(c => c != "ABC-123"), Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(new LocalLookupResult(false, null, null, null));
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+
+        await CreateService(factory, client, local, layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(!removed, File.Exists(output));
+    }
+
+    [Fact]
+    public async Task DeleteSeededTorrentsAsync_DeletesOnlyWhatReachedItsGoal_AndGivesUpOnWhatIsntSafe()
+    {
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
+        await factory.AddAsync(new QueuedSort { TorrentDownloadId = torrentId, Destination = "/media", Stage = SortStage.Sorted });
+        var qBittorrent = QBittorrentWithMatchingVideo();
+        qBittorrent.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
+        await SetAsync(d => (d.SeedRatio, d.Ratio, d.DeleteWhenSeeded) = (5, 4.9, true));
+        var folder = MovieFolderOnDisk();
+
+        await RunAsync(LibraryWithVideo(folder: folder));
+        await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+
+        await SetAsync(d => d.Ratio = 5);
+        await RunAsync(LibraryWithVideo(found: false));
+        await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.False(db.TorrentDownloads.Single().DeleteWhenSeeded);
+            Assert.Contains("only copy", db.QueuedSorts.Single().KeptReason);
+        }
+
+        await SetAsync(d => d.DeleteWhenSeeded = true);
+        await RunAsync(LibraryWithVideo(folder: folder));
+        await qBittorrent.Received(1).DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>());
+
+        Task RunAsync(ITestLocalLibrary local) => CreateService(factory, Substitute.For<IJavinizerClient>(), local, qBittorrentClient: qBittorrent).DeleteSeededTorrentsAsync();
+
+        async Task SetAsync(Action<TorrentDownload> change)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            change(db.TorrentDownloads.Single());
+            await db.SaveChangesAsync();
+        }
+    }
 }

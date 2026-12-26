@@ -248,6 +248,13 @@ public sealed class SortQueueWorker(
         {
             delete = await db.QueuedSorts.Where(s => s.Id == sort.Id).Select(s => s.DeleteAfterwards).FirstOrDefaultAsync(ct)
                 && await db.TorrentDownloads.AnyAsync(d => d.Id == sort.TorrentDownloadId && d.RemovedFromClientAt == null, ct);
+            if (delete && await db.TorrentDownloads.FirstAsync(d => d.Id == sort.TorrentDownloadId, ct) is var download && !SeedGoals.IsReached(download))
+            {
+                // The sync with qBittorrent deletes it once it is.
+                download.DeleteWhenSeeded = true;
+                await db.SaveChangesAsync(ct);
+                delete = false;
+            }
         }
 
         string? keptReason = null;

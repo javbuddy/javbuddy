@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093955_AddDownloadMovies";
+    public override string LastMigrationId => "20261228094228_AddKeepSeeding";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -492,6 +492,10 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("PrepareFinished")
                     .HasColumnType("boolean");
+
+                b.Property<string>("SeedRules")
+                    .IsRequired()
+                    .HasColumnType("text");
 
                 b.Property<bool>("SortWhenReady")
                     .HasColumnType("boolean");
@@ -2650,6 +2654,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ContentPath")
                     .HasColumnType("text");
 
+                b.Property<bool>("DeleteWhenSeeded")
+                    .HasColumnType("boolean");
+
                 b.Property<bool?>("DeleteWhenSorted")
                     .HasColumnType("boolean");
 
@@ -2684,6 +2691,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<double?>("Progress")
                     .HasColumnType("double precision");
 
+                b.Property<double?>("Ratio")
+                    .HasColumnType("double precision");
+
                 b.Property<string>("ReleaseTitle")
                     .HasColumnType("text");
 
@@ -2692,6 +2702,15 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("SavePath")
                     .HasColumnType("text");
+
+                b.Property<int?>("SeedDays")
+                    .HasColumnType("integer");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("double precision");
+
+                b.Property<long?>("SeedingSeconds")
+                    .HasColumnType("bigint");
 
                 b.Property<long?>("Size")
                     .HasColumnType("bigint");
@@ -2704,6 +2723,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Status")
                     .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("TrackerHost")
                     .HasColumnType("text");
 
                 b.HasKey("Id");

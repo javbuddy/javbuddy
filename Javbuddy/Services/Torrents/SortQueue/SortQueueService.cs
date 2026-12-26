@@ -25,6 +25,9 @@ public sealed record SortRequest(int TorrentDownloadId, string Destination, bool
 
     /// <summary>The merges of the movies that are sorted later.</summary>
     public IReadOnlyList<SortMergeRequest> LaterMerges { get; init; } = [];
+
+    /// <summary>How long the download keeps seeding afterwards. The library then gets copies instead of the files.</summary>
+    public SeedRule? KeepSeeding { get; init; }
 }
 
 public interface ISortQueueService
@@ -45,7 +48,8 @@ public interface ISortQueueService
     /// <summary>Puts a failed sort back at the end of the queue.</summary>
     Task<OperationResult> RetryAsync(int torrentDownloadId, CancellationToken ct = default);
 
-    /// <summary>Changes the choice for a sort that hasn't reached the deletion yet.</summary>
+    /// <summary>Changes the choice for a sort that hasn't reached the deletion yet, or for a sorted download that is still
+    /// seeding.</summary>
     Task<OperationResult> SetDeleteAfterwardsAsync(int torrentDownloadId, bool deleteAfterwards, CancellationToken ct = default);
 
     /// <summary>Stops the running merge and takes the sort out of the queue. The parts stay as they are. Once javinizer-go
@@ -84,6 +88,7 @@ public sealed class SortQueueService(
             }
 
             download.SortByHand = false;
+            (download.SeedRatio, download.SeedDays, download.DeleteWhenSeeded) = (request.KeepSeeding?.Ratio, request.KeepSeeding?.Days, false);
             await ReplacePlannedMergesAsync(db, request, ct);
             await ReplaceMoviesAsync(db, request, ct);
             db.QueuedSorts.Add(new QueuedSort
@@ -215,6 +220,14 @@ public sealed class SortQueueService(
         var updated = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && s.Stage != SortStage.Deleting && s.Stage != SortStage.Sorted)
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.DeleteAfterwards, deleteAfterwards), ct);
+        if (updated == 0)
+        {
+            updated = await db.TorrentDownloads
+                .Where(d => d.Id == torrentDownloadId && d.SortedAt != null && d.RemovedFromClientAt == null && (d.SeedRatio != null || d.SeedDays != null)
+                    && !db.QueuedSorts.Any(s => s.TorrentDownloadId == d.Id && s.Stage != SortStage.Sorted))
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, deleteAfterwards), ct);
+        }
+
         return await ResultAsync(db, torrentDownloadId, updated, "This download has already been sorted.", ct);
     }
 

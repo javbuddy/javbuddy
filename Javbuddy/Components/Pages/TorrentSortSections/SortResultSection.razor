@@ -158,11 +158,19 @@
                     }
                 }
 
+                @if (Result.KeepSeeding is { } seeding)
+                {
+                    <p class="sort-keep-seeding"><strong>Keeps seeding</strong> @SeedGoals.Describe(seeding). The files stay in the download and your library gets a copy@(Result.ActiveMerges.Any() ? "; a merged video is moved" : "").</p>
+                }
                 <label class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" @bind="Result.DeleteAfterwards" />
                     <span class="form-check-label">
                         <strong>Delete the download afterwards</strong>
                         <span class="d-block text-muted small">Removes the torrent and all its files from qBittorrent once the movie is in your library. The download stays if a file could be the only copy.</span>
+                        @if (Result.DeleteAfterwards && Result.KeepSeeding is not null)
+                        {
+                            <span class="d-block text-muted small">Waits until it has seeded long enough.</span>
+                        }
                         @if (Result.DeleteAfterwards && IsPart)
                         {
                             <span class="d-block text-muted small">Waits until every movie you keep is sorted.</span>

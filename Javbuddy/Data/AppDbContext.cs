@@ -209,6 +209,14 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 names => JsonSerializer.Serialize(names, (JsonSerializerOptions?)null),
                 json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null) ?? new List<string>())
             .Metadata.SetValueComparer(stringListComparer);
+        modelBuilder.Entity<AutomaticSortSettings>().Property(s => s.SeedRules)
+            .HasConversion(
+                rules => JsonSerializer.Serialize(rules, (JsonSerializerOptions?)null),
+                json => JsonSerializer.Deserialize<List<SeedRule>>(json, (JsonSerializerOptions?)null) ?? new List<SeedRule>())
+            .Metadata.SetValueComparer(new ValueComparer<List<SeedRule>>(
+                (left, right) => left != null && right != null ? left.SequenceEqual(right) : left == right,
+                rules => rules.Aggregate(0, (hash, rule) => HashCode.Combine(hash, rule)),
+                rules => rules.Select(r => new SeedRule { Tracker = r.Tracker, Ratio = r.Ratio, Days = r.Days }).ToList()));
 
         modelBuilder.Entity<Actor>(entity =>
         {

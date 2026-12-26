@@ -73,7 +73,7 @@ public sealed class SortPageFixture : IDisposable
         service.GetMergeUnavailableReasonAsync(default!, default).ReturnsForAnyArgs((string?)null);
         service.GetPlannedMergesAsync(default, default!, default).ReturnsForAnyArgs(new Dictionary<string, TorrentMerge>());
         service.LookUpAsync(default, default!, default!, default).ReturnsForAnyArgs(OperationResult.Ok());
-        service.CheckDestinationSpaceAsync(default!, default!, default, default).ReturnsForAnyArgs((string?)null);
+        service.CheckDestinationSpaceAsync(default!, default!, default, default, default).ReturnsForAnyArgs((string?)null);
         service.FindTrackedAsync(default!, default).ReturnsForAnyArgs(call => Tracked([.. call.Arg<IReadOnlyCollection<string>>() ?? []]));
         service.CheckMergeAsync(default!, default!, default!, default).ReturnsForAnyArgs(new SortMergeCheck([], []));
         return service;

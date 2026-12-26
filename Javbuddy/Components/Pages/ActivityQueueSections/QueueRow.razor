@@ -2,6 +2,7 @@
 @using Javbuddy.Components.Pages.MoviesSections
 @using Javbuddy.Models
 @using Javbuddy.Services.Ffmpeg
+@using Javbuddy.Services.Torrents
 @using Javbuddy.Services.Torrents.SortQueue
 
 @* One download on the Queue page: what it is, where it stands and what can be done about it now. *@
@@ -12,7 +13,7 @@
         {
             <span class="text-muted small">@Place</span>
         }
-        else if (Group != SortQueueGroup.SortedToday)
+        else if (Group is not (SortQueueGroup.Seeding or SortQueueGroup.SortedToday))
         {
             <input type="checkbox" aria-label="Select @Download.MovieCode" checked="@Selected" @onchange="e => SelectedChanged.InvokeAsync((bool)e.Value!)" />
         }
@@ -51,6 +52,12 @@
                 {
                     <span class="text-muted small">You already have this movie</span>
                 }
+                break;
+            case SortQueueGroup.Seeding:
+                var seeded = (SeedGoals.Progress(Download) * 100).ToString("0", CultureInfo.InvariantCulture);
+                <span>Seeding: @SeedGoals.DescribeProgress(Download)</span>
+                <div class="queue-progress" role="progressbar" aria-label="Seeding goal of @Download.MovieCode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@seeded"><div style="width: @seeded%"></div></div>
+                <label class="queue-row-delete"><input type="checkbox" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download after that</label>
                 break;
             case SortQueueGroup.SortedToday:
                 <span class="activity-badge activity-badge-completed me-1">Got</span>
@@ -93,7 +100,7 @@
                 <button type="button" class="btn btn-primary btn-sm" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.Sort)">@(Busy ? "Checking…" : QueueInUse ? "Add to queue" : "Quick sort")</button>
                 @Review
                 break;
-            case SortQueueGroup.SortedToday when Download.RemovedFromClientAt is null:
+            case SortQueueGroup.Seeding or SortQueueGroup.SortedToday when Download.RemovedFromClientAt is null:
                 <a class="btn btn-outline-secondary btn-sm" href="@SortHref">Delete download…</a>
                 break;
             case SortQueueGroup.NotReady when Row.IsDownloaded:

@@ -174,6 +174,11 @@ else
             Progress = row.Download.Progress,
             DownloadSpeedBytesPerSec = row.Download.DownloadSpeedBytesPerSec,
             EtaSeconds = row.Download.EtaSeconds,
+            SeedRatio = row.Download.SeedRatio,
+            SeedDays = row.Download.SeedDays,
+            DeleteWhenSeeded = row.Download.DeleteWhenSeeded,
+            Ratio = row.Download.Ratio,
+            SeedingSeconds = row.Download.SeedingSeconds,
             GrabbedAt = row.Download.GrabbedAt,
             CompletedAt = row.Download.CompletedAt,
             SortedAt = row.Download.SortedAt,
@@ -202,10 +207,11 @@ else
         SortQueueGroup.NeedsYou => "Needs you",
         SortQueueGroup.Ready => "Ready to sort",
         SortQueueGroup.NotReady => "Not ready yet",
+        SortQueueGroup.Seeding => "Sorted, still seeding",
         _ => "Sorted today",
     };
 
-    private static bool CanSelect(SortQueueGroup group) => group is not (SortQueueGroup.Sorting or SortQueueGroup.SortedToday);
+    private static bool CanSelect(SortQueueGroup group) => group is not (SortQueueGroup.Sorting or SortQueueGroup.Seeding or SortQueueGroup.SortedToday);
 
     private SortReadiness? ReadinessOf(SortQueueRow row) => ReadinessTracker.Get(row.Id, row.Download.JavinizerBatchJobId);
 

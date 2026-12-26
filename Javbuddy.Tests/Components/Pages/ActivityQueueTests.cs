@@ -358,4 +358,24 @@ public class ActivityQueueTests : InteractiveBunitContext
         var row = Assert.Single(back.Rows);
         Assert.Equal(("ABCD-001 4K", 0.5, "Title", SortStage.Waiting), (row.Download.ReleaseTitle, row.Download.Progress, row.Title, row.Sort!.Stage));
     }
+
+    [Fact]
+    public void ASortedDownloadThatKeepsSeeding_ShowsHowFarItIs_AndWhetherItIsDeletedThen()
+    {
+        using var factory = SetUpServices();
+        var download = SeedTorrent(factory, TorrentDownloadStatus.Seeding, code: "ABCD-001", stage: SortStage.Sorted);
+        using (var db = factory.CreateDbContext())
+        {
+            var row = db.TorrentDownloads.Single();
+            (row.SortedAt, row.SeedRatio, row.SeedDays, row.Ratio, row.SeedingSeconds) = (clock.GetUtcNow().UtcDateTime.AddDays(-12), 5, 30, 1.24, 12 * 86400);
+            db.SaveChanges();
+        }
+
+        var cut = Render<ActivityQueue>();
+
+        cut.WaitForAssertion(() => Assert.Contains("ratio 1.24 of 5, 12 of 30 days", Group(cut, SortQueueGroup.Seeding).TextContent));
+        Assert.Equal("40", Group(cut, SortQueueGroup.Seeding).QuerySelector("[role=progressbar]")!.GetAttribute("aria-valuenow"));
+        cut.Find(".queue-row-delete input").Change(true);
+        sortQueue.Received(1).SetDeleteAfterwardsAsync(download.Id, true, Arg.Any<CancellationToken>());
+    }
 }

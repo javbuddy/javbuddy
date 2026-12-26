@@ -27,7 +27,7 @@ public interface ISortPlanService
 
     /// <summary>Why the destination can't take this much from where the file is (both as javinizer-go sees them); null when
     /// there is room, when both are on one volume, so nothing is copied, or when Javbuddy can't open the destination.</summary>
-    Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, CancellationToken ct = default);
+    Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, bool copies, CancellationToken ct = default);
 
     /// <summary>The movies among these codes that Javbuddy has, by the code asked for.</summary>
     Task<IReadOnlyDictionary<string, TrackedMovieRef>> FindTrackedAsync(IReadOnlyCollection<string> codes, CancellationToken ct = default);
@@ -155,13 +155,13 @@ public sealed class SortPlanService(
         return byFile;
     }
 
-    public async Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, CancellationToken ct = default)
+    public async Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, bool copies, CancellationToken ct = default)
     {
         var target = await ToAppFolderAsync(destination, ct);
         if (!Directory.Exists(target)) return null;
 
         var source = await ToAppFolderAsync(FolderOf(filePath), ct);
-        return Directory.Exists(source) && DiskSpaceGuard.VolumeOf(source).Root == DiskSpaceGuard.VolumeOf(target).Root
+        return !copies && Directory.Exists(source) && DiskSpaceGuard.VolumeOf(source).Root == DiskSpaceGuard.VolumeOf(target).Root
             ? null
             : DiskSpaceGuard.CheckFreeSpace(target, size, $"The library needs {ByteSizeFormatter.Format(size)} for this movie, and there isn't enough free space.");
     }

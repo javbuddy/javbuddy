@@ -293,6 +293,38 @@ public sealed class SortQueueTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_WaitsForTheSeedingGoal_AndCanBeChangedUntilThen()
+    {
+        int seeding = await DownloadAsync("ABCD-001"), seeded = await DownloadAsync("ABCD-002");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.TorrentDownloads.Where(d => d.Id == seeded).ExecuteUpdateAsync(s => s.SetProperty(d => d.Ratio, 6));
+            // OrganizeAsync does this, which is faked here.
+            await db.TorrentDownloads.ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, DateTime.UtcNow));
+        }
+
+        foreach (var id in new[] { seeding, seeded })
+        {
+            await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = new SeedRule { Tracker = "A", Ratio = 5 } });
+            await worker.RunNextAsync(CancellationToken.None);
+        }
+
+        await sortService.DidNotReceive().CleanupSourceAsync(seeding, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
+        await sortService.Received(1).CleanupSourceAsync(seeded, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(seeding))!.Stage);
+        Assert.Equal((5, true), await GoalAsync());
+        Assert.True((await queue.SetDeleteAfterwardsAsync(seeding, false)).Success);
+        Assert.Equal((5, false), await GoalAsync());
+
+        async Task<(double?, bool)> GoalAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var download = await db.TorrentDownloads.SingleAsync(d => d.Id == seeding);
+            return (download.SeedRatio, download.DeleteWhenSeeded);
+        }
+    }
+
+    [Fact]
     public async Task Add_KeepsTheMoviesAndTheLaterMerges_AndTakingItOutForgetsTheWaitingOnes()
     {
         var id = await DownloadAsync("ABCD-001");

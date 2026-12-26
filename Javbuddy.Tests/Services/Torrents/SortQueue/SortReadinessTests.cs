@@ -127,7 +127,7 @@ public sealed class SortReadinessTests : IDisposable
         Assert.Equal("no template", await QuestionAsync());
 
         SetPreview(new OrganizePreviewResponseDto { FolderName = "ABCD-123" });
-        page.PlanService.CheckDestinationSpaceAsync("/dl/ABCD-123/r1.mp4", "/media/jav", Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns("full");
+        page.PlanService.CheckDestinationSpaceAsync("/dl/ABCD-123/r1.mp4", "/media/jav", Arg.Any<long>(), false, Arg.Any<CancellationToken>()).Returns("full");
         Assert.Equal("full", await QuestionAsync());
     }
 
@@ -149,7 +149,7 @@ public sealed class SortReadinessTests : IDisposable
         var ready = await service.CheckAsync(page.TorrentId);
         Assert.Equal(SortReadinessState.Ready, ready.State);
         Assert.Equal([Part1, Part2], Assert.Single(ready.Merges).Parts.Select(p => p.Path));
-        await page.PlanService.Received().CheckDestinationSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), 30, Arg.Any<CancellationToken>());
+        await page.PlanService.Received().CheckDestinationSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), 30, false, Arg.Any<CancellationToken>());
 
         page.PlanService.CheckMergeAsync(default!, default!, default!, default).ReturnsForAnyArgs(new SortMergeCheck([], ["Different codecs."]));
         Assert.Equal("Different codecs.", await QuestionAsync());
@@ -291,13 +291,36 @@ public sealed class SortReadinessTests : IDisposable
             // Sorted without the queue.
             Add("ABCD-006", sortedAt: now.AddMinutes(-1));
             db.QueuedSorts.Add(new QueuedSort { TorrentDownload = Add("ABCD-007"), Stage = SortStage.Waiting, Position = 2, JavinizerJobId = "j", Destination = "/m" });
+            // Sorted long ago: still seeding, seeded long enough, and long enough but about to be deleted.
+            Add("ABCD-008", sortedAt: now.AddDays(-4)).SeedDays = 30;
+            var done = Add("ABCD-009", sortedAt: now.AddDays(-40));
+            (done.SeedRatio, done.Ratio) = (1, 2);
+            var deleting = Add("ABCD-010", sortedAt: now.AddDays(-40));
+            (deleting.SeedRatio, deleting.Ratio, deleting.DeleteWhenSeeded) = (1, 2, true);
             await db.SaveChangesAsync();
         }
 
         var rows = await new SortQueueOverviewService(factory, clock).GetAsync();
 
-        Assert.Equal(["ABCD-007", "ABCD-005", "ABCD-006", "ABCD-001"], rows.Select(r => r.Download.MovieCode));
-        Assert.Equal([SortQueueGroup.Sorting, SortQueueGroup.SortedToday, SortQueueGroup.SortedToday, SortQueueGroup.NotReady], rows.Select(r => r.GroupFor(null)));
-        Assert.Equal("Title ABCD-001", rows[^1].Title);
+        Assert.Equal(["ABCD-007", "ABCD-005", "ABCD-006", "ABCD-001", "ABCD-008", "ABCD-010"], rows.Select(r => r.Download.MovieCode));
+        Assert.Equal([SortQueueGroup.Sorting, SortQueueGroup.SortedToday, SortQueueGroup.SortedToday, SortQueueGroup.NotReady, SortQueueGroup.Seeding, SortQueueGroup.Seeding], rows.Select(r => r.GroupFor(null)));
+        Assert.Equal("Title ABCD-001", rows[3].Title);
+    }
+
+    [Fact]
+    public async Task ADownloadThatKeepsSeeding_NeedsRoomForACopy_AndTellsTheQueue()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.AutomaticSortSettings.Add(new AutomaticSortSettings { SeedRules = [new SeedRule { Tracker = "tracker.example", Ratio = 5, Days = 30 }] });
+            db.TorrentDownloads.Single().TrackerHost = "tracker.example";
+            db.SaveChanges();
+        }
+
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+
+        Assert.True((await service.SortAsync(page.TorrentId)).Success);
+        await page.PlanService.Received().CheckDestinationSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<long>(), true, Arg.Any<CancellationToken>());
+        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.KeepSeeding!.Ratio == 5 && r.KeepSeeding.Days == 30), Arg.Any<CancellationToken>());
     }
 }

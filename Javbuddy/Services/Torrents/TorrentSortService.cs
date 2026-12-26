@@ -68,6 +68,10 @@ public interface ITorrentSortService
     /// <summary>Marks every torrent in the queue as sorted whose javinizer-go job was organized without Javbuddy
     /// noticing (a restart, javinizer-go out of reach, or a wait that timed out).</summary>
     Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct = default);
+
+    /// <summary>Deletes the downloads that were to be deleted after sorting and have reached their seeding goal by now. One that
+    /// can't be deleted safely is kept, with the reason.</summary>
+    Task DeleteSeededTorrentsAsync(CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default);
     Task<OperationResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default);
     /// <summary>PATCHes the whole movie, for all its parts. <paramref name="expectedResultRevisions"/> (from
@@ -355,7 +359,7 @@ public sealed class TorrentSortService(
     /// default operation mode may be in-place/metadata-artwork (video stays in the torrent folder) and a link mode
     /// may be set (library entry points at the torrent's files) — both would make a later delete-with-files lose
     /// the movie. Values per javinizer-go's operationmode and organizer.ParseLinkMode: <c>organize</c> / <c>none</c>,
-    /// with <c>copy_only</c> false meaning the files are moved.</summary>
+    /// with <c>copy_only</c> false meaning the files are moved; organizing sets it for a download that keeps seeding.</summary>
     private static OrganizePreviewRequestDto NewOrganizeRequest(string destination, MovieViewDto? movie = null) => new()
     {
         Destination = destination,
@@ -385,11 +389,104 @@ public sealed class TorrentSortService(
         var files = await GetWaitingFilesAsync(torrentDownloadId, ct);
         if (batchJob.Data.Status is not (JavinizerJobStatus.Running or JavinizerJobStatus.Organized))
         {
-            var started = await StartOrganizeAsync(jobId, batchJob.Data, destination, files, ct);
+            var started = await StartOrganizeAsync(torrentDownloadId, jobId, batchJob.Data, destination, files, ct);
             if (!started.Success) return started;
         }
 
-        return await WaitUntilOrganizedAsync(torrentDownloadId, jobId, files, ct);
+        var result = await WaitUntilOrganizedAsync(torrentDownloadId, jobId, files, ct);
+        if (result.Success) await RemoveCopiedMergesAsync(torrentDownloadId, ct);
+        return result;
+    }
+
+    /// <summary>Whether the files have to stay in the download, so that the library gets copies. Not when all of them are merged
+    /// videos, which the torrent doesn't know.</summary>
+    private async Task<bool> KeepsFilesAsync(int torrentDownloadId, IEnumerable<string> files, CancellationToken ct)
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            if (await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(d => d.Id == torrentDownloadId, ct) is not { } download || !SeedGoals.HasGoal(download)) return false;
+        }
+
+        var merged = (await GetRecordedMergesAsync(torrentDownloadId, ct)).Select(m => m.OutputPath).ToHashSet(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            if (!merged.Contains(await pathMappingService.TranslateFromJavinizerAsync(file, ct))) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Copying a pack also copies its merged videos, whose originals nobody needs in the download's folder. Removes
+    /// those that are in the library.</summary>
+    private async Task RemoveCopiedMergesAsync(int torrentDownloadId, CancellationToken ct)
+    {
+        foreach (var merge in (await GetRecordedMergesAsync(torrentDownloadId, ct)).Where(m => new FileInfo(m.OutputPath) is { Exists: true } file && file.Length == m.MergedSize))
+        {
+            try
+            {
+                if (await IsInLibraryAsync(torrentDownloadId, merge, ct)) File.Delete(merge.OutputPath);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // The movie is sorted; this only leaves a file behind.
+                logger.LogWarning(ex, "Could not remove {File} after copying it into the library", Path.GetFileName(merge.OutputPath));
+            }
+        }
+    }
+
+    private async Task<bool> IsInLibraryAsync(int torrentDownloadId, TorrentMerge merge, CancellationToken ct)
+    {
+        List<string> codes;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            codes = await db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && m.SortedAt != null && m.MovieCode != "").Select(m => m.MovieCode).ToListAsync(ct);
+        }
+
+        var folderFiles = Directory.EnumerateFiles(Path.GetDirectoryName(merge.OutputPath)!).Select(path => Path.GetFileName(path)).ToList();
+        foreach (var code in codes)
+        {
+            var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+            if (lookup is not { Found: true, FolderPath: { } folder, Metadata: { } metadata }) continue;
+            // The merged video itself, when the download's folder is the movie's, by whatever path.
+            if (TorrentLibraryOverlap.CanBeMovieFolder(folderFiles, TorrentLibraryOverlap.ListMovieFiles(folder))) continue;
+            if (metadata.VideoFiles.Any(v => v.FileSizeBytes == merge.MergedSize && !IsSymbolicLink(Path.Combine(folder, v.FileName)))) return true;
+        }
+
+        return false;
+    }
+
+    public async Task DeleteSeededTorrentsAsync(CancellationToken ct = default)
+    {
+        List<TorrentDownload> waiting;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            waiting = await db.TorrentDownloads.AsNoTracking().Where(d => d.DeleteWhenSeeded && d.SortedAt != null && d.RemovedFromClientAt == null).ToListAsync(ct);
+        }
+
+        foreach (var download in waiting.Where(SeedGoals.IsReached))
+        {
+            string? reason;
+            try
+            {
+                var result = await CleanupSourceAsync(download.Id, ct: ct);
+                reason = result.Success ? null : result.ErrorMessage ?? "The download couldn't be deleted.";
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Deleting torrent download {TorrentDownloadId} after seeding failed", download.Id);
+                reason = $"The download couldn't be deleted: {ex.Message}";
+            }
+
+            if (reason is null) continue;
+
+            // Left to the user rather than tried again every minute.
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            await db.TorrentDownloads.Where(d => d.Id == download.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, false), ct);
+            await db.QueuedSorts.Where(s => s.TorrentDownloadId == download.Id && s.Stage == SortStage.Sorted).ExecuteUpdateAsync(s => s
+                .SetProperty(q => q.KeptReason, reason)
+                .SetProperty(q => q.FinishedAt, timeProvider.GetUtcNow().UtcDateTime), ct);
+            changeNotifier.NotifyChanged();
+        }
     }
 
     /// <summary>The files of the movies the sort queue has for the download. Empty means all of its job's.</summary>
@@ -404,7 +501,7 @@ public sealed class TorrentSortService(
         db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && !m.LeftOut && m.SortedAt == null).OrderBy(m => m.Id);
 
     /// <summary>Saves the poster settings organizing needs, then starts it.</summary>
-    private async Task<OperationResult> StartOrganizeAsync(string jobId, BatchJobResponseDto job, string destination, IReadOnlySet<string> files, CancellationToken ct)
+    private async Task<OperationResult> StartOrganizeAsync(int torrentDownloadId, string jobId, BatchJobResponseDto job, string destination, IReadOnlySet<string> files, CancellationToken ct)
     {
         bool IsChosen(BatchFileResultDto result) => files.Count == 0 || (result.FilePath is { } path && files.Contains(path));
 
@@ -465,6 +562,7 @@ public sealed class TorrentSortService(
 
         var request = NewOrganizeRequest(destination);
         request.RetryFilePaths = retryPaths;
+        request.CopyOnly = await KeepsFilesAsync(torrentDownloadId, retryPaths ?? [.. (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => !job.IsExcluded(r)).Select(r => r.FilePath).OfType<string>()], ct);
         return await javinizerClient.OrganizeAsync(jobId, request, ct);
     }
 

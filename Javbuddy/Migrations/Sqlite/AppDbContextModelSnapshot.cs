@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093953_AddDownloadMovies";
+    public override string LastMigrationId => "20261228094226_AddKeepSeeding";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -492,6 +492,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("PrepareFinished")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SeedRules")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("SortWhenReady")
                     .HasColumnType("INTEGER");
@@ -2666,6 +2670,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("DeleteWhenSeeded")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool?>("DeleteWhenSorted")
                     .HasColumnType("INTEGER");
 
@@ -2706,6 +2713,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<double?>("Progress")
                     .HasColumnType("REAL");
 
+                b.Property<double?>("Ratio")
+                    .HasColumnType("REAL");
+
                 b.Property<string>("ReleaseTitle")
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
@@ -2716,6 +2726,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("SavePath")
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
+
+                b.Property<int?>("SeedDays")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("REAL");
+
+                b.Property<long?>("SeedingSeconds")
+                    .HasColumnType("INTEGER");
 
                 b.Property<long?>("Size")
                     .HasColumnType("INTEGER");
@@ -2729,6 +2748,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Status")
                     .IsRequired()
                     .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TrackerHost")
+                    .HasMaxLength(255)
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");

@@ -13,6 +13,9 @@ public enum SortQueueGroup
     NeedsYou,
     Ready,
     NotReady,
+
+    /// <summary>Sorted, but its files have to keep seeding.</summary>
+    Seeding,
     SortedToday,
 }
 
@@ -29,6 +32,7 @@ public sealed record SortQueueRow(TorrentDownload Download, string? Title, strin
     {
         { Sort.Stage: SortStage.Failed } => SortQueueGroup.NeedsYou,
         { Sort: { Stage: not SortStage.Sorted } } => SortQueueGroup.Sorting,
+        _ when SeedGoals.IsSeeding(Download) => SortQueueGroup.Seeding,
         { Sort: not null } or { Download.SortedAt: not null } => SortQueueGroup.SortedToday,
         { IsDownloaded: false } => SortQueueGroup.NotReady,
         _ => readiness?.State switch
@@ -42,7 +46,7 @@ public sealed record SortQueueRow(TorrentDownload Download, string? Title, strin
 
 public interface ISortQueueOverviewService
 {
-    /// <summary>The downloads that aren't sorted yet and those sorted today: the running sort, then the waiting ones in order,
+    /// <summary>The downloads that aren't sorted yet, those that keep seeding and those sorted today: the running sort, then the waiting ones in order,
     /// then the rest, latest first.</summary>
     Task<List<SortQueueRow>> GetAsync(CancellationToken ct = default);
 }
@@ -60,7 +64,8 @@ public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbF
             .ToDictionaryAsync(s => s.TorrentDownloadId, ct);
         var ids = sorts.Keys.ToList();
         var rows = await db.TorrentDownloads.AsNoTracking()
-            .Where(d => (d.RemovedFromClientAt == null && d.SortedAt == null) || d.SortedAt >= today || ids.Contains(d.Id))
+            .Where(d => (d.RemovedFromClientAt == null && d.SortedAt == null) || d.SortedAt >= today || ids.Contains(d.Id)
+                || (d.RemovedFromClientAt == null && (d.SeedRatio != null || d.SeedDays != null)))
             .Select(d => new
             {
                 Download = d,
@@ -71,7 +76,8 @@ public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbF
 
         return
         [
-            .. rows.Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got))
+            .. rows.Where(r => r.Download.SortedAt is null || r.Download.SortedAt >= today || sorts.ContainsKey(r.Download.Id) || SeedGoals.IsSeeding(r.Download))
+                .Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got))
                 .OrderByDescending(r => r.Sort is { } sort && SortQueueService.RunningStages.Contains(sort.Stage))
                 .ThenBy(r => r.Sort is { Stage: SortStage.Waiting } sort ? sort.Position : int.MaxValue)
                 .ThenByDescending(r => r.Sort?.FinishedAt ?? r.Download.SortedAt ?? r.Download.CompletedAt ?? r.Download.GrabbedAt),

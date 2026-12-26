@@ -16,6 +16,10 @@
     <p class="text-muted">Movies of this download: <SortedMovieLinks Movies="SortedMovies" /></p>
 }
 
+@if (SeedGoals.IsSeeding(Torrent) && !Step.CleanupSucceeded)
+{
+    <p class="text-muted sort-seeding">Still seeding: @SeedGoals.DescribeProgress(Torrent). The download is @(Torrent.DeleteWhenSeeded ? "deleted" : "kept") after that.</p>
+}
 @if (KeptReason is not null)
 {
     <div class="alert alert-warning">The download wasn't deleted: @KeptReason</div>
@@ -133,6 +137,10 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
                         <span class="form-check-label">I've checked the video in my library. Delete @(single ? "this file" : $"these {warning.UnmatchedFiles.Count} files") anyway</span>
                     </label>
                 </div>
+            }
+            @if (!SeedGoals.IsReached(Torrent))
+            {
+                <div class="alert alert-warning">This torrent hasn't seeded long enough yet: @SeedGoals.DescribeProgress(Torrent).</div>
             }
             @if (Step.RequiresExternalAcknowledgement)
             {

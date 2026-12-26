@@ -85,6 +85,22 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void ADownloadThatKeepsSeeding_SaysThatTheLibraryGetsACopy()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.AutomaticSortSettings.Add(new AutomaticSortSettings { SeedRules = [new SeedRule { Tracker = "Indexer A", Days = 30 }] });
+            db.TorrentDownloads.Single().Indexer = "Indexer A";
+            db.SaveChanges();
+        }
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Contains("Keeps seeding for 30 days. The files stay in the download and your library gets a copy.", cut.Find(".sort-keep-seeding").TextContent));
+    }
+
+    [Fact]
     public void AfterAPartOfAPackIsSorted_ThePageGoesOnWithTheRest()
     {
         using (var db = page.Factory.CreateDbContext())

@@ -34,6 +34,9 @@ public interface IAutomaticSortSettingsService
 
     /// <summary>Whether "Delete the download afterwards" starts ticked for this download.</summary>
     Task<bool> DeletesAfterSortingAsync(TorrentDownload download, CancellationToken ct = default);
+
+    /// <summary>How long the download has to keep seeding after it is sorted; null when it doesn't have to.</summary>
+    Task<SeedRule?> FindSeedRuleAsync(TorrentDownload download, CancellationToken ct = default);
 }
 
 public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, TorrentChangeNotifier changeNotifier) : IAutomaticSortSettingsService
@@ -47,6 +50,7 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
             existing.OnlyMissingMovies = form.OnlyMissingMovies;
             existing.DeleteAfterSorting = form.DeleteAfterSorting;
             existing.ExcludedIndexers = [.. form.ExcludedIndexers];
+            existing.SeedRules = [.. form.SeedRules];
         });
 
     public async Task<AutomaticSortSettings> GetEffectiveAsync(CancellationToken ct = default)
@@ -62,6 +66,7 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
             OnlyMissingMovies = Get(nameof(stored.OnlyMissingMovies), stored.OnlyMissingMovies),
             DeleteAfterSorting = Get(nameof(stored.DeleteAfterSorting), stored.DeleteAfterSorting),
             ExcludedIndexers = stored.ExcludedIndexers,
+            SeedRules = stored.SeedRules,
         };
     }
 
@@ -69,6 +74,8 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
 
     public async Task SaveAsync(AutomaticSortSettings settings, CancellationToken ct = default)
     {
+        // One without a tracker or a goal says nothing.
+        settings.SeedRules = [.. settings.SeedRules.Select(r => r with { Tracker = r.Tracker.Trim() }).Where(r => r.Tracker.Length > 0 && (r.Ratio > 0 || r.Days > 0))];
         await repository.SaveAsync(settings, ct);
         // Has AutomaticSortWorker go over the downloads that are there already.
         changeNotifier.NotifyChanged();
@@ -93,6 +100,9 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
 
     public async Task<bool> DeletesAfterSortingAsync(TorrentDownload download, CancellationToken ct = default) =>
         download.DeleteWhenSorted ?? (await GetEffectiveAsync(ct) is { DeleteAfterSorting: true } settings && IsLeftToJavbuddy(download, settings));
+
+    public async Task<SeedRule?> FindSeedRuleAsync(TorrentDownload download, CancellationToken ct = default) =>
+        SeedGoals.Find((await GetStoredAsync(ct)).SeedRules, download.Indexer, download.TrackerHost);
 
     /// <summary>Whether Javbuddy may sort or delete the download by itself. Not one the user added to qBittorrent: nothing says
     /// where it came from, so it may have to keep seeding.</summary>

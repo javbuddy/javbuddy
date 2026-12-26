@@ -51,6 +51,18 @@ public sealed class QBittorrentTorrentDto
 
     [JsonPropertyName("completion_on")]
     public long CompletionOn { get; set; }
+
+    /// <summary>-1 for a ratio of 9999 and more.</summary>
+    [JsonPropertyName("ratio")]
+    public double? Ratio { get; set; }
+
+    [JsonPropertyName("seeding_time")]
+    public long? SeedingTime { get; set; }
+
+    /// <summary>The address of a tracker that works, empty when none does. Holds the user's passkey on private trackers, so it
+    /// is neither stored nor logged.</summary>
+    [JsonPropertyName("tracker")]
+    public string? Tracker { get; set; }
 }
 
 /// <summary>One entry of GET /api/v2/torrents/files (verified against qBittorrent's torrentscontroller.cpp).</summary>

@@ -26,4 +26,18 @@ public sealed class AutomaticSortSettings
 
     /// <summary>Indexers whose downloads are neither sorted nor deleted unattended, because they have to keep seeding.</summary>
     public List<string> ExcludedIndexers { get; set; } = [];
+
+    /// <summary>The trackers whose torrents keep seeding after sorting. The library then gets copies of their files.</summary>
+    public List<SeedRule> SeedRules { get; set; } = [];
+}
+
+/// <summary>How long torrents of a tracker keep seeding. With a ratio and days, whichever is reached first.</summary>
+public sealed record SeedRule
+{
+    /// <summary>The indexer's name as Prowlarr has it, or the tracker's host.</summary>
+    public string Tracker { get; set; } = "";
+
+    public double? Ratio { get; set; }
+
+    public int? Days { get; set; }
 }
