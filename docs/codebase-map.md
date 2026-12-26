@@ -75,6 +75,7 @@ One row per product area.
 | `PosterGrid.razor` | Layout grid wrapping `PosterCard` tiles | `PosterGridTests.cs` |
 | `VirtualizedGrid.razor` (+ `.razor.js`) | Windowed card grid shared by Movies, Actors, Missing, Scenes, Discover, Actor Detail and Actor Missing: only a slice of the list is in the DOM between two spacers sized to the rows outside it. The spacers tile card-shaped placeholders (measured from a real card) so scrolling past the loaded window shows the grid's shape instead of a blank page | `VirtualizedGridTests.cs`; real-browser coverage in `MoviesGridScrollTests.cs` |
 | `GridWindow.cs` | The window of a `VirtualizedGrid` over a list the page holds in memory (Discover, Actor Detail, Actor Missing): fits a requested range to whole rows of the list | `GridWindowTests.cs` |
+| `PrerenderedViewState.cs` | Restores a page's saved filters and sort from its cookie, and hands them from the prerendered pass to the interactive one (Actors, Missing, Discover) | `PrerenderedViewStateTests.cs` |
 | `R18DevReleaseCard.razor` | An r18.dev release as a `PosterCard` with hover Prowlarr-search/add actions for releases not in the library (actor Missing page, Movies "All releases") | `R18DevReleaseCardTests.cs` |
 | `ProwlarrSearchModal.razor` | Modal for searching/grabbing Prowlarr torrent results, with a warning per disabled/blocked indexer | `ProwlarrSearchModalTests.cs` |
 | `StatusFilterButtonGroup.razor` (+ `FilterButtonOption.cs`) | Toggle-button group for status filters (All/Wanted/Got) | `StatusFilterButtonGroupTests.cs` |
