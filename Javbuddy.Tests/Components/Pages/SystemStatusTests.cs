@@ -452,4 +452,20 @@ public class SystemStatusTests : InteractiveBunitContext
         Assert.Equal("1,420 (8 GB)", rows["WebM Previews"]);
         Assert.Equal("10 (24 MB)", rows["DeoVR Timelines"]);
     }
+
+    [Fact]
+    public void WhileTheSubServicesAreChecked_EachConfiguredOneHasItsSlot()
+    {
+        SetUpServices();
+        var pending = new TaskCompletionSource<List<SubServiceHealth>>();
+        var status = Substitute.For<ISystemStatusService>();
+        status.GetHealthReportAsync(Arg.Any<CancellationToken>())
+            .Returns(new SystemHealthReport("1", [], ConfiguredIntegrations.None with { Javinizer = true, Prowlarr = true, Jellyfin = true }));
+        status.GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddScoped(_ => status);
+
+        var cut = Render<SystemStatus>();
+
+        Assert.Equal(3, cut.FindAll(".health-table[aria-busy] .health-row .skeleton").Count);
+    }
 }

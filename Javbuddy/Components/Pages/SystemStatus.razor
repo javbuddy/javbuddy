@@ -21,7 +21,7 @@
 @if (healthMessages is null)
 {
     <div class="health-table" aria-busy="true">
-        <div class="health-row"><Skeleton Width="28rem" /></div>
+        <div class="health-row"><span><Skeleton Width="28rem" /></span></div>
     </div>
 }
 else if (healthMessages.Count == 0)
@@ -59,10 +59,13 @@ else
 {
     @if (subServiceError is null)
     {
-        @* Checked after the page shows (each check is a network call): a slot until they answer
+        @* Checked after the page shows (each check is a network call): a slot for each configured one until they answer
            (docs/ui-guidelines.md, "Loading states"). *@
         <div class="health-table" aria-busy="true">
-            <div class="health-row"><Skeleton Width="16rem" /></div>
+            @for (var i = 0; i < Math.Max(1, configuredFlags.Count); i++)
+            {
+                <div class="health-row"><span><Skeleton Width="16rem" /></span></div>
+            }
         </div>
     }
 }

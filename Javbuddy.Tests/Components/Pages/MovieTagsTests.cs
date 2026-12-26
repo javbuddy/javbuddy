@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Pages.MovieTagsSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
@@ -15,7 +16,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class MovieTagsTests : BunitContext
+public class MovieTagsTests : InteractiveBunitContext
 {
     private static TagLibraryPassLauncher NewPassLauncher() =>
         new(TestServices.BackgroundJobRunner(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
@@ -389,5 +390,54 @@ public class MovieTagsTests : BunitContext
         RowButton(cut, "Solo", "Rename").Click();
 
         cut.WaitForAssertion(() => Assert.Equal("New name for Solo", cut.Find("tbody input[type=text]").GetAttribute("aria-label")));
+    }
+
+    [Fact]
+    public void ThePrerender_ShowsTheFirstRows_AndHandsOverTheLists()
+    {
+        Interactive = false;
+        RegisterServices([.. Enumerable.Range(1, 300).Select(i => Item(i, $"Tag {i:000}", movies: i, review: i == 1))]);
+
+        var cut = Render<MovieTags>();
+
+        Assert.Equal(Enumerable.Range(1, 50).Select(i => $"Tag {i:000}"), RowNames(cut).Take(50));
+        var handedOver = CompressedJson.FromBytes<TagsPageState.FirstScreen>(cut.Instance.PrerenderedFirstScreen!)!;
+        Assert.Equal(300, handedOver.AllTags.Count);
+        Assert.Equal(Item(1, "Tag 001", movies: 1, review: true), handedOver.AllTags[0]);
+    }
+
+    [Fact]
+    public void TheListsHandedOverByThePrerender_ShowAtOnce_WithoutLoadingThemAgain()
+    {
+        var tagService = RegisterServices([]);
+        var screen = new TagsPageState.FirstScreen(
+            [Item(1, "Solo"), Item(2, "Cosplay", review: true) with { SceneCount = 4 }],
+            [new ActorTagListItem(3, "Blonde", 2) { CreatedAt = Day }],
+            [new TagReplacementRuleItem(4, "solo work", TagMatchMode.Exact, 1, "Solo", Day)],
+            [new IgnoredTagItem(5, "Sale", TagMatchMode.Exact, Day), new IgnoredTagItem(6, "HD", TagMatchMode.Exact, Day)],
+            true);
+        HandoverJson.RoundTrip(screen);
+        // bUnit doesn't supply [PersistentState] values, so the component starts with them.
+        ComponentFactories.Add(() => new MovieTags { PrerenderedFirstScreen = CompressedJson.ToBytes(screen) });
+
+        var cut = Render<MovieTags>();
+
+        Assert.Equal(["Cosplay", "Solo"], RowNames(cut));
+        Assert.Equal(["2", "1", "1", "1", "2"], cut.FindAll(".tags-rail-count").Select(c => c.TextContent.Trim()));
+        Assert.Contains("4 scenes", cut.Markup);
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.Empty(tagService.ReceivedCalls());
+    }
+
+    [Fact]
+    public void SelectAll_CoversTheVirtualizedRowsToo()
+    {
+        RegisterServices([.. Enumerable.Range(1, 120).Select(i => Item(i, $"Tag {i:000}"))]);
+        var cut = Render<MovieTags>();
+
+        cut.Find("input[aria-label='Select all']").Change(true);
+
+        cut.WaitForAssertion(() => Assert.Contains("120 selected", cut.Find(".tags-bulk-bar").TextContent));
+        Assert.Equal(50, cut.FindAll("tbody tr input[type=checkbox]").Take(50).Count(c => c.HasAttribute("checked")));
     }
 }

@@ -95,92 +95,16 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <Virtualize Items="tags" Context="tag" ItemSize="TagRowHeight" SpacerElement="tr">
-                        <tr @key="tag.Id">
-                            <td>
-                                <input type="checkbox" class="form-check-input" aria-label="Select @tag.Name"
-                                       checked="@selectedTagIds.Contains(tag.Id)"
-                                       @onchange="e => selectedTagIds.Set(tag.Id, (bool)(e.Value ?? false))" />
-                            </td>
-                            <td>
-                                @if (State.RenamingTagId == tag.Id)
-                                {
-                                    <div class="d-flex gap-2">
-                                        <input type="text" class="form-control form-control-sm" style="max-width: 220px;" @bind="State.RenameValue" @bind:event="oninput" aria-label="New name for @tag.Name" />
-                                        <button type="button" class="btn btn-sm btn-primary" @onclick="() => State.ConfirmRenameAsync(tag.Id)">Save</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelRename">Cancel</button>
-                                    </div>
-                                }
-                                else
-                                {
-                                    @if (tag.ParentTagName != null)
-                                    {
-                                        <span class="badge bg-secondary me-1">@tag.ParentTagName</span>
-                                    }
-                                    <span>@tag.Name</span>
-                                    @if (tag.SubtagCount > 0)
-                                    {
-                                        <span class="badge bg-dark-subtle text-body-secondary ms-1">@tag.SubtagCount subtags</span>
-                                    }
-                                    @if (tag.NeedsReview)
-                                    {
-                                        <span class="badge bg-info ms-2">Discovered</span>
-                                    }
-                                }
-                            </td>
-                            <td class="text-end movie-tags-usage-cell">
-                                <span class="badge rounded-pill text-bg-secondary">@tag.MovieCount</span>
-                                @if (tag.SceneCount > 0)
-                                {
-                                    <span class="movie-tags-scene-count small text-muted ms-1" title="Scenes with this tag">· @tag.SceneCount @(tag.SceneCount == 1 ? "scene" : "scenes")</span>
-                                }
-                            </td>
-                            <td class="text-muted small movie-tags-added">@tag.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</td>
-                            <td class="movie-tags-actions">
-                                @if (State.PendingConfirm.TagId == tag.Id)
-                                {
-                                    <span class="me-2 small">@State.PendingConfirm.Label</span>
-                                    <button type="button" class="btn btn-sm btn-danger" @onclick="State.ConfirmPendingAsync">Yes</button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelPending">No</button>
-                                }
-                                else
-                                {
-                                    <div class="d-flex flex-wrap gap-1">
-                                        @if (tag.NeedsReview)
-                                        {
-                                            <button type="button" class="btn btn-sm btn-outline-success" title="Approve" @onclick="() => ApproveAsync(tag.Id)">
-                                                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-approve" /></svg>
-                                            </button>
-                                        }
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Filter movies by this tag" @onclick="() => FilterByTag(tag.Name)">
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-filter" /></svg>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Set or change parent tag" @onclick="() => OpenParentModal(tag)">
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-folder" /></svg>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" @onclick="() => State.StartRename(tag.Id, tag.Name)">
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-pencil" /></svg>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Merge into another tag" @onclick="() => OpenMergeModal(tag)">
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-merge" /></svg>
-                                        </button>
-                                        @if (tag.ParentTagId is null && tag.SubtagCount == 0)
-                                        {
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" title="Make an actor tag (removes it from its movies' genres)" @onclick="() => State.RequestMakeActorTag(tag)">
-                                                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-person" /></svg>
-                                            </button>
-                                        }
-                                        <button type="button" class="btn btn-sm btn-outline-warning" title="Ignore" @onclick="() => State.RequestIgnore(tag.Id, tag.Name)">
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-ban" /></svg>
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => State.RequestDelete(tag.Id, tag.Name)">
-                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-trash" /></svg>
-                                        </button>
-                                    </div>
-                                }
-                            </td>
-                        </tr>
-                    </Virtualize>
+                    @foreach (var tag in tags.Take(FirstRows))
+                    {
+                        @TagRow(tag)
+                    }
+                    @if (laterTags.Count > 0)
+                    {
+                        <Virtualize Items="laterTags" Context="tag" ItemSize="TagRowHeight" SpacerElement="tr">
+                            @TagRow(tag)
+                        </Virtualize>
+                    }
                 </tbody>
             </table>
         </div>
@@ -204,8 +128,14 @@
     // measures the rendered rows and takes over from there.
     private const float TagRowHeight = 48;
 
+    // Rows drawn without Virtualize, a tall screen's worth: it draws none until its script has measured the page, so the table
+    // would open empty, in the prerender too.
+    private const int FirstRows = 50;
+
     // The part of the catalog the search box, the sort and Needs Review show, derived in memory (ApplyView).
     private List<TagListItem>? tags;
+    // The tags after the first rows, which Virtualize draws.
+    private List<TagListItem> laterTags = [];
     private IReadOnlyList<TagListItem> allTags = [];
     private string search = "";
     private TagSortOrder sort = TagSortOrder.NameAsc;
@@ -228,8 +158,96 @@
         ApplyView();
     }
 
-    private void ApplyView() =>
+    private void ApplyView()
+    {
         tags = TagListView.Apply(allTags, search, sort, needsReviewOnly: NeedsReviewOnly);
+        laterTags = [.. tags.Skip(FirstRows)];
+    }
+
+    private RenderFragment<TagListItem> TagRow => tag => @<tr @key="tag.Id">
+        <td>
+            <input type="checkbox" class="form-check-input" aria-label="Select @tag.Name"
+                   checked="@selectedTagIds.Contains(tag.Id)"
+                   @onchange="e => selectedTagIds.Set(tag.Id, (bool)(e.Value ?? false))" />
+        </td>
+        <td>
+            @if (State.RenamingTagId == tag.Id)
+            {
+                <div class="d-flex gap-2">
+                    <input type="text" class="form-control form-control-sm" style="max-width: 220px;" @bind="State.RenameValue" @bind:event="oninput" aria-label="New name for @tag.Name" />
+                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => State.ConfirmRenameAsync(tag.Id)">Save</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelRename">Cancel</button>
+                </div>
+            }
+            else
+            {
+                @if (tag.ParentTagName != null)
+                {
+                    <span class="badge bg-secondary me-1">@tag.ParentTagName</span>
+                }
+                <span>@tag.Name</span>
+                @if (tag.SubtagCount > 0)
+                {
+                    <span class="badge bg-dark-subtle text-body-secondary ms-1">@tag.SubtagCount subtags</span>
+                }
+                @if (tag.NeedsReview)
+                {
+                    <span class="badge bg-info ms-2">Discovered</span>
+                }
+            }
+        </td>
+        <td class="text-end movie-tags-usage-cell">
+            <span class="badge rounded-pill text-bg-secondary">@tag.MovieCount</span>
+            @if (tag.SceneCount > 0)
+            {
+                <span class="movie-tags-scene-count small text-muted ms-1" title="Scenes with this tag">· @tag.SceneCount @(tag.SceneCount == 1 ? "scene" : "scenes")</span>
+            }
+        </td>
+        <td class="text-muted small movie-tags-added">@tag.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</td>
+        <td class="movie-tags-actions">
+            @if (State.PendingConfirm.TagId == tag.Id)
+            {
+                <span class="me-2 small">@State.PendingConfirm.Label</span>
+                <button type="button" class="btn btn-sm btn-danger" @onclick="State.ConfirmPendingAsync">Yes</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelPending">No</button>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap gap-1">
+                    @if (tag.NeedsReview)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-success" title="Approve" @onclick="() => ApproveAsync(tag.Id)">
+                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-approve" /></svg>
+                        </button>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Filter movies by this tag" @onclick="() => FilterByTag(tag.Name)">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-filter" /></svg>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Set or change parent tag" @onclick="() => OpenParentModal(tag)">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-folder" /></svg>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" @onclick="() => State.StartRename(tag.Id, tag.Name)">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-pencil" /></svg>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" title="Merge into another tag" @onclick="() => OpenMergeModal(tag)">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-merge" /></svg>
+                    </button>
+                    @if (tag.ParentTagId is null && tag.SubtagCount == 0)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Make an actor tag (removes it from its movies' genres)" @onclick="() => State.RequestMakeActorTag(tag)">
+                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-person" /></svg>
+                        </button>
+                    }
+                    <button type="button" class="btn btn-sm btn-outline-warning" title="Ignore" @onclick="() => State.RequestIgnore(tag.Id, tag.Name)">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-ban" /></svg>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => State.RequestDelete(tag.Id, tag.Name)">
+                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-trash" /></svg>
+                    </button>
+                </div>
+            }
+        </td>
+    </tr>;
 
     private void OnSearchInput(ChangeEventArgs e)
     {
