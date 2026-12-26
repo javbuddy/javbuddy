@@ -113,5 +113,18 @@ public class ActorMatchingTests
         Assert.Equal(4, index.FindMatch("hatanoyui")?.Id);
     }
 
+    [Theory]
+    [InlineData("YUI HATANO", 1)] // actor 1 reversed; also actor 2's alias
+    [InlineData("shared\u3000alias", 1)] // an alias of both 1 and 2
+    [InlineData("yuihatano", 2)] // actor 1's reversed name matches whole only, actor 2's alias without its space
+    [InlineData("Ｓｈａｒｅｄ Ａｌｉａｓ", null)] // full-width letters aren't folded
+    [InlineData("マドンナ", null)] // katakana isn't hiragana
+    [InlineData("三上\u3000悠亜", 4)]
+    [InlineData("Yui Hatano R 18", null)]
+    public void ActorIndex_FindMatch_AmbiguousAndVariantNames(string name, int? expected)
+    {
+        Assert.Equal(expected, new ActorMatching.ActorIndex(IndexActors).FindMatch(name)?.Id);
+    }
+
     private static HashSet<string> SingleNameSet(string name) => new(StringComparer.OrdinalIgnoreCase) { name };
 }

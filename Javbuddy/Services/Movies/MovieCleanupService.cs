@@ -313,18 +313,16 @@ public class MovieCleanupService(
             })
             .ToListAsync(ct);
 
-        var linkedLookups = linkedActors.Select(a => new
-        {
+        var linkedLookups = linkedActors.Select(a => new ActorMatching.ActorLookup(
             a.Id,
-            DisplayName = ActorDisplayName.For(a.FirstName, a.LastName, a.PlaceholderMovieId),
-            IsPlaceholder = a.PlaceholderMovieId != null,
+            ActorDisplayName.For(a.FirstName, a.LastName, a.PlaceholderMovieId),
             // A placeholder is never in the cast text, so it has no other name to match by.
-            ReversedName = a.PlaceholderMovieId == null && !string.IsNullOrWhiteSpace(a.LastName) ? $"{a.FirstName} {a.LastName}" : null,
+            a.PlaceholderMovieId == null && !string.IsNullOrWhiteSpace(a.LastName) ? $"{a.FirstName} {a.LastName}" : null,
             a.JapaneseNameKanji,
             a.JapaneseNameKana,
             a.R18DevName,
-            a.Aliases
-        }).ToList();
+            a.Aliases)).ToList();
+        var placeholderIds = linkedActors.Where(a => a.PlaceholderMovieId != null).Select(a => a.Id).ToHashSet();
 
         var actorIds = linkedLookups.Select(a => a.Id).ToList();
         var actorImages = await db.ActorImages
@@ -336,22 +334,16 @@ public class MovieCleanupService(
         if (castNames.Count == 0)
         {
             return linkedLookups.Select(a =>
-                new CleanupActorItem(a.DisplayName, a.Id, actorImages.Contains(a.Id), a.IsPlaceholder)).ToList();
+                new CleanupActorItem(a.DisplayName, a.Id, actorImages.Contains(a.Id), placeholderIds.Contains(a.Id))).ToList();
         }
 
+        var castIndex = new ActorMatching.ActorIndex(linkedLookups);
         var result = new List<CleanupActorItem>();
         var includedActorIds = new HashSet<int>();
 
         foreach (var name in castNames)
         {
-            var compactName = name.CompactName();
-            var match = linkedLookups.FirstOrDefault(actor =>
-                string.Equals(actor.DisplayName, name, StringComparison.OrdinalIgnoreCase)
-                || (actor.ReversedName is not null && string.Equals(actor.ReversedName, name, StringComparison.OrdinalIgnoreCase))
-                || (actor.JapaneseNameKanji is not null && (string.Equals(actor.JapaneseNameKanji, name, StringComparison.OrdinalIgnoreCase) || actor.JapaneseNameKanji.CompactName().Equals(compactName, StringComparison.OrdinalIgnoreCase)))
-                || (actor.JapaneseNameKana is not null && (string.Equals(actor.JapaneseNameKana, name, StringComparison.OrdinalIgnoreCase) || actor.JapaneseNameKana.CompactName().Equals(compactName, StringComparison.OrdinalIgnoreCase)))
-                || (actor.R18DevName is not null && string.Equals(actor.R18DevName, name, StringComparison.OrdinalIgnoreCase))
-                || actor.Aliases.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase) || a.CompactName().Equals(compactName, StringComparison.OrdinalIgnoreCase)));
+            var match = castIndex.FindMatch(name);
 
             if (match is not null)
             {
@@ -368,7 +360,7 @@ public class MovieCleanupService(
         {
             if (!includedActorIds.Contains(actor.Id))
             {
-                result.Add(new CleanupActorItem(actor.DisplayName, actor.Id, actorImages.Contains(actor.Id), actor.IsPlaceholder));
+                result.Add(new CleanupActorItem(actor.DisplayName, actor.Id, actorImages.Contains(actor.Id), placeholderIds.Contains(actor.Id)));
             }
         }
 
