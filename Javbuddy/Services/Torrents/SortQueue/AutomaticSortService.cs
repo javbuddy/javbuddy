@@ -69,7 +69,7 @@ public sealed class AutomaticSortService(
             {
                 tracker.Request(download.Id);
             }
-            else if (readiness.State == SortReadinessState.Ready && settings.SortWhenReady && MaySort(download, hasMovie, settings) && !memory.Refused.ContainsKey(readiness.JobId!))
+            else if (readiness.State == SortReadinessState.Ready && settings.SortWhenReady && MaySort(download, hasMovie || readiness.HasMovie, settings) && !memory.Refused.ContainsKey(readiness.JobId!))
             {
                 await SortAsync(download, readiness.JobId!, ct);
             }

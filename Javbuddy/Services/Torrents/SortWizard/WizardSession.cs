@@ -1,6 +1,8 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Torrents.SortQueue;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
 
@@ -24,6 +26,11 @@ public sealed record SortMatch(IReadOnlyList<BatchFileResultDto> Results, bool I
     public BatchFileResultDto First => Results[0];
     public string Id => First.ResultId;
     public MovieViewDto? Movie => First.Movie;
+
+    /// <summary>What the movie is called in Javbuddy; null without a match.</summary>
+    public string? Code => !IsMatched ? null : string.IsNullOrWhiteSpace(Movie?.Id) ? Movie?.Code : Movie.Id;
+
+    public SortMovieRequest ToRequest() => new(Code, [.. Results.Select(r => r.FilePath).OfType<string>()]);
 
     /// <summary>The job's movies, each once however many files it has. Files without a match come first: they need the
     /// user.</summary>
@@ -80,10 +87,35 @@ public sealed class WizardSession(TaskActivityTracker activities)
     /// <summary>The cast members the user has to decide on before the job can be organized.</summary>
     public IReadOnlyList<SortActorConflict> ActorConflicts { get; set; } = [];
 
+    /// <summary>The movies of the job that Javbuddy has, by code. Null until they are looked for.</summary>
+    public IReadOnlyDictionary<string, TrackedMovieRef>? Tracked { get; set; }
+
+    /// <summary>Codes the user agreed to add to Javbuddy.</summary>
+    public HashSet<string> ToAdd { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The movies of this download that are sorted already.</summary>
+    public IReadOnlyList<TorrentDownloadMovie> SortedMovies { get; set; } = [];
+
+    /// <summary>Javbuddy doesn't have the movie, and the user hasn't said yet whether to add it. The movie the download was
+    /// grabbed for needs no question.</summary>
+    public bool AsksToAdd(SortMatch match) => match.Code is { } code && Tracked?.ContainsKey(code) == false && !ToAdd.Contains(code)
+        && CodeNormalization.GetCanonicalKey(code) != CodeNormalization.GetCanonicalKey(Torrent?.MovieCode);
+
+    public IEnumerable<SortActorConflict> ConflictsOf(SortMatch match) =>
+        ActorConflicts.Where(c => string.Equals(c.ContentId, match.Movie?.Code, StringComparison.OrdinalIgnoreCase));
+
     public bool IsExcluded(BatchFileResultDto? result) => result is not null && JobData?.IsExcluded(result) == true;
 
     /// <summary>The job's movies and files without a match.</summary>
     public IReadOnlyList<SortMatch> Matches => SortMatch.Of(JobData, Queued?.Stage == SortStage.Failed);
+
+    /// <summary>The codes of the movies the sort queue has for the download.</summary>
+    public IReadOnlyCollection<string> QueuedCodes { get; set; } = [];
+
+    /// <summary>While only some of the movies are being sorted, those; otherwise all.</summary>
+    public IReadOnlyList<SortMatch> SortingMatches => IsLocked && QueuedCodes.Count > 0
+        ? [.. Matches.Where(m => QueuedCodes.Contains(m.Code, StringComparer.OrdinalIgnoreCase))]
+        : Matches;
 
     public long StartActivity(string message) =>
         activities.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message);

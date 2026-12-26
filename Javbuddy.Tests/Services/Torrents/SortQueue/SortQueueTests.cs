@@ -292,6 +292,38 @@ public sealed class SortQueueTests : IDisposable
         Assert.Equal((SortStage.Sorted, "may be the only copy"), (sort!.Stage, sort.KeptReason));
     }
 
+    [Fact]
+    public async Task Add_KeepsTheMoviesAndTheLaterMerges_AndTakingItOutForgetsTheWaitingOnes()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+        var merge = Request(id, merge: true).Merges[0];
+        var request = new SortRequest(id, "/media", false, [])
+        {
+            Movies = [new("ABCD-001", ["/dl/a.mp4"])],
+            LeftOut = [new(null, ["/dl/ad.mp4"])],
+            LaterMerges = [merge]
+        };
+
+        Assert.True((await queue.AddAsync(request)).Success);
+        Assert.Equal([("ABCD-001", false), ("SMPL-001", false), ("", true)], await MoviesAsync());
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.True(Assert.Single(await MergesAsync()).Later);
+        await mergeService.DidNotReceiveWithAnyArgs().MergeAsync(default!, default, default);
+
+        var other = await DownloadAsync("ABCD-002");
+        await queue.AddAsync(new SortRequest(other, "/media", false, []) { Movies = [new("ABCD-002", ["/dl/b.mp4"])] });
+        Assert.True((await queue.RemoveAsync(other)).Success);
+        Assert.DoesNotContain(("ABCD-002", false), await MoviesAsync());
+    }
+
+    private async Task<List<(string, bool)>> MoviesAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return [.. (await db.TorrentDownloadMovies.ToListAsync()).OrderBy(m => m.LeftOut).ThenBy(m => m.MovieCode, StringComparer.Ordinal).Select(m => (m.MovieCode, m.LeftOut))];
+    }
+
     private string MergedPath => Path.Combine(folder, "ABCD-001.mp4");
 
     private SortRequest Request(int id, bool merge = false, bool delete = false)

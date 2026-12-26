@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.Torrents.SortWizard;
@@ -73,9 +74,14 @@ public sealed class SortPageFixture : IDisposable
         service.GetPlannedMergesAsync(default, default!, default).ReturnsForAnyArgs(new Dictionary<string, TorrentMerge>());
         service.LookUpAsync(default, default!, default!, default).ReturnsForAnyArgs(OperationResult.Ok());
         service.CheckDestinationSpaceAsync(default!, default!, default, default).ReturnsForAnyArgs((string?)null);
+        service.FindTrackedAsync(default!, default).ReturnsForAnyArgs(call => Tracked([.. call.Arg<IReadOnlyCollection<string>>() ?? []]));
         service.CheckMergeAsync(default!, default!, default!, default).ReturnsForAnyArgs(new SortMergeCheck([], []));
         return service;
     }
+
+    /// <summary>These are all the movies Javbuddy has.</summary>
+    public static IReadOnlyDictionary<string, TrackedMovieRef> Tracked(params string[] codes) =>
+        codes.ToDictionary(c => c, c => new TrackedMovieRef(1, c, MovieStatus.Missing), StringComparer.OrdinalIgnoreCase);
 
     public static IPathMappingService CreatePathMapping()
     {

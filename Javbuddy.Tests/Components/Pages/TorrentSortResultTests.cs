@@ -59,9 +59,51 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void APack_AsksForMoviesJavbuddyDoesntHave_AndSortsTheReadyOnesFirst()
+    {
+        var other = new MovieViewDto { Id = "WXYZ-001", Code = "wxyz-001", Title = "Another" };
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", other));
+        page.PlanService.FindTrackedAsync(default!, default).ReturnsForAnyArgs(SortPageFixture.Tracked());
+        SortRequest? request = null;
+        page.SortQueue.AddAsync(Arg.Do<SortRequest>(r => request = r), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort 1 of 2").HasAttribute("disabled")));
+        Assert.Contains("WXYZ-001 isn't in Javbuddy yet.", cut.Find(".sort-add-movie").TextContent);
+        cut.Find(".sort-result-body > label input[type=checkbox]").Change(true);
+        Assert.Contains("Waits until every movie you keep is sorted.", cut.Markup);
+        Button(cut, "Sort 1 of 2").Click();
+        Assert.Equal(["ABCD-123"], request!.Movies.Select(m => m.Code));
+        page.State.Session.Queued = new QueuedSort { TorrentDownloadId = page.TorrentId, Destination = "/media/jav" };
+        Assert.Equal(["ABCD-123"], page.State.Session.SortingMatches.Select(m => m.Code));
+        page.State.Session.Queued = null;
+
+        Button(cut, "Add and sort").Click();
+        Assert.Contains("Will be added to Javbuddy once it is sorted.", cut.Markup);
+        Button(cut, "Sort 2 movies").Click();
+        Assert.Equal(["ABCD-123", "WXYZ-001"], request!.Movies.Select(m => m.Code).Order());
+    }
+
+    [Fact]
+    public void AfterAPartOfAPackIsSorted_ThePageGoesOnWithTheRest()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+            db.SaveChanges();
+        }
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Equal("/movies/SMPL-001", cut.Find(".sort-already-sorted a").GetAttribute("href")));
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
+    }
+
+    [Fact]
     public void OpenQuestions_AreCountedNextToTheButton_WhichStaysDisabled()
     {
-        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", null));
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("b", null));
 
         var cut = page.Render(this);
 

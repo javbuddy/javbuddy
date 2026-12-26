@@ -28,5 +28,11 @@ public sealed record SortReadiness(string? JobId, SortReadinessState State, IRea
     /// <summary>The merges the sort starts with.</summary>
     public IReadOnlyList<SortMergeRequest> Merges { get; init; } = [];
 
+    public IReadOnlyList<SortMovieRequest> Movies { get; init; } = [];
+    public IReadOnlyList<SortMovieRequest> LeftOut { get; init; } = [];
+
+    /// <summary>One of the movies is in the library already.</summary>
+    public bool HasMovie { get; init; }
+
     public static SortReadiness NeedsYou(string? jobId, params IReadOnlyList<string> questions) => new(jobId, SortReadinessState.NeedsYou, questions);
 }

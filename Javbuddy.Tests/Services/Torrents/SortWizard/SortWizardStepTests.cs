@@ -340,7 +340,7 @@ public sealed class SortWizardStepTests
     private ResultStep Result() => new(session, sortService, planService, sortQueue, TestConfig.Empty, Substitute.For<IAutomaticSortSettingsService>());
 
     private static BatchJobResponseDto Matched() =>
-        new() { Id = "job", Results = new() { ["a"] = SortPageFixture.Result("1", new MovieViewDto { Id = "ABCD-123" }) } };
+        new() { Id = "job", Results = new() { ["a"] = SortPageFixture.Result("1", new MovieViewDto { Id = "ABCD-123", Code = "ABCD-123" }) } };
 
     private static JavinizerBatchJobResult Job(string status, string id = "job") => new(true, new BatchJobResponseDto { Id = id, Status = status }, null);
 

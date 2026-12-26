@@ -1,6 +1,8 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Services.VrMerge;
@@ -29,7 +31,8 @@ public sealed class SortPlanServiceTests : IDisposable
         pathMapping.TranslateFromJavinizerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>().Replace("/jav", folder));
         sortService.StartBatchScrapeAsync(Arg.Any<int>(), Arg.Do<List<string>>(f => files = f), "/media", Arg.Do<IReadOnlyDictionary<string, string>?>(c => codes = c), Arg.Any<CancellationToken>())
             .Returns(new TorrentBatchScrapeStartResult(true, "job-1", null));
-        service = new SortPlanService(factory, sortService, pathMapping, mergeService, ffmpeg);
+        service = new SortPlanService(factory, sortService, pathMapping, mergeService, ffmpeg,
+            new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, TestServices.MovieChangeNotifier())));
     }
 
     public void Dispose()
@@ -56,6 +59,17 @@ public sealed class SortPlanServiceTests : IDisposable
     {
         await using var db = await factory.CreateDbContextAsync();
         return await db.TorrentMerges.Include(m => m.Parts).AsNoTracking().ToListAsync();
+    }
+
+    [Fact]
+    public async Task FindTracked_AnswersByTheCodeAskedFor()
+    {
+        await factory.AddAsync(new Movie { Code = "ABCD-123" });
+
+        var tracked = await service.FindTrackedAsync(["ABCD-00123", "abcd-00123", "WXYZ-001"]);
+
+        Assert.Equal("ABCD-123", Assert.Single(tracked).Value.Code);
+        Assert.True(tracked.ContainsKey("ABCD-00123"));
     }
 
     [Fact]

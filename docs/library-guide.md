@@ -59,9 +59,11 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 
 **Sort into library** (or **Merge and sort**) adds the download to the sort queue. Downloads are sorted one at a time in the background, so you can leave the page and prepare the next one. A sort that is waiting or merging can still be taken out. The movie becomes **Got** once its files are in the library. If Javbuddy restarts or loses contact with javinizer-go meanwhile, it goes on once both are running again. If a sort fails, its page shows why and offers **Try again**; the other sorts go on.
 
+A download can hold several movies. Each has its own files, merge and questions, and a movie Javbuddy doesn't have yet asks for **Add and sort** (it is added to Javbuddy once sorted) or **Leave out**. When some are ready and others aren't, the button says **Sort 2 of 3**: the ready ones are sorted now, and the page keeps the rest for later, with the metadata you edited. The download only counts as sorted once every movie is sorted or left out.
+
 VR parts are merged with ffmpeg into one video named after the movie, next to the parts in the download's folder, so Javbuddy needs to reach that folder itself (see the App prefix of a [path mapping](#when-the-services-see-different-paths)) and needs free space for the merged video.
 
-**Delete the download afterwards** removes the torrent and its files from qBittorrent once the movie is in your library. You can also do that on the page later. Javbuddy refuses it when the files could be your library's only copy, for example when the torrent downloads straight into a library folder. If you delete it on the page and no video in the library has the same size as the torrent's files, which is normal after merging VR parts, Javbuddy lists both sides with their sizes and deletes the files only after you confirm that separately. Check first that the video in your library is complete.
+**Delete the download afterwards** removes the torrent and its files from qBittorrent once the movie is in your library. You can also do that on the page later. With several movies it waits until every one you keep is in the library, and what you left out is deleted too. Javbuddy refuses it when the files could be your library's only copy, for example when the torrent downloads straight into a library folder. If you delete it on the page and no video in the library has the same size as the torrent's files, which is normal after merging VR parts, Javbuddy lists both sides with their sizes and deletes the files only after you confirm that separately. Check first that the video in your library is complete.
 
 Destination aliases are set with environment variables on Javbuddy, one `Name`/`Path` pair per destination:
 
@@ -79,7 +81,7 @@ The `Path` is the folder **as javinizer-go sees it**, and it should be one of th
 
 **Activity > Queue** sorts downloads without opening each one. Javbuddy looks up the movie of a download as soon as it finishes, which moves nothing; for the others, for example torrents you added to qBittorrent yourself, press **Look up**. It then checks whether anything needs your attention:
 
-- every file has a match, and it is the movie you downloaded
+- every file has a match, and it is the movie you downloaded; in a pack, Javbuddy has the other movies too
 - no actor is unclear, and the title, date, cast and maker are there
 - Javbuddy can read the planned folder
 - VR parts have a clear order and the same codec and resolution

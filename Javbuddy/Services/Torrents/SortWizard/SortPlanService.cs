@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.VrMerge;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,6 +29,9 @@ public interface ISortPlanService
     /// there is room, when both are on one volume, so nothing is copied, or when Javbuddy can't open the destination.</summary>
     Task<string?> CheckDestinationSpaceAsync(string filePath, string destination, long size, CancellationToken ct = default);
 
+    /// <summary>The movies among these codes that Javbuddy has, by the code asked for.</summary>
+    Task<IReadOnlyDictionary<string, TrackedMovieRef>> FindTrackedAsync(IReadOnlyCollection<string> codes, CancellationToken ct = default);
+
     Task<SortMergeCheck> CheckMergeAsync(string outputPath, string chapterName, IReadOnlyList<VrFileEntry> parts, CancellationToken ct = default);
 }
 
@@ -37,7 +41,8 @@ public sealed class SortPlanService(
     ITorrentSortService torrentSortService,
     IPathMappingService pathMapping,
     IVrMergeService mergeService,
-    IFfmpegBinaryResolver ffmpeg) : ISortPlanService
+    IFfmpegBinaryResolver ffmpeg,
+    ILibraryCodeMatcher codeMatcher) : ISortPlanService
 {
     public async Task<string?> GetMergeUnavailableReasonAsync(string folder, CancellationToken ct = default)
     {
@@ -124,6 +129,7 @@ public sealed class SortPlanService(
         db.TorrentMerges.RemoveRange(await db.TorrentMerges.Where(m => m.TorrentDownloadId == torrentDownloadId && m.MergedAt == null).ToListAsync(CancellationToken.None));
         // A failed sort's error is about the job this one replaces.
         db.QueuedSorts.RemoveRange(await db.QueuedSorts.Where(s => s.TorrentDownloadId == torrentDownloadId && s.Stage == SortStage.Failed).ToListAsync(CancellationToken.None));
+        db.TorrentDownloadMovies.RemoveRange(await db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && m.SortedAt == null).ToListAsync(CancellationToken.None));
         db.TorrentMerges.AddRange(merges);
         await db.SaveChangesAsync(CancellationToken.None);
     }
@@ -158,6 +164,14 @@ public sealed class SortPlanService(
         return Directory.Exists(source) && DiskSpaceGuard.VolumeOf(source).Root == DiskSpaceGuard.VolumeOf(target).Root
             ? null
             : DiskSpaceGuard.CheckFreeSpace(target, size, $"The library needs {ByteSizeFormatter.Format(size)} for this movie, and there isn't enough free space.");
+    }
+
+    public async Task<IReadOnlyDictionary<string, TrackedMovieRef>> FindTrackedAsync(IReadOnlyCollection<string> codes, CancellationToken ct = default)
+    {
+        List<string> asked = [.. codes.Distinct(StringComparer.OrdinalIgnoreCase)];
+        var matches = await codeMatcher.MatchAsync(asked, ct);
+        return asked.Zip(matches).Where(m => m.Second.Tracked is not null)
+            .ToDictionary(m => m.First, m => m.Second.Tracked!, StringComparer.OrdinalIgnoreCase);
     }
 
     public async Task<SortMergeCheck> CheckMergeAsync(string outputPath, string chapterName, IReadOnlyList<VrFileEntry> parts, CancellationToken ct = default)

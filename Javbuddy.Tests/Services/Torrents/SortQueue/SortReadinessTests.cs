@@ -83,6 +83,22 @@ public sealed class SortReadinessTests : IDisposable
     }
 
     [Fact]
+    public async Task APack_IsReady_OnceJavbuddyHasEveryMovie()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()), SortPageFixture.Result("r2", Movie("WXYZ-001")));
+        page.SortService.PreviewAsync(page.TorrentId, "r2", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerOrganizePreviewResult(true, new OrganizePreviewResponseDto { FolderName = "WXYZ-001" }, null));
+
+        var ready = await service.CheckAsync(page.TorrentId);
+        Assert.Equal((SortReadinessState.Ready, 2), (ready.State, ready.Movies.Count));
+        Assert.True((await service.SortAsync(page.TorrentId)).Success);
+        await page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.Movies.Count == 2), Arg.Any<CancellationToken>());
+
+        page.PlanService.FindTrackedAsync(default!, default).ReturnsForAnyArgs(SortPageFixture.Tracked("ABCD-123"));
+        Assert.Equal("Javbuddy doesn't have WXYZ-001 yet.", await QuestionAsync());
+    }
+
+    [Fact]
     public async Task AFileWithoutAMovie_NeedsYou()
     {
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()), SortPageFixture.Result("extra", null));

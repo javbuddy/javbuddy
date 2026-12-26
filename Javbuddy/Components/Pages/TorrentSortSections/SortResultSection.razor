@@ -163,6 +163,14 @@
                     <span class="form-check-label">
                         <strong>Delete the download afterwards</strong>
                         <span class="d-block text-muted small">Removes the torrent and all its files from qBittorrent once the movie is in your library. The download stays if a file could be the only copy.</span>
+                        @if (Result.DeleteAfterwards && IsPart)
+                        {
+                            <span class="d-block text-muted small">Waits until every movie you keep is sorted.</span>
+                        }
+                        @if (Result.DeleteAfterwards && Result.LeftOut.Count > 0)
+                        {
+                            <span class="d-block text-danger small text-break">Also deletes what you left out: @string.Join(", ", Result.LeftOut.Select(r => TorrentSortPreviewHelper.GetFileName(r.FilePath)))</span>
+                        }
                         @if (Result.DeleteAfterwards && Session.Torrent?.AddedOutsideJavbuddy == true)
                         {
                             <span class="d-block text-danger small">This torrent was added to qBittorrent outside Javbuddy. You may still be seeding it.</span>
@@ -177,7 +185,7 @@
             <div class="sort-result-foot">
                 <span class="text-muted small sort-open-questions" role="status">@Status</span>
                 <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
-                    @(Result.Adding ? "Adding…" : Session.Queued is { Stage: SortStage.Failed } ? "Try again" : Result.ActiveMerges.Any(m => !m.IsMerged) ? "Merge and sort" : "Sort into library")
+                    @ButtonText
                 </button>
             </div>
         </div>
@@ -201,8 +209,19 @@
 
     private RenderFragment WaitingText => @<span class="text-muted">Shows the folders before anything moves</span>;
 
+    private string ButtonText => Result.Adding ? "Adding…"
+        : IsPart ? $"Sort {Result.ReadyMatches.Count()} of {Session.Matches.Count}"
+        : Session.Queued is { Stage: SortStage.Failed } ? "Try again"
+        : Result.ActiveMerges.Any(m => !m.IsMerged) ? "Merge and sort"
+        : Session.Matches.Count > 1 ? $"Sort {Session.Matches.Count} movies"
+        : "Sort into library";
+
+    /// <summary>Some movies can be sorted already, others can't.</summary>
+    private bool IsPart => Result.CanSort && Result.ReadyMatches.Count() < Session.Matches.Count;
+
     private string Status => Result.OpenQuestions switch
     {
+        > 0 and var open when IsPart => $"{open} thing{(open == 1 ? "" : "s")} to settle. You can sort the ready movies now and the rest later.",
         1 => "1 thing to settle before sorting",
         > 1 and var count => $"{count} things to settle before sorting",
         _ => Result.CanSort ? "Ready to sort. You can leave the page once it has started." : "",

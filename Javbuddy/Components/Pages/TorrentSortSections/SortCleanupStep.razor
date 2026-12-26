@@ -11,6 +11,10 @@
 {
     <p class="text-muted"><code>@preview.FullPath</code></p>
 }
+@if (SortedMovies.Count > 1)
+{
+    <p class="text-muted">Movies of this download: <SortedMovieLinks Movies="SortedMovies" /></p>
+}
 
 @if (KeptReason is not null)
 {
@@ -162,6 +166,8 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
 
     /// <summary>What was organized.</summary>
     [Parameter, EditorRequired] public IReadOnlyCollection<OrganizePreviewResponseDto> Previews { get; set; } = [];
+
+    [Parameter] public IReadOnlyList<TorrentDownloadMovie> SortedMovies { get; set; } = [];
 
     /// <summary>Why the sort queue left the download although it was asked to delete it.</summary>
     [Parameter] public string? KeptReason { get; set; }

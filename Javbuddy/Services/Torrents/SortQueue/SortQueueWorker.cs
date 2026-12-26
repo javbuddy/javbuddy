@@ -122,7 +122,7 @@ public sealed class SortQueueWorker(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             merges = await db.TorrentMerges.AsNoTracking().Include(m => m.Parts).AsSingleQuery()
-                .Where(m => m.TorrentDownloadId == sort.TorrentDownloadId && m.MergedAt == null)
+                .Where(m => m.TorrentDownloadId == sort.TorrentDownloadId && m.MergedAt == null && !m.Later)
                 .OrderBy(m => m.Id)
                 .ToListAsync(ct);
         }
@@ -316,6 +316,7 @@ public sealed class SortQueueWorker(
             // First, so that it isn't added again unattended in between.
             await db.TorrentDownloads.Where(d => d.Id == sort.TorrentDownloadId).ExecuteUpdateAsync(s => s.SetProperty(d => d.SortByHand, true), ct);
             await db.QueuedSorts.Where(s => s.Id == sort.Id).ExecuteDeleteAsync(ct);
+            await SortQueueService.ForgetWaitingMoviesAsync(db, sort.TorrentDownloadId, ct);
         }
 
         changeNotifier.NotifyChanged();

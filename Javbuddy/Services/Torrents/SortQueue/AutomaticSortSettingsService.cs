@@ -92,7 +92,7 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
     }
 
     public async Task<bool> DeletesAfterSortingAsync(TorrentDownload download, CancellationToken ct = default) =>
-        await GetEffectiveAsync(ct) is { DeleteAfterSorting: true } settings && IsLeftToJavbuddy(download, settings);
+        download.DeleteWhenSorted ?? (await GetEffectiveAsync(ct) is { DeleteAfterSorting: true } settings && IsLeftToJavbuddy(download, settings));
 
     /// <summary>Whether Javbuddy may sort or delete the download by itself. Not one the user added to qBittorrent: nothing says
     /// where it came from, so it may have to keep seeding.</summary>

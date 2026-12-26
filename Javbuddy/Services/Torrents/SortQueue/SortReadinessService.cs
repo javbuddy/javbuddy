@@ -50,10 +50,12 @@ public sealed class SortReadinessService(
     {
         TorrentDownload? download;
         bool sortFailed;
+        List<TorrentDownloadMovie> known;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             download = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
             sortFailed = await db.QueuedSorts.AnyAsync(s => s.TorrentDownloadId == id && s.Stage == SortStage.Failed, ct);
+            known = await db.TorrentDownloadMovies.AsNoTracking().Where(m => m.TorrentDownloadId == id && m.SortedAt != null).ToListAsync(ct);
         }
 
         if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return new SortReadiness(null, SortReadinessState.NotLookedUp, []);
@@ -81,7 +83,8 @@ public sealed class SortReadinessService(
         if (destination.Length == 0) return SortReadiness.NeedsYou(jobId, NoDestination);
 
         var matches = SortMatch.Of(job, sortFailed);
-        var questions = CheckMatches(download, matches);
+        var tracked = await planService.FindTrackedAsync([.. matches.Select(m => m.Code).OfType<string>()], ct);
+        var questions = CheckMatches(download, matches, tracked, partSorted: known.Count > 0);
         // javinizer-go tells nothing about the result while something about the match is open.
         List<SortMergeRequest> merges = [];
         if (questions.Count == 0)
@@ -102,10 +105,15 @@ public sealed class SortReadinessService(
             ActorConflict = onlyConflict,
             Destination = destination,
             Merges = merges,
+            Movies = [.. matches.Select(m => m.ToRequest())],
+            // Without its merge, which isn't planned any more: the parts then keep the download from being deleted.
+            LeftOut = [.. (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => job.IsExcluded(r) && r.FilePath is not null).Select(r => new SortMovieRequest(r.Movie?.Id, [r.FilePath!]))],
+            HasMovie = tracked.Values.Any(m => m.Status == MovieStatus.Got),
         };
     }
 
-    private static List<string> CheckMatches(TorrentDownload download, IReadOnlyList<SortMatch> matches)
+    /// <param name="partSorted">Other movies of the download were sorted before.</param>
+    private static List<string> CheckMatches(TorrentDownload download, IReadOnlyList<SortMatch> matches, IReadOnlyDictionary<string, TrackedMovieRef> tracked, bool partSorted)
     {
         if (matches.Count == 0) return ["No file of this download is chosen for sorting."];
 
@@ -119,9 +127,16 @@ public sealed class SortReadinessService(
         }
 
         var grabbed = CodeNormalization.GetCanonicalKey(download.MovieCode);
-        var others = matches.Where(m => m.IsMatched).Select(m => m.Movie!.Id ?? m.Movie.Code ?? "")
-            .Where(code => CodeNormalization.GetCanonicalKey(code) != grabbed).Distinct().ToList();
-        if (others.Count > 0) questions.Add($"The files belong to {string.Join(", ", others)}, but {download.MovieCode} was downloaded.");
+        var codes = matches.Select(m => m.Code).OfType<string>().Distinct().ToList();
+        if (codes.Count > 0 && !partSorted && codes.All(code => CodeNormalization.GetCanonicalKey(code) != grabbed))
+        {
+            questions.Add($"The files belong to {string.Join(", ", codes)}, but {download.MovieCode} was downloaded.");
+        }
+        else if (codes.Where(code => !tracked.ContainsKey(code) && CodeNormalization.GetCanonicalKey(code) != grabbed).ToList() is { Count: > 0 } unknown)
+        {
+            questions.Add($"Javbuddy doesn't have {string.Join(", ", unknown)} yet.");
+        }
+
         return questions;
     }
 
@@ -209,7 +224,11 @@ public sealed class SortReadinessService(
         }
 
         var delete = await settings.DeletesAfterSortingAsync(download, ct);
-        return await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.Destination, delete, readiness.Merges), ct);
+        return await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.Destination, delete, readiness.Merges)
+        {
+            Movies = readiness.Movies,
+            LeftOut = readiness.LeftOut,
+        }, ct);
     }
 
     public async Task<OperationResult> ConfirmSamePersonAsync(int torrentDownloadId, SortActorConflict conflict, CancellationToken ct = default)

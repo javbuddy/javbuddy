@@ -12,10 +12,10 @@ public sealed record TorrentCleanupFile(string Name, long Size, bool IsLink = fa
 /// <summary>Files that deleting the torrent removes although no library video has their size, so they may be the only copy.
 /// The user has to acknowledge exactly this warning before <see cref="ITorrentSortService.CleanupSourceAsync"/> deletes
 /// them.</summary>
-/// <param name="Code">The movie's code.</param>
+/// <param name="Code">The movie's code, or those of a pack's movies, separated by commas.</param>
 /// <param name="UnmatchedFiles">The torrent's files without a counterpart in the library.</param>
-/// <param name="LibraryFolder">The movie's library folder.</param>
-/// <param name="LibraryVideos">All the videos in that folder.</param>
+/// <param name="LibraryFolder">The movie's library folder, or those of a pack's movies.</param>
+/// <param name="LibraryVideos">All the videos in there.</param>
 /// <param name="MergedVideo">The library video that is about as large as the unmatched files together, when those are parts
 /// of one release: they were probably merged into it. Only the sizes were compared, so this doesn't say that the merge is
 /// complete.</param>
@@ -100,6 +100,11 @@ public static class TorrentCleanupSafety
             .ToHashSet();
         return missing.All(m => parts.Contains((FileName(m.Name), m.Size)));
     }
+
+    /// <summary>Whether a file of the torrent (its path within it) is one of these, whose paths start wherever the program that
+    /// named them sees the download.</summary>
+    public static bool IsAmong(string torrentFile, IEnumerable<string> paths) =>
+        paths.Any(p => p.Replace('\\', '/').EndsWith("/" + torrentFile, StringComparison.Ordinal));
 
     private static string FileName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 

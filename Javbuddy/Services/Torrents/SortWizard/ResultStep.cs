@@ -64,14 +64,27 @@ public sealed class ResultStep(
 
     /// <summary>What the user still has to decide before the download can be sorted.</summary>
     public int OpenQuestions => session.Matches.Count(m => !m.IsMatched)
+        + session.Matches.Count(session.AsksToAdd)
         + session.ActorConflicts.Select(c => c.ScrapedName).Distinct().Count()
         + ActiveMerges.Count(m => string.IsNullOrWhiteSpace(m.ChapterName));
 
     public bool CanSort => session is { Phase: SortPhase.Matched, IsLocked: false } && !Loading && !FixingLayout && !Adding
-        && PreviewError is null && session.Matches.Count > 0 && OpenQuestions == 0 && Previews.Count > 0;
+        && PreviewError is null && ReadyMatches.Any();
+
+    /// <summary>The movies with nothing left to settle. They can be sorted while others wait.</summary>
+    public IEnumerable<SortMatch> ReadyMatches => session.Matches.Where(m => CanBePreviewed(m) && !session.AsksToAdd(m)
+        && m.Results.All(r => Previews.ContainsKey(r.ResultId)) && MergesOf(m).All(merge => !string.IsNullOrWhiteSpace(merge.ChapterName)));
+
+    /// <summary>javinizer-go doesn't say where a movie goes while its cast is open.</summary>
+    private bool CanBePreviewed(SortMatch match) => match.IsMatched && !session.ConflictsOf(match).Any();
 
     /// <summary>The merges of movies that weren't left out.</summary>
-    public IEnumerable<ResultMerge> ActiveMerges => session.Matches.SelectMany(m => m.Results).Select(MergeFor).OfType<ResultMerge>();
+    public IEnumerable<ResultMerge> ActiveMerges => session.Matches.SelectMany(MergesOf);
+
+    private IEnumerable<ResultMerge> MergesOf(SortMatch match) => match.Results.Select(MergeFor).OfType<ResultMerge>();
+
+    /// <summary>The files that were left out, by result.</summary>
+    public IReadOnlyList<BatchFileResultDto> LeftOut => [.. (session.JobData?.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => session.IsExcluded(r))];
 
     public ResultMerge? MergeFor(BatchFileResultDto result) => result.FilePath is { } path ? Merges.GetValueOrDefault(path) : null;
 
@@ -99,8 +112,11 @@ public sealed class ResultStep(
         await LoadMergesAsync(ct);
         if (turn != load) return;
 
-        var matches = session.Matches;
-        if (matches.Count == 0 || matches.Any(m => !m.IsMatched) || session.ActorConflicts.Count > 0 || string.IsNullOrWhiteSpace(session.Destination))
+        session.Tracked = await planService.FindTrackedAsync([.. session.Matches.Select(m => m.Code).OfType<string>()], ct);
+        if (turn != load) return;
+
+        var matches = session.Matches.Where(CanBePreviewed).ToList();
+        if (matches.Count == 0 || string.IsNullOrWhiteSpace(session.Destination))
         {
             Previews = [];
             Loading = false;
@@ -169,7 +185,14 @@ public sealed class ResultStep(
         session.NotifyStateChanged();
     }
 
-    /// <summary>Adds the download to the sort queue, which works it off in the background.</summary>
+    /// <summary>Has the movie added to Javbuddy once it is sorted.</summary>
+    public void AddToJavbuddy(SortMatch match)
+    {
+        if (match.Code is { } code) session.ToAdd.Add(code);
+        session.NotifyStateChanged();
+    }
+
+    /// <summary>Adds the movies that are ready to the sort queue, which works it off in the background.</summary>
     public async Task SortAsync(CancellationToken ct = default)
     {
         if (!CanSort) return;
@@ -179,9 +202,16 @@ public sealed class ResultStep(
         session.NotifyStateChanged();
         try
         {
-            var result = await sortQueue.AddAsync(new SortRequest(session.TorrentDownloadId, session.Destination, DeleteAfterwards,
-                [.. ActiveMerges.Select(m => new SortMergeRequest(m.OutputPath, m.ChapterName.Trim(), m.Parts))]), ct);
-            if (!result.Success) AddError = result.ErrorMessage;
+            var ready = ReadyMatches.ToList();
+            var later = session.Matches.Where(m => ready.All(r => r.Id != m.Id));
+            var result = await sortQueue.AddAsync(new SortRequest(session.TorrentDownloadId, session.Destination, DeleteAfterwards, [.. ready.SelectMany(MergeRequests)])
+            {
+                Movies = [.. ready.Select(m => m.ToRequest())],
+                LaterMerges = [.. later.SelectMany(MergeRequests)],
+                LeftOut = [.. LeftOut.Select(r => new SortMovieRequest(r.Movie?.Id, MergeFor(r) is { } merge ? [.. merge.Parts.Select(p => p.Path)] : [r.FilePath ?? ""]))],
+            }, ct);
+            if (result.Success) session.QueuedCodes = [.. ready.Select(m => m.Code).OfType<string>()];
+            else AddError = result.ErrorMessage;
             session.Queued = await sortQueue.FindAsync(session.TorrentDownloadId, ct);
         }
         finally
@@ -191,9 +221,13 @@ public sealed class ResultStep(
         }
     }
 
+    private IEnumerable<SortMergeRequest> MergeRequests(SortMatch match) => MergesOf(match).Select(m =>
+        new SortMergeRequest(m.OutputPath, string.IsNullOrWhiteSpace(m.ChapterName) ? match.Code ?? Path.GetFileNameWithoutExtension(m.OutputPath) : m.ChapterName.Trim(), m.Parts));
+
     private async Task LoadMergesAsync(CancellationToken ct)
     {
-        var paths = session.Matches.SelectMany(m => m.Results).Select(r => r.FilePath).OfType<string>().ToList();
+        // Also of files that were left out, whose parts then don't keep the download from being deleted.
+        var paths = (session.JobData?.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Select(r => r.FilePath).OfType<string>().ToList();
         // Kept as they are while the job stays: the user may have changed the order or the name.
         if (paths.Count > 0 && Merges.Count > 0 && loadedForJob == session.JobData?.Id) return;
 

@@ -10,7 +10,22 @@ namespace Javbuddy.Services.Torrents.SortQueue;
 /// <param name="Parts">In merge order, as Javbuddy sees them.</param>
 public sealed record SortMergeRequest(string OutputPath, string ChapterName, IReadOnlyList<VrFileEntry> Parts);
 
-public sealed record SortRequest(int TorrentDownloadId, string Destination, bool DeleteAfterwards, IReadOnlyList<SortMergeRequest> Merges);
+/// <param name="Code">Null for files without a movie.</param>
+/// <param name="Files">As javinizer-go sees them.</param>
+public sealed record SortMovieRequest(string? Code, IReadOnlyList<string> Files);
+
+/// <param name="Merges">The merges the sort starts with.</param>
+public sealed record SortRequest(int TorrentDownloadId, string Destination, bool DeleteAfterwards, IReadOnlyList<SortMergeRequest> Merges)
+{
+    /// <summary>The movies to sort. The job's others stay to be sorted later. A movie Javbuddy doesn't have is added.</summary>
+    public IReadOnlyList<SortMovieRequest> Movies { get; init; } = [];
+
+    /// <summary>What the user left out of the job, which no longer keeps the download from being deleted.</summary>
+    public IReadOnlyList<SortMovieRequest> LeftOut { get; init; } = [];
+
+    /// <summary>The merges of the movies that are sorted later.</summary>
+    public IReadOnlyList<SortMergeRequest> LaterMerges { get; init; } = [];
+}
 
 public interface ISortQueueService
 {
@@ -70,6 +85,7 @@ public sealed class SortQueueService(
 
             download.SortByHand = false;
             await ReplacePlannedMergesAsync(db, request, ct);
+            await ReplaceMoviesAsync(db, request, ct);
             db.QueuedSorts.Add(new QueuedSort
             {
                 TorrentDownloadId = request.TorrentDownloadId,
@@ -94,7 +110,7 @@ public sealed class SortQueueService(
             .ToListAsync(ct);
         db.TorrentMerges.RemoveRange(merges.Where(m => m.MergedAt is null));
 
-        foreach (var merge in request.Merges)
+        foreach (var (merge, later) in request.Merges.Select(m => (m, false)).Concat(request.LaterMerges.Select(m => (m, true))))
         {
             if (merges.Any(m => m.MergedAt is not null
                 && m.OutputPath == merge.OutputPath
@@ -110,9 +126,23 @@ public sealed class SortQueueService(
                 TorrentDownloadId = request.TorrentDownloadId,
                 OutputPath = merge.OutputPath,
                 ChapterName = merge.ChapterName,
+                Later = later,
                 Parts = [.. merge.Parts.Select((p, i) => new TorrentMergePart { Position = i, Path = p.Path, Size = p.SizeBytes })],
             });
         }
+    }
+
+    /// <summary>Keeps the movies that were sorted before, and what was left out then.</summary>
+    private static async Task ReplaceMoviesAsync(AppDbContext db, SortRequest request, CancellationToken ct)
+    {
+        var id = request.TorrentDownloadId;
+        var leftOut = request.LeftOut.SelectMany(m => m.Files).ToHashSet();
+        var known = await db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == id && m.SortedAt == null).ToListAsync(ct);
+        db.TorrentDownloadMovies.RemoveRange(known.Where(m => !m.LeftOut || m.Files.Any(leftOut.Contains)));
+        db.TorrentDownloadMovies.AddRange(request.Movies.Select(m => Row(m, false)).Concat(request.LeftOut.Select(m => Row(m, true))));
+
+        TorrentDownloadMovie Row(SortMovieRequest movie, bool isLeftOut) =>
+            new() { TorrentDownloadId = id, MovieCode = movie.Code ?? "", Files = [.. movie.Files], LeftOut = isLeftOut };
     }
 
     public async Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default)
@@ -120,6 +150,9 @@ public sealed class SortQueueService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.QueuedSorts.AsNoTracking().FirstOrDefaultAsync(s => s.TorrentDownloadId == torrentDownloadId, ct);
     }
+
+    internal static Task ForgetWaitingMoviesAsync(AppDbContext db, int torrentDownloadId, CancellationToken ct) =>
+        db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && !m.LeftOut && m.SortedAt == null).ExecuteDeleteAsync(ct);
 
     // The worker may start the sort at any moment, so each change below names the stage it is allowed in.
 
@@ -131,6 +164,7 @@ public sealed class SortQueueService(
         var removed = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && !RunningStages.Contains(s.Stage))
             .ExecuteDeleteAsync(ct);
+        if (removed > 0) await ForgetWaitingMoviesAsync(db, torrentDownloadId, ct);
         return await ResultAsync(db, torrentDownloadId, removed, "This download is being sorted right now.", ct);
     }
 

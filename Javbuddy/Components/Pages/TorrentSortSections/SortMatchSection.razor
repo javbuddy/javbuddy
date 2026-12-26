@@ -7,6 +7,10 @@
 <SortSection Number="2" Title="Match" Done="@(Settled)" Active="@(Session.Phase == SortPhase.LookingUp || (IsOpen && !Settled))" Summary="@(IsOpen ? null : SummaryText)">
     @if (IsOpen)
     {
+        @if (Session.SortedMovies.Count > 0)
+        {
+            <p class="text-muted sort-already-sorted">Already in your library from this download: <SortedMovieLinks Movies="Session.SortedMovies" /></p>
+        }
         var matches = Session.Matches;
         var excludedResults = Session.JobData?.Results?.Values.Where(r => Session.IsExcluded(r)).ToList() ?? [];
         var failedCount = matches.Count(m => !m.IsMatched);
@@ -37,7 +41,7 @@
                         @if (match.IsMatched)
                         {
                             <strong>@movie?.Id</strong>
-                            @if (Session.ActorConflicts.Any(c => c.ContentId == movie?.Code))
+                            @if (Session.ConflictsOf(match).Any())
                             {
                                 <span class="sort-badge sort-quality-badge">Actor to settle</span>
                             }
@@ -82,9 +86,21 @@
 
                 @if (match.IsMatched && movie is not null)
                 {
-                    @foreach (var conflict in Session.ActorConflicts.Where(c => c.ContentId == movie.Code))
+                    @foreach (var conflict in Session.ConflictsOf(match))
                     {
                         <SortActorConflictNotice @key="conflict.Id" Conflict="conflict" Review="Review" />
+                    }
+                    @if (Session.AsksToAdd(match))
+                    {
+                        <div class="alert alert-warning sort-add-movie">
+                            <span><strong>@match.Code</strong> isn't in Javbuddy yet.</span>
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => Result.AddToJavbuddy(match)">Add and sort</button>
+                            <button type="button" class="btn btn-sm btn-outline-dark" @onclick="() => Review.ExcludeAsync(match)" disabled="@Review.Excluding.Contains(match.Id)">Leave out</button>
+                        </div>
+                    }
+                    else if (Session.ToAdd.Contains(match.Code ?? "") && Session.Tracked?.ContainsKey(match.Code!) == false)
+                    {
+                        <p class="text-muted small px-3 pt-3 mb-0">Will be added to Javbuddy once it is sorted.</p>
                     }
                     <div class="sort-movie-body">
                         <div class="sort-movie-poster-col">
@@ -236,7 +252,7 @@
     private bool IsOpen => Session is { Phase: SortPhase.Matched, IsLocked: false, ChoosingFiles: false };
 
     private bool Settled => Session.Phase == SortPhase.Organized || (Session is { Phase: SortPhase.Matched, ChoosingFiles: false }
-        && Session.Matches is { Count: > 0 } matches && matches.All(m => m.IsMatched) && Session.ActorConflicts.Count == 0);
+        && Session.Matches is { Count: > 0 } matches && matches.All(m => m.IsMatched && !Session.AsksToAdd(m)) && Session.ActorConflicts.Count == 0);
 
     private RenderFragment SummaryText => __builder =>
     {
@@ -259,7 +275,7 @@
                 </div>
             }
         }
-        else if (Session.Matches is { Count: > 0 } matches)
+        else if (Session.SortingMatches is { Count: > 0 } matches)
         {
             @string.Join(", ", matches.Take(3).Select(Name))
             @if (matches.Count > 3)

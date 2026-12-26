@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093731_AddAutomaticSorting";
+    public override string LastMigrationId => "20261228093955_AddDownloadMovies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2650,6 +2650,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ContentPath")
                     .HasColumnType("text");
 
+                b.Property<bool?>("DeleteWhenSorted")
+                    .HasColumnType("boolean");
+
                 b.Property<long?>("DownloadSpeedBytesPerSec")
                     .HasColumnType("bigint");
 
@@ -2710,6 +2713,43 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("TorrentDownloads");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("LeftOut")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("MovieCode")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("SortedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentDownloadMovies");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2721,6 +2761,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ChapterName")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<bool>("Later")
+                    .HasColumnType("boolean");
 
                 b.Property<DateTime?>("MergedAt")
                     .HasColumnType("timestamp with time zone");
@@ -3642,6 +3685,24 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Movie");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+
+                b.Navigation("TorrentDownload");
             });
 
         modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>

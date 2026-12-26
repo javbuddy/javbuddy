@@ -166,6 +166,21 @@
     padding: 0.5rem 0.75rem;
 }
 
+.sort-already-sorted {
+    margin: 0;
+    padding: 0.5rem 0 0.75rem;
+}
+
+.sort-add-movie {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    border-width: 0 0 1px;
+    border-radius: 0;
+}
+
 .sort-excluded-row {
     display: flex;
     justify-content: space-between;

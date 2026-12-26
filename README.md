@@ -45,7 +45,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 ### Downloads & import
 - Search Prowlarr indexers and send a torrent to qBittorrent from any movie or release.
 - **Activity** shows the live download queue, where finished downloads can be sorted one after the other, and the history, with an active-download count in the sidebar. Its Torrents page lists everything in qBittorrent, so you can sort a torrent Javbuddy didn't grab.
-- **Torrent sort** turns a finished download into a library folder on a single page: it finds the movies in it, leaves out ads, looks up their metadata through javinizer-go and shows the resulting folder before anything moves. You can correct the match, the metadata, the poster and the screenshots. A queue then merges VR parts, renames and moves the files and, if you want, deletes the download, one sort after the other in the background. Downloads that pass every check can be sorted without you (**Settings > Automatic sorting**, off by default).
+- **Torrent sort** turns a finished download into a library folder on a single page: it finds the movies in it (also several in one download), leaves out ads, looks up their metadata through javinizer-go and shows the resulting folder before anything moves. You can correct the match, the metadata, the poster and the screenshots. A queue then merges VR parts, renames and moves the files and, if you want, deletes the download, one sort after the other in the background. Downloads that pass every check can be sorted without you (**Settings > Automatic sorting**, off by default).
 
 ### System
 - **Status**: integration health checks and disk space.

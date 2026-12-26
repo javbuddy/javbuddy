@@ -23,6 +23,9 @@ public sealed class TorrentMerge
 
     public List<TorrentMergePart> Parts { get; set; } = [];
 
+    /// <summary>For a movie that is sorted later than others of the same download, so the sort queue leaves it alone.</summary>
+    public bool Later { get; set; }
+
     public long? MergedSize { get; set; }
     public DateTime? MergedAt { get; set; }
 }

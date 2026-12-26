@@ -192,6 +192,11 @@ h1:focus {
     color: #f0cf8c;
 }
 
+:root[data-theme="dark"] .alert-warning .btn-outline-dark:not(:hover, :active) {
+    border-color: currentColor;
+    color: inherit;
+}
+
 :root[data-theme="dark"] .alert-danger {
     background-color: #431c1f;
     border-color: #5c272b;

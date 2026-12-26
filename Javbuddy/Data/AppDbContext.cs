@@ -39,6 +39,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<QBittorrentSettings> QBittorrentSettings => Set<QBittorrentSettings>();
     public DbSet<TorrentDownload> TorrentDownloads => Set<TorrentDownload>();
     public DbSet<QueuedSort> QueuedSorts => Set<QueuedSort>();
+    public DbSet<TorrentDownloadMovie> TorrentDownloadMovies => Set<TorrentDownloadMovie>();
     public DbSet<TorrentMerge> TorrentMerges => Set<TorrentMerge>();
     public DbSet<TorrentMergePart> TorrentMergeParts => Set<TorrentMergePart>();
     public DbSet<R18DevSettings> R18DevSettings => Set<R18DevSettings>();
@@ -327,6 +328,17 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             entity.HasIndex(s => s.TorrentDownloadId).IsUnique();
             entity.Property(s => s.Stage).HasConversion<string>().HasMaxLength(20);
             entity.HasOne(s => s.TorrentDownload).WithMany().HasForeignKey(s => s.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TorrentDownloadMovie>(entity =>
+        {
+            entity.HasOne(m => m.TorrentDownload).WithMany().HasForeignKey(m => m.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(m => m.Movie).WithMany().HasForeignKey(m => m.MovieId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(m => m.Files)
+                .HasConversion(
+                    files => JsonSerializer.Serialize(files, (JsonSerializerOptions?)null),
+                    json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null) ?? new List<string>())
+                .Metadata.SetValueComparer(stringListComparer);
         });
 
         modelBuilder.Entity<TorrentMerge>(entity =>

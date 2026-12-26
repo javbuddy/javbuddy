@@ -89,6 +89,7 @@ public sealed class TorrentSortWizardState
         Session.Torrent = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(t => t.Id == torrentDownloadId, ct);
         if (Session.Torrent is { } torrent)
         {
+            await LoadMoviesAsync(db, ct);
             await Result.LoadDefaultsAsync(torrent, ct);
             if (!string.IsNullOrWhiteSpace(torrent.MovieCode))
             {
@@ -118,7 +119,32 @@ public sealed class TorrentSortWizardState
     }
 
     /// <summary>The sort ended or was taken out of the queue.</summary>
-    private async Task ReloadJobAsync(CancellationToken ct) => await Lookup.ResumeAsync(ct);
+    private async Task ReloadJobAsync(CancellationToken ct)
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            Session.Torrent = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(t => t.Id == TorrentDownloadId, ct) ?? Session.Torrent;
+            await LoadMoviesAsync(db, ct);
+        }
+
+        // Without a job, looking up the movies that are left failed.
+        if (string.IsNullOrWhiteSpace(Session.Torrent?.JavinizerBatchJobId) || !await Lookup.ResumeAsync(ct))
+        {
+            Session.JobData = null;
+            Session.Phase = SortPhase.Files;
+            await Files.OpenDownloadAsync(lookUpWhenClear: false, ct);
+        }
+    }
+
+    private async Task LoadMoviesAsync(AppDbContext db, CancellationToken ct)
+    {
+        var movies = await db.TorrentDownloadMovies.AsNoTracking()
+            .Where(m => m.TorrentDownloadId == TorrentDownloadId && !m.LeftOut)
+            .OrderBy(m => m.MovieCode)
+            .ToListAsync(ct);
+        Session.SortedMovies = [.. movies.Where(m => m.SortedAt is not null)];
+        Session.QueuedCodes = [.. movies.Where(m => m.SortedAt is null).Select(m => m.MovieCode)];
+    }
 
     public string GetJavinizerJobUrl(string jobId) =>
         $"{JavinizerBaseUrl?.TrimEnd('/')}/review/{Uri.EscapeDataString(jobId)}?view=detail";

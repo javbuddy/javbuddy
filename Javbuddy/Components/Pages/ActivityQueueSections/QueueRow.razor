@@ -43,6 +43,10 @@
                 {
                     <span class="text-muted small">merges @Readiness.Merges.Sum(m => m.Parts.Count) parts</span>
                 }
+                @if (Readiness?.Movies.Count > 1)
+                {
+                    <span class="text-muted small">@Readiness.Movies.Count movies</span>
+                }
                 @if (Row.HasMovie)
                 {
                     <span class="text-muted small">You already have this movie</span>

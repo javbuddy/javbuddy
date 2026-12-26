@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093729_AddAutomaticSorting";
+    public override string LastMigrationId => "20261228093953_AddDownloadMovies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2666,6 +2666,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
 
+                b.Property<bool?>("DeleteWhenSorted")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long?>("DownloadSpeedBytesPerSec")
                     .HasColumnType("INTEGER");
 
@@ -2735,6 +2738,42 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("TorrentDownloads");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("LeftOut")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("MovieCode")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("SortedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentDownloadMovies");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
             {
                 b.Property<int>("Id")
@@ -2745,6 +2784,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(200)
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("Later")
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("MergedAt")
                     .HasColumnType("TEXT");
@@ -3660,6 +3702,24 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Movie");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+
+                b.Navigation("TorrentDownload");
             });
 
         modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>

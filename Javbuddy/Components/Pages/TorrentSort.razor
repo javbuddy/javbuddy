@@ -53,7 +53,7 @@
         <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
         <SortMatchSection Review="State.Review" Session="State.Session" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
         <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
-            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Previews="State.Result.Previews.Values"
+            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Previews="State.Result.Previews.Values" SortedMovies="State.Session.SortedMovies"
                              KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
                              BackHref="@BackHref" BackLabel="@BackLabel" />
         </SortResultSection>

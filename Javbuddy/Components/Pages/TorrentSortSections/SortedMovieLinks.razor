@@ -1,0 +1,12 @@
+@using Javbuddy.Models
+
+@* The movies of a download that are sorted, each linked to its page. *@
+
+@foreach (var (movie, index) in Movies.Where(m => m.MovieCode.Length > 0).Select((m, i) => (m, i)))
+{
+    @(index > 0 ? ", " : "")<a href="@($"/movies/{Uri.EscapeDataString(movie.MovieCode)}")">@movie.MovieCode</a>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TorrentDownloadMovie> Movies { get; set; } = [];
+}
