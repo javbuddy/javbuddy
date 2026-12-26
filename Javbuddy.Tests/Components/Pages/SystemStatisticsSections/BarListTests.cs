@@ -19,6 +19,15 @@ public class BarListTests : BunitContext
     }
 
     [Fact]
+    public void Render_WithMax_ScalesToIt()
+    {
+        var cut = Render<BarList>(p => p.Add(x => x.Rows, [new ChartRow("A", 5, "5")]).Add(x => x.Max, 20));
+
+        Assert.Equal("width:25%", cut.Find(".bar-list-fill").GetAttribute("style"));
+        Assert.Empty(cut.FindAll(".bar-list-track-shown"));
+    }
+
+    [Fact]
     public void Render_LinksOnlyTheLabelsThatHaveATarget()
     {
         var opened = 0;

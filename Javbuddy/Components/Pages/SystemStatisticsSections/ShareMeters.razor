@@ -1,7 +1,7 @@
 @using Javbuddy.Services.Statistics
 
 @* Each row's share of a total. *@
-<BarList Rows="@Rows?.Select(ToShare).ToList()" Max="Total" />
+<BarList Rows="@Rows?.Select(ToShare).ToList()" Max="Total" ShowTrack="true" />
 
 @code {
     /// <summary>The parts, or null while they load.</summary>

@@ -82,6 +82,17 @@ public class SystemStatisticsTests : BunitContext
     }
 
     [Fact]
+    public void Back_OpensTheTabInTheAddress()
+    {
+        var cut = RenderAt("/system/statistics?view=library");
+
+        Navigation.NavigateTo("/system/statistics?view=storage");
+
+        cut.WaitForAssertion(() => Assert.Equal("Storage", OpenTab(cut)));
+        service.Received(1).GetStorageAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task ArrowKeys_MoveTheFocus_WithoutOpeningATab()
     {
         var cut = RenderAt("/system/statistics");

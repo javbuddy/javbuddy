@@ -4,13 +4,16 @@
     @for (var i = 0; i < Tips.Count; i++)
     {
         var index = i;
-        <span class="chart-hit @(index * 2 < Tips.Count ? null : "chart-hit-end")" role="img" tabindex="@(index == 0 ? 0 : -1)"
-              aria-label="@Tips[index].Replace("\n", ", ")" data-tip="@Tips[index]" @ref="hits[index]" @onkeydown="e => MoveFocusAsync(e, index)"></span>
+        <span class="chart-hit @(index * 2 < Tips.Count ? null : "chart-hit-end")" role="img" tabindex="@(index == current ? 0 : -1)"
+              aria-label="@Tips[index].Replace("\n", ", ")" data-tip="@Tips[index]" @ref="hits[index]" @onfocus="() => current = index" @onkeydown="e => MoveFocusAsync(e, index)"></span>
     }
 </div>
 
 @code {
     private ElementReference[] hits = [];
+
+    // The value that had the focus last holds the tab stop, so Shift+Tab leaves the chart from any of them.
+    private int current;
 
     [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
 
@@ -19,6 +22,7 @@
     protected override void OnParametersSet()
     {
         if (hits.Length != Tips.Count) Array.Resize(ref hits, Tips.Count);
+        if (current >= Tips.Count) current = 0;
     }
 
     private async Task MoveFocusAsync(KeyboardEventArgs e, int index)

@@ -71,5 +71,9 @@ public class ColumnChartTests : BunitContext
         await cut.FindAll(".chart-hit")[0].KeyDownAsync(new KeyboardEventArgs { Key = "ArrowLeft" });
 
         JSInterop.VerifyFocusAsyncInvoke(calledTimes: 1);
+
+        // The focused value takes over the tab stop.
+        await cut.FindAll(".chart-hit")[1].FocusAsync(new FocusEventArgs());
+        Assert.Equal(["-1", "0"], cut.FindAll(".chart-hit").Select(h => h.GetAttribute("tabindex")));
     }
 }

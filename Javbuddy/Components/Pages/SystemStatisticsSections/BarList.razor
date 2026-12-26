@@ -29,7 +29,7 @@ else
                 {
                     <span class="bar-list-label">@row.Label</span>
                 }
-                <span class="bar-list-track @(Max is null ? null : "bar-list-track-shown")"><span class="bar-list-fill" style="width:@ChartFormat.Percent(row.Value, max)"></span></span>
+                <span class="bar-list-track @(ShowTrack ? "bar-list-track-shown" : null)"><span class="bar-list-fill" style="width:@ChartFormat.Percent(row.Value, max)"></span></span>
                 <span class="bar-list-value">@row.Text</span>
             </li>
         }
@@ -42,6 +42,9 @@ else
     /// <summary>The bars, or null while they load.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<ChartRow>? Rows { get; set; }
 
-    /// <summary>The value of a full bar, for rows that are shares of a total. The rest of each bar is then drawn too.</summary>
+    /// <summary>The value of a full bar, when that isn't the largest row.</summary>
     [Parameter] public double? Max { get; set; }
+
+    /// <summary>Draws the rest of each bar too, for rows that are shares of a total.</summary>
+    [Parameter] public bool ShowTrack { get; set; }
 }

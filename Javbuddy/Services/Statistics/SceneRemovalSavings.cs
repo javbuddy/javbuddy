@@ -12,8 +12,6 @@ public sealed record SceneRemovalSavings(
     IReadOnlyList<StatRow> TopMovies,
     IReadOnlyList<MonthStat> PerMonth)
 {
-    public static SceneRemovalSavings None { get; } = new(0, 0, 0, 0, 0, [], []);
-
     public long BytesPerMovie => Movies == 0 ? 0 : Bytes / Movies;
 
     /// <summary>The share of the trimmed movies' original size that is gone.</summary>
