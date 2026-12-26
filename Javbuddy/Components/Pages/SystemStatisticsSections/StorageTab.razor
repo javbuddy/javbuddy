@@ -17,13 +17,46 @@
         <StatCard Title="Biggest savings">
             <BarList Rows="@stats?.SceneRemovals.TopMovies.Select(m => ChartRow.Bytes(m) with { Href = $"/movies/{Uri.EscapeDataString(m.Label)}" }).ToList()" />
         </StatCard>
+        <StatCard Title="Space hogs" Options="HogOptions" Context="option"
+                  Note="@($"All versions of a movie together. {PerHour} leaves out movies shorter than {SpaceHogs.MinMinutes} minutes or of unknown length.")">
+            <BarList Rows="@HogRows(stats?.SpaceHogs, option)" />
+        </StatCard>
+        <StatCard Title="Average file size" Options="GroupOptions" Context="option">
+            <BarList Rows="@Averages(stats?.FileAverages, option)?.Select(a => new ChartRow(a.Label, a.Bytes, ByteSizeFormatter.Format(a.Bytes))).ToList()" />
+        </StatCard>
+        <StatCard Title="Average bitrate" Options="GroupOptions" Context="option">
+            <BarList Rows="@Averages(stats?.FileAverages, option)?.Where(a => a.Mbps is not null).Select(a => new ChartRow(a.Label, a.Mbps!.Value, $"{a.Mbps:0.#} Mbps")).ToList()" />
+        </StatCard>
         <StatCard Title="By library root">
             <BarList Rows="@stats?.ByRoot.Select(ToRootRow).ToList()" />
+        </StatCard>
+        <StatCard Title="Grabbed per month" Note="@GrabsNote">
+            <ColumnChart Label="Grabbed per month" Points="@stats?.GrabbedPerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Bytes, ByteSizeFormatter.Format(m.Bytes))).ToList()" />
+        </StatCard>
+        <StatCard Title="Grabs per indexer" Note="@GrabsNote">
+            <BarList Rows="@stats?.GrabsPerIndexer.Select(ChartRow.Count).ToList()" />
         </StatCard>
     </Cards>
 </StatisticsPanel>
 
 @code {
+    private const string PerHour = "GB per hour";
+    private const string Codec = "Codec";
+    private const string GrabsNote = "Grabs of movies deleted since then are not counted.";
+    private static readonly string[] HogOptions = ["Biggest", PerHour];
+    private static readonly string[] GroupOptions = ["Resolution", Codec];
+
+    private static List<ChartRow>? HogRows(SpaceHogs? hogs, string option)
+    {
+        var perHour = option == PerHour;
+        return (perHour ? hogs?.PerHour : hogs?.Biggest)?
+            .Select(m => new ChartRow(m.Label, m.Bytes, ByteSizeFormatter.Format(m.Bytes) + (perHour ? "/h" : null), $"/movies/{Uri.EscapeDataString(m.Label)}"))
+            .ToList();
+    }
+
+    private static IReadOnlyList<FileAverage>? Averages(FileAverages? averages, string option) =>
+        option == Codec ? averages?.ByCodec : averages?.ByResolution;
+
     private static string? Size(long? bytes) => bytes is { } known ? ByteSizeFormatter.Format(known) : null;
 
     private static ChartRow ToRootRow(StatRow root) =>
