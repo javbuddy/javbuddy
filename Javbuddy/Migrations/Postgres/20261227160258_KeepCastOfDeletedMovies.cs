@@ -2,10 +2,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Javbuddy.Migrations.Sqlite;
+namespace Javbuddy.Migrations.Postgres;
 
 /// <inheritdoc />
-public partial class _20261227151313_KeepCastOfDeletedMovies : Migration
+public partial class _20261227160258_KeepCastOfDeletedMovies : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -13,46 +13,52 @@ public partial class _20261227151313_KeepCastOfDeletedMovies : Migration
         migrationBuilder.AddColumn<bool>(
             name: "ClipDetailsKept",
             table: "MoviePlaybacks",
-            type: "INTEGER",
+            type: "boolean",
             nullable: false,
             defaultValue: false);
 
         migrationBuilder.AddColumn<string>(
             name: "MovieDirector",
             table: "MoviePlaybacks",
-            type: "TEXT",
+            type: "text",
+            nullable: true);
+
+        migrationBuilder.AddColumn<bool>(
+            name: "MovieIsVr",
+            table: "MoviePlaybacks",
+            type: "boolean",
             nullable: true);
 
         migrationBuilder.AddColumn<string>(
             name: "MovieLabel",
             table: "MoviePlaybacks",
-            type: "TEXT",
+            type: "text",
             nullable: true);
 
         migrationBuilder.AddColumn<int>(
             name: "MovieReleaseYear",
             table: "MoviePlaybacks",
-            type: "INTEGER",
+            type: "integer",
             nullable: true);
 
         migrationBuilder.AddColumn<string>(
             name: "MovieSeries",
             table: "MoviePlaybacks",
-            type: "TEXT",
+            type: "text",
             nullable: true);
 
         migrationBuilder.AddColumn<string>(
             name: "MovieStudio",
             table: "MoviePlaybacks",
-            type: "TEXT",
+            type: "text",
             nullable: true);
 
         migrationBuilder.CreateTable(
             name: "MoviePlaybackActors",
             columns: table => new
             {
-                PlaybackId = table.Column<int>(type: "INTEGER", nullable: false),
-                ActorId = table.Column<int>(type: "INTEGER", nullable: false)
+                PlaybackId = table.Column<int>(type: "integer", nullable: false),
+                ActorId = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -75,8 +81,8 @@ public partial class _20261227151313_KeepCastOfDeletedMovies : Migration
             name: "MoviePlaybackTags",
             columns: table => new
             {
-                PlaybackId = table.Column<int>(type: "INTEGER", nullable: false),
-                TagId = table.Column<int>(type: "INTEGER", nullable: false)
+                PlaybackId = table.Column<int>(type: "integer", nullable: false),
+                TagId = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -121,6 +127,10 @@ public partial class _20261227151313_KeepCastOfDeletedMovies : Migration
 
         migrationBuilder.DropColumn(
             name: "MovieDirector",
+            table: "MoviePlaybacks");
+
+        migrationBuilder.DropColumn(
+            name: "MovieIsVr",
             table: "MoviePlaybacks");
 
         migrationBuilder.DropColumn(

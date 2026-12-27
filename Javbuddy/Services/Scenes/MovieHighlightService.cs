@@ -309,7 +309,7 @@ public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFact
             // ExecuteDelete bypasses ClipActorStaleInterceptor: apexes inheriting from it change. Before the delete, as in
             // MovieApexService.DeleteApexAsync.
             await ClipActorStale.MarkAsync(db, movieId.Value, ct);
-            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, PlaybackKind.Highlight, [highlightId], ct);
+            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, [(PlaybackKind.Highlight, highlightId)], ct);
             await db.SaveChangesAsync(ct);
             var deleted = await db.MovieHighlights.Where(h => h.Id == highlightId).ExecuteDeleteAsync(ct);
             if (deleted == 0) return HighlightOperationResult.Fail("Highlight not found.");

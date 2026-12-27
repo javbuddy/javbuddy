@@ -26,6 +26,9 @@ public sealed class MoviePlayback
     public string? MovieDirector { get; set; }
     public int? MovieReleaseYear { get; set; }
 
+    /// <summary>Null also when the movie had no file any more to tell by.</summary>
+    public bool? MovieIsVr { get; set; }
+
     /// <summary>Who and what was in it: of the movie, once that is deleted, or of the clip, once either is. Until then, and
     /// for the movie itself once it is added again, what the library says goes.</summary>
     public ICollection<MoviePlaybackActor> Actors { get; } = new List<MoviePlaybackActor>();

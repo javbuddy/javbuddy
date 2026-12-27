@@ -232,9 +232,14 @@ public sealed class SceneRemovalFinisher(
                 apex.Seconds = SceneRemovalPlan.Shift(cuts, apex.Seconds);
             }
             // Nothing is saved yet, so this still finds the clips as they were.
-            await PlaybackDetails.KeepClipsAsync(db, movieId, PlaybackKind.Scene, removedScenes);
-            await PlaybackDetails.KeepClipsAsync(db, movieId, PlaybackKind.Highlight, removedHighlights);
-            await PlaybackDetails.KeepClipsAsync(db, movieId, PlaybackKind.Apex, removedApexes);
+            await PlaybackDetails.KeepClipsAsync(
+                db,
+                movieId,
+                [
+                    .. removedScenes.Select(id => (PlaybackKind.Scene, id)),
+                    .. removedHighlights.Select(id => (PlaybackKind.Highlight, id)),
+                    .. removedApexes.Select(id => (PlaybackKind.Apex, id)),
+                ]);
             db.CompletedSceneRemovals.Add(new CompletedSceneRemoval
             {
                 MovieId = movieId,

@@ -1,6 +1,8 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Services.Statistics;
+using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -25,6 +27,8 @@ public sealed class PlaybackDetailsTests : IDisposable
         MetaDirector = "Director",
         MetaReleaseDate = new DateTime(2019, 5, 1, 0, 0, 0, DateTimeKind.Utc),
         MediaDurationSeconds = 7200,
+        LocalFileSizeBytes = 1,
+        VrType = "VR180 SBS",
     };
     private readonly Scene scene = new() { StartSeconds = 0, EndSeconds = 600 };
     private readonly MovieHighlight highlight = new() { StartSeconds = 1000, EndSeconds = 1100 };
@@ -110,7 +114,7 @@ public sealed class PlaybackDetailsTests : IDisposable
         await using var db = await factory.CreateDbContextAsync();
         Assert.All(
             await db.MoviePlaybacks.ToListAsync(),
-            p => Assert.Equal((null, "Studio", "Label", "Series", "Director", 2019), (p.MovieId, p.MovieStudio, p.MovieLabel, p.MovieSeries, p.MovieDirector, p.MovieReleaseYear)));
+            p => Assert.Equal((null, "Studio", "Label", "Series", "Director", 2019, true), (p.MovieId, p.MovieStudio, p.MovieLabel, p.MovieSeries, p.MovieDirector, p.MovieReleaseYear, p.MovieIsVr)));
         Assert.Equal(Totals, await ActorTotalsAsync());
     }
 
@@ -202,5 +206,116 @@ public sealed class PlaybackDetailsTests : IDisposable
         Assert.Equal("One 1050/2", await ActorTotalsAsync());
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(1260, await db.MoviePlaybacks.SumAsync(p => p.SecondsPlayed));
+    }
+
+    [Theory]
+    [InlineData(null, 1L, false)]
+    [InlineData("VR180 SBS", 1L, true)]
+    // The format goes with the file, so this can't tell.
+    [InlineData(null, null, null)]
+    public async Task WhetherItWasVr_IsOnlySavedWithAFile(string? vrType, long? bytes, bool? expected)
+    {
+        (movie.VrType, movie.LocalFileSizeBytes) = (vrType, bytes);
+        await SeedAsync();
+
+        await TestServices.MovieService(factory).DeleteAsync(movie.Id);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal([expected], await db.MoviePlaybacks.Select(p => p.MovieIsVr).Distinct().ToListAsync());
+    }
+
+    [Fact]
+    public async Task ATagReplacedByARule_IsFollowed_AlsoThroughAnother_AndAnIgnoredOneIsDropped()
+    {
+        await SeedAsync();
+        var (between, target, ignored) = (new Tag { Name = "Between" }, new Tag { Name = "Target" }, new Tag { Name = "Ignored" });
+        await factory.AddRangeAsync(between, target, ignored);
+        await factory.AddAsync(new MovieTag { MovieId = movie.Id, TagId = ignored.Id });
+        await TestServices.MovieService(factory).DeleteAsync(movie.Id);
+        await factory.AddRangeAsync(
+            new TagReplacementRule { SourceValue = "night", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = between.Id },
+            new TagReplacementRule { SourceValue = "Between", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id });
+        await factory.AddAsync(new IgnoredTag { Value = "Ignored" });
+
+        await using (var db = await factory.CreateDbContextAsync()) await TagNormalization.ApplyToLibraryAsync(db);
+
+        var kept = await KeptAsync();
+        Assert.Equal("Target", kept[PlaybackKind.Movie].Tags);
+        Assert.Equal("Outdoor", kept[PlaybackKind.Scene].Tags);
+    }
+
+    [Fact]
+    public async Task AClipsTags_AreThoseOfTheScenesPage_ButDoNotWaitForTheStoredOnes()
+    {
+        await SeedAsync();
+        var (ofApex, ofHighlight, optedOut) = (new Tag { Name = "Apex" }, new Tag { Name = "Highlight" }, new Tag { Name = "Opted out" });
+        await factory.AddRangeAsync(ofApex, ofHighlight, optedOut);
+        var inside = new MovieApex { MovieId = movie.Id, Seconds = 1050 };
+        var acrossTheScene = new MovieHighlight { MovieId = movie.Id, StartSeconds = 590, EndSeconds = 650 };
+        await factory.AddRangeAsync(inside);
+        await factory.AddRangeAsync(acrossTheScene);
+        await factory.AddAsync(new ApexTag { ApexId = inside.Id, TagId = ofApex.Id });
+        await factory.AddAsync(new HighlightTag { HighlightId = acrossTheScene.Id, TagId = ofHighlight.Id });
+        await factory.AddAsync(new MovieTag { MovieId = movie.Id, TagId = optedOut.Id, PropagatesDown = true });
+        await factory.AddAsync(new SceneTagExclusion { SceneId = scene.Id, MovieId = movie.Id, TagId = optedOut.Id });
+        await using var db = await factory.CreateDbContextAsync();
+        await db.MovieTags.Where(t => t.TagId == movieTag.Id).ExecuteUpdateAsync(u => u.SetProperty(t => t.PropagatesDown, true));
+
+        // Before the stored ones are refreshed.
+        var rows = (await ClipAssignments.LoadClipsAsync(db, [movie.Id], default)).Rows;
+        var tags = await ClipAssignments.LoadClipTagIdsAsync(db, rows, movie.Id, default);
+
+        Assert.Equal(["Highlight", "Night", "Outdoor"], await NamesAsync(tags.Scenes[scene.Id]));
+        Assert.Equal(["Apex", "Night", "Opted out"], await NamesAsync(tags.Highlights[highlight.Id]));
+        await ClipActorSync.RefreshAsync(db, movie.Id, default);
+        Assert.Equal(await StoredAsync(ClipRollupQueries.SceneTags(db)), Pairs(tags.Scenes));
+        Assert.Equal(await StoredAsync(ClipRollupQueries.HighlightTags(db)), Pairs(tags.Highlights));
+        Assert.Equal(await StoredAsync(ClipRollupQueries.ApexTags(db)), Pairs(tags.Apexes));
+
+        Task<List<string>> NamesAsync(IEnumerable<int> ids) => db.Tags.Where(t => ids.Contains(t.Id)).Select(t => t.Name).OrderBy(n => n).ToListAsync();
+        static async Task<List<(int, int)>> StoredAsync(IQueryable<OwnerTag> stored) => [.. (await stored.ToListAsync()).Select(t => (t.OwnerId, t.TagId)).Distinct().Order()];
+        static List<(int, int)> Pairs(ILookup<int, int> tags) => [.. tags.SelectMany(clip => clip.Select(tagId => (clip.Key, tagId))).Order()];
+    }
+
+    [Fact]
+    public async Task ClearingTheHistory_RemovesWhatWasSaved()
+    {
+        await SeedAsync();
+        await TestServices.MovieService(factory).DeleteAsync(movie.Id);
+        var settings = new WatchHistorySettingsService(factory, TestConfig.Empty, new WatchHistoryEnabledCache());
+
+        await new PlaybackHistoryService(factory, settings, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System).ClearAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal((0, 0, 0), (await db.MoviePlaybacks.CountAsync(), await db.MoviePlaybackActors.CountAsync(), await db.MoviePlaybackTags.CountAsync()));
+    }
+
+    /// <summary>Deleting a clip locks the movie's row and then its playbacks. Deleting the movie has to do the same, or on
+    /// Postgres each could end up waiting for the other.</summary>
+    [PostgresFact]
+    public async Task DeletingAMovie_WaitsForAClipsDelete_WithoutHoldingItsPlaybacks()
+    {
+        await SeedAsync();
+        await using var clip = await factory.CreateDbContextAsync();
+        await using var transaction = await clip.Database.BeginTransactionAsync();
+        await ClipActorStale.MarkAsync(clip, movie.Id, default);
+
+        var deleting = Task.Run(() => TestServices.MovieService(factory).DeleteAsync(movie.Id));
+        // Until it waits for the movie's row. On a connection of its own: within a transaction the view doesn't change.
+        await using var watch = await factory.CreateDbContextAsync();
+        var waiting = 0;
+        for (var i = 0; i < 300 && waiting == 0; i++)
+        {
+            await Task.Delay(100);
+            waiting = await watch.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync();
+        }
+        Assert.Equal((1, false), (waiting, deleting.IsCompleted));
+        // Fails at once instead of deadlocking, which the movie's delete would recover from unnoticed.
+        await clip.Database.ExecuteSqlAsync($"SET LOCAL lock_timeout = '500ms'");
+        await clip.MoviePlaybacks.Where(p => p.MovieId == movie.Id).ExecuteUpdateAsync(u => u.SetProperty(p => p.SecondsPlayed, p => p.SecondsPlayed + 1));
+        await transaction.CommitAsync();
+
+        Assert.True((await deleting).Success);
+        Assert.Equal(1264, await clip.MoviePlaybacks.Where(p => p.MovieId == null).SumAsync(p => p.SecondsPlayed));
     }
 }

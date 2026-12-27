@@ -6,6 +6,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Playback;
+using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -54,10 +55,18 @@ public static class MovieDeletion
             var now = timeProvider.GetUtcNow().UtcDateTime;
             await DeletedMovieHistory.RecordAsync(db, movie, now, ct);
             if (freedBytes is > 0 and var bytes) db.MovieFileDeletions.Add(new MovieFileDeletion { Code = movie.Code, FreedBytes = bytes, DeletedAt = now });
-            await PlaybackDetails.KeepMovieAsync(db, movie, ct);
+            // Before the transaction: it saves through contexts of its own, which on SQLite would wait for this one.
             await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
-            db.Movies.Remove(movie);
-            await db.SaveChangesAsync(ct);
+            await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+            {
+                // Locks the movie's row before its playbacks', as deleting one of its clips does: the other way round, each
+                // could hold what the other needs on Postgres.
+                await ClipActorStale.MarkAsync(db, movie.Id, ct);
+                await PlaybackDetails.KeepMovieAsync(db, movie, ct);
+                db.Movies.Remove(movie);
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+            }
             if (!string.IsNullOrWhiteSpace(movie.Code)) await coverCrops.DeleteAsync(movie.Code);
             movieChangeNotifier.NotifyChanged();
             return OperationResult.Ok();

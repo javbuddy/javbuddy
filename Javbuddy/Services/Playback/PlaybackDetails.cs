@@ -9,9 +9,9 @@ namespace Javbuddy.Services.Playback;
 /// is then. The changes are staged on the context; the caller saves them together with the delete.</summary>
 public static class PlaybackDetails
 {
-    /// <summary>For a movie: its studio, label, series, director and year with each of its playbacks, its cast and tags with
-    /// those of the movie itself, and each clip's own with that clip's. What the movie has none of (added again, and
-    /// deleted before its metadata came) stays as an earlier deletion saved it.</summary>
+    /// <summary>For a movie: its studio, label, series, director, year and whether it is VR with each of its playbacks, its
+    /// cast and tags with those of the movie itself, and each clip's own with that clip's. What the movie has none of
+    /// (added again, and deleted before its metadata came) stays as an earlier deletion saved it.</summary>
     public static async Task KeepMovieAsync(AppDbContext db, Movie movie, CancellationToken ct = default)
     {
         var playbacks = await db.MoviePlaybacks.Where(p => p.MovieId == movie.Id).ToListAsync(ct);
@@ -19,7 +19,7 @@ public static class PlaybackDetails
 
         // An unidentified performer is deleted with the movie.
         var unidentified = await db.Actors.Where(a => a.PlaceholderMovieId == movie.Id).Select(a => a.Id).ToListAsync(ct);
-        foreach (var kind in new[] { PlaybackKind.Scene, PlaybackKind.Highlight, PlaybackKind.Apex }) await KeepClipsAsync(db, movie.Id, kind, clipIds: null, unidentified, ct);
+        await KeepAsync(db, movie.Id, await PlayedClipsAsync(db, movie.Id, ct), unidentified, ct);
 
         foreach (var playback in playbacks)
         {
@@ -28,6 +28,8 @@ public static class PlaybackDetails
             playback.MovieSeries = movie.MetaSeries ?? playback.MovieSeries;
             playback.MovieDirector = movie.MetaDirector ?? playback.MovieDirector;
             playback.MovieReleaseYear = movie.MetaReleaseDate?.Year ?? playback.MovieReleaseYear;
+            // Without a file nobody can tell: the format goes with it.
+            playback.MovieIsVr = movie.IsVr ? true : movie.LocalFileSizeBytes is not null ? false : playback.MovieIsVr;
         }
 
         var actorIds = await db.MovieActors.Where(a => a.MovieId == movie.Id && !unidentified.Contains(a.ActorId)).Select(a => a.ActorId).ToListAsync(ct);
@@ -48,56 +50,50 @@ public static class PlaybackDetails
         }
     }
 
-    /// <summary>For clips of one kind: the actors and tags of each, own and inherited, with its playbacks. Those of an apex
-    /// that played in a group are added to what the playback already has.</summary>
-    public static Task KeepClipsAsync(AppDbContext db, int movieId, PlaybackKind kind, IReadOnlyCollection<int> clipIds, CancellationToken ct = default) =>
-        KeepClipsAsync(db, movieId, kind, clipIds, [], ct);
-
-    /// <param name="clipIds">Null for all of the movie's.</param>
-    private static async Task KeepClipsAsync(AppDbContext db, int movieId, PlaybackKind kind, IReadOnlyCollection<int>? clipIds, IReadOnlyCollection<int> withoutActorIds, CancellationToken ct)
+    /// <summary>For some of a movie's clips: the actors and tags of each with its playbacks, as the Scenes page has them. Those
+    /// of an apex that played in a group are added to what the playback already has.</summary>
+    public static async Task KeepClipsAsync(AppDbContext db, int movieId, IReadOnlyCollection<(PlaybackKind Kind, int Id)> clips, CancellationToken ct = default)
     {
-        var played = (await Played(db, movieId, kind).ToListAsync(ct)).Where(p => clipIds is null || clipIds.Contains(p.ClipId)).ToList();
+        if (clips.Count == 0) return;
+        await KeepAsync(db, movieId, [.. (await PlayedClipsAsync(db, movieId, ct)).Where(p => clips.Contains((p.Kind, p.ClipId)))], withoutActorIds: [], ct);
+    }
+
+    private static async Task KeepAsync(AppDbContext db, int movieId, IReadOnlyCollection<PlayedClip> played, IReadOnlyCollection<int> withoutActorIds, CancellationToken ct)
+    {
         if (played.Count == 0) return;
 
-        var playedClips = played.Select(p => p.ClipId).Distinct().ToList();
         // Computed, not read from the stored ones, which trail an edit by a moment.
-        var actors = await ClipAssignments.LoadEffectiveActorsAsync(db, movieId, ct);
-        var tags = (await TagsOf(db, kind).Where(t => playedClips.Contains(t.OwnerId)).Distinct().ToListAsync(ct)).ToLookup(t => t.OwnerId, t => t.TagId);
+        var clips = await ClipAssignments.LoadClipsAsync(db, [movieId], ct);
+        var actors = clips.EffectiveActors[movieId];
+        var tags = await ClipAssignments.LoadClipTagIdsAsync(db, clips.Rows, movieId, ct);
 
-        await AddActorsAsync(db, [.. from p in played from actorId in ActorsOf(p.ClipId).Except(withoutActorIds) select (p.PlaybackId, actorId)], ct);
-        await AddTagsAsync(db, [.. from p in played from tagId in tags[p.ClipId] select (p.PlaybackId, tagId)], ct);
+        await AddActorsAsync(db, [.. from p in played from actor in ActorsOf(p).Actors where !withoutActorIds.Contains(actor.ActorId) select (p.PlaybackId, actor.ActorId)], ct);
+        await AddTagsAsync(db, [.. from p in played from tagId in TagsOf(p) select (p.PlaybackId, tagId)], ct);
         var ids = played.Select(p => p.PlaybackId).Distinct().ToList();
         foreach (var playback in await db.MoviePlaybacks.Where(p => ids.Contains(p.Id)).ToListAsync(ct)) playback.ClipDetailsKept = true;
 
-        IEnumerable<int> ActorsOf(int clipId)
-        {
-            var clips = kind switch
-            {
-                PlaybackKind.Scene => actors.Scenes,
-                PlaybackKind.Highlight => actors.Highlights,
-                _ => actors.Apexes,
-            };
-            return clips.GetValueOrDefault(clipId, EffectiveActors.None).Actors.Select(a => a.ActorId);
-        }
+        EffectiveActors ActorsOf(PlayedClip clip) => Of(clip.Kind, actors.Scenes, actors.Highlights, actors.Apexes).GetValueOrDefault(clip.ClipId, EffectiveActors.None);
+
+        IEnumerable<int> TagsOf(PlayedClip clip) => Of(clip.Kind, tags.Scenes, tags.Highlights, tags.Apexes)[clip.ClipId];
     }
 
-    private static IQueryable<PlayedClip> Played(AppDbContext db, int movieId, PlaybackKind kind)
+    private static T Of<T>(PlaybackKind kind, T scenes, T highlights, T apexes) => kind switch
+    {
+        PlaybackKind.Scene => scenes,
+        PlaybackKind.Highlight => highlights,
+        _ => apexes,
+    };
+
+    private static async Task<List<PlayedClip>> PlayedClipsAsync(AppDbContext db, int movieId, CancellationToken ct)
     {
         var playbacks = db.MoviePlaybacks.Where(p => p.MovieId == movieId);
-        return kind switch
-        {
-            PlaybackKind.Scene => playbacks.Where(p => p.SceneId != null).Select(p => new PlayedClip(p.Id, p.SceneId!.Value)),
-            PlaybackKind.Highlight => playbacks.Where(p => p.HighlightId != null).Select(p => new PlayedClip(p.Id, p.HighlightId!.Value)),
-            _ => playbacks.SelectMany(p => p.Apexes, (p, link) => new PlayedClip(p.Id, link.ApexId)),
-        };
+        return
+        [
+            .. await playbacks.Where(p => p.SceneId != null).Select(p => new PlayedClip(p.Id, PlaybackKind.Scene, p.SceneId!.Value)).ToListAsync(ct),
+            .. await playbacks.Where(p => p.HighlightId != null).Select(p => new PlayedClip(p.Id, PlaybackKind.Highlight, p.HighlightId!.Value)).ToListAsync(ct),
+            .. await playbacks.SelectMany(p => p.Apexes, (p, link) => new PlayedClip(p.Id, PlaybackKind.Apex, link.ApexId)).ToListAsync(ct),
+        ];
     }
-
-    private static IQueryable<OwnerTag> TagsOf(AppDbContext db, PlaybackKind kind) => kind switch
-    {
-        PlaybackKind.Scene => ClipRollupQueries.SceneTags(db),
-        PlaybackKind.Highlight => ClipRollupQueries.HighlightTags(db),
-        _ => ClipRollupQueries.ApexTags(db),
-    };
 
     private static async Task AddActorsAsync(AppDbContext db, IReadOnlyCollection<(int PlaybackId, int ActorId)> links, CancellationToken ct)
     {
@@ -113,5 +109,5 @@ public static class PlaybackDetails
         db.MoviePlaybackTags.AddRange(links.Except(known).Select(l => new MoviePlaybackTag { PlaybackId = l.PlaybackId, TagId = l.TagId }));
     }
 
-    private sealed record PlayedClip(int PlaybackId, int ClipId);
+    private sealed record PlayedClip(int PlaybackId, PlaybackKind Kind, int ClipId);
 }

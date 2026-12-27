@@ -240,7 +240,7 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
             // ExecuteDelete bypasses ClipActorStaleInterceptor: what its highlights and apexes inherit changes. Before the
             // delete, as in MovieApexService.DeleteApexAsync.
             await ClipActorStale.MarkAsync(db, movieId.Value, ct);
-            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, PlaybackKind.Scene, [sceneId], ct);
+            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, [(PlaybackKind.Scene, sceneId)], ct);
             await db.SaveChangesAsync(ct);
             var deleted = await db.Scenes.Where(s => s.Id == sceneId).ExecuteDeleteAsync(ct);
             if (deleted == 0) return SceneOperationResult.Fail("Scene not found.");
