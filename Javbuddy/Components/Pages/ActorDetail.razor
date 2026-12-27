@@ -135,6 +135,7 @@ else
                 <ActorPhotoGallery @ref="photoGalleryRef"
                                    ActorId="@actor.Id"
                                    ActorName="@actor.DisplayName"
+                                   InitialAlbumId="@AlbumQuery"
                                    OnPortraitEditorRequested="OpenGalleryPortraitEditor" />
                 break;
             case ActorDetailSection.Movies:
@@ -205,6 +206,9 @@ else
 @code {
     [Parameter]
     public string RouteName { get; set; } = "";
+
+    /// <summary>The photo album to open the gallery with (a link from the Photos page).</summary>
+    [SupplyParameterFromQuery(Name = "album")] public int? AlbumQuery { get; set; }
 
     private Actor? actor;
     private bool loaded;

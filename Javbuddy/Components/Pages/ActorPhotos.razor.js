@@ -7,7 +7,7 @@
 // round trip.
 //
 // Images load only within an overscan margin (~800px) of the viewport, to avoid hundreds of concurrent requests. A
-// tile that leaves the margin (or the DOM) before its images finish has the unfinished requests aborted, so a fast
+// tile that leaves the margin (or the DOM) before its image finishes has the unfinished request aborted, so a fast
 // scroll doesn't queue every tile it passed.
 
 import { watchConnection } from '../../js/circuit-connection.js';
@@ -243,50 +243,42 @@ async function reportViewport(current) {
     return true;
 }
 
-const tileImageSelectors = ['.actor-photo-tile-img', '.actor-photo-tile-avatar'];
+function tileImage(tile) {
+    return tile.querySelector('.actor-photo-tile-img');
+}
 
 function loadImage(tile) {
-    for (const selector of tileImageSelectors) {
-        const img = tile.querySelector(selector);
-        if (!img || !img.dataset.src || img.hasAttribute('src')) continue;
-        img.src = img.dataset.src;
-        state?.loadingTiles.add(tile);
-        if (img.complete) {
-            onImageSettled(tile, img);
-        } else {
-            img.addEventListener('load', () => onImageSettled(tile, img), { once: true });
-            img.addEventListener('error', () => onImageSettled(tile, img), { once: true });
-        }
+    const img = tileImage(tile);
+    if (!img || !img.dataset.src || img.hasAttribute('src')) return;
+    img.src = img.dataset.src;
+    state?.loadingTiles.add(tile);
+    if (img.complete) {
+        onImageSettled(tile, img);
+    } else {
+        img.addEventListener('load', () => onImageSettled(tile, img), { once: true });
+        img.addEventListener('error', () => onImageSettled(tile, img), { once: true });
     }
 }
 
 // Removing the src attribute (rather than setting it to '') aborts the in-flight request without
-// firing an error event, so the avatar's onerror handler doesn't hide it; data-src is kept so the
-// tile loads again if it comes back into range.
+// firing an error event; data-src is kept so the tile loads again if it comes back into range.
 function cancelImage(tile) {
     state?.loadingTiles.delete(tile);
-    for (const selector of tileImageSelectors) {
-        const img = tile.querySelector(selector);
-        if (img && img.hasAttribute('src') && !img.complete) {
-            img.removeAttribute('src');
-        }
-    }
+    const img = tileImage(tile);
+    if (img && img.hasAttribute('src') && !img.complete) img.removeAttribute('src');
 }
 
 function onImageSettled(tile, img) {
     // A load/error event from a request cancelImage already aborted must not count.
     if (!img.hasAttribute('src') || !img.complete) return;
     img.classList.add('loaded');
-    if (!isTileSettled(tile)) return;
     state?.loadingTiles.delete(tile);
     observer?.unobserve(tile);
 }
 
 function isTileSettled(tile) {
-    return tileImageSelectors.every(selector => {
-        const img = tile.querySelector(selector);
-        return !img || !img.dataset.src || (img.hasAttribute('src') && img.complete);
-    });
+    const img = tileImage(tile);
+    return !img || !img.dataset.src || (img.hasAttribute('src') && img.complete);
 }
 
 export function dispose() {

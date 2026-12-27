@@ -93,75 +93,6 @@
     transform: scale(1.02);
 }
 
-.actor-photo-tile-overlay {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 1.25rem 0.6rem 0.5rem;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 60%, transparent 100%);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s ease;
-}
-
-.actor-photo-tile:hover .actor-photo-tile-overlay {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.actor-photo-tile-actor {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    color: #ffffff;
-    text-decoration: none;
-    font-size: 0.85rem;
-    font-weight: 600;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.actor-photo-tile-actor:hover {
-    color: #4fc3e0;
-    text-decoration: underline;
-}
-
-.actor-photo-tile-avatar {
-    width: 22px !important;
-    height: 22px !important;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-    border: 1px solid rgba(255, 255, 255, 0.6);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-}
-
-.actor-photo-tile-avatar.loaded,
-.actor-photo-tile-avatar[src] {
-    opacity: 1;
-}
-
-.actor-photo-tile-album {
-    font-size: 0.72rem;
-    color: #e0e6ed;
-    background: rgba(43, 48, 60, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 3px;
-    padding: 0.1rem 0.4rem;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-    max-width: 8rem;
-}
-
 /* Lightbox title content (GalleryLightbox's Title fragment) — authored in this component, so
    styled by this component's scoped CSS. */
 .gallery-actor-link {
@@ -183,18 +114,16 @@
     padding: 0.15rem 0.5rem;
     border-radius: 3px;
     color: #e0e6ed;
+    text-decoration: none;
+}
+
+.gallery-album-badge:hover {
+    color: #4fc3e0;
+    border-color: #4fc3e0;
 }
 
 @media (max-width: 576px) {
     .actor-photos-timeline.density-small { --tile-h: 110px; }
     .actor-photos-timeline.density-medium { --tile-h: 160px; }
     .actor-photos-timeline.density-large { --tile-h: 220px; }
-}
-
-/* Touch screens have no hover to reveal a tile's actor and album, so they're always shown there. */
-@media (hover: none) {
-    .actor-photo-tile-overlay {
-        opacity: 1;
-        pointer-events: auto;
-    }
 }

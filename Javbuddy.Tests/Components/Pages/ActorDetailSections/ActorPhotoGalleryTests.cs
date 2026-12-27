@@ -123,6 +123,30 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Contains("/actor-photo/11/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
     }
 
+    [Theory]
+    [InlineData(3, 1, true)]
+    [InlineData(99, 2, false)] // deleted since: all photos
+    public void InitialAlbum_OpensExpanded_AndLeavesLaterChoicesAlone(int albumId, int shownPhotos, bool expanded)
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData(
+            [new ActorPhotoAlbumSummary(3, "Events", 1)],
+            [new ActorPhotoSummary(11, 3, DateTime.UtcNow), new ActorPhotoSummary(12, null, DateTime.UtcNow.AddMinutes(-1))]));
+        Services.AddSingleton(service);
+
+        var cut = Render<ActorPhotoGallery>(parameters => parameters
+            .Add(component => component.ActorId, 7)
+            .Add(component => component.InitialAlbumId, albumId));
+
+        cut.WaitForAssertion(() => Assert.Equal(shownPhotos, cut.FindAll(".actor-photo-tile").Count));
+        Assert.Equal(expanded, cut.FindAll(".actor-photo-gallery-expanded").Count == 1);
+
+        cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.StartsWith("All", StringComparison.Ordinal)).Click();
+        cut.Render(parameters => parameters.Add(component => component.InitialAlbumId, albumId));
+
+        Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count);
+    }
+
     [Fact]
     public void SelectingAnAlbum_ShowsItsPhotosInUploadOrder()
     {
