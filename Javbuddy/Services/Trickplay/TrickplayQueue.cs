@@ -108,15 +108,15 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
     /// <summary>How often generation was cancelled, for a caller queueing many movies to notice that it was meanwhile.</summary>
     public int CancelCount => Volatile.Read(ref cancelCount);
 
-    private void Cancel(Batch target)
+    /// <summary>One of the button's two steps. The step comes from the button clicked, not from how often it was: a
+    /// second tab still showing the first step must not stop a movie that may have been decoding for hours.</summary>
+    private void Cancel(Batch target, bool stopCurrent)
     {
-        bool stopNow;
         Action? refresh;
         lock (gate)
         {
             // The batch the button was for is over.
-            if (batch != target) return;
-            stopNow = target.Stopping;
+            if (batch != target || (target.Stopping && !stopCurrent)) return;
             target.Stopping = true;
             Interlocked.Increment(ref cancelCount);
             foreach (var key in pending.Where(p => p.Value != target.Current).Select(p => p.Key).ToList())
@@ -127,10 +127,11 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
             refresh = target.Refresh;
         }
 
-        activities.SetCancel(target.ActivityId, stopNow ? null : new TaskActivityCancel("Stop the current movie too", () => Cancel(target)));
         // Not awaited: it runs the job's own cancellation callbacks, which kill ffmpeg.
-        if (stopNow) _ = target.StopNow.CancelAsync();
+        if (stopCurrent) _ = target.StopNow.CancelAsync();
+        // The message before the button: the sidebar announces it when the button changes.
         refresh?.Invoke();
+        activities.SetCancel(target.ActivityId, stopCurrent ? null : new TaskActivityCancel("Stop the current movie too", () => Cancel(target, stopCurrent: true)));
     }
 
     private void Complete(Batch finished)
@@ -171,7 +172,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
         if (started is not null && isNew)
         {
             started.ActivityId = activities.Start(ActivityName, "Generating trickplay…");
-            activities.SetCancel(started.ActivityId, new TaskActivityCancel("Stop after the current movie", () => Cancel(started)));
+            activities.SetCancel(started.ActivityId, new TaskActivityCancel("Stop after the current movie", () => Cancel(started, stopCurrent: false)));
         }
         return started;
     }

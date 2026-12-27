@@ -90,15 +90,29 @@ public class TrickplayBackfillTaskTests : IDisposable
         Assert.Equal("queued 2 movies, 1 already had trickplay, 1 not probed yet", summary);
     }
 
-    [Fact]
-    public async Task TrickplayCancelledWhileCheckingMovies_QueuesNoMore()
+    /// <summary>A queue whose jobs run until they're cancelled.</summary>
+    private static (TrickplayQueue Queue, TaskActivityTracker Activities) RunningQueue()
     {
         var generator = Substitute.For<ITrickplayGenerator>();
         generator.GenerateAsync(default).ReturnsForAnyArgs(call => new TaskCompletionSource<TrickplayGenerateResult>().Task.WaitAsync(call.ArgAt<CancellationToken>(3)));
         var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
-        using var running = TestServices.TrickplayQueue(
+        var running = TestServices.TrickplayQueue(
             new ServiceCollection().AddSingleton(generator).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             activities, TimeProvider.System, NullLogger<TrickplayQueue>.Instance);
+        return (running, activities);
+    }
+
+    private static async Task CancelAsync(TaskActivityTracker activities)
+    {
+        await Poll.UntilAsync(() => activities.Current?.Cancel is not null);
+        activities.Current!.Cancel!.Request();
+    }
+
+    [Fact]
+    public async Task TrickplayCancelledWhileCheckingMovies_QueuesNoMore()
+    {
+        var (running, activities) = RunningQueue();
+        using var _ = running;
         await running.StartAsync(CancellationToken.None);
         var first = await AddMovieAsync("NEW-1", 60);
         await AddMovieAsync("NEW-2", 60);
@@ -110,14 +124,35 @@ public class TrickplayBackfillTaskTests : IDisposable
         // Between the first movie and the second.
         highlightTrickplay.EnsureQueuedAsync(first, Arg.Any<CancellationToken>()).Returns(async _ =>
         {
-            await Poll.UntilAsync(() => activities.Current?.Cancel is not null);
-            activities.Current!.Cancel!.Request();
+            await CancelAsync(activities);
             return 0;
         });
 
         var summary = await new TrickplayBackfillTask(dbFactory, store, running, highlightTrickplay).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.Equal("queued 1 movie, 0 already had trickplay, 1 not queued because trickplay was stopped", summary);
+        await running.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TrickplayCancelledWhileLoadingMovies_QueuesNone()
+    {
+        var (running, activities) = RunningQueue();
+        using var _ = running;
+        await running.StartAsync(CancellationToken.None);
+        running.Enqueue(999, "OLD-1", "0000000000000999", 60);
+        await AddMovieAsync("NEW-1", 60);
+        // The last thing the task reads before it goes through the movies.
+        var loading = Substitute.For<ITrickplayStore>();
+        loading.ListSetsAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            if (running.CancelCount == 0) await CancelAsync(activities);
+            return [];
+        });
+
+        var summary = await new TrickplayBackfillTask(dbFactory, loading, running, highlightTrickplay).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Equal("queued 0 movies, 0 already had trickplay, 1 not queued because trickplay was stopped", summary);
         await running.StopAsync(CancellationToken.None);
     }
 

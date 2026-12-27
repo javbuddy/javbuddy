@@ -37,6 +37,8 @@ public sealed class TrickplayBackfillTask(
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
+        // Trickplay cancelled in the sidebar while this still loads or checks movies: queueing them would start it again.
+        var cancelCount = queue.CancelCount;
         List<TrickplayMainFile> mains;
         HashSet<int> withHighlights;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -47,8 +49,6 @@ public sealed class TrickplayBackfillTask(
 
         var saved = (await store.ListSetsAsync(ct)).ToHashSet();
 
-        // Trickplay cancelled in the sidebar while this still checks movies: queueing the rest would start it again.
-        var cancelCount = queue.CancelCount;
         int leftOut = 0;
         int queued = 0, current = 0, notProbed = 0, failedBefore = 0, highlightsQueued = 0, checkedCount = 0;
         foreach (var main in mains)

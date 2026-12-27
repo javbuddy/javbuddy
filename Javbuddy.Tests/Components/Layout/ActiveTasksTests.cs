@@ -213,4 +213,48 @@ public class ActiveTasksTests : BunitContext
         await cut.InvokeAsync(() => tracker.Complete(id, "Stopped."));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".active-task-cancel")));
     }
+
+    /// <summary>An activity with two cancel steps, like trickplay's.</summary>
+    private long StartWithTwoSteps()
+    {
+        var id = tracker.Start("Trickplay", "Movie 1 of 3");
+        tracker.SetCancel(id, new TaskActivityCancel("First step", () =>
+        {
+            tracker.Update(id, "Stopping after movie 1");
+            tracker.SetCancel(id, new TaskActivityCancel("Second step", () =>
+            {
+                tracker.Update(id, "Stopping movie 1…");
+                tracker.SetCancel(id, null);
+            }));
+        }));
+        return id;
+    }
+
+    [Fact]
+    public async Task EachCancelStep_IsAnnounced_AndTheLastMovesTheFocusToTheRow()
+    {
+        StartWithTwoSteps();
+        var cut = Render<ActiveTasks>();
+
+        await cut.Find(".active-task-cancel").ClickAsync(new());
+        Assert.Equal("Trickplay: Stopping after movie 1", Announcement(cut));
+        JSInterop.VerifyNotInvoke("Blazor._internal.domWrapper.focus");
+
+        await cut.Find(".active-task-cancel").ClickAsync(new());
+        Assert.Equal("Trickplay: Stopping movie 1…", Announcement(cut));
+        Assert.Empty(cut.FindAll(".active-task-cancel"));
+        JSInterop.VerifyFocusAsyncInvoke(calledTimes: 1);
+    }
+
+    [Fact]
+    public async Task TheSecondHalfOfADoubleClick_IsIgnored()
+    {
+        StartWithTwoSteps();
+        var cut = Render<ActiveTasks>();
+
+        await cut.Find(".active-task-cancel").ClickAsync(new() { Detail = 1 });
+        await cut.Find(".active-task-cancel").ClickAsync(new() { Detail = 2 });
+
+        Assert.Equal("Second step", cut.Find(".active-task-cancel").GetAttribute("title"));
+    }
 }

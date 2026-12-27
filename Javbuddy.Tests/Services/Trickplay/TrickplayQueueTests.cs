@@ -110,6 +110,43 @@ public class TrickplayQueueTests
     }
 
     [Fact]
+    public async Task TheFirstStepClickedAgain_InAnotherTab_LeavesTheCurrentMovieRunning()
+    {
+        var (queue, _, activities, first) = await StartThreeAsync();
+        var firstStep = activities.Current!.Cancel!;
+
+        firstStep.Request();
+        firstStep.Request();
+
+        Assert.Equal("Stopping after ABC-1", activities.Current!.Message);
+        Assert.Equal("Stop the current movie too", activities.Current.Cancel!.Label);
+        first.SetResult(TrickplayGenerateResult.Generated);
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
+        Assert.Equal("Stopped. Generated trickplay for 1 movie", activities.Current!.Message);
+        await queue.StopAsync(CancellationToken.None);
+        queue.Dispose();
+    }
+
+    [Fact]
+    public async Task TheSecondCancel_AlsoDropsAMovieQueuedSinceTheFirst()
+    {
+        var (queue, generator, activities, _) = await StartThreeAsync();
+        activities.Current!.Cancel!.Request();
+        Assert.True(queue.Enqueue(4, "ABC-4", "0000000000000004", 60));
+
+        activities.Current!.Cancel!.Request();
+
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
+        Assert.Equal(0, queue.Count);
+        // Movie 5 comes after movie 4 in the queue, so once it is done, movie 4 was skipped.
+        Assert.True(queue.Enqueue(5, "ABC-5", "0000000000000005", 60));
+        await Poll.UntilAsync(() => queue.Count == 0);
+        await generator.DidNotReceive().GenerateAsync(4, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await queue.StopAsync(CancellationToken.None);
+        queue.Dispose();
+    }
+
+    [Fact]
     public async Task AMovieQueuedAfterTheFirstCancel_RunsInABatchOfItsOwn()
     {
         var (queue, generator, activities, first) = await StartThreeAsync();

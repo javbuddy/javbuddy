@@ -5,7 +5,7 @@
 @* The sidebar's running tasks: unfinished scheduled runs (from the database) and user-triggered activities (in memory).
    A component of its own so that progress, about once a second per task, doesn't re-render the whole menu. *@
 
-@* Only starts and ends are announced: a live region around the rows would read out every progress tick. *@
+@* Only starts, cancels and ends are announced: a live region around the rows would read out every progress tick. *@
 <div class="visually-hidden" role="status">@announcement</div>
 
 @if (rows.Count > 0)
@@ -14,7 +14,7 @@
         <ul class="active-tasks-list" id="active-tasks-list" aria-label="Running tasks">
             @foreach (var row in VisibleRows)
             {
-                <li @key="row.Key" class="active-task-status" title="@row.Title">
+                <li @key="row.Key" class="active-task-status" title="@row.Title" tabindex="-1" @ref="rowElements[row.Key]">
                     @Icon(row.State)
                     <span class="active-task-text">
                         <span class="active-task-name">@row.Name</span>
@@ -33,7 +33,7 @@
                     </span>
                     @if (row.Cancel is { } cancel)
                     {
-                        <button type="button" class="active-task-cancel" title="@cancel.Label" aria-label="@($"{row.Name}: {cancel.Label}")" @onclick="cancel.Request">
+                        <button type="button" class="active-task-cancel" title="@cancel.Label" aria-label="@($"{row.Name}: {cancel.Label}")" @onclick="e => Cancel(row.Key, cancel, e)">
                             <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
                                 <path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8 2.146 2.854Z" />
                             </svg>
@@ -77,6 +77,8 @@
 
     private IReadOnlyList<ScheduledTaskRun> runs = [];
     private List<Row> rows = [];
+    private readonly Dictionary<string, ElementReference> rowElements = [];
+    private string? focusRowKey;
     private bool expanded;
     private bool loaded;
     private string announcement = "";
@@ -104,6 +106,30 @@
         // Through the coalescer as well: a change during this first query then reloads after it. Loading on its own, a
         // slow first query could overwrite that reload's newer result.
         await runsReload.RunAsync(LoadRunsAsync);
+    }
+
+    // The rest of a double-click is ignored: the button may already stand for the next, stronger step.
+    private void Cancel(string rowKey, TaskActivityCancel cancel, MouseEventArgs e)
+    {
+        if (e.Detail > 1) return;
+        cancel.Request();
+        Refresh();
+        // That was the last step and took the button away: its focus goes to the row, which shows how it ends.
+        if (rows.Any(r => r.Key == rowKey && r.Cancel is null)) focusRowKey = rowKey;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusRowKey is not { } key) return;
+        focusRowKey = null;
+        if (!VisibleRows.Any(r => r.Key == key)) return;
+        try
+        {
+            await rowElements[key].FocusAsync(preventScroll: true);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
     }
 
     private async Task LoadRunsAsync()
@@ -142,6 +168,7 @@
     {
         var previous = rows;
         rows = BuildRows();
+        foreach (var gone in rowElements.Keys.Except(rows.Select(r => r.Key)).ToList()) rowElements.Remove(gone);
         // What already runs when the page opens isn't news.
         if (loaded && Announce(previous, rows) is { Length: > 0 } news) announcement = news;
         if (rows.Count <= CollapsedCount) expanded = false;
@@ -180,6 +207,8 @@
             if (row.State == RowState.Running)
             {
                 if (old is null) news.Add($"{row.Name} started.");
+                // Its cancel button was used, here or in another tab.
+                else if (old.Cancel is not null && old.Cancel.Label != row.Cancel?.Label) news.Add($"{row.Name}: {row.Message}");
             }
             else if (old is null or { State: RowState.Running })
             {

@@ -13,7 +13,7 @@ Conventions:
 
 ### Added
 
-- **Trickplay generation can be stopped.** (#601) Its entry in the sidebar has a cancel button. The first click finishes the current movie and drops the waiting ones; a second click stops the current one too. Movies left out this way don't count as failed: the next Trickplay Backfill, which runs once a day, queues them again.
+- **Trickplay generation can be stopped.** (#601) Its entry in the sidebar has a cancel button. The first click finishes the current movie and drops the waiting ones; a second click, once the button has changed, stops the current one too. Movies left out this way don't count as failed: the next Trickplay Backfill, which runs once a day, queues them again.
 
 ### Changed
 
