@@ -69,6 +69,7 @@
     private IReadOnlyList<ScheduledTaskRun> runs = [];
     private List<Row> rows = [];
     private bool expanded;
+    private bool loaded;
     private string announcement = "";
     // Run starts/ends are rare, but several can land together (a task ends and the next queued one starts): one
     // reload in flight at a time, with at most one more after it.
@@ -91,17 +92,21 @@
         ChangeNotifier.Changed += OnRunsChanged;
         ChangeNotifier.ProgressChanged += OnRunProgress;
         ChangeNotifier.ActivityChanged += OnActivityChanged;
-        runs = await TaskOverview.GetActiveRunsAsync();
-        // What already runs when the page opens isn't news.
-        rows = BuildRows();
+        // Through the coalescer as well: a change during this first query then reloads after it. Loading on its own, a
+        // slow first query could overwrite that reload's newer result.
+        await runsReload.RunAsync(LoadRunsAsync);
     }
 
-    // A run row was added, started, ended or cancelled.
-    private void OnRunsChanged() => UiGuard.Dispatch(InvokeAsync, () => runsReload.RunAsync(async () =>
+    private async Task LoadRunsAsync()
     {
         runs = await TaskOverview.GetActiveRunsAsync();
         Refresh();
-    }), Logger, "Refreshing the sidebar's running tasks");
+        loaded = true;
+    }
+
+    // A run row was added, started, ended or cancelled.
+    private void OnRunsChanged() => UiGuard.Dispatch(
+        InvokeAsync, () => runsReload.RunAsync(LoadRunsAsync), Logger, "Refreshing the sidebar's running tasks");
 
     // About once a second per running task: the run's new progress comes with the event, so no query. Progress of a
     // run that isn't listed (a hidden task's) changes nothing.
@@ -128,8 +133,9 @@
     {
         var previous = rows;
         rows = BuildRows();
-        if (Announce(previous, rows) is { Length: > 0 } news) announcement = news;
-        if (rows.Count == 0) expanded = false;
+        // What already runs when the page opens isn't news.
+        if (loaded && Announce(previous, rows) is { Length: > 0 } news) announcement = news;
+        if (rows.Count <= CollapsedCount) expanded = false;
         StateHasChanged();
     }
 

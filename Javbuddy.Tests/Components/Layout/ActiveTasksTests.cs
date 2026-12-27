@@ -5,6 +5,7 @@ using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Layout;
@@ -21,7 +22,8 @@ public class ActiveTasksTests : BunitContext
 
     public ActiveTasksTests()
     {
-        tracker = new TaskActivityTracker(notifier, TimeProvider.System);
+        // A clock that stands still: a finished activity never expires in the middle of a test.
+        tracker = new TaskActivityTracker(notifier, new FakeTimeProvider(new DateTimeOffset(LongAgo.AddDays(1))));
         Services.AddSingleton(notifier);
         Services.AddSingleton(overview);
         Services.AddSingleton(tracker);
@@ -77,6 +79,60 @@ public class ActiveTasksTests : BunitContext
 
         cut.Find(".active-tasks-toggle").Click();
         Assert.Equal(3, Names(cut).Length);
+    }
+
+    [Fact]
+    public async Task AnExpandedList_StartsCollapsedAgain_AfterItFittedInBetween()
+    {
+        ScheduledTaskRun[] four = [.. Enumerable.Range(1, 4).Select(i => Run(i, $"Task {i}"))];
+        SetRuns(four);
+        var cut = Render<ActiveTasks>();
+        cut.Find(".active-tasks-toggle").Click();
+        Assert.Equal(4, Names(cut).Length);
+
+        SetRuns(four[..3]);
+        await cut.InvokeAsync(notifier.NotifyChanged);
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".active-tasks-toggle")));
+
+        SetRuns(four);
+        await cut.InvokeAsync(notifier.NotifyChanged);
+        cut.WaitForAssertion(() => Assert.Equal("+1 more", cut.Find(".active-tasks-toggle").TextContent.Trim()));
+        Assert.Equal(3, Names(cut).Length);
+    }
+
+    [Fact]
+    public async Task ARunThatEndsDuringTheFirstLoad_IsNotLeftInTheList()
+    {
+        var firstLoad = new TaskCompletionSource<IReadOnlyList<ScheduledTaskRun>>();
+        overview.GetActiveRunsAsync(Arg.Any<CancellationToken>())
+            .Returns(firstLoad.Task, Task.FromResult<IReadOnlyList<ScheduledTaskRun>>([]));
+        var cut = Render<ActiveTasks>();
+
+        // The first query has read the run, but its result only arrives after the run has ended.
+        await cut.InvokeAsync(notifier.NotifyChanged);
+        await cut.InvokeAsync(() => firstLoad.SetResult([Run(1, "Image Cache")]));
+
+        cut.WaitForAssertion(() =>
+        {
+            _ = overview.Received(2).GetActiveRunsAsync(Arg.Any<CancellationToken>());
+            Assert.Empty(Names(cut));
+        });
+    }
+
+    [Fact]
+    public async Task WhatAlreadyRuns_IsNotAnnounced_WhenItProgressesDuringTheFirstLoad()
+    {
+        var firstLoad = new TaskCompletionSource<IReadOnlyList<ScheduledTaskRun>>();
+        overview.GetActiveRunsAsync(Arg.Any<CancellationToken>()).Returns(firstLoad.Task);
+        var id = tracker.Start("Trickplay", "Movie 1 of 340");
+        var cut = Render<ActiveTasks>();
+
+        await cut.InvokeAsync(() => tracker.Update(id, "Movie 2 of 340"));
+        cut.WaitForAssertion(() => Assert.Contains("Movie 2 of 340", cut.Markup));
+        await cut.InvokeAsync(() => firstLoad.SetResult([Run(1, "Image Cache")]));
+
+        cut.WaitForAssertion(() => Assert.Equal(["Image Cache", "Trickplay"], Names(cut)));
+        Assert.Equal("", Announcement(cut));
     }
 
     [Fact]
