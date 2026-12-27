@@ -3,6 +3,8 @@
 @inject IActorService ActorService
 @inject NavigationManager Nav
 @inject ILogger<ActorAdd> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 @rendermode InteractiveServer
 
 <PageTitle>Add an actor · Javbuddy</PageTitle>
@@ -45,6 +47,17 @@
     private Actor newActor = new();
     private bool adding;
     private string? addError;
+    private ResumedState<TypedName> unsavedName = null!;
+
+    private sealed record TypedName(string FirstName, string? LastName);
+
+    protected override void OnInitialized()
+    {
+        unsavedName = new(ServiceProvider, "actor-add", () => new(newActor.FirstName, newActor.LastName));
+        if (unsavedName.Value is { } unsaved) (newActor.FirstName, newActor.LastName) = (unsaved.FirstName, unsaved.LastName);
+    }
+
+    public void Dispose() => unsavedName.Dispose();
 
     private async Task AddActor()
     {

@@ -6,6 +6,7 @@
 @implements IDisposable
 @inject NavigationManager Nav
 @inject ILogger<MovieAdd> Logger
+@inject IServiceProvider ServiceProvider
 @rendermode InteractiveServer
 
 <PageTitle>Add a movie · Javbuddy</PageTitle>
@@ -74,6 +75,9 @@
     public string? CodeQuery { get; set; }
 
     private Movie newMovie = new();
+    // The text in the box as it is typed; the model only gets it when the box is left.
+    private string? typedCode;
+    private ResumedState<string> unsavedCode = null!;
     private List<R18DevReleaseRow> suggestions = new();
     private readonly Debouncer suggestDebouncer = new();
     private const int SuggestionCount = 8;
@@ -84,7 +88,12 @@
 
     protected override void OnInitialized()
     {
-        if (!string.IsNullOrWhiteSpace(CodeQuery))
+        unsavedCode = new(ServiceProvider, "movie-add", () => typedCode ?? newMovie.Code);
+        if (unsavedCode.Value is { } unsaved)
+        {
+            newMovie.Code = unsaved;
+        }
+        else if (!string.IsNullOrWhiteSpace(CodeQuery))
         {
             newMovie.Code = CodeQuery;
         }
@@ -93,6 +102,7 @@
     private async Task OnCodeInput(ChangeEventArgs e)
     {
         var term = e.Value?.ToString() ?? "";
+        typedCode = term;
         if (string.IsNullOrWhiteSpace(term))
         {
             ClearSuggestions();
@@ -118,6 +128,7 @@
     {
         ClearSuggestions();
         newMovie.Code = release.Movie.DvdId;
+        typedCode = null;
     }
 
     private void ClearSuggestions()
@@ -127,7 +138,11 @@
         suggestError = null;
     }
 
-    public void Dispose() => suggestDebouncer.Dispose();
+    public void Dispose()
+    {
+        suggestDebouncer.Dispose();
+        unsavedCode.Dispose();
+    }
 
     private async Task AddMovie()
     {

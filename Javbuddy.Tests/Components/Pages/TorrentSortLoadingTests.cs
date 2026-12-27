@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
@@ -72,5 +73,33 @@ public class TorrentSortLoadingTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("Download not found.", cut.Markup));
         Assert.Empty(cut.FindAll(".skeleton"));
+    }
+
+    [Fact]
+    public void AResumedCircuit_WhoseEditedResultIsGone_SaysSo_AndDoesNotPutItsEditsInAnother()
+    {
+        int id;
+        using (var db = factory.CreateDbContext())
+        {
+            var torrent = new TorrentDownload { Movie = new Movie { Code = "DEVR-041" }, MovieCode = "DEVR-041", JavinizerBatchJobId = "job" };
+            db.TorrentDownloads.Add(torrent);
+            db.SaveChanges();
+            id = torrent.Id;
+        }
+        torrentSortService.SettleActorConflictsAsync(default).ReturnsForAnyArgs([]);
+        torrentSortService.PollJobAsync(default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto
+        {
+            Id = "job",
+            Status = JavinizerJobStatus.Completed,
+            Results = new() { ["other"] = new() { ResultId = "other", Status = JavinizerJobStatus.Completed, Movie = new() { Title = "Other" } } },
+        }, null));
+        CircuitSnapshot.Of(("torrent-sort-editing", "gone"), ("torrent-sort-metadata", new { title = "Typed" })).Start(this);
+
+        var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, id));
+
+        cut.WaitForAssertion(() => Assert.Contains("is gone from the javinizer-go job", cut.Markup));
+        var editor = Services.GetRequiredService<TorrentSortWizardState>().EditModal;
+        Assert.Null(editor.EditingResultId);
+        Assert.Equal("Other", editor.LoadBuffer!(new() { Title = "Other" }).Title);
     }
 }

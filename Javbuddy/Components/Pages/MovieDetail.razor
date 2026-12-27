@@ -14,6 +14,7 @@
 @inject IActorTagService ActorTagService
 @inject IPlaybackHistoryService PlaybackHistory
 @inject ILogger<MovieDetail> Logger
+@inject IServiceProvider ServiceProvider
 @inject Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService ClipMediaQueue
 @implements IDisposable
 @rendermode InteractiveServer
@@ -228,6 +229,8 @@ else
     // itself before it asks for the crop), so one value says which is open. Every dialog component takes
     // its Show from it and asks to close through its OnClose; each also loads what it needs when Show turns true.
     private MovieDetailDialog openDialog;
+    // The movie whose metadata was being edited, on a circuit resumed after a long disconnect; the dialog keeps the edits.
+    private ResumedState<string> editedMetadata = null!;
     private MovieScenesSection? scenesSection;
     private double? playerStartAt;
     private double? playerEndAt;
@@ -419,7 +422,8 @@ else
 
     private void ApplySceneDeepLink()
     {
-        if (!CanPlay) return;
+        // The dialog a resumed circuit brought back goes first.
+        if (!CanPlay || openDialog != MovieDetailDialog.None) return;
         if (HighlightQuery is { } highlightId && highlights.FirstOrDefault(h => h.Id == highlightId) is { } highlight)
         {
             OpenVideoPlayerAt(highlight.StartSeconds, highlight.EndSeconds, editor: true);
@@ -660,9 +664,18 @@ else
         await ReloadActorTagsAsync();
     }
 
-    protected override void OnInitialized() => PlaybackHistory.Finished += OnPlaybackFinished;
+    protected override void OnInitialized()
+    {
+        PlaybackHistory.Finished += OnPlaybackFinished;
+        editedMetadata = new(ServiceProvider, "movie-metadata-open", () => IsOpen(MovieDetailDialog.MetadataEditor) ? RouteCode : null);
+        if (editedMetadata.Value == RouteCode) openDialog = MovieDetailDialog.MetadataEditor;
+    }
 
-    public void Dispose() => PlaybackHistory.Finished -= OnPlaybackFinished;
+    public void Dispose()
+    {
+        PlaybackHistory.Finished -= OnPlaybackFinished;
+        editedMetadata.Dispose();
+    }
 
     // The player reports its last seconds only after it closed, so the badge can't be refreshed on closing it.
     private void OnPlaybackFinished(int movieId) => _ = InvokeAsync(async () =>

@@ -18,6 +18,10 @@ public sealed class MovieEditModalState(
     TimeProvider time,
     Func<CancellationToken, Task> refreshJobData)
 {
+    /// <summary>Set by the page to put unsaved edits it kept through a long disconnect over the opened result: takes the
+    /// result's values and returns what to edit, the same instance when there are no edits.</summary>
+    public Func<MovieViewDto, MovieViewDto>? LoadBuffer { get; set; }
+
     public string? EditingResultId { get; private set; }
     public MovieViewDto? EditingMovie { get; private set; }
     public bool SavingMovie { get; private set; }
@@ -88,9 +92,10 @@ public sealed class MovieEditModalState(
         if (movie is null) return;
         editGeneration++;
         EditingResultId = resultId;
-        EditingMovie = TorrentSortEditingHelper.Clone(movie);
+        var buffer = TorrentSortEditingHelper.Clone(movie);
+        EditingMovie = LoadBuffer?.Invoke(buffer) ?? buffer;
         EditModalError = null;
-        IsDirty = false;
+        IsDirty = !ReferenceEquals(EditingMovie, buffer);
         ConfirmingDiscard = false;
         ResetPreview();
         fieldSources = new(StringComparer.OrdinalIgnoreCase);

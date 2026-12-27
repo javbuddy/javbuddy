@@ -1,6 +1,8 @@
 @using Javbuddy.Models
 @inject IMovieService MovieService
 @inject ILogger<MetadataEditorModal> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 @if (Show)
 {
@@ -89,7 +91,7 @@
                         @* Each version's content type, so one movie can have a censored and a decensored file. *@
                         <div class="col-12">
                             <span class="form-label d-block">Content type</span>
-                            @foreach (var version in model.Versions)
+                            @foreach (var version in model.Versions.Values)
                             {
                                 <div class="metadata-editor-vr-row">
                                     @if (model.Versions.Count > 1)
@@ -112,7 +114,7 @@
                            the file isn't renamed. *@
                         <div class="col-12">
                             <span class="form-label d-block">VR format</span>
-                            @foreach (var vr in model.VrFormats)
+                            @foreach (var vr in model.VrFormats.Values)
                             {
                                 <div class="metadata-editor-vr-row">
                                     @if (model.VrFormats.Count > 1)
@@ -169,8 +171,10 @@
         public string? MetaDirector { get; set; }
         public string? MetaDescription { get; set; }
         public MovieContentType ContentType { get; set; }
-        public List<VrChoice> VrFormats { get; set; } = [];
-        public List<ContentTypeChoice> Versions { get; set; } = [];
+
+        // By file id, in the versions' order.
+        public Dictionary<int, VrChoice> VrFormats { get; set; } = [];
+        public Dictionary<int, ContentTypeChoice> Versions { get; set; } = [];
     }
 
     /// <summary>One version's content type choice.</summary>
@@ -227,13 +231,33 @@
     // What the dialog opened with: only what was edited since is saved, and not over somebody else's change.
     private MovieMetadataUpdate? loaded;
 
+    // What a circuit resumed after a long disconnect brings back: the edits, and what the dialog had opened with.
+    private UnsavedInput<EditModel> unsaved = null!;
+    private ResumedState<OpenedWith> unsavedFrom = null!;
+    private OpenedWith? openedWith;
+
+    private sealed record OpenedWith(int MovieId, MovieMetadataUpdate Values);
+
+    protected override void OnInitialized()
+    {
+        unsaved = new(ServiceProvider, "movie-metadata", () => Show ? model : null);
+        unsavedFrom = new(ServiceProvider, "movie-metadata-from", () => wasShown && Show && loaded is not null ? new(Movie.Id, loaded) : openedWith);
+        openedWith = unsavedFrom.Value;
+    }
+
+    public void Dispose()
+    {
+        unsaved.Dispose();
+        unsavedFrom.Dispose();
+    }
+
     // The edit model is copied from the movie each time the dialog opens, not on every parameter set: the page
     // reloads the movie after a save, which must not wipe a warning or edits that are still on screen.
     protected override void OnParametersSet()
     {
         if (Show && !wasShown)
         {
-            model = new EditModel
+            var stored = new EditModel
             {
                 Title = Movie.Title,
                 MetaTitle = Movie.MetaTitle,
@@ -248,13 +272,23 @@
                 VrFormats = Movie.MovieFiles
                     .MainFirst()
                     .Select(VrChoice.From)
-                    .ToList(),
+                    .ToDictionary(v => v.FileId),
                 Versions = Movie.MovieFiles
                     .MainFirst()
                     .Select(ContentTypeChoice.From)
-                    .ToList(),
+                    .ToDictionary(v => v.FileId),
             };
-            loaded = ReadUpdate();
+            var storedValues = ReadUpdate(stored);
+            if (openedWith?.MovieId != Movie.Id) unsaved.Drop();
+            model = unsaved.Load(stored);
+            // A version that was edited can be gone by now.
+            foreach (var gone in model.Versions.Keys.Union(model.VrFormats.Keys).Where(id => Movie.MovieFiles.All(f => f.Id != id)).ToList())
+            {
+                model.Versions.Remove(gone);
+                model.VrFormats.Remove(gone);
+            }
+            loaded = openedWith is { } from && from.MovieId == Movie.Id ? Baseline(storedValues, ReadUpdate(model), from.Values) : storedValues;
+            openedWith = null;
             saveError = null;
             saveWarning = null;
             newerFields = [];
@@ -275,7 +309,34 @@
         }
     }
 
-    private MovieMetadataUpdate ReadUpdate() => new(
+    /// <summary>What the edits brought back are compared with on saving: the stored values, except for the edited fields,
+    /// which keep the value they were edited from. A field somebody else changed meanwhile is then refused, as it is without
+    /// a disconnect.</summary>
+    private static MovieMetadataUpdate Baseline(MovieMetadataUpdate stored, MovieMetadataUpdate edited, MovieMetadataUpdate from)
+    {
+        static T Pick<T>(T stored, T edited, T from) => EqualityComparer<T>.Default.Equals(stored, edited) ? stored : from;
+
+        return new(
+            Pick(stored.Title, edited.Title, from.Title),
+            Pick(stored.MetaTitle, edited.MetaTitle, from.MetaTitle),
+            Pick(stored.MetaOriginalTitle, edited.MetaOriginalTitle, from.MetaOriginalTitle),
+            Pick(stored.MetaReleaseDate, edited.MetaReleaseDate, from.MetaReleaseDate),
+            Pick(stored.MetaStudio, edited.MetaStudio, from.MetaStudio),
+            Pick(stored.MetaLabel, edited.MetaLabel, from.MetaLabel),
+            Pick(stored.MetaSeries, edited.MetaSeries, from.MetaSeries),
+            Pick(stored.MetaDirector, edited.MetaDirector, from.MetaDirector),
+            Pick(stored.MetaDescription, edited.MetaDescription, from.MetaDescription),
+            Pick(stored.ContentType, edited.ContentType, from.ContentType ?? stored.ContentType),
+            stored.Versions?.Select(version =>
+            {
+                if (edited.Versions?.FirstOrDefault(v => v.FileId == version.FileId) is not { } editedVersion
+                    || from.Versions?.FirstOrDefault(v => v.FileId == version.FileId) is not { } fromVersion) return version;
+                var (pinned, vrType) = Pick((version.VrPinned, version.VrType), (editedVersion.VrPinned, editedVersion.VrType), (fromVersion.VrPinned, fromVersion.VrType));
+                return version with { ContentType = Pick(version.ContentType, editedVersion.ContentType, fromVersion.ContentType), VrPinned = pinned, VrType = vrType };
+            }).ToList());
+    }
+
+    private static MovieMetadataUpdate ReadUpdate(EditModel model) => new(
         model.Title,
         model.MetaTitle,
         model.MetaOriginalTitle,
@@ -286,7 +347,7 @@
         model.MetaDirector,
         model.MetaDescription,
         model.Versions.Count == 0 ? model.ContentType : null,
-        model.Versions.Zip(model.VrFormats, (type, vr) => new MovieVersionPick(
+        model.Versions.Values.Zip(model.VrFormats.Values, (type, vr) => new MovieVersionPick(
             type.FileId, type.VersionLabel, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList());
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();
@@ -308,7 +369,7 @@
         saveWarning = null;
         newerFields = [];
 
-        var update = ReadUpdate() with { Replaces = replaces ?? [] };
+        var update = ReadUpdate(model) with { Replaces = replaces ?? [] };
 
         OperationResult result = OperationResult.Ok();
         string? nfoWarning = null;
@@ -317,7 +378,9 @@
             result = await MovieService.UpdateMetadataAsync(Movie.Id, update, loaded: loaded);
             nfoWarning = result.Success ? result.ErrorMessage : null;
             // Saved: a second save from this dialog (after an .nfo warning) starts from these values.
-            if (result.Success) loaded = update;
+            if (!result.Success) return;
+            loaded = update;
+            unsaved.MarkSaved();
         }, Logger, e => saveError = e, "Could not save the metadata");
         saving = false;
         focusRefusal = saveError is not null || !result.Success;
