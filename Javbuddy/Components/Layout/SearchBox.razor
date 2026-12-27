@@ -27,6 +27,7 @@
            @oninput="OnInput"
            @onfocus="OnFocus"
            @onfocusout="OnFocusOut" />
+    <input type="hidden" name="@Pages.Movies.NewSearchParameter" value="true" />
 
     @if (showDropdown && !string.IsNullOrWhiteSpace(query))
     {
@@ -202,7 +203,7 @@
         searchError = null;
     }
 
-    private static string SeeAllUrl(string term) => $"/?q={Uri.EscapeDataString(term)}";
+    private static string SeeAllUrl(string term) => $"/?q={Uri.EscapeDataString(term)}&{Pages.Movies.NewSearchParameter}=true";
 
     private async Task OnInput(ChangeEventArgs e)
     {

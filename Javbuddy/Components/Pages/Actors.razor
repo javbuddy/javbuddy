@@ -221,6 +221,7 @@ else
                          CardSelector=".actor-card, .actor-row"
                          ActivePath="/actors"
                          ScrollStorageKey="javbuddy-actors-scroll-y"
+                         StartAtTop="HasLinkedFilter"
                          WindowStartCookie="@WindowStartCookieName"
                          LoadRange="SetVisibleRange">
             <div class="actor-grid @(viewMode == ActorViewMode.Table ? "actor-table" : $"size-{sizeStep}")">

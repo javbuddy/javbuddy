@@ -111,7 +111,7 @@ public class SearchBoxTests : BunitContext
         input.Input("ABP 1");
         cut.Find("form.search-box").Submit();
 
-        Assert.Equal("http://localhost/?q=ABP%201", nav.Uri);
+        Assert.Equal("http://localhost/?q=ABP%201&newSearch=true", nav.Uri);
         Assert.Empty(cut.FindAll(".search-dropdown"));
         Assert.Equal("", cut.Find("input.search-input").GetAttribute("value"));
     }

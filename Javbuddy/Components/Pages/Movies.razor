@@ -135,6 +135,7 @@ else
                          CardSelector=".poster-card"
                          ActivePath="/"
                          ScrollStorageKey="javbuddy-movies-scroll-y"
+                         StartAtTop="openedWithNewList"
                          WindowStartCookie="@WindowStartCookieName"
                          Ready="initialLoadStarted"
                          LoadRange="SetVisibleRange">
@@ -186,6 +187,15 @@ else
     [SupplyParameterFromQuery(Name = MovieFilterNavigationState.QueryParameter)]
     [Parameter] public string? PendingFilterId { get; set; }
 
+    /// <summary>The query parameter that marks a search just made in the header, as opposed to going back to one or reloading
+    /// it. Taken out of the address bar like the filter's id.</summary>
+    public const string NewSearchParameter = "newSearch";
+
+    [SupplyParameterFromQuery(Name = NewSearchParameter)]
+    [Parameter] public bool NewSearch { get; set; }
+
+    private bool newSearchInAddress;
+
     // The last id consumed. Going back can bring another one to this same page: a double click navigates twice.
     private string? handledFilterId;
 
@@ -198,6 +208,9 @@ else
     // very first ResetAndLoadAsync call in OnParametersSetAsync — everywhere else (a real filter/sort
     // change) still resets to 0.
     private int initialWindowStart;
+
+    // Opened by a filter clicked on another page or a search in the header: a new list, which the position left on the previous one doesn't belong to.
+    private bool openedWithNewList;
     private bool reloading;
     private bool initialLoadStarted;
     private bool initialized;
@@ -281,7 +294,9 @@ else
         // otherwise start the grid's window at 0, and the correct window arrives a round trip later with a
         // different set of PosterCards, which flashes. Reading the last-known window here makes the first
         // render already right.
-        initialWindowStart = VirtualizedGrid.ReadWindowStart(httpContextAccessor, WindowStartCookieName);
+        // Not for a new list. The clicked filter is looked up before anything is awaited: the first render consumes it and can start the grid.
+        openedWithNewList = NewSearch || FilterNavigationState.PeekPendingFilter(PendingFilterId) is not null;
+        initialWindowStart = openedWithNewList ? 0 : VirtualizedGrid.ReadWindowStart(httpContextAccessor, WindowStartCookieName);
         // Seeds the initial filter values; OnParametersSetAsync's deep-link handling (an incoming
         // `?q=` or MovieFilterNavigationState target) still overrides these when present.
         if (JsonCookieState.TryLoad<MoviesViewState>(httpContextAccessor, MoviesViewState.CookieName) is { } viewState)
@@ -558,6 +573,10 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        newSearchInAddress = NewSearch;
+        // Also when the search is the one already shown, which loads nothing again.
+        scrollToTopPending |= NewSearch && initialized;
+
         var pendingFilter = FilterNavigationState.PeekPendingFilter(PendingFilterId) ?? initialNavigationTarget;
         initialNavigationTarget = null;
         var targetStudio = pendingFilter?.Studio;
@@ -685,6 +704,18 @@ else
                 try
                 {
                     await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", MovieFilterNavigationState.QueryParameter, newFilterId);
+                }
+                catch (JSException)
+                {
+                }
+            }
+
+            if (newSearchInAddress)
+            {
+                newSearchInAddress = false;
+                try
+                {
+                    await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", NewSearchParameter, "true");
                 }
                 catch (JSException)
                 {

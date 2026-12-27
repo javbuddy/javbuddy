@@ -1597,6 +1597,24 @@ public class MoviesTests : BunitContext
         Assert.Null(filterState.PendingAt(Nav));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAPageOpenedWithAClickedFilter_StartsAtTheTop(bool clicked)
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(Enumerable.Range(0, 200).Select(i => new Movie { Code = $"AAA-{i:D3}", MetaStudio = "Studio A" }).ToArray());
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = "javbuddy-movies-window-start=60";
+        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = httpContext });
+        if (clicked) Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A"));
+
+        var spacer = RenderLoaded().Find(".virtualized-grid-spacer");
+
+        Assert.Equal(clicked ? "0" : "60", spacer.GetAttribute("data-window-start"));
+        Assert.Equal(clicked, spacer.HasAttribute("data-start-at-top"));
+    }
+
     [Fact]
     public async Task PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
     {
