@@ -135,6 +135,7 @@ else
                          CardSelector=".poster-card"
                          ActivePath="/"
                          ScrollStorageKey="javbuddy-movies-scroll-y"
+                         StartAtTop="openedWithNewList"
                          WindowStartCookie="@WindowStartCookieName"
                          Ready="initialLoadStarted"
                          LoadRange="SetVisibleRange">
@@ -186,6 +187,17 @@ else
     [SupplyParameterFromQuery(Name = MovieFilterNavigationState.QueryParameter)]
     [Parameter] public string? PendingFilterId { get; set; }
 
+    /// <summary>The query parameter that marks a search just made in the header, as opposed to going back to one or reloading
+    /// it. Its value is another one for each search: the page isn't told about an address it already had, and the server
+    /// doesn't see that it was taken out of the address bar (like the filter's id).</summary>
+    public const string NewSearchParameter = "newSearch";
+
+    [SupplyParameterFromQuery(Name = NewSearchParameter)]
+    [Parameter] public string? NewSearch { get; set; }
+
+    private string? handledSearch;
+    private string? searchInAddress;
+
     // The last id consumed. Going back can bring another one to this same page: a double click navigates twice.
     private string? handledFilterId;
 
@@ -198,6 +210,9 @@ else
     // very first ResetAndLoadAsync call in OnParametersSetAsync — everywhere else (a real filter/sort
     // change) still resets to 0.
     private int initialWindowStart;
+
+    // Opened by a filter clicked on another page or a search in the header: a new list, which the position left on the previous one doesn't belong to.
+    private bool openedWithNewList;
     private bool reloading;
     private bool initialLoadStarted;
     private bool initialized;
@@ -281,7 +296,9 @@ else
         // otherwise start the grid's window at 0, and the correct window arrives a round trip later with a
         // different set of PosterCards, which flashes. Reading the last-known window here makes the first
         // render already right.
-        initialWindowStart = VirtualizedGrid.ReadWindowStart(httpContextAccessor, WindowStartCookieName);
+        // Not for a new list. The clicked filter is looked up before anything is awaited: the first render consumes it and can start the grid.
+        openedWithNewList = NewSearch is not null || FilterNavigationState.PeekPendingFilter(PendingFilterId) is not null;
+        initialWindowStart = openedWithNewList ? 0 : VirtualizedGrid.ReadWindowStart(httpContextAccessor, WindowStartCookieName);
         // Seeds the initial filter values; OnParametersSetAsync's deep-link handling (an incoming
         // `?q=` or MovieFilterNavigationState target) still overrides these when present.
         if (JsonCookieState.TryLoad<MoviesViewState>(httpContextAccessor, MoviesViewState.CookieName) is { } viewState)
@@ -558,6 +575,21 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        if (NewSearch is not null && NewSearch != handledSearch)
+        {
+            searchInAddress = NewSearch;
+            // Also when its text is the one already shown, which loads nothing again. Not when the page was opened with it:
+            // the grid starts at the top then.
+            scrollToTopPending |= initialized || !openedWithNewList;
+            if (!initialized)
+            {
+                // It can also arrive while OnInitializedAsync still loads a page opened without it.
+                openedWithNewList = true;
+                initialWindowStart = 0;
+            }
+        }
+        handledSearch = NewSearch;
+
         var pendingFilter = FilterNavigationState.PeekPendingFilter(PendingFilterId) ?? initialNavigationTarget;
         initialNavigationTarget = null;
         var targetStudio = pendingFilter?.Studio;
@@ -685,6 +717,18 @@ else
                 try
                 {
                     await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", MovieFilterNavigationState.QueryParameter, newFilterId);
+                }
+                catch (JSException)
+                {
+                }
+            }
+
+            if (searchInAddress is { } searchId)
+            {
+                searchInAddress = null;
+                try
+                {
+                    await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", NewSearchParameter, searchId);
                 }
                 catch (JSException)
                 {

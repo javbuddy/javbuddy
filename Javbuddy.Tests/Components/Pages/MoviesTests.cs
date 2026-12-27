@@ -1597,6 +1597,75 @@ public class MoviesTests : BunitContext
         Assert.Null(filterState.PendingAt(Nav));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyAPageOpenedWithAClickedFilter_StartsAtTheTop(bool clicked)
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(Enumerable.Range(0, 200).Select(i => new Movie { Code = $"AAA-{i:D3}", MetaStudio = "Studio A" }).ToArray());
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = "javbuddy-movies-window-start=60";
+        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = httpContext });
+        if (clicked) Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A"));
+
+        var spacer = RenderLoaded().Find(".virtualized-grid-spacer");
+
+        Assert.Equal(clicked ? "0" : "60", spacer.GetAttribute("data-window-start"));
+        Assert.Equal(clicked, spacer.HasAttribute("data-start-at-top"));
+    }
+
+    [Fact]
+    public void ANewSearch_StartsAtTheTop_AndEachOneLeavesTheAddress()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(new Movie { Code = "AAA-001" }, new Movie { Code = "BBB-002" });
+        Nav.NavigateTo("/?q=AAA&newSearch=one");
+
+        var cut = RenderLoaded();
+
+        Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
+        Assert.True(cut.Find(".virtualized-grid-spacer").HasAttribute("data-start-at-top"));
+        cut.WaitForAssertion(() => Assert.Equal(["one"], RemovedSearches()));
+
+        Nav.NavigateTo("/?q=AAA&newSearch=two");
+        cut.WaitForAssertion(() => Assert.Equal(["one", "two"], RemovedSearches()));
+        Nav.NavigateTo("/?q=AAA&newSearch=three");
+        cut.WaitForAssertion(() => Assert.Equal(["one", "two", "three"], RemovedSearches()));
+
+        IEnumerable<object?> RemovedSearches() => JSInterop.Invocations["lsAddress.removeQueryParameter"]
+            .Where(i => Equals(i.Arguments[0], "newSearch")).Select(i => i.Arguments[1]);
+    }
+
+    // Back on a page left scrolled down, then a search before it has loaded.
+    [Fact]
+    public async Task ANewSearch_WhileThePageStillLoads_StartsAtTheTop()
+    {
+        using var factory = SetUpServices();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = "javbuddy-movies-window-start=60";
+        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = httpContext });
+        var options = await TestServices.MovieGridQueryService(factory).GetLibraryOptionsAsync();
+        var loading = new TaskCompletionSource<MovieLibraryOptions>();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).Returns(loading.Task);
+        query.CountAsync(default!, default).ReturnsForAnyArgs(200);
+        query.GetStatusCountsAsync(default!, default).ReturnsForAnyArgs(new MovieStatusCounts(200, 200, 0));
+        query.GetDownloadingCodesAsync(default).ReturnsForAnyArgs([]);
+        query.GetRangeAsync(default!, default!, default, default).ReturnsForAnyArgs(call => Enumerable.Range(call.ArgAt<int>(2) + 1, call.ArgAt<int>(3))
+            .Select(i => new Movie { Id = i, Code = $"AAA-{i:000}" }).ToList());
+        Services.AddSingleton(query);
+        var cut = Render<Movies>();
+
+        Nav.NavigateTo("/?q=AAA&newSearch=one");
+        loading.SetResult(options);
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".poster-card")));
+        var spacer = cut.Find(".virtualized-grid-spacer");
+        Assert.Equal("0", spacer.GetAttribute("data-window-start"));
+        Assert.True(spacer.HasAttribute("data-start-at-top"));
+    }
+
     [Fact]
     public async Task PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
     {

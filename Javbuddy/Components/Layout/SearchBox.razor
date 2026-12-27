@@ -27,6 +27,7 @@
            @oninput="OnInput"
            @onfocus="OnFocus"
            @onfocusout="OnFocusOut" />
+    <input type="hidden" name="@Pages.Movies.NewSearchParameter" value="1" />
 
     @if (showDropdown && !string.IsNullOrWhiteSpace(query))
     {
@@ -143,6 +144,8 @@
 
 @code {
     private string query = "";
+    // Another one for each search (see Movies.NewSearchParameter).
+    private string searchId = NewSearchId();
     private bool showDropdown;
     private List<Movie>? results;
     private List<ActorSearchResult>? actorResults;
@@ -190,9 +193,12 @@
     {
         debouncer.Cancel();
         query = "";
+        searchId = NewSearchId();
         ClearResults();
         showDropdown = false;
     }
+
+    private static string NewSearchId() => Guid.NewGuid().ToString("N");
 
     private void ClearResults()
     {
@@ -202,7 +208,7 @@
         searchError = null;
     }
 
-    private static string SeeAllUrl(string term) => $"/?q={Uri.EscapeDataString(term)}";
+    private string SeeAllUrl(string term) => $"/?q={Uri.EscapeDataString(term)}&{Pages.Movies.NewSearchParameter}={searchId}";
 
     private async Task OnInput(ChangeEventArgs e)
     {

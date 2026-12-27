@@ -19,7 +19,8 @@
          data-window-count="@WindowCount"
          data-total-count="@TotalCount"
          data-active-path="@ActivePath"
-         data-scroll-storage-key="@ScrollStorageKey"></div>
+         data-scroll-storage-key="@ScrollStorageKey"
+         data-start-at-top="@StartAtTop"></div>
 
     @* Only the cards: the spacers stay, so the JS keeps its anchors while the fallback shows. *@
     <IslandErrorBoundary What="This list">
@@ -51,6 +52,10 @@
     /// <summary>Optional sessionStorage key: when set, the scroll position is remembered and restored
     /// the next time the grid starts (a back-navigation to the page).</summary>
     [Parameter] public string? ScrollStorageKey { get; set; }
+
+    /// <summary>Leaves the remembered scroll position alone when the grid starts, for a page opened with a new list
+    /// (a filter clicked elsewhere, a new search). The position is still remembered from then on.</summary>
+    [Parameter] public bool StartAtTop { get; set; }
 
     /// <summary>Optional session cookie the window's start is kept in, so the server can load the right
     /// window before the first render after a back-navigation.</summary>
@@ -111,7 +116,7 @@
                 // Returns false when the grid has already left the DOM, so a later render
                 // can still try again if this component turns out to be staying after all.
                 gridInitialized = await module.InvokeAsync<bool>("init", StartTimeout, gridId, dotNetRef, gridWrapperRef, leadingSpacerRef, trailingSpacerRef,
-                    new { activePath = ActivePath, gridSelector = GridSelector, cardSelector = CardSelector, scrollStorageKey = ScrollStorageKey, windowStartCookie = WindowStartCookie, windowStartScope = WindowStartScope });
+                    new { activePath = ActivePath, gridSelector = GridSelector, cardSelector = CardSelector, scrollStorageKey = ScrollStorageKey, startAtTop = StartAtTop, windowStartCookie = WindowStartCookie, windowStartScope = WindowStartScope });
             }
 
             if (gridInitialized && scrollToTopPending && !disposed)

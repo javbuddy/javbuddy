@@ -30,9 +30,10 @@ const grids = new Map();
 // this call arrived, the ElementReferences resolve to null, and ResizeObserver.observe(null) would
 // throw into OnAfterRenderAsync and kill the circuit.
 //
-// options: { activePath, gridSelector, cardSelector, scrollStorageKey?, windowStartCookie?, windowStartScope? }.
-// The last three are optional: only a page that wants its scroll position back after a
+// options: { activePath, gridSelector, cardSelector, scrollStorageKey?, startAtTop?, windowStartCookie?, windowStartScope? }.
+// The last four are optional: only a page that wants its scroll position back after a
 // back-navigation (Movies) sets them, and the scope only one with a grid per route value (Actor Detail).
+// startAtTop skips that restore, for a page opened with a new list.
 export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, options) {
     dispose(id);
 
@@ -110,6 +111,8 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
     restoreScrollPosition(state);
     // Set by app-shell.js's early restore of a back-navigation; the circuit's re-render it guarded is done by now.
     document.documentElement.removeAttribute('data-scroll-restoring');
+    // Tells app-shell.js to leave the scroll position to this grid from here on.
+    leadingSpacer.dataset.gridRunning = '';
     return true;
 }
 
@@ -137,7 +140,7 @@ const userScrollEvents = ['wheel', 'touchstart', 'keydown', 'mousedown'];
 
 function restoreScrollPosition(state) {
     const key = state.options.scrollStorageKey;
-    if (!key) return;
+    if (!key || state.options.startAtTop) return;
 
     // A link to a part of the page (an actor's #photos) goes there, not to where the page was left. The hash has done
     // its job then: kept, Blazor would scroll to it again on every way back to the page.
@@ -210,6 +213,7 @@ export function dispose(id) {
     const state = grids.get(id);
     if (!state) return;
     grids.delete(id);
+    delete state.leadingSpacer.dataset.gridRunning;
 
     // Last position out before the listeners go: a throttled write may still be waiting, and enhanced
     // navigation has usually already moved window.scrollY on to the next page, so the remembered
