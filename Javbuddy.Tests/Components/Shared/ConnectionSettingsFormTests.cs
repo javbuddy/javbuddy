@@ -1,9 +1,11 @@
+using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -16,7 +18,7 @@ public class ConnectionSettingsFormTests
     {
         var fields = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, configuration ?? TestConfig.Empty,
             urls: [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl)]);
-        var connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(fields,
+        var connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(new ServiceCollection().BuildServiceProvider(), fields,
             () => Task.FromResult(new ProwlarrSettings { BaseUrl = "http://saved:9696" }),
             row => { calls.Add($"save {row.BaseUrl}"); return Task.CompletedTask; },
             () => { calls.Add("test"); return Task.FromResult(answer); });
@@ -67,5 +69,64 @@ public class ConnectionSettingsFormTests
 
         Assert.Equal(["test"], calls);
         Assert.False(connection.Saved);
+    }
+
+    /// <summary>One circuit with the Prowlarr form loaded.</summary>
+    private static async Task<(ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult> Connection, EnvFieldForm<ProwlarrSettings> Fields, Func<Task<CircuitSnapshot>> Pause)>
+        CircuitAsync(BunitContext context, CircuitSnapshot snapshot, ProwlarrSettings saved)
+    {
+        var pause = snapshot.Start(context);
+        var fields = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, TestConfig.Empty,
+            new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v));
+        var connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(context.Services, fields,
+            () => Task.FromResult(saved),
+            row => { (saved.BaseUrl, saved.ExternalUrl, saved.ApiKey) = (row.BaseUrl, row.ExternalUrl, row.ApiKey); return Task.CompletedTask; },
+            () => Task.FromResult(new ConnectionTestResult(true, "")));
+        await connection.LoadAsync();
+        return (connection, fields, pause);
+    }
+
+    [Fact]
+    public async Task ALongDisconnect_KeepsTheTypedUrl_ButPutsNeitherTheSavedNorTheTypedKeyInTheSnapshot()
+    {
+        var saved = new ProwlarrSettings { BaseUrl = "http://saved:9696", ApiKey = "saved-key" };
+        await using var first = new BunitContext();
+        var (_, typed, pause) = await CircuitAsync(first, new(), saved);
+        typed.Settings!.BaseUrl = "http://typed:9696";
+        typed.SecretInput = "typed-key";
+
+        var snapshot = await pause();
+
+        Assert.Contains("http://typed:9696", snapshot.Text);
+        Assert.DoesNotContain("-key", snapshot.Text);
+
+        await using var second = new BunitContext();
+        var (connection, fields, _) = await CircuitAsync(second, snapshot, saved);
+        Assert.Equal("http://typed:9696", fields.Settings!.BaseUrl);
+        Assert.True(string.IsNullOrEmpty(fields.SecretInput));
+        Assert.True(fields.SecretLost);
+
+        // What the page says: a blank key keeps the saved one.
+        Assert.True(await connection.SaveAsync());
+        Assert.Equal(("http://typed:9696", "saved-key"), (saved.BaseUrl, saved.ApiKey));
+        Assert.False(fields.SecretLost);
+    }
+
+    [Fact]
+    public async Task ALongDisconnect_KeepsTheRequestToClearTheSavedKey()
+    {
+        var saved = new ProwlarrSettings { BaseUrl = "http://saved:9696", ApiKey = "saved-key" };
+        await using var first = new BunitContext();
+        var (_, cleared, pause) = await CircuitAsync(first, new(), saved);
+        cleared.ToggleClearSecret();
+        var snapshot = await pause();
+
+        await using var second = new BunitContext();
+        var (connection, fields, _) = await CircuitAsync(second, snapshot, saved);
+        Assert.True(fields.ClearRequested);
+        Assert.False(fields.SecretLost);
+
+        await connection.SaveAsync();
+        Assert.True(string.IsNullOrEmpty(saved.ApiKey));
     }
 }

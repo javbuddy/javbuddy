@@ -503,4 +503,38 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Assert.True(back.Trickplay.KeyframeOnly);
         Assert.False(back.NewMovieArtwork.GenerateExtraFanart);
     }
+
+    // The checkbox comes back switched off, but the source is on until it is saved: saving deletes the dump, so it asks.
+    [Fact]
+    public async Task AResumedCircuit_WithR18DevSwitchedOff_StillAsksBeforeSavingDeletesTheDump()
+    {
+        var store = Substitute.For<IR18DevDumpStore>();
+        store.IsAvailable().Returns(true);
+        using var factory = SetUpPage(store: store);
+        await factory.AddAsync(new R18DevSettings { Enabled = true, LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows" });
+        JSInterop.AllowModalShell();
+        CircuitSnapshot.Of(("metadata-drawer", "r18dev"), ("r18dev-settings", new { enabled = false })).Start(this);
+
+        var cut = Render<SettingsMetadata>();
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#r18dev-enabled").HasAttribute("checked")));
+        Assert.Contains("10 rows", cut.Markup);
+        cut.Find("#r18dev-enabled").Closest("form")!.Submit();
+
+        cut.WaitForElement(".delete-confirm-confirm-btn");
+        store.DidNotReceive().DeleteDump();
+        Assert.True((await StoredR18DevAsync(factory)).Enabled);
+    }
+
+    [Fact]
+    public void AResumedCircuit_BringsBackTheStudioSourcesBeingChosen()
+    {
+        using var factory = SetUpPage();
+        CircuitSnapshot.Of(("metadata-drawer", "discovery"), ("discovery-sources", new Dictionary<string, bool> { ["S1"] = true })).Start(this);
+
+        var cut = Render<SettingsMetadata>();
+
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#discovery-S1").HasAttribute("checked")));
+        Assert.False(cut.Find("#discovery-Moodyz").HasAttribute("checked"));
+        Assert.Contains("0 of 2 enabled", cut.Markup);
+    }
 }

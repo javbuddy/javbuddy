@@ -6,7 +6,9 @@
 @inject IBackupSettingsService BackupSettingsService
 @inject IHostApplicationLifetime Lifetime
 @inject ILogger<SystemBackups> Logger
+@inject IServiceProvider ServiceProvider
 @rendermode InteractiveServer
+@implements IDisposable
 
 <PageTitle>Backups · Javbuddy</PageTitle>
 
@@ -212,6 +214,7 @@
 
 @code {
     private BackupSettings? form;
+    private UnsavedInput<BackupSettings> unsaved = null!;
     private BackupSettings? effective;
     private List<BackupEntry>? entries;
     private readonly SelectionSet<string> selected = new();
@@ -258,11 +261,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        unsaved = new(ServiceProvider, "backup-settings", () => form);
         restorePending = Backups.RestorePending;
         if (PrerenderedFirstScreen is { } prerendered)
         {
             PrerenderedFirstScreen = null;
-            form = prerendered.Stored;
+            form = unsaved.Load(prerendered.Stored);
             effective = prerendered.Effective;
             entries = prerendered.Entries;
             return;
@@ -279,9 +283,11 @@
         }
     }
 
+    public void Dispose() => unsaved.Dispose();
+
     private async Task LoadSettingsAsync()
     {
-        form = await BackupSettingsService.GetStoredAsync();
+        form = unsaved.Load(await BackupSettingsService.GetStoredAsync());
         effective = await BackupSettingsService.GetEffectiveAsync();
     }
 

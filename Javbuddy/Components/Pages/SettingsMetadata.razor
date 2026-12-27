@@ -21,7 +21,9 @@
 @inject ScheduledTaskLauncher TaskLauncher
 @inject ActorBatchEnrichmentLauncher EnrichmentLauncher
 @inject ILogger<SettingsMetadata> Logger
+@inject IServiceProvider ServiceProvider
 @rendermode InteractiveServer
+@implements IDisposable
 
 <PageTitle>Metadata · Javbuddy</PageTitle>
 
@@ -311,6 +313,12 @@
     private bool minnanoAvBatchEnriching;
     private string? minnanoAvBatchEnrichMessage;
 
+    // What a circuit resumed after a long disconnect brings back: the open drawer and each form's unsaved input.
+    private ResumedState<string> openDrawer = null!;
+    private UnsavedInput<R18DevSettings> unsavedR18Dev = null!;
+    private UnsavedInput<MinnanoAvSettings> unsavedMinnanoAv = null!;
+    private UnsavedInput<Dictionary<string, bool>> unsavedDiscovery = null!;
+
     private bool envOverrideConfigured => !string.IsNullOrWhiteSpace(Configuration["R18Dev:DumpSourceOverride"]);
 
     private static string FormatDumpDate(string? sourceDate) =>
@@ -328,15 +336,39 @@
         R18DevSettings R18Dev, R18DevSettings R18DevEffective, MinnanoAvSettings MinnanoAv, List<DiscoverySourceStatus> DiscoverySources,
         ConnectionStatus LocalLibraryStatus, MediaInfoSettings MediaInfo, TrickplaySettings Trickplay, NewMovieArtworkSettings NewMovieArtwork);
 
+    private void RestoreAfterResume()
+    {
+        openDrawer = new(ServiceProvider, "metadata-drawer", () =>
+            showLocalLibraryModal ? "local-library" : showModal ? "r18dev" : showDiscoveryModal ? "discovery" : showMinnanoAvModal ? "minnano-av" : null);
+        showLocalLibraryModal = openDrawer.Value == "local-library";
+        showModal = openDrawer.Value == "r18dev";
+        showDiscoveryModal = openDrawer.Value == "discovery";
+        showMinnanoAvModal = openDrawer.Value == "minnano-av";
+
+        // Only what the form edits: the import keeps its own notes in the same row.
+        unsavedR18Dev = new(ServiceProvider, "r18dev-settings", () => settings, [nameof(R18DevSettings.Enabled), nameof(R18DevSettings.DumpSourceOverride)]);
+        unsavedMinnanoAv = new(ServiceProvider, "minnano-av-settings", () => minnanoAvSettings);
+        unsavedDiscovery = new(ServiceProvider, "discovery-sources", () => showDiscoveryModal ? discoveryEdits : null);
+    }
+
+    public void Dispose()
+    {
+        openDrawer.Dispose();
+        unsavedR18Dev.Dispose();
+        unsavedMinnanoAv.Dispose();
+        unsavedDiscovery.Dispose();
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        RestoreAfterResume();
         if (PrerenderedFirstScreen is { } prerendered)
         {
             PrerenderedFirstScreen = null;
-            settings = prerendered.R18Dev;
-            savedEnabled = settings.Enabled;
+            savedEnabled = prerendered.R18Dev.Enabled;
+            settings = unsavedR18Dev.Load(prerendered.R18Dev);
             r18DevEffective = prerendered.R18DevEffective;
-            minnanoAvSettings = prerendered.MinnanoAv;
+            minnanoAvSettings = unsavedMinnanoAv.Load(prerendered.MinnanoAv);
             discoverySources = prerendered.DiscoverySources;
             localLibraryStatus = prerendered.LocalLibraryStatus;
             mediaInfoSettings = prerendered.MediaInfo;
@@ -346,6 +378,7 @@
         }
 
         await LoadAsync();
+        if (showDiscoveryModal) OpenDiscoveryModal();
         if (!RendererInfo.IsInteractive)
         {
             PrerenderedFirstScreen = new MetadataFirstScreen(
@@ -356,10 +389,11 @@
 
     private async Task LoadAsync()
     {
-        settings = await R18DevSettingsService.GetStoredAsync();
-        savedEnabled = settings.Enabled;
+        var stored = await R18DevSettingsService.GetStoredAsync();
+        savedEnabled = stored.Enabled;
+        settings = unsavedR18Dev.Load(stored);
         r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
-        minnanoAvSettings = await MinnanoAvSettingsService.GetAsync();
+        minnanoAvSettings = unsavedMinnanoAv.Load(await MinnanoAvSettingsService.GetAsync());
         discoverySources = await DiscoverySettingsService.GetSourcesAsync();
         await LoadLocalLibraryTileAsync();
     }
@@ -381,7 +415,7 @@
 
     private void OpenDiscoveryModal()
     {
-        discoveryEdits = discoverySources!.ToDictionary(x => x.SourceName, x => x.Enabled);
+        discoveryEdits = unsavedDiscovery.Load(discoverySources!.ToDictionary(x => x.SourceName, x => x.Enabled));
         discoverySaved = false;
         showDiscoveryModal = true;
     }
@@ -393,6 +427,7 @@
         discoverySaved = await UiGuard.RunAsync(async () =>
         {
             await DiscoverySettingsService.SaveAsync(discoveryEdits);
+            unsavedDiscovery.MarkSaved();
             discoverySources = await DiscoverySettingsService.GetSourcesAsync();
         }, Logger, e => discoveryError = e, "Could not save the studio sources");
     }
@@ -466,6 +501,7 @@
         {
             var dumpNotDeleted = await R18DevDumpService.SaveAsync(settings, savedEnabled);
             savedEnabled = settings.Enabled;
+            unsavedR18Dev.MarkSaved();
             r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
             r18DevError = dumpNotDeleted;
         }, Logger, e => r18DevError = e, "Could not save the r18.dev settings");
@@ -522,8 +558,11 @@
     {
         if (minnanoAvSettings is null) return false;
 
-        return minnanoAvSaved = await UiGuard.RunAsync(() => MinnanoAvSettingsService.SaveAsync(minnanoAvSettings),
-            Logger, e => minnanoAvError = e, "Could not save the minnano-av settings");
+        return minnanoAvSaved = await UiGuard.RunAsync(async () =>
+        {
+            await MinnanoAvSettingsService.SaveAsync(minnanoAvSettings);
+            unsavedMinnanoAv.MarkSaved();
+        }, Logger, e => minnanoAvError = e, "Could not save the minnano-av settings");
     }
 
     private async Task MinnanoAvBatchEnrichNow()

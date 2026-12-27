@@ -4,6 +4,8 @@
 @inject IProwlarrClient ProwlarrClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <ConnectionSettingsCard TSettings="ProwlarrSettings"
                          Title="Prowlarr"
@@ -52,10 +54,12 @@
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration, new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(form,
+        connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetProwlarrAsync(),
             row => ConnectionSettingsSaveService.SaveProwlarrAsync(row),
             () => ProwlarrClient.TestConnectionAsync());
         await connection.LoadAsync();
     }
+
+    public void Dispose() => connection.Dispose();
 }

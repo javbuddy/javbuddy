@@ -9,6 +9,10 @@ public sealed record SecretField<TSettings>(string Name, Func<TSettings, string?
 /// <summary>A URL field of the form, checked on save to be an absolute http(s) address.</summary>
 public sealed record UrlField<TSettings>(string Name, string Label, Func<TSettings, string?> Get);
 
+/// <summary>What was done to a secret field and not saved yet, without what was typed.</summary>
+/// <param name="Clear">Whether the saved secret is to be removed; otherwise a new one was typed.</param>
+public sealed record UnsavedSecret(bool Clear);
+
 /// <summary>The state of a Settings form whose fields environment variables can each override (see
 /// <see cref="EnvFieldSet{TSettings}"/>): the form shows the settings in effect, locks each field set by the
 /// environment, and saves the editable fields only, keeping the saved row's own value for the locked ones.
@@ -30,6 +34,9 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
     public bool AllLocked => fields.AllSet(configuration);
 
     public bool IsLocked(string field) => fields.IsSet(configuration, field);
+
+    /// <summary>The fields the user can change here, without the secret.</summary>
+    public IReadOnlyList<string> EditableNames => [.. fields.Names.Where(name => name != secret?.Name && !IsLocked(name))];
 
     /// <summary>Whether the environment sets the secret, so it can't be edited here.</summary>
     public bool SecretLocked => secret is not null && IsLocked(secret.Name);
@@ -53,10 +60,17 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
             {
                 secret.Set(Settings, value);
                 if (!string.IsNullOrEmpty(value))
-                    ClearRequested = false;
+                    ClearRequested = SecretLost = false;
             }
         }
     }
+
+    /// <summary>Whether the user had typed a secret that a long disconnect dropped; until they type it again or save.</summary>
+    public bool SecretLost { get; private set; }
+
+    /// <summary>The secret field's unsaved change, or null without one.</summary>
+    public UnsavedSecret? UnsavedSecret =>
+        ClearRequested ? new(Clear: true) : SecretLost || !string.IsNullOrEmpty(SecretInput) ? new(Clear: false) : null;
 
     /// <summary>The first problem with a URL field the form can edit, as a message; null when they're all fine.</summary>
     public string? UrlError { get; private set; }
@@ -69,9 +83,19 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
         ResetSecretInput();
     }
 
+    /// <summary>Puts unsaved input back into the form just loaded. A typed secret can't be: only that there was one.</summary>
+    public void Restore(TSettings input, UnsavedSecret? unsavedSecret)
+    {
+        Settings = input;
+        if (SecretLocked || unsavedSecret is null) return;
+        ClearRequested = unsavedSecret.Clear && HasStoredSecret;
+        SecretLost = !unsavedSecret.Clear;
+    }
+
     public void ToggleClearSecret()
     {
         ClearRequested = !ClearRequested;
+        SecretLost = false;
         if (ClearRequested)
             SecretInput = null;
     }
@@ -101,7 +125,7 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
         var row = ToSave();
         await save(row);
         stored = row;
-        ClearRequested = false;
+        ClearRequested = SecretLost = false;
         ResetSecretInput();
         return true;
     }
