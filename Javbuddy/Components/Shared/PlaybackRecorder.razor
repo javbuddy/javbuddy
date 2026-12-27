@@ -36,7 +36,7 @@
             selfRef = DotNetObjectReference.Create(this);
             await module.InvokeVoidAsync("start", key, VideoSelector, selfRef);
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        catch (JSDisconnectedException)
         {
         }
     }

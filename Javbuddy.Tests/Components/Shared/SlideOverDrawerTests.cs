@@ -2,6 +2,8 @@ using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -126,5 +128,21 @@ public class SlideOverDrawerTests : BunitContext
         });
 
         Assert.DoesNotContain("slide-over-drawer-panel-wide", cut.Find(".slide-over-drawer-panel").ClassList);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GoneWhileItsKeysAreBound_DoesNotFocusTheOverlay(bool left)
+    {
+        var js = new HeldJsRuntime(EscapeKeyTestExtensions.BindEscape);
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = Render<SlideOverDrawer>(p => p.Add(x => x.Show, true).Add(x => x.Title, "T").Add(x => x.OnClose, EventCallback.Empty));
+
+        if (left) await cut.InvokeAsync(cut.Instance.Dispose);
+        else cut.Render(p => p.Add(x => x.Show, false));
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.Equal([EscapeKeyTestExtensions.BindEscape], js.Calls);
     }
 }

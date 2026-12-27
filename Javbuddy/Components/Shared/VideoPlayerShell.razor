@@ -639,7 +639,10 @@
 
         try
         {
+            var backdrop = backdropRef;
             var module = await keysModule.ImportAsync(JS);
+            // Closed meanwhile, and perhaps opened again with a new backdrop, whose own call binds it.
+            if (!Show || backdrop.Id != backdropRef.Id) return;
             if (keysBound)
             {
                 await module.InvokeVoidAsync("update", backdropRef, options);
@@ -648,6 +651,7 @@
             {
                 selfRef ??= DotNetObjectReference.Create(this);
                 await module.InvokeVoidAsync("init", backdropRef, selfRef, options);
+                if (!Show || backdrop.Id != backdropRef.Id) return;
                 keysBound = true;
             }
             sentKeys = options;

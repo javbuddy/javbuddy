@@ -392,8 +392,6 @@
 
     public async ValueTask DisposeAsync()
     {
-        if (!monacoModule.IsLoaded) return;
-
         await ReleaseEditorsAsync();
         await monacoModule.DisposeAsync();
     }

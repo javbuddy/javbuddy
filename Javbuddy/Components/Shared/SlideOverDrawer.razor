@@ -37,6 +37,7 @@
 
     private ElementReference overlayRef;
     private bool shouldFocusOverlay;
+    private bool disposed;
     private bool prevShow;
     private DotNetObjectReference<SlideOverDrawer>? selfRef;
 
@@ -63,7 +64,8 @@
             catch (JSDisconnectedException)
             {
             }
-            await overlayRef.FocusAsync();
+            // Closed or left meanwhile: focusing an element that is gone throws.
+            if (Show && !disposed) await overlayRef.FocusAsync();
         }
     }
 
@@ -78,5 +80,9 @@
         else if (key == "Ctrl+Enter" && OnCtrlEnter.HasDelegate) await OnCtrlEnter.InvokeAsync();
     }
 
-    public void Dispose() => selfRef?.Dispose();
+    public void Dispose()
+    {
+        disposed = true;
+        selfRef?.Dispose();
+    }
 }

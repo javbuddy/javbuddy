@@ -4,6 +4,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
@@ -532,5 +533,30 @@ public class MovieCoverCropModalTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("still loading", cut.Markup));
         cropService.DidNotReceiveWithAnyArgs().SaveCroppedCoverAsync(default!, default!, default!, default, default);
+    }
+
+    // Closing only hides the dialog: its script can still be starting when the image is gone (#598).
+    [Theory]
+    [InlineData("MovieCoverCropModal.razor.js")]
+    [InlineData("setImageSource")]
+    [InlineData("initCropper")]
+    [InlineData("bindControls")]
+    public async Task ClosingWhileTheCropperStarts_StopsThere(string held)
+    {
+        var js = new HeldJsRuntime(held);
+        Services.AddSingleton<IJSRuntime>(js);
+        var cropService = Substitute.For<IMovieCoverCropService>();
+        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>())
+            .Returns(new MovieCropSources("IPX-535", "backdrop", [new MovieCropSource("backdrop", "Backdrop", "/full")]));
+        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 0xFF, 0xD8, 0xFF, 0x00 });
+        Services.AddSingleton(cropService);
+        var cut = Render<MovieCoverCropModal>(p => p.Add(x => x.Show, true).Add(x => x.Code, "IPX-535").Add(x => x.Title, "Sample Title"));
+        cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith(held, StringComparison.Ordinal)));
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.DoesNotContain("setAspectRatio", js.Calls);
     }
 }

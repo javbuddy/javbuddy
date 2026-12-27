@@ -284,7 +284,6 @@
     // loaded window are folded into at most one a second.
     private readonly RefreshCoalescer mediaReload = new(TimeSpan.FromSeconds(1));
     private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
-    private IJSObjectReference? hoverPreviews;
     private ElementReference wallRef;
     private PlayerClip? playingClip;
     // Play all / Shuffle's clips, fixed when started; null for a single card.
@@ -482,23 +481,11 @@
 
         try
         {
-            // Leaving during any of these calls disposes this page, which releases only what had arrived by then.
-            var clipCard = await clipCardModule.ImportAsync(JS);
-            if (disposed)
-            {
-                await clipCardModule.DisposeAsync();
-                return;
-            }
-            await clipCard.InvokeVoidAsync("preventPlainCardClicks", wallRef);
+            await clipCardModule.InvokeVoidAsync(JS, "preventPlainCardClicks", () => [wallRef]);
+            await clipCardModule.InvokeVoidAsync(JS, "measureTagOverflow", () => [wallRef]);
+            await clipCardModule.BindAsync(JS, "bindHoverPreviews", () => [wallRef]);
+            // The page can be left during any of these calls.
             if (disposed) return;
-            await clipCard.InvokeVoidAsync("measureTagOverflow", wallRef);
-            if (disposed) return;
-            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", wallRef);
-            if (disposed)
-            {
-                await ReleaseHoverPreviewsAsync(hoverPreviews);
-                return;
-            }
             var json = await JS.InvokeAsync<string?>("lsJsonCookie.get", ViewStateCookieName);
             await ApplyViewStateAsync(json);
         }
@@ -916,27 +903,12 @@
     private RenderFragment ViewButton(WallView view, string name, string label) => @<button type="button" class="scene-wall-view-btn @(CurrentView == view ? "active" : null)" data-view="@name"
             aria-pressed="@(CurrentView == view ? "true" : "false")" @onclick="() => SwitchViewAsync(view)">@label</button>;
 
-#pragma warning disable BL0016 // The callers' try blocks.
-    private static async Task ReleaseHoverPreviewsAsync(IJSObjectReference previews)
-    {
-        await previews.InvokeVoidAsync("unbind");
-        await previews.DisposeAsync();
-    }
-#pragma warning restore BL0016
-
     public async ValueTask DisposeAsync()
     {
         disposed = true;
         textDebouncer.Dispose();
         mediaReload.Dispose();
         SceneMediaQueue.Generated -= OnMediaGenerated;
-        try
-        {
-            if (hoverPreviews is not null) await ReleaseHoverPreviewsAsync(hoverPreviews);
-            await clipCardModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await clipCardModule.DisposeAsync();
     }
 }

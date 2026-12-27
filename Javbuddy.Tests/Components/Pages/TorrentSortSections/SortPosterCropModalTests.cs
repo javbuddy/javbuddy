@@ -6,6 +6,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages.TorrentSortSections;
@@ -197,5 +198,29 @@ public class SortPosterCropModalTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("no full-size poster", cut.Find(".spc-fallback-note").TextContent));
         Assert.NotNull(cut.Find(".spc-save"));
+    }
+
+    [Theory]
+    [InlineData("MovieCoverCropModal.razor.js")]
+    [InlineData("setImageSource")]
+    [InlineData("initCropper")]
+    public async Task LeavingWhileTheCropperStarts_StopsThere(string held)
+    {
+        var js = new HeldJsRuntime(held);
+        Services.AddSingleton<IJSRuntime>(js);
+        var svc = Substitute.For<ITorrentSortService>();
+        svc.GetPosterCropSourceAsync(7, "ABC-123", Arg.Any<CancellationToken>())
+            .Returns((new PosterCropSource([1, 2], "image/jpeg", 800, 538), (string?)null));
+        Services.AddSingleton(svc);
+        var cut = Render<SortPosterCropModal>(p => p
+            .Add(x => x.Show, true).Add(x => x.TorrentDownloadId, 7).Add(x => x.ResultId, "res-1").Add(x => x.MovieId, "ABC-123"));
+        cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith(held, StringComparison.Ordinal)));
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.DoesNotContain("setAspectRatio", js.Calls);
+        Assert.DoesNotContain(js.Unreleased, r => r.EndsWith("MovieCoverCropModal.razor.js", StringComparison.Ordinal));
     }
 }

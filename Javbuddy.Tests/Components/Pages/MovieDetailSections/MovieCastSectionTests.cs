@@ -6,6 +6,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -355,5 +356,38 @@ public class MovieCastSectionTests : InteractiveBunitContext
         await cut.Find("[aria-label='Remove Mei']").ClickAsync();
 
         Assert.Equal("Could not reload the movie: database is locked", CastError(cut));
+    }
+
+    [Theory]
+    [InlineData("MovieCastSection.razor.js")]
+    [InlineData("bindDismiss")]
+    public async Task LeavingWhileTheTagSearchStarts_ReleasesWhatArrivesLate(string held)
+    {
+        var js = new HeldJsRuntime(held);
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = RenderCast();
+        EditCast(cut);
+        cut.FindAll(".actor-pill-add")[0].Click();
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.Empty(js.Unreleased);
+        Assert.Equal(held == "bindDismiss", js.Calls.Contains("unbind"));
+    }
+
+    [Fact]
+    public async Task ARenderWhileTheTagSearchBindsItsListeners_DoesNotBindThemAgain()
+    {
+        var js = new HeldJsRuntime("bindDismiss");
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = RenderCast();
+        EditCast(cut);
+        cut.FindAll(".actor-pill-add")[0].Click();
+        cut.FindAll(".actor-pill-add")[1].Click();
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.Single(js.Calls, c => c == "bindDismiss");
     }
 }

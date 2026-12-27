@@ -529,6 +529,7 @@ else
         {
             animatedHoverBound = true;
             await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS, Logger);
+            if (disposed) return;
         }
 
         if (gridChanged)

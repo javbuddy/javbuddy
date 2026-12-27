@@ -244,8 +244,7 @@
                     StateHasChanged();
                 }
             }
-            // ObjectDisposedException: the player closed (disposing the module) while this render's JS call was in flight.
-            catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+            catch (JSDisconnectedException)
             {
                 return;
             }
@@ -262,7 +261,7 @@
             if (style) await module.InvokeVoidAsync("applySubtitleStyle", VideoSelector, subtitleSize, subtitleBackground);
             if (tracks) await module.InvokeVoidAsync("setSubtitleTrack", VideoSelector, subtitleIndex);
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        catch (JSDisconnectedException)
         {
         }
     }
@@ -337,8 +336,7 @@
             var module = await videoModule.ImportAsync(JS);
             videoDurationSeconds = await module.InvokeAsync<double?>("duration", VideoSelector);
         }
-        // ObjectDisposedException: the player closed (disposing the module) while the event was in flight.
-        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        catch (JSDisconnectedException)
         {
             return;
         }
@@ -364,7 +362,7 @@
             var module = await videoModule.ImportAsync(JS);
             await module.InvokeVoidAsync("watch");
         }
-        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        catch (JSDisconnectedException)
         {
         }
     }

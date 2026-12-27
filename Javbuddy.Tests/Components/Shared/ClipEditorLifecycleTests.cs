@@ -4,6 +4,7 @@ using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
@@ -82,5 +83,23 @@ public class ClipEditorLifecycleTests : ClipEditorTestBase
     {
         var field = typeof(SceneMediaQueue).GetField(nameof(SceneMediaQueue.Generated), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         ((Action<int>?)field.GetValue(mediaQueue))?.Invoke(movieId);
+    }
+
+    // The import arrives while the editor's disposal waits for its shortcuts' removal.
+    [Fact]
+    public async Task Dispose_WhileTheHoverScriptLoads_BindsNoHoverPreviews()
+    {
+        var js = new HeldJsRuntime("ClipCard.razor.js", "disposeShortcuts");
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = RenderClipEditor(shortcuts: true);
+        cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith("ClipCard.razor.js", StringComparison.Ordinal)));
+
+        var disposing = cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        Assert.Contains("disposeShortcuts", js.Calls);
+        await cut.InvokeAsync(js.Answers["ClipCard.razor.js"].SetResult);
+        await cut.InvokeAsync(js.Answer);
+        await disposing;
+
+        Assert.DoesNotContain("bindHoverPreviews", js.Calls);
     }
 }

@@ -10,6 +10,7 @@ using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
@@ -865,5 +866,25 @@ public class MovieScenesSectionTests : BunitContext
 
         await cut.InvokeAsync(() => cut.Instance.PlayApexes(false));
         Assert.Equal((1, 2), (cut.FindComponent<ClipPlayerModal>().Instance.Position, cut.FindComponent<ClipPlayerModal>().Instance.Count));
+    }
+
+    // The import arrives while the section's disposal waits for its timeline's.
+    [Fact]
+    public async Task Dispose_WhileBothScriptsLoad_BindsNoHoverPreviews()
+    {
+        var js = new HeldJsRuntime("ClipCard.razor.js", "MovieScenesSection.razor.js");
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = Render<MovieScenesSection>(p => p.Add(x => x.Movie, PlayableMovie).Add(x => x.Scenes, TwoScenes));
+
+        // The timeline's script is asked for once the hover script has been, by a render meanwhile.
+        cut.Render(p => p.Add(x => x.Scenes, TwoScenes));
+        Assert.Contains(js.Calls, c => c.EndsWith("MovieScenesSection.razor.js", StringComparison.Ordinal));
+        var disposing = cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(js.Answers["ClipCard.razor.js"].SetResult);
+        await cut.InvokeAsync(js.Answer);
+        await disposing;
+
+        Assert.DoesNotContain("bindHoverPreviews", js.Calls);
+        Assert.Empty(js.Unreleased);
     }
 }

@@ -27,6 +27,8 @@ export function preventPlainCardClicks(container) {
 const HOVER_PREVIEW_DELAY_MS = 75;
 
 export function bindHoverPreviews(container, cardSelector = '.scene-wall-card') {
+    // The host left the page while this call was on its way.
+    if (!container) return { unbind() { } };
     let card = null;
     let timer = 0;
     let video = null;

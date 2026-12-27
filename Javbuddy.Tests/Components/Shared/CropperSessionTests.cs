@@ -46,14 +46,13 @@ public class CropperSessionTests
         () => cropper.StartAspectRatioAsync(1),
     ];
 
-    /// <summary>The calls on a running cropper, and its release.</summary>
+    /// <summary>The calls on a running cropper.</summary>
     private Func<Task>[] RunningCalls =>
     [
         () => cropper.SetAspectRatioAsync(1),
         () => cropper.ResetAsync(straighten: true),
         () => cropper.GetRotationAsync(),
         () => cropper.DestroyAsync(),
-        () => cropper.DisposeAsync().AsTask(),
     ];
 
     [Fact]
@@ -118,6 +117,7 @@ public class CropperSessionTests
         Assert.False(cropper.IsLoaded);
         Assert.Null(await cropper.GetRotationAsync());
         foreach (var call in RunningCalls) await call();
+        await cropper.DisposeAsync();
 
         Assert.Empty(js.ReceivedCalls());
         Assert.Empty(module.ReceivedCalls());
@@ -154,11 +154,24 @@ public class CropperSessionTests
 
         foreach (var call in RunningCalls) await call();
         Assert.Null(await cropper.GetRotationAsync());
-        // The module is not released once removing the cropper has failed.
-        await module.DidNotReceive().DisposeAsync();
 
         foreach (var call in StartingCalls) Assert.Same(failure, await Record.ExceptionAsync(call));
         Assert.Same(failure, await Record.ExceptionAsync(cropper.GetCropRectAsync));
+        await cropper.DisposeAsync();
+    }
+
+    // A dialog left while its cropper starts: its next call ends the start like a gone circuit, which it ignores (#598).
+    [Fact]
+    public async Task AfterDisposal_StartingEndsAsWithAGoneCircuit()
+    {
+        await cropper.ImportAsync(js);
+        await cropper.DisposeAsync();
+        module.ClearReceivedCalls();
+
+        foreach (var call in StartingCalls) await Assert.ThrowsAsync<JSDisconnectedException>(call);
+        foreach (var call in RunningCalls) await call();
+
+        Assert.Empty(module.ReceivedCalls());
     }
 
     public static TheoryData<Exception> OtherFailures => [new JSException("script error"), new TaskCanceledException()];
@@ -170,7 +183,7 @@ public class CropperSessionTests
         await cropper.ImportAsync(js);
         CallsThrow(failure);
 
-        foreach (var call in (Func<Task>[])[.. StartingCalls, .. RunningCalls, cropper.GetCropRectAsync])
+        foreach (var call in (Func<Task>[])[.. StartingCalls, .. RunningCalls, cropper.GetCropRectAsync, () => cropper.DisposeAsync().AsTask()])
         {
             Assert.Same(failure, await Record.ExceptionAsync(call));
         }

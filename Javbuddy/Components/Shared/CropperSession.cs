@@ -14,11 +14,12 @@ public sealed record CropRectDto(double x, double y, double width, double height
 /// <c>CropperViewport.razor.js</c>'s <c>createCropperSession</c>), its import, the calls into it and its release.
 /// The calls that start a cropper, and the ones that read the crop box, let every failure through to the dialog's own
 /// <c>try</c> block. The ones on a running cropper do nothing before the import and ignore a circuit that is gone
-/// (<see cref="JSDisconnectedException"/>) and an <see cref="InvalidOperationException"/>, which includes a module
-/// already released; nothing else, a <see cref="JSException"/> least of all.</summary>
+/// (<see cref="JSDisconnectedException"/>, also what every call throws once this is disposed) and an
+/// <see cref="InvalidOperationException"/>; nothing else, a <see cref="JSException"/> least of all.</summary>
 /// <param name="path">The module's address, as <c>import</c> takes it.</param>
 public sealed class CropperSession(string path) : IAsyncDisposable
 {
+    private readonly JsModule source = new(path);
     private IJSObjectReference? module;
     private IDisposable? hostRef;
 
@@ -29,7 +30,7 @@ public sealed class CropperSession(string path) : IAsyncDisposable
     /// <see cref="InitAsync"/>, <see cref="BindControlsAsync"/> when there are sliders, then
     /// <see cref="StartAspectRatioAsync"/>, reading the element references for each call only when making it: a render
     /// meanwhile may have changed them.</summary>
-    public async Task ImportAsync(IJSRuntime js) => module ??= await js.InvokeAsync<IJSObjectReference>("import", path);
+    public async Task ImportAsync(IJSRuntime js) => module ??= await source.ImportAsync(js);
 
     /// <summary>Streams the image to the browser as a blob URL, rather than rendering a base64 <c>data:</c> URL that keeps
     /// a multi-MB string in the render tree and SignalR frame, and names the dialog whose <c>[JSInvokable]
@@ -90,11 +91,11 @@ public sealed class CropperSession(string path) : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         hostRef?.Dispose();
-        await IgnoringGoneAsync(async loaded =>
+        try
         {
-            await loaded.InvokeVoidAsync("destroyCropper");
-            await loaded.DisposeAsync();
-        });
+            await source.DisposeAsync("destroyCropper");
+        }
+        catch (InvalidOperationException) { }
     }
 
     private async Task IgnoringGoneAsync(Func<IJSObjectReference, ValueTask> call)

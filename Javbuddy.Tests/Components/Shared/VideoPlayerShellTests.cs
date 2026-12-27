@@ -5,6 +5,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -768,5 +769,25 @@ public class VideoPlayerShellTests : BunitContext
         cut.Find(".video-player-version-select").Change("11");
 
         cut.WaitForAssertion(() => Assert.Equal("That version isn't available locally.", cut.Find(".video-player-error-text").TextContent));
+    }
+
+    [Theory]
+    [InlineData("VideoPlayerShell.razor.js", 1)]
+    [InlineData("init", 2)]
+    public async Task ClosedAndReopenedWhileItsKeysAreBound_BindsTheNewBackdrop(string held, int inits)
+    {
+        var js = new HeldJsRuntime(held);
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 2));
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        await cut.InvokeAsync(js.Answer);
+        // The closed player's backdrop is gone.
+        Assert.Equal(inits - 1, KeyCalls().Count());
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.WaitForAssertion(() => Assert.Equal(Enumerable.Repeat("init", inits), KeyCalls()));
+
+        IEnumerable<string> KeyCalls() => js.ReferenceCalls.Where(c => c.From == KeysModulePath).Select(c => c.Function);
     }
 }

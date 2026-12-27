@@ -6,6 +6,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
@@ -395,5 +396,20 @@ public class NfoEditorTests : BunitContext
         cut.Render(p => p.Add(x => x.Show, true));
 
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".modal-shell-backdrop")));
+    }
+
+    [Fact]
+    public async Task LeavingWhileItsScriptLoads_ReleasesItOnceItArrives()
+    {
+        var js = new HeldJsRuntime("NfoEditor.razor.js");
+        Services.AddSingleton<IJSRuntime>(js);
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7).Add(x => x.Show, true));
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.DoesNotContain("ensureMonaco", js.Calls);
+        Assert.DoesNotContain(js.Unreleased, r => r.EndsWith("NfoEditor.razor.js", StringComparison.Ordinal));
     }
 }

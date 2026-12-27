@@ -83,7 +83,8 @@ public class JsModuleTests
         Assert.Same(failure, await Record.ExceptionAsync(() => module.InvokeVoidAsync(js, "init")));
         Assert.Same(failure, await Record.ExceptionAsync(() => module.InvokeVoidIfLoadedAsync("update")));
         Assert.Same(failure, await Record.ExceptionAsync(() => module.DisposeAsync("dispose").AsTask()));
-        await reference.DidNotReceive().DisposeAsync();
+        // Released even though its teardown failed.
+        await reference.Received(1).DisposeAsync();
     }
 
     [Fact]
@@ -120,5 +121,97 @@ public class JsModuleTests
 
         await module.DisposeAsync("dispose", "key");
         await module.DisposeAsync();
+    }
+
+    // The user can leave during any call, which disposes the owner before its next one (#598).
+    [Fact]
+    public async Task AfterDisposal_NoCallReachesTheModule()
+    {
+        var imported = await module.ImportAsync(js);
+        await module.DisposeAsync("dispose");
+        reference.ClearReceivedCalls();
+        js.ClearReceivedCalls();
+
+        await module.InvokeVoidAsync(js, "init");
+        await module.InvokeVoidIfLoadedAsync("update");
+        await module.BindAsync(js, "bind");
+        await Assert.ThrowsAsync<JSDisconnectedException>(() => imported.InvokeVoidAsync("init").AsTask());
+        await Assert.ThrowsAsync<JSDisconnectedException>(() => module.ImportAsync(js));
+
+        Assert.Empty(reference.ReceivedCalls());
+        Assert.Empty(js.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task ACallWhileTheTeardownRuns_DoesNotReachTheModule()
+    {
+        await module.ImportAsync(js);
+        var teardown = new TaskCompletionSource<IJSVoidResult>();
+        reference.InvokeAsync<IJSVoidResult>("dispose", Arg.Any<object?[]?>()).Returns(new ValueTask<IJSVoidResult>(teardown.Task));
+
+        var disposing = module.DisposeAsync("dispose").AsTask();
+        await module.InvokeVoidAsync(js, "init");
+        teardown.SetResult(null!);
+        await disposing;
+
+        await reference.DidNotReceive().InvokeAsync<IJSVoidResult>("init", Arg.Any<object?[]?>());
+        await reference.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AnImportThatArrivesAfterDisposal_IsReleased()
+    {
+        var import = new TaskCompletionSource<IJSObjectReference>();
+        ImportReturns(new ValueTask<IJSObjectReference>(import.Task));
+        var call = module.InvokeVoidAsync(js, "init");
+
+        await module.DisposeAsync("dispose");
+        import.SetResult(reference);
+        await call;
+
+        await reference.Received(1).DisposeAsync();
+        await reference.DidNotReceive().InvokeAsync<IJSVoidResult>(Arg.Any<string>(), Arg.Any<object?[]?>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABinding_IsRemovedOnDisposal_AlsoWhenItArrivesLater(bool late)
+    {
+        var binding = Substitute.For<IJSObjectReference>();
+        var answer = new TaskCompletionSource<IJSObjectReference>();
+        reference.InvokeAsync<IJSObjectReference>("bind", Arg.Is<object?[]?>(a => (string?)a![0] == "card"))
+            .Returns(new ValueTask<IJSObjectReference>(answer.Task));
+        var call = module.BindAsync(js, "bind", () => ["card"]);
+
+        if (!late) answer.SetResult(binding);
+        await binding.DidNotReceive().DisposeAsync();
+        await module.DisposeAsync();
+        if (late) answer.SetResult(binding);
+        await call;
+
+        Received.InOrder(() =>
+        {
+            binding.InvokeAsync<IJSVoidResult>("unbind", Arg.Any<object?[]?>());
+            binding.DisposeAsync();
+        });
+        await reference.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ImportsAtTheSameTime_ShareOne_AndAFailedOneIsTriedAgain()
+    {
+        var import = new TaskCompletionSource<IJSObjectReference>();
+        ImportReturns(new ValueTask<IJSObjectReference>(import.Task));
+        var first = module.ImportAsync(js);
+        var second = module.ImportAsync(js);
+        import.SetException(new JSException("Failed to fetch dynamically imported module"));
+        await Assert.ThrowsAsync<JSException>(() => first);
+        await Assert.ThrowsAsync<JSException>(() => second);
+        await js.Received(1).InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]?>());
+
+        ImportReturns(new ValueTask<IJSObjectReference>(reference));
+        await module.ImportAsync(js);
+        Assert.True(module.IsLoaded);
     }
 }

@@ -15,7 +15,6 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
     private readonly string topFitKey = Guid.NewGuid().ToString("N");
     private readonly JsModule jsModule = new("./Components/Shared/ClipEditor.razor.js");
     private readonly JsModule hoverModule = new("./Components/Shared/ClipCard.razor.js");
-    private IJSObjectReference? hoverPreviews;
 
     /// <summary>The editor's parameters of the same names, kept current by it.</summary>
     public string VideoSelector { get; set; } = string.Empty;
@@ -32,8 +31,7 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
         {
             await module.InvokeVoidAsync("watchTopFit", topBlock, topFitKey);
             // A hovered scene row plays its preview in the browser, so hovering costs no round trip.
-            var clipCard = await hoverModule.ImportAsync(js);
-            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", editorElement, ".scene-editor-item");
+            await hoverModule.BindAsync(js, "bindHoverPreviews", () => [editorElement, ".scene-editor-item"]);
         }
         catch (JSDisconnectedException)
         {
@@ -107,19 +105,9 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
 
     public async ValueTask DisposeAsync()
     {
+        // First: its import could arrive while the others are waited for, and bind to an editor that is gone.
+        await hoverModule.DisposeAsync();
         await shortcuts.DisposeAsync(jsModule);
-        try
-        {
-            if (hoverPreviews is not null)
-            {
-                await hoverPreviews.InvokeVoidAsync("unbind");
-                await hoverPreviews.DisposeAsync();
-            }
-            await hoverModule.DisposeAsync();
-            await jsModule.DisposeAsync("unwatchTopFit", topFitKey);
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await jsModule.DisposeAsync("unwatchTopFit", topFitKey);
     }
 }
