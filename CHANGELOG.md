@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-27
+
+**Updating from 0.19.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup.
+
 ### Added
 
 - **Statistics shows what removing scenes has saved.** (#559) The Storage tab has the disk space, movies, scenes and length, the average per movie, how much larger the library would be otherwise, the movies that saved the most, and the space freed per month. Only movies that are still trimmed count: one that was deleted, lost its file or was replaced by a full-length file saves nothing. Counting starts with this version; scenes removed earlier weren't recorded.
@@ -1305,7 +1309,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...v0.20.0
 [0.19.3]: https://github.com/javbuddy/javbuddy/compare/v0.19.2...v0.19.3
 [0.19.2]: https://github.com/javbuddy/javbuddy/compare/v0.19.1...v0.19.2
 [0.19.1]: https://github.com/javbuddy/javbuddy/compare/v0.19.0...v0.19.1
