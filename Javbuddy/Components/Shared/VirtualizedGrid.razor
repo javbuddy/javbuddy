@@ -114,7 +114,7 @@
                     new { activePath = ActivePath, gridSelector = GridSelector, cardSelector = CardSelector, scrollStorageKey = ScrollStorageKey, windowStartCookie = WindowStartCookie, windowStartScope = WindowStartScope });
             }
 
-            if (gridInitialized && scrollToTopPending)
+            if (gridInitialized && scrollToTopPending && !disposed)
             {
                 scrollToTopPending = false;
                 await module.InvokeVoidAsync("scrollToTop", gridId);
@@ -144,9 +144,12 @@
     }
 
     /// <summary>Jumps to the top of the page, for a page that just replaced its list (a filter change).
-    /// Waits for the next render when the JS hasn't started yet.</summary>
+    /// Waits for the next render when the JS hasn't started yet. Does nothing once disposed: the page's load can finish
+    /// after the user has left it, when the module is already released (#595).</summary>
     public async Task ScrollToTopAsync()
     {
+        if (disposed) return;
+
         if (!gridInitialized || jsModuleTask is not { IsCompletedSuccessfully: true })
         {
             scrollToTopPending = true;
