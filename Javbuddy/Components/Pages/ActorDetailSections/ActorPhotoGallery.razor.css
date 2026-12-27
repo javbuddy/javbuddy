@@ -1,4 +1,5 @@
-.actor-photo-gallery { border-color: #dfe3e8; }
+/* The margin keeps the heading below the fixed top bar when a link opens the page at #photos. */
+.actor-photo-gallery { border-color: #dfe3e8; scroll-margin-top: 4.5rem; }
 .actor-photo-gallery-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .actor-photo-gallery-header .card-title { margin: 0; }
 .actor-photo-count { color: var(--jb-muted); font-weight: 400; }

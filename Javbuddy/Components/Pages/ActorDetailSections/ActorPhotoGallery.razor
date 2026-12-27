@@ -6,7 +6,7 @@
 @inject ILogger<ActorPhotoGallery> Logger
 @implements IAsyncDisposable
 
-<section class="actor-photo-gallery card mb-4 @(isGalleryExpanded ? "actor-photo-gallery-expanded" : null)">
+<section id="photos" class="actor-photo-gallery card mb-4 @(isGalleryExpanded ? "actor-photo-gallery-expanded" : null)">
     <div class="card-body">
         <div class="actor-photo-gallery-header">
             <h2 class="card-title">Photos <span class="actor-photo-count">@if (GalleryLoading) { <Skeleton Width="2.5em" /> } else { @($"({gallery.Photos.Count})") }</span></h2>
@@ -179,11 +179,18 @@
 @code {
     [Parameter] public int ActorId { get; set; }
     [Parameter] public string ActorName { get; set; } = string.Empty;
+
+    /// <summary>The album shown first, with all its photos, when an actor's gallery opens. One the actor doesn't have
+    /// (deleted since) is ignored. Read once per actor, so it doesn't undo what the user picks afterwards.</summary>
+    [Parameter] public int? InitialAlbumId { get; set; }
+
     [Parameter] public EventCallback<byte[]> OnPortraitEditorRequested { get; set; }
 
     private ActorPhotoGalleryData gallery = new([], []);
     private List<ActorPhotoSummary> filteredPhotos = [];
     private int? activeAlbumId;
+    // InitialAlbumId until the gallery is loaded and it can be opened.
+    private int? pendingAlbumId;
     private bool showUncategorized;
     private bool isGalleryExpanded;
     private bool showAlbumEditor;
@@ -233,6 +240,7 @@
         {
             loadedActorId = ActorId;
             activeAlbumId = null;
+            pendingAlbumId = InitialAlbumId;
             showUncategorized = false;
             isGalleryExpanded = false;
             pendingDelete = null;
@@ -244,6 +252,7 @@
                 reloadVersion++;
                 gallery = handed.Gallery;
                 galleryLoadedFor = ActorId;
+                OpenPendingAlbum();
                 ApplyFilter();
                 return;
             }
@@ -285,12 +294,23 @@
         var shownPhotoId = ActiveLightboxPhoto?.Id;
         gallery = loaded;
         galleryLoadedFor = actorId;
+        OpenPendingAlbum();
         ApplyFilter();
         if (shownPhotoId is not { } photoId) return;
         // The viewer stays on its photo, wherever that is in the new list (a delete dialog over it says "this photo").
         // If it's gone, the one that took its place is shown, or the last one; -1 (none left) closes the viewer.
         var index = filteredPhotos.FindIndex(photo => photo.Id == photoId);
         activeLightboxIndex = index >= 0 ? index : Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
+    }
+
+    private void OpenPendingAlbum()
+    {
+        var album = gallery.Albums.FirstOrDefault(candidate => candidate.Id == pendingAlbumId);
+        pendingAlbumId = null;
+        if (album is null) return;
+        activeAlbumId = album.Id;
+        renameAlbumName = album.Name;
+        isGalleryExpanded = true;
     }
 
     // Until the first gallery of this actor is in, the section shows its frame rather than "0" and "no photos".
