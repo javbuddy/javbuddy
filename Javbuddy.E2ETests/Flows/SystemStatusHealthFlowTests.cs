@@ -70,9 +70,11 @@ public class SystemStatusHealthFlowTests
         await DbSeeding.SeedLocalLibraryRootPathAsync(fixture.App.Services, string.Join('\n', roots));
         var page = await fixture.NewPageAsync(new() { ViewportSize = new() { Width = width, Height = 900 } });
         // The section's height at every change of the page, with whether it was still waiting for its figures.
+        // Not before the stylesheets are in: the browser shows nothing until then, but would measure the bare page.
         await page.AddInitScriptAsync("""
             window.diskSpaceHeights = [];
             const record = () => {
+                if ([...document.querySelectorAll('link[rel=stylesheet]')].some(link => !link.sheet)) return;
                 const table = document.querySelector('.disk-space-table');
                 const headings = [...document.querySelectorAll('main h2')];
                 const top = text => headings.find(h => h.textContent === text)?.getBoundingClientRect().top;
