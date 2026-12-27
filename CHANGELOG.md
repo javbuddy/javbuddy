@@ -31,6 +31,7 @@ Conventions:
 
 - **Pages no longer flicker when you open them.** (#576) Actors, Missing, Activity > History and Movies > Tags showed their list, blanked to grey placeholders and showed it again, which was most visible on PostgreSQL. System > Status no longer jumps down when the sub-service checks come in.
 - **Actor and movie pages are up to date after a long disconnect.** (#578) When the connection was gone for more than about 30 seconds, for example while a laptop slept, the page came back with the data from when it was opened. This also applies to an actor's Edit and Missing pages.
+- **The Movies page is up to date after a long disconnect.** (#580) It came back with the movies and counts from before the connection was lost. Filters, sort order and position are kept, as before. Activity > Queue and some Settings and System pages could also show old data, if you had clicked the link of the page you were already on.
 - **A damaged filter cookie no longer breaks a page.** (#578) Movies, Actors, Missing and other pages that remember their filters showed an error until the cookie was cleared. They now open with the default filters.
 
 ## [0.19.3] - 2026-12-26

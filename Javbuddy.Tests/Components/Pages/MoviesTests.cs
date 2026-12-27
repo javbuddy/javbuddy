@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Pages.MoviesSections;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
@@ -127,6 +128,74 @@ public class MoviesTests : BunitContext
         Assert.DoesNotContain("All (0)", cut.Markup);
         Assert.DoesNotContain("No movies here yet.", cut.Markup);
         Assert.DoesNotContain("Loading…", cut.Markup);
+    }
+
+    private static MoviesPersistedState StaleState(bool fromCircuit) => new(
+        [new MoviesPersistedState.PersistedMovie(1, "OLD-001", MovieStatus.Missing, null, null, null, null, null, null, null)], WindowStart: 60, FilteredCount: 61,
+        TotalCount: 61, MissingCount: 61, GotCount: 0, FilesCount: 0, TotalFileSizeBytes: 0, LibraryNames: [], DownloadingCodes: [], AvailableCodecs: [],
+        ActorAttributeOptions.None, MovieCountOptions.None, new MoviesViewState(SortField: "code", SortDescending: false), RandomSortSeed: 1, MovieRangeOptions.None,
+        FromCircuit: fromCircuit);
+
+    [Fact]
+    public void ResumedCircuit_LoadsTheMoviesAndCountsAgain_WhereThePageWas()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange([.. Enumerable.Range(1, 70).Select(i => new Movie { Code = $"NEW-{i:000}", Status = MovieStatus.Missing })]);
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, StaleState(fromCircuit: true).ToBytes());
+
+        var cut = Render<Movies>();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("All (70)", cut.Markup);
+            Assert.Equal(10, cut.FindAll(".poster-card").Count);
+            Assert.Contains("NEW-061", cut.Markup);
+            Assert.DoesNotContain("OLD-001", cut.Markup);
+        });
+    }
+
+    // The grid may ask for rows before the resumed page has refreshed them: the snapshot's must not be merged into those.
+    [Fact]
+    public async Task ResumedCircuit_ARangeAskedForMeanwhile_ReusesNoneOfTheSnapshotsMovies()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<MovieLibraryOptions>().Task);
+        query.GetRangeAsync(default!, default!, default, default).ReturnsForAnyArgs(call => Enumerable.Range(call.ArgAt<int>(2) + 1, call.ArgAt<int>(3))
+            .Select(i => new Movie { Id = i + 1000, Code = $"NEW-{i:000}" }).ToList());
+        Services.AddSingleton(query);
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, StaleState(fromCircuit: true).ToBytes());
+        var cut = Render<Movies>();
+        Assert.Contains("OLD-001", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(0, 61, 1));
+
+        Assert.Contains("NEW-061", cut.Markup);
+        Assert.DoesNotContain("OLD-001", cut.Markup);
+    }
+
+    [Fact]
+    public void PrerenderedState_IsShownWithoutLoadingItAgain()
+    {
+        using var factory = SetUpServices();
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, StaleState(fromCircuit: false).ToBytes());
+
+        var cut = Render<Movies>();
+
+        cut.WaitForAssertion(() => Assert.Contains("OLD-001", cut.Markup));
+        Assert.Contains("All (61)", cut.Markup);
+    }
+
+    [Fact]
+    public void UnreadableState_LoadsThePageInstead()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(new Movie { Code = "NEW-001", Status = MovieStatus.Missing });
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, "{\"Visible\":[]}"u8.ToArray());
+
+        var cut = RenderLoaded();
+
+        Assert.Contains("NEW-001", cut.Markup);
     }
 
     [Fact]

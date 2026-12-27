@@ -7,8 +7,9 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 /// <summary>Bridges prerendering's already-fetched first window into the interactive circuit that
 /// reconnects right after it, so that reconnect doesn't have to re-query the DB (and briefly show
 /// a loading placeholder again, flashing over the grid the user can already see) before it can render
-/// anything. Only ever travels from the prerendered response to that circuit, so its shape can
-/// change freely.
+/// anything. A circuit's own snapshot, taken when it is paused or evicted, carries it too, marked
+/// <paramref name="FromCircuit"/>: the resumed page takes the view from it and loads the data again.
+/// Neither is stored anywhere that outlives the app's process for long, so its shape can change freely.
 ///
 /// Only data that stays small belongs here: the browser hands the persisted state back in a single
 /// SignalR message capped at MaximumReceiveMessageSize (Program.cs), and a message over it kills
@@ -33,7 +34,8 @@ public sealed record MoviesPersistedState(
     MovieCountOptions CountOptions,
     MoviesViewState Filters,
     int RandomSortSeed,
-    MovieRangeOptions RangeOptions)
+    MovieRangeOptions RangeOptions,
+    bool FromCircuit = false)
 {
     public const string Key = "movies-initial-state";
 

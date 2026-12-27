@@ -6,7 +6,6 @@
 @using Javbuddy.Services.R18Dev
 @using Javbuddy.Components.Pages.ActorDetailSections
 @using Microsoft.Extensions.DependencyInjection
-@using System.Text.Json
 @inject IActorDetailQueryService ActorDetailQuery
 @inject IR18DevSettingsService R18DevSettingsService
 @inject IActorService ActorService
@@ -347,22 +346,13 @@ else
         moviesLoaded = actor is null;
     }
 
-    // Unreadable bytes (a page prerendered by an older build, before a restart) only mean the placeholder shows first;
-    // an exception here would kill the circuit.
+    // Without it (nothing handed over, or unreadable) the placeholder shows first.
     private void ApplyPrerenderedMovies()
     {
-        if (PrerenderedMovies is null) return;
-        try
-        {
-            if (CompressedJson.FromBytes<PersistedFilmography>(PrerenderedMovies) is not { } movies || movies.RouteName != RouteName) return;
-            firstWindow = movies.ToWindow();
-            initialWindowStart = movies.Start;
-            downloadingCodes = movies.DownloadingCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException)
-        {
-            Logger.LogWarning(ex, "Ignoring the unreadable prerendered filmography; loading it instead.");
-        }
+        if (CompressedJson.FromHandoverBytes<PersistedFilmography>(PrerenderedMovies, Logger) is not { } movies || movies.RouteName != RouteName) return;
+        firstWindow = movies.ToWindow();
+        initialWindowStart = movies.Start;
+        downloadingCodes = movies.DownloadingCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     // The prerender's part of LoadMoviesAsync: only the window the page will show, not the filmography the interactive

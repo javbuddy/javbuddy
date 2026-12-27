@@ -99,6 +99,53 @@ public sealed class CircuitResumeFlowTests
         await Assertions.Expect(page.Locator(".fanart-thumb-cell")).ToHaveCountAsync(1);
     }
 
+    [Fact]
+    public async Task AResumedMoviesPage_ShowsTheListAndCountsAsTheyAreNow_StillFiltered()
+    {
+        var prefix = $"R{Guid.NewGuid():N}"[..9].ToUpperInvariant();
+        await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"{prefix}-1", MovieStatus.Missing);
+        var page = await OpenAndPauseAsync($"/?q={prefix}");
+
+        await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"{prefix}-2", MovieStatus.Missing);
+        await ResumeAsync(page);
+
+        await Assertions.Expect(page.Locator(".poster-card")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator("main")).ToContainTextAsync("All (2)");
+        await Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+    }
+
+    // Clicking the open page's own link hands its data over again, to an instance that has already taken it once.
+    [Fact]
+    public async Task APageOpenedAgainFromItsOwnLink_ShowsTheDataAsItIsNow_WhenResumed()
+    {
+        var name = $"Resume {Guid.NewGuid():N}"[..16];
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync("/settings/deovr");
+        await page.EvaluateAsync("() => { window.enhancedLoads = 0; Blazor.addEventListener('enhancedload', () => window.enhancedLoads++); }");
+        await page.Locator("a.nav-sublink[href$='settings/deovr']").ClickAsync();
+        await page.WaitForFunctionAsync("() => window.enhancedLoads > 0");
+        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+        Assert.True(await page.EvaluateAsync<bool>("async () => await Blazor.pauseCircuit()"));
+
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            db.Add(new DeoVrGroup { Name = name });
+            await db.SaveChangesAsync();
+        }
+        try
+        {
+            await ResumeAsync(page);
+
+            await Assertions.Expect(page.Locator(".deovr-group", new() { HasText = name })).ToBeVisibleAsync();
+        }
+        finally
+        {
+            // The other DeoVR tests share this database.
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            await db.DeoVrGroups.Where(g => g.Name == name).ExecuteDeleteAsync();
+        }
+    }
+
     private async Task<Actor> SeedActorAsync(string firstName)
     {
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, firstName);

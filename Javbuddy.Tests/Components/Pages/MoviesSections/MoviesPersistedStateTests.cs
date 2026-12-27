@@ -85,7 +85,8 @@ public class MoviesPersistedStateTests
                 ExcludedStudioFilter: ["Moodyz"], ExcludedGenreFilter: ["VR"], ContentTypeFilter: [MovieContentType.Decensored],
                 CatalogFilter: new R18DevCatalogFilter { CodePrefix = "SSIS", Studios = ["S1"], YearFrom = 2021 }),
             RandomSortSeed: 5,
-            MovieRangeOptions.FromExtremes((2001, 2026), (60, 240), (2_000, 30_000), (1L << 30, 20L << 30), 8));
+            MovieRangeOptions.FromExtremes((2001, 2026), (60, 240), (2_000, 30_000), (1L << 30, 20L << 30), 8),
+            FromCircuit: true);
 
         var restored = MoviesPersistedState.FromBytes(state.ToBytes())!;
 
