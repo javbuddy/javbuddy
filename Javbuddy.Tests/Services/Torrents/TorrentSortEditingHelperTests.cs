@@ -105,6 +105,58 @@ public class TorrentSortEditingHelperTests
     }
 
     [Fact]
+    public void HasSameMetadata_IgnoresWhatJavinizerChangesOnItsOwnAndMediaFields()
+    {
+        var before = new MovieViewDto
+        {
+            Id = "ABC-123",
+            Title = "T",
+            DisplayTitle = "T",
+            PosterUrl = "a.jpg",
+            Actresses = [new() { FirstName = "Yui" }, new() { FirstName = "Noa" }],
+            Genres = [new() { Name = "Drama" }, new() { Name = "VR" }]
+        };
+        var after = new MovieViewDto
+        {
+            Id = "ABC-123",
+            Title = "T",
+            DisplayTitle = "[ABC-123] T",
+            Maker = "",
+            Runtime = 0,
+            PosterUrl = "b.jpg",
+            Actresses = [new() { Id = 2, FirstName = "Noa", LastName = "" }, new() { Id = 1, FirstName = "Yui" }],
+            Genres = [new() { Name = "VR" }, new() { Name = "Drama" }]
+        };
+
+        Assert.True(TorrentSortEditingHelper.HasSameMetadata(before, after));
+    }
+
+    public static TheoryData<string, MovieViewDto> SingleFieldEdits => new()
+    {
+        { "id", new() { Id = "X" } },
+        { "title", new() { Title = "X" } },
+        { "original title", new() { OriginalTitle = "X" } },
+        { "description", new() { Description = "X" } },
+        { "director", new() { Director = "X" } },
+        { "maker", new() { Maker = "X" } },
+        { "label", new() { Label = "X" } },
+        { "series", new() { Series = "X" } },
+        { "trailer", new() { TrailerUrl = "X" } },
+        { "release date", new() { ReleaseDate = new DateTime(2024, 5, 6, 0, 0, 0, DateTimeKind.Utc) } },
+        { "release year", new() { ReleaseYear = 2024 } },
+        { "runtime", new() { Runtime = 120 } },
+        { "rating", new() { RatingScore = 4.5 } },
+        { "votes", new() { RatingVotes = 7 } },
+        { "cast", new() { Actresses = [new() { JapaneseName = "X" }] } },
+        { "genres", new() { Genres = [new() { Name = "X" }] } }
+    };
+
+    [Theory]
+    [MemberData(nameof(SingleFieldEdits))]
+    public void HasSameMetadata_NoticesAnEditToEachField(string field, MovieViewDto edited) =>
+        Assert.False(TorrentSortEditingHelper.HasSameMetadata(new MovieViewDto(), edited), field);
+
+    [Fact]
     public void MovieRevisions_ListsEveryPartOfTheMovie_AlsoExcludedAndFailedOnes()
     {
         var job = new BatchJobResponseDto

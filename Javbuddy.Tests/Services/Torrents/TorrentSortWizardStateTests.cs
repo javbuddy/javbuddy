@@ -843,7 +843,8 @@ public class TorrentSortWizardStateTests
                         PosterCropBounds = new CropBoundsDto { X = 1, Y = 2, Width = 3, Height = 4 },
                         CoverUrl = "cover2.jpg",
                         ScreenshotUrls = ["shot2.jpg"],
-                        CastVersion = "cv1"
+                        CastVersion = "cv1",
+                        Actresses = [new() { FirstName = "Yui", NameKey = "yui" }]
                     }
                 }
             }
@@ -868,6 +869,76 @@ public class TorrentSortWizardStateTests
         Assert.Equal("cv1", sent.CastVersion);
         Assert.Equal("yui", sent.Actresses![0].NameKey);
         Assert.Equal([new("res-1", 5UL)], revisions!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditModal_Save_AfterASourcePick_IsRefusedOnlyWhenTheMovieWasAlsoChangedElsewhere(bool changedElsewhere)
+    {
+        // #486: the pick reloads the job with its new revisions, so javinizer-go can't tell that the
+        // rest of the buffer is older than an edit made there meanwhile.
+        using var factory = new TestDbContextFactory();
+        var (state, sortService, _, _) = CreateState(factory);
+        static BatchJobResponseDto Job(ulong revision, string maker, string description) => new()
+        {
+            Results = new() { ["/in/a.mp4"] = new() { ResultId = "res-1", Revision = revision, Movie = new() { Id = "ABC-123", Maker = maker, Description = description } } }
+        };
+        state.Session.JobData = Job(3, "Old", "Scraped");
+        state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results!["/in/a.mp4"].Movie);
+        state.EditModal.EditingMovie!.Title = "Mine";
+        var reloaded = Job(5, "S1", changedElsewhere ? "Theirs" : "Scraped");
+        sortService.OverrideFieldAsync(default, default!, default!, default!, default)
+            .ReturnsForAnyArgs(new JavinizerFieldOverrideResult(true, new FieldOverrideResponseDto { Movie = reloaded.Results!["/in/a.mp4"].Movie }, null));
+        sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, reloaded, null));
+        sortService.UpdateResultAsync(default, default!, default!, default, default).ReturnsForAnyArgs(new OperationResult(true, null));
+        Assert.True(await state.EditModal.ApplyFieldOverrideAsync("maker", "dmm"));
+
+        await state.EditModal.SaveEditedMovieAsync();
+
+        await sortService.ReceivedWithAnyArgs(changedElsewhere ? 0 : 1).UpdateResultAsync(default, default!, default!, default, default);
+        Assert.Equal(changedElsewhere ? MovieEditModalState.ChangedElsewhereMessage : null, state.EditModal.EditModalError);
+        Assert.Equal(changedElsewhere ? "Mine" : null, state.EditModal.EditingMovie?.Title);
+        Assert.False(state.EditModal.SavingMovie);
+
+        if (!changedElsewhere) return;
+
+        // Nor after a long disconnect: the revisions kept through it are already those of the other edit.
+        var kept = state.EditModal.Edited!;
+        state.EditModal.LoadBuffer = _ => new MovieViewDto { Id = "ABC-123", Title = "Mine" };
+        state.EditModal.ReopenEditModal(kept, state.Session.JobData!.Results!["/in/a.mp4"].Movie!);
+        await state.EditModal.SaveEditedMovieAsync();
+        await sortService.DidNotReceiveWithAnyArgs().UpdateResultAsync(default, default!, default!, default, default);
+        Assert.Equal(MovieEditModalState.ChangedElsewhereMessage, state.EditModal.EditModalError);
+        Assert.Equal(kept, state.EditModal.Edited);
+        state.EditModal.LoadBuffer = null;
+
+        // Opening the editor again loads the other edit, and saving works.
+        state.EditModal.CloseEditModal();
+        state.EditModal.OpenEditModal("res-1", state.Session.JobData!.Results!["/in/a.mp4"].Movie);
+        await state.EditModal.SaveEditedMovieAsync();
+        await sortService.Received(1).UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Is<MovieViewDto>(m => m.Description == "Theirs"),
+            Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyDictionary<string, ulong>?>());
+    }
+
+    [Theory]
+    [InlineData("actresses", "cv2")]
+    [InlineData("maker", "cv1")]
+    public async Task EditModal_Save_AfterASourcePick_SendsTheCastVersionOfTheCastInTheEditor(string field, string expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var (state, sortService, _, _) = CreateState(factory);
+        state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", CastVersion = "cv1", Actresses = [new() { FirstName = "Yui" }] });
+        sortService.OverrideFieldAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(new JavinizerFieldOverrideResult(true,
+            new FieldOverrideResponseDto { Movie = new() { Id = "ABC-123", CastVersion = "cv2", Actresses = [new() { FirstName = "Noa" }] } }, null));
+        sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
+        sortService.UpdateResultAsync(default, default!, default!, default, default).ReturnsForAnyArgs(new OperationResult(true, null));
+        Assert.True(await state.EditModal.ApplyFieldOverrideAsync(field, "dmm"));
+
+        await state.EditModal.SaveEditedMovieAsync();
+
+        await sortService.Received(1).UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Is<MovieViewDto>(m => m.CastVersion == expected),
+            Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyDictionary<string, ulong>?>());
     }
 
     [Fact]

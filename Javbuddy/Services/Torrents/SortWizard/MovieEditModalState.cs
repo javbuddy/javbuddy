@@ -6,11 +6,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Torrents.SortWizard;
 
 /// <summary>The result open in the metadata editor and the versions a save of it is based on (null when javinizer-go sent
-/// none), for telling after a long disconnect whether it was changed meanwhile.</summary>
-public sealed record EditedResult(string ResultId, IReadOnlyDictionary<string, ulong>? Revisions, string? CastVersion)
+/// none), for telling after a long disconnect whether it was changed meanwhile. <paramref name="ChangedElsewhere"/>: it
+/// already was before the disconnect, and the versions are those after that change.</summary>
+public sealed record EditedResult(string ResultId, IReadOnlyDictionary<string, ulong>? Revisions, string? CastVersion, bool ChangedElsewhere = false)
 {
     public bool HasSameVersions(EditedResult other) =>
-        CastVersion == other.CastVersion
+        ChangedElsewhere == other.ChangedElsewhere
+        && CastVersion == other.CastVersion
         && (Revisions is null || other.Revisions is null
             ? Revisions is null && other.Revisions is null
             : Revisions.Count == other.Revisions.Count
@@ -36,7 +38,7 @@ public sealed class MovieEditModalState(
 
     /// <summary>What the page keeps of the open editor through a long disconnect, for <see cref="ReopenEditModal"/>.</summary>
     public EditedResult? Edited => outdated
-        ?? (EditingResultId is { } id && EditingMovie is { } movie ? Versions(id, movie) : null);
+        ?? (EditingResultId is { } id && EditingMovie is { } movie ? Versions(id, movie) with { ChangedElsewhere = IsChangedElsewhere(LiveResult(id)?.Movie) } : null);
 
     // Set when the result was changed during a long disconnect: the versions its unsaved edits are based on.
     private EditedResult? outdated;
@@ -44,6 +46,9 @@ public sealed class MovieEditModalState(
     private const string OutdatedError =
         "This result was changed elsewhere while you were disconnected, so your edits can't be saved over it. " +
         "Note down what you want to keep, then close the editor and open it again.";
+
+    public const string ChangedElsewhereMessage =
+        "This movie was changed in javinizer-go while you were editing it, so nothing was saved. Close the editor and open it again to load that change, then redo your edits.";
 
     public string? EditingResultId { get; private set; }
     public MovieViewDto? EditingMovie { get; private set; }
@@ -67,6 +72,10 @@ public sealed class MovieEditModalState(
     /// <summary>Bumped on every open/close, so an await that outlives the editor it started in
     /// (the drawer closed, or another result opened) can tell and drop its late result.</summary>
     private int editGeneration;
+
+    /// <summary>The movie as javinizer-go had it when the buffer was cloned, plus the source values
+    /// taken since. The save compares it with the live movie to notice an edit made elsewhere.</summary>
+    private MovieViewDto? baseline;
 
     private Dictionary<string, string> fieldSources = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> actressSources = new(StringComparer.OrdinalIgnoreCase);
@@ -118,6 +127,7 @@ public sealed class MovieEditModalState(
         EditingResultId = resultId;
         var buffer = TorrentSortEditingHelper.Clone(movie);
         EditingMovie = LoadBuffer?.Invoke(buffer) ?? buffer;
+        baseline = TorrentSortEditingHelper.Clone(movie);
         EditModalError = null;
         IsDirty = !ReferenceEquals(EditingMovie, buffer);
         ConfirmingDiscard = false;
@@ -142,12 +152,15 @@ public sealed class MovieEditModalState(
         OpenEditModal(edited.ResultId, movie);
         if (!IsDirty || edited.HasSameVersions(Versions(edited.ResultId, movie))) return;
         outdated = edited;
-        EditModalError = OutdatedError;
+        EditModalError = edited.ChangedElsewhere ? ChangedElsewhereMessage : OutdatedError;
         session.NotifyStateChanged();
     }
 
     private EditedResult Versions(string resultId, MovieViewDto movie) =>
         new(resultId, TorrentSortEditingHelper.MovieRevisions(session.JobData, LiveResult(resultId)), movie.CastVersion);
+
+    private bool IsChangedElsewhere(MovieViewDto? live) =>
+        baseline is not null && live is not null && !TorrentSortEditingHelper.HasSameMetadata(baseline, live);
 
     private BatchFileResultDto? LiveResult(string resultId) =>
         session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
@@ -178,6 +191,7 @@ public sealed class MovieEditModalState(
         outdated = null;
         EditingResultId = null;
         EditingMovie = null;
+        baseline = null;
         EditModalError = null;
         SourcesBusy = false;
         IsDirty = false;
@@ -272,6 +286,7 @@ public sealed class MovieEditModalState(
             }
 
             SortSourceHelper.CopyField(field, result.Data.Movie, EditingMovie);
+            if (baseline is not null) SortSourceHelper.CopyField(field, result.Data.Movie, baseline);
             if (result.Data.FieldSources is { } fs) fieldSources = new Dictionary<string, string>(fs, StringComparer.OrdinalIgnoreCase);
             if (result.Data.ActressSources is { } acs) actressSources = new Dictionary<string, string>(acs, StringComparer.OrdinalIgnoreCase);
             return true;
@@ -420,6 +435,14 @@ public sealed class MovieEditModalState(
             var live = LiveResult(resultId);
             if (live?.Movie is { } liveMovie)
             {
+                // A source pick or media action since opening also loaded the current revisions, so
+                // javinizer-go would accept this older text over an edit made there meanwhile (#486).
+                if (IsChangedElsewhere(liveMovie))
+                {
+                    if (generation == editGeneration) EditModalError = ChangedElsewhereMessage;
+                    return;
+                }
+
                 TorrentSortEditingHelper.CopyMediaFields(liveMovie, toSave);
             }
 
