@@ -429,6 +429,110 @@ public class MovieTagsTests : InteractiveBunitContext
         Assert.Empty(tagService.ReceivedCalls());
     }
 
+    // 3,000 tags with names that don't compress, over the handover's budget.
+    private static List<TagListItem> LargeCatalog() =>
+        [.. Enumerable.Range(1, 3000).Select(i => Item(i, $"{i:0000} {Guid.NewGuid():N}{Guid.NewGuid():N}", movies: i, review: i % 3 == 0))];
+
+    private IRenderedComponent<MovieTags> RenderWithTheFirstRowsHandedOver(List<TagListItem> catalog, out TaskCompletionSource<IReadOnlyList<TagListItem>> loading)
+    {
+        var pending = loading = new TaskCompletionSource<IReadOnlyList<TagListItem>>();
+        var state = new TagsPageState(RegisterServices(catalog), Services.GetRequiredService<ITagRuleService>(), Services.GetRequiredService<IActorTagService>(),
+            Services.GetRequiredService<TagLibraryPassLauncher>(), Substitute.For<ILogger>(), () => { });
+        state.LoadAsync().GetAwaiter().GetResult();
+        Services.GetRequiredService<ITagService>().GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        ComponentFactories.Add(() => new MovieTags { PrerenderedFirstScreen = CompressedJson.ToBytes(state.ToFirstRows()) });
+        return Render<MovieTags>();
+    }
+
+    [Fact]
+    public void ThePrerenderOfALargeCatalog_HandsOverTheFirstRowsAndTheCounts()
+    {
+        Interactive = false;
+        var catalog = LargeCatalog();
+        RegisterServices(catalog);
+
+        var cut = Render<MovieTags>();
+
+        Assert.True(CompressedJson.ToBytes(catalog).Length > CompressedJson.HandoverBudgetBytes);
+        var handedOver = HandoverJson.RoundTrip(CompressedJson.FromBytes<TagsPageState.FirstScreen>(cut.Instance.PrerenderedFirstScreen!)!);
+        Assert.Equal(catalog.Take(50), handedOver.AllTags);
+        Assert.Equal(new TagsPageState.ListCounts(3000, 1000, 0, 0, 0), handedOver.Counts);
+    }
+
+    [Fact]
+    public void ALargeCatalogsFirstRows_ShowAtOnce_AndTheRestFollows()
+    {
+        var catalog = LargeCatalog();
+        var cut = RenderWithTheFirstRowsHandedOver(catalog, out var loading);
+
+        Assert.Equal(catalog.Take(50).Select(t => t.Name), RowNames(cut));
+        Assert.Equal(["3000", "1000", "0", "0", "0"], cut.FindAll(".tags-rail-count").Select(c => c.TextContent.Trim()));
+        Assert.Contains("3000 tags total, 1000 needing review", cut.Find(".tags-panel-header").TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+
+        // One tag was added since.
+        loading.SetResult([.. catalog, Item(3001, "zzz", review: true)]);
+
+        cut.WaitForAssertion(() => Assert.Contains("3001 tags total, 1001 needing review", cut.Find(".tags-panel-header").TextContent));
+        Assert.Equal("3001", cut.FindAll(".tags-rail-count")[0].TextContent.Trim());
+        Assert.True(RowNames(cut).Count() > 50);
+    }
+
+    [Fact]
+    public void SearchingOrSortingBeforeTheRestIsIn_WaitsForTheWholeCatalog()
+    {
+        var catalog = LargeCatalog();
+        var cut = RenderWithTheFirstRowsHandedOver(catalog, out var loading);
+
+        cut.Find("input[aria-label='Search tags']").Input("2999 ");
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".tags-panel [aria-busy] .skeleton")));
+        Assert.DoesNotContain("No tags found.", cut.Markup);
+        cut.Find("input[aria-label='Search tags']").Input("");
+        cut.WaitForAssertion(() => Assert.Equal(50, RowNames(cut).Count()));
+        cut.Find("select[aria-label='Sort tags']").Change(TagSortOrder.UsageDesc.ToString());
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".tags-panel [aria-busy] .skeleton")));
+        cut.Find("input[aria-label='Search tags']").Input("299");
+
+        loading.SetResult(catalog);
+
+        cut.WaitForAssertion(() => Assert.Equal(catalog.Where(t => t.Name.Contains("299")).OrderByDescending(t => t.Id).Select(t => t.Name), RowNames(cut)));
+    }
+
+    [Fact]
+    public void SelectAllBeforeTheRestIsIn_SelectsTheWholeCatalogOnceItIs()
+    {
+        var catalog = LargeCatalog();
+        var cut = RenderWithTheFirstRowsHandedOver(catalog, out var loading);
+
+        cut.Find("input[aria-label='Select all']").Change(true);
+
+        Assert.Empty(cut.FindAll(".tags-bulk-bar"));
+        Assert.True(cut.Find("input[aria-label='Select all']").HasAttribute("checked"));
+
+        loading.SetResult(catalog);
+
+        cut.WaitForAssertion(() => Assert.Contains("3000 selected", cut.Find(".tags-bulk-bar").TextContent));
+    }
+
+    [Fact]
+    public void ATagChangedBeforeTheRestIsIn_IsNotUndoneByTheOlderList()
+    {
+        var catalog = LargeCatalog();
+        var cut = RenderWithTheFirstRowsHandedOver(catalog, out var loading);
+        var tagService = Services.GetRequiredService<ITagService>();
+        tagService.ApproveAsync(3, Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 3, Name = catalog[2].Name }));
+        List<TagListItem> approved = [.. catalog.Select(t => t.Id == 3 ? t with { NeedsReview = false } : t)];
+        tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).Returns(approved);
+
+        RowButton(cut, catalog[2].Name, "Approve").Click();
+        cut.WaitForAssertion(() => Assert.Equal("999", cut.FindAll(".tags-rail-count")[1].TextContent.Trim()));
+        loading.SetResult(catalog);
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".skeleton")));
+        Assert.Equal("999", cut.FindAll(".tags-rail-count")[1].TextContent.Trim());
+    }
+
     [Fact]
     public void SelectAll_CoversTheVirtualizedRowsToo()
     {

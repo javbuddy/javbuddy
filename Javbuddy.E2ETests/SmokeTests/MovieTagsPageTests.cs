@@ -171,4 +171,27 @@ public class MovieTagsPageTests(E2EFixture fixture)
             await DeleteTagsAsync(ids);
         }
     }
+
+    [Fact]
+    // Too many tags to hand over from the prerender: the interactive render starts from the first rows and loads the rest.
+    // (That no placeholders show meanwhile is MovieTagsTests' to check: here the database answers at once.)
+    public async Task TagsPage_WithALargeCatalog_CountsAndSearchesAllOfIt()
+    {
+        var ids = await SeedTagsAsync(Enumerable.Range(0, 3000).Select(i => $"!E2ELARGE {i:D4} {Guid.NewGuid():N}{Guid.NewGuid():N}"));
+        try
+        {
+            var page = await fixture.NewPageAsync();
+            await page.GotoInteractiveAsync("/movies/tags");
+
+            await Expect(page.Locator(".tags-panel-header")).ToContainTextAsync(new System.Text.RegularExpressions.Regex(@"\b3\d{3} tags total"));
+            await Expect(page.Locator(".movie-tags-table tbody tr td:nth-child(2)").First).ToContainTextAsync("!E2ELARGE 0000");
+            await page.GetByPlaceholder("Search tags…").FillAsync("!E2ELARGE 2999");
+            await Expect(page.Locator(".movie-tags-table tbody tr td:nth-child(2)").First).ToContainTextAsync("!E2ELARGE 2999");
+            await page.AssertNoBlazorErrorAsync();
+        }
+        finally
+        {
+            await DeleteTagsAsync(ids);
+        }
+    }
 }
