@@ -11,6 +11,7 @@ namespace Javbuddy.Tests.TestSupport;
 /// An <see cref="IDbContextFactory{TContext}"/> backed by an in-memory SQLite database, so
 /// tests exercise the same provider (constraints, indexes, conversions) as production instead
 /// of EF Core's InMemory provider, which silently ignores relational behavior.
+/// Its schema is copied from a template that <c>EnsureCreated()</c> builds once per run.
 /// The underlying connection must stay open for the lifetime of the in-memory database, so
 /// dispose the factory itself once the test is done with it.
 /// By default every context shares that one connection, which isn't thread-safe: a test whose
@@ -72,8 +73,25 @@ public sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, IDis
             .Options;
         _create = connectionPerContext ? () => new AppDbContext(options) : () => CreateOnSharedConnection(options);
 
-        using var context = _create();
+        // One connection, so one copy at a time.
+        lock (SqliteTemplate.Value)
+        {
+            SqliteTemplate.Value.BackupDatabase(_connection);
+        }
+    }
+
+    // Building the schema takes about 50 ms of CPU and copying it about 3, which adds up over thousands of tests.
+    private static readonly Lazy<SqliteConnection> SqliteTemplate = new(CreateSqliteTemplate, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static SqliteConnection CreateSqliteTemplate()
+    {
+        // Kept open until the process ends: closing it would drop the in-memory database.
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection, JavbuddyDatabase.ConfigureSqlite).Options;
+        using var context = new AppDbContext(options);
         context.Database.EnsureCreated();
+        return connection;
     }
 
     // EF's SQLite provider registers its user functions on the connection as soon as a context resolves its services.
