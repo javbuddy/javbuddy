@@ -48,6 +48,8 @@ public class WatchHistoryFlowTests
             var playbacks = db.MoviePlaybacks.AsNoTracking().Where(p => p.MovieId == movie.Id);
             for (var i = 0; i < 50 && !await playbacks.AnyAsync(); i++) await Task.Delay(100);
             Assert.InRange((await playbacks.SingleAsync()).SecondsPlayed, position - 0.8, position + 0.3);
+            // The open movie page shows it without a reload.
+            await Expect(page.Locator(".movie-detail-badge-watched")).ToContainTextAsync("Watched once");
 
             await page.GotoInteractiveAsync("/system/statistics?view=watched");
             var tab = page.Locator("#stats-panel-watched");

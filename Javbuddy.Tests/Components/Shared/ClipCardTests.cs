@@ -221,6 +221,7 @@ public class ClipCardTests : BunitContext
         Assert.Equal("▶ 1 Played once | 0:30", Corner(p => p.Add(c => c.Highlight, Highlight with { Plays = 1 })));
         Assert.Equal("▶ 2 Played 2 times", Corner(p => p.Add(c => c.Apex, Apex with { Plays = 2 })));
         Assert.Equal("9:00", Corner(p => p.Add(c => c.Scene, Scene)));
+        Assert.Empty(Render<ClipCard>(p => p.Add(c => c.Apex, Apex).Add(c => c.ShowPlays, true)).FindAll(".scene-wall-corner"));
         Assert.Equal("9:00", Corner(p => p.Add(c => c.Scene, Scene with { Plays = 5 }), show: false));
     }
 }

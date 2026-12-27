@@ -78,6 +78,7 @@
             catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
             {
             }
+            Session.Finish(Target);
         }
         selfRef?.Dispose();
         await jsModule.DisposeAsync();

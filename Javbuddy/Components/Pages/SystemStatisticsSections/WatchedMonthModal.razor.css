@@ -103,3 +103,8 @@
     margin: 1rem 0;
     color: var(--stats-muted);
 }
+
+.watched-month-more {
+    display: block;
+    margin: 0.75rem auto 0;
+}

@@ -23,7 +23,7 @@
                     @Summary(details)
                 }
             </span>
-            <OptionSwitch Label="Show" Options="Views" Selected="@view" OnSelect="@(chosen => view = chosen)" />
+            <OptionSwitch Label="Show" Options="Views" Selected="@view" OnSelect="Show" />
         </div>
         @if (details is null)
         {
@@ -34,11 +34,15 @@
         }
         else if (view == Days)
         {
+            var left = limit;
             @foreach (var day in details.Days)
             {
+                if (left <= 0) break;
+                var shown = day.Playbacks.Take(left).ToList();
+                left -= shown.Count;
                 <h6 class="watched-month-day">@day.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture) · @WatchTimeFormat.Format(day.Seconds)</h6>
                 <ul class="watched-month-list">
-                    @foreach (var played in day.Playbacks)
+                    @foreach (var played in shown)
                     {
                         @Row(
                             played.Kind == PlaybackKind.Movie ? CoverUrl(played.Code, played.Deleted) : ThumbUrl(played.Clip), false,
@@ -55,19 +59,23 @@
             <ul class="watched-month-list">
                 @if (view == Movies)
                 {
-                    @foreach (var movie in details.Movies)
+                    @foreach (var movie in details.Movies.Take(limit))
                     {
                         @Row(CoverUrl(movie.Code, movie.Deleted), true, movie.Deleted ? null : MovieHref(movie.Code), Name(movie.Code, movie.Deleted), Subtitle(movie.Title, movie.Code), WatchTimeFormat.Format(movie.Seconds), PlaysText(movie.Plays))
                     }
                 }
                 else
                 {
-                    @foreach (var clip in details.Clips)
+                    @foreach (var clip in details.Clips.Take(limit))
                     {
                         @Row(ThumbUrl(clip), false, ClipHref(clip), clip.Title, $"{clip.Code} · {clip.Kind}", SceneTimeFormat.Format(clip.Seconds), PlaysText(clip.Plays))
                     }
                 }
             </ul>
+        }
+        @if (details is not null && Rows(details) - limit is > 0 and var more)
+        {
+            <button type="button" class="btn btn-outline-secondary btn-sm watched-month-more" @onclick="() => limit += PageRows">Show more (@more.ToString("N0", CultureInfo.InvariantCulture) left)</button>
         }
         @if (details is not null && Empty(details) is { } empty)
         {
@@ -86,12 +94,25 @@
     private string view = Movies;
     private bool loading;
 
+    // A month of short clips can have thousands of rows, too many to render at once.
+    private const int PageRows = 100;
+    private int limit = PageRows;
+
     /// <summary>The month to open with; from there it moves on by itself.</summary>
     [Parameter, EditorRequired] public DateTime Month { get; set; }
 
     [Parameter] public EventCallback OnClose { get; set; }
 
     protected override async Task OnInitializedAsync() => details = await StatisticsService.GetWatchedMonthAsync(Month);
+
+    private void Show(string chosen) => (view, limit) = (chosen, PageRows);
+
+    private int Rows(WatchedMonthDetails details) => view switch
+    {
+        Movies => details.Movies.Count,
+        Clips => details.Clips.Count,
+        _ => details.Days.Sum(d => d.Playbacks.Count),
+    };
 
     // The month shown stays until the other one is there.
     private async Task ShowAsync(int months)
@@ -101,6 +122,7 @@
         try
         {
             details = await StatisticsService.GetWatchedMonthAsync(details.Month.AddMonths(months));
+            limit = PageRows;
         }
         finally
         {

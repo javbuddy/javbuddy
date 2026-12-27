@@ -588,6 +588,31 @@ public class SystemStatisticsTests : BunitContext
     }
 
     [Fact]
+    public void Watched_AMonthWithManyPlays_ShowsThemBitByBit()
+    {
+        var month = new DateTime(2026, 12, 1);
+        WatchedDay Day(int day, int plays) => new(month.AddDays(day), plays, [.. Enumerable.Range(0, plays)
+            .Select(i => new DayPlayback(month.AddDays(day).AddMinutes(i), 1, PlaybackKind.Movie, "WAT-001", null, false, null))]);
+        service.GetWatchedMonthAsync(month, Arg.Any<CancellationToken>()).Returns(new WatchedMonthDetails(
+            month, false, false, 230, 0, 0, [new MonthMovie("WAT-001", null, false, 0, 230)], [], [Day(4, 80), Day(3, 90), Day(2, 60)]));
+        var cut = RenderAt("/system/statistics?view=watched");
+        cut.WaitForElement(".bar-list-label");
+        cut.Find("[aria-label^='Watched per month'] button, button[aria-label^='Dec 2026']").Click();
+        cut.WaitForElement(".watched-month-row");
+        Assert.Empty(cut.FindAll(".watched-month-more"));
+        (int Days, int Rows) Shown() => (cut.FindAll(".watched-month-day").Count, cut.FindAll(".watched-month-row").Count);
+
+        cut.FindAll(".modal-shell-panel button").Single(b => b.TextContent.Trim() == "Days").Click();
+
+        Assert.Equal((2, 100), Shown());
+        Assert.Equal("Show more (130 left)", cut.Find(".watched-month-more").TextContent);
+        cut.Find(".watched-month-more").Click();
+        cut.Find(".watched-month-more").Click();
+        Assert.Equal((3, 230), Shown());
+        Assert.Empty(cut.FindAll(".watched-month-more"));
+    }
+
+    [Fact]
     public void TheAddressChangingBeforeTheTabsAreKnown_OpensTheNewOne()
     {
         var enabled = new TaskCompletionSource<bool>();

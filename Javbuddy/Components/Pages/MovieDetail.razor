@@ -13,7 +13,9 @@
 @inject IMovieClipService ClipService
 @inject IActorTagService ActorTagService
 @inject IPlaybackHistoryService PlaybackHistory
+@inject ILogger<MovieDetail> Logger
 @inject Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService ClipMediaQueue
+@implements IDisposable
 @rendermode InteractiveServer
 
 <PageTitle>@(movie?.DisplayName ?? preview?.DisplayTitle ?? "Movie") · Javbuddy</PageTitle>
@@ -656,10 +658,28 @@ else
         if (movie?.Id != movieId) return;
         castEntries = cast;
         await ReloadActorTagsAsync();
-        // Last, as the player still reports its last seconds while it closes.
-        var history = await PlaybackHistory.GetMovieAsync(movieId);
-        if (movie?.Id == movieId) watched = history;
     }
+
+    protected override void OnInitialized() => PlaybackHistory.Finished += OnPlaybackFinished;
+
+    public void Dispose() => PlaybackHistory.Finished -= OnPlaybackFinished;
+
+    // The player reports its last seconds only after it closed, so the badge can't be refreshed on closing it.
+    private void OnPlaybackFinished(int movieId) => _ = InvokeAsync(async () =>
+    {
+        if (movie?.Id != movieId) return;
+        try
+        {
+            var history = await PlaybackHistory.GetMovieAsync(movieId);
+            if (movie?.Id != movieId) return;
+            watched = history;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not refresh what was watched of movie {MovieId}", movieId);
+        }
+    });
 
     private Task OnStillsSavedAsync() => imagesSection?.ReloadAsync() ?? Task.CompletedTask;
 

@@ -1356,7 +1356,11 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".movie-detail-badge-watched"));
 
         history.GetMovieAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new MovieWatched(3, 8640, new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc)));
-        await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
+        // Another movie's player, in a playlist say.
+        history.Finished += Raise.Event<Action<int>>(-1);
+        Assert.Empty(cut.FindAll(".movie-detail-badge-watched"));
+        // Raised once the closed player has recorded its last seconds.
+        history.Finished += Raise.Event<Action<int>>(cut.FindComponent<VideoPlayerModal>().Instance.MovieId!.Value);
 
         cut.WaitForAssertion(() => Assert.Equal("Watched 3× · 2.4\u00a0h", cut.Find(".movie-detail-badge-watched").TextContent));
         Assert.Equal("Last watched on Dec 12 2026", cut.Find(".movie-detail-badge-watched").GetAttribute("title"));

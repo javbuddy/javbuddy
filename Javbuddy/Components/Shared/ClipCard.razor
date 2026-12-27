@@ -144,11 +144,11 @@ else if (Scene is { } scene)
     </div>;
 
     // How often the clip was played and how long it is.
-    private static RenderFragment Corner(int plays, double? seconds) => @<div class="scene-wall-corner">
+    private static RenderFragment Corner(int plays, double? seconds) => plays == 0 && seconds is null ? _ => { } : @<div class="scene-wall-corner">
         @if (plays > 0)
         {
             var label = plays == 1 ? "Played once" : $"Played {plays} times";
-            <span class="scene-wall-plays" title="@label" aria-label="@label">▶ @plays</span>
+            <span class="scene-wall-plays" role="img" title="@label" aria-label="@label">▶ @plays</span>
         }
         @if (seconds is { } length)
         {

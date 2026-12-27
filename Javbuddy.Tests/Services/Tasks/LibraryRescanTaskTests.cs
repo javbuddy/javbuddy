@@ -505,6 +505,24 @@ public class LibraryRescanTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_NewFolderPreviouslyDeleted_GetsItsWatchHistoryBack()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        await factory.AddRangeAsync(
+            new MoviePlayback { MovieCode = "ABC-123", SecondsPlayed = 400 },
+            new MoviePlayback { MovieCode = "XYZ-999", SecondsPlayed = 5 });
+
+        var client = CreateLocalLibraryClient(folderCodes: ["abc123"]);
+        await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var movieId = (await db.Movies.SingleAsync()).Id;
+        Assert.Equal(
+            [("abc123", movieId), ("XYZ-999", null)],
+            (await db.MoviePlaybacks.OrderByDescending(p => p.SecondsPlayed).ToListAsync()).Select(p => (p.MovieCode, p.MovieId)));
+    }
+
+    [Fact]
     public async Task RunAsync_FolderAlreadyTracked_IsNotReimported()
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();

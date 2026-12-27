@@ -33,8 +33,14 @@ public class PlaybackRecorderTests : BunitContext
         var target = ((DotNetObjectReference<PlaybackRecorder>)start.Arguments[2]!).Value;
 
         await target.RecordAsync((string)start.Arguments[0]!, 15);
+        history.DidNotReceive().Finish(Arg.Any<int>());
         await cut.Instance.DisposeAsync();
 
+        Received.InOrder(() =>
+        {
+            history.RecordAsync(9, new PlaybackTarget(7), 3.5);
+            history.Finish(7);
+        });
         await history.Received(1).RecordAsync(null, new PlaybackTarget(7), 15);
         await history.Received(1).RecordAsync(9, new PlaybackTarget(7), 3.5);
         Assert.Equal(start.Arguments[0], Assert.Single(module.Invocations, i => i.Identifier == "stop").Arguments[0]);
