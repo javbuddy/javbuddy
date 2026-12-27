@@ -23,7 +23,7 @@ public sealed partial class SceneWallQueryService
     public async Task<IReadOnlyList<WallPlaylistClip>> GetScenePlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await Order(Filter(db, filter).Where(s => s.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+        var rows = await Order(db, Filter(db, filter).Where(s => s.Movie.LocalFileSizeBytes != null), sort, randomSeed)
             .Select(s => new { s.Id, s.MovieId, s.Movie.Code, s.Movie.JellyfinItemId, s.Movie.JellyfinServerId, s.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
 
@@ -50,7 +50,7 @@ public sealed partial class SceneWallQueryService
     public async Task<IReadOnlyList<WallPlaylistClip>> GetHighlightPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await OrderHighlights(FilterHighlights(db, filter).Where(h => h.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+        var rows = await OrderHighlights(db, FilterHighlights(db, filter).Where(h => h.Movie.LocalFileSizeBytes != null), sort, randomSeed)
             .Select(h => new { h.Id, h.MovieId, h.Movie.Code, h.Title, h.StartSeconds, h.EndSeconds, h.Movie.JellyfinItemId, h.Movie.JellyfinServerId, h.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
 
@@ -82,7 +82,7 @@ public sealed partial class SceneWallQueryService
     public async Task<IReadOnlyList<WallPlaylistClip>> GetApexPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var leaders = await OrderApexes(FilterApexes(db, filter).Where(a => a.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+        var leaders = await OrderApexes(db, FilterApexes(db, filter).Where(a => a.Movie.LocalFileSizeBytes != null), sort, randomSeed)
             .Select(a => new { a.Id, a.MovieId, a.Movie.Code, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
         if (leaders.Count == 0) return [];

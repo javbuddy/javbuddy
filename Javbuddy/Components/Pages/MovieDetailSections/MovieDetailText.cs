@@ -1,7 +1,9 @@
+using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 
 namespace Javbuddy.Components.Pages.MovieDetailSections;
 
@@ -34,6 +36,10 @@ public static class MovieDetailText
         !string.IsNullOrWhiteSpace(movie.Code) && !movie.DisplayName.StartsWith(movie.Code, StringComparison.OrdinalIgnoreCase)
             ? $"{movie.Code} - {movie.DisplayName}"
             : movie.DisplayName;
+
+    /// <summary>"Watched 3 times · 2.4 h · last on Dec 12 2026".</summary>
+    public static string Watched(MovieWatched watched) =>
+        $"Watched {(watched.Plays == 1 ? "once" : $"{watched.Plays} times")} · {WatchTimeFormat.Format(watched.Seconds)} · last on {watched.LastPlayedAt.ToLocalTime().ToString("MMM d yyyy", CultureInfo.InvariantCulture)}";
 
     public static string ActorThumbUrl(int? actorId, long? imageVersion) =>
         $"/actor-image/{actorId}/thumb{(imageVersion is { } v ? $"?v={v}" : "")}";

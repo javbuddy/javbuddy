@@ -26,6 +26,7 @@
             {
                 <ScenePreviewPlaceholder Generating="apex.HasLocalVideo && ApexMedia.ServesVariant(SceneMediaService.VariantThumb)" />
             }
+            @Corner(ShowPlays ? apex.Plays : 0, null)
             @if (apex.IsFavorite)
             {
                 <span class="scene-wall-fav" title="Favorite apex"><FavoriteHeartIcon Filled="true" Size="14" /></span>
@@ -53,7 +54,7 @@ else if (Highlight is { } highlight)
             {
                 <ScenePreviewPlaceholder Generating="highlight.HasLocalVideo && HighlightMedia.ServesVariant(SceneMediaService.VariantThumb)" />
             }
-            <span class="scene-wall-duration">@SceneTimeFormat.Format(highlight.EndSeconds - highlight.StartSeconds)</span>
+            @Corner(ShowPlays ? highlight.Plays : 0, highlight.EndSeconds - highlight.StartSeconds)
             @if (highlight.IsFavorite)
             {
                 <span class="scene-wall-fav" title="Favorite highlight"><FavoriteHeartIcon Filled="true" Size="14" /></span>
@@ -78,10 +79,7 @@ else if (Scene is { } scene)
             {
                 <ScenePreviewPlaceholder Generating="scene.HasLocalVideo && SceneMedia.ServesVariant(SceneMediaService.VariantThumb)" />
             }
-            @if (scene.EffectiveEndSeconds is { } end)
-            {
-                <span class="scene-wall-duration">@SceneTimeFormat.Format(end - scene.StartSeconds)</span>
-            }
+            @Corner(ShowPlays ? scene.Plays : 0, scene.EffectiveEndSeconds - scene.StartSeconds)
             @if (scene.IsFavorite)
             {
                 <span class="scene-wall-fav" title="Favorite scene"><FavoriteHeartIcon Filled="true" Size="14" /></span>
@@ -101,6 +99,9 @@ else if (Scene is { } scene)
 
     /// <summary>A plain left-click on the card; modifier and middle clicks follow its link instead.</summary>
     [Parameter] public EventCallback<PlayerClip> OnPlay { get; set; }
+
+    /// <summary>Shows how often the clip was played, once it was. Off while the watch history is.</summary>
+    [Parameter] public bool ShowPlays { get; set; }
 
     private Task PlayAsync(MouseEventArgs e, PlayerClip clip)
     {
@@ -140,6 +141,19 @@ else if (Scene is { } scene)
                 <span class="scene-wall-tags-more"></span>
             </div>
         </div>
+    </div>;
+
+    // How often the clip was played and how long it is.
+    private static RenderFragment Corner(int plays, double? seconds) => @<div class="scene-wall-corner">
+        @if (plays > 0)
+        {
+            var label = plays == 1 ? "Played once" : $"Played {plays} times";
+            <span class="scene-wall-plays" title="@label" aria-label="@label">▶ @plays</span>
+        }
+        @if (seconds is { } length)
+        {
+            <span class="scene-wall-duration">@SceneTimeFormat.Format(length)</span>
+        }
     </div>;
 
     // How many apexes a scene or highlight contains, like Movie Detail's scene cards.

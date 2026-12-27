@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 
 namespace Javbuddy.Components.Shared;
 
@@ -20,6 +21,7 @@ public sealed record MovieFilterChoices
     public IReadOnlyList<MovieActorOption> ActorTags { get; init; } = [];
     public MovieCountOptions Counts { get; init; } = MovieCountOptions.None;
     public MovieRangeOptions Ranges { get; init; } = MovieRangeOptions.None;
+    public WatchedOptions Watched { get; init; } = WatchedOptions.None;
     public ActorAttributeOptions ActorAttributes { get; init; } = ActorAttributeOptions.None;
 
     /// <summary>The library's own options, as the grid query service reports them, for a DeoVR group: without the labels,
@@ -34,6 +36,7 @@ public sealed record MovieFilterChoices
         ActorTags = options.ActorTags,
         Counts = options.Counts,
         Ranges = options.Ranges,
+        Watched = options.Watched,
         ActorAttributes = options.ActorAttributes,
     };
 }
@@ -104,6 +107,30 @@ public static class MovieFilterOptions
         CastSize = MergeRange(current.CastSize, edited.CastSize, options.CastSize),
     };
 
+    /// <summary>Reconciles a saved Watched selection with the most anything was played, as
+    /// <see cref="NormalizeActorAttributes"/> does for its ranges.</summary>
+    public static WatchedSelection NormalizeWatched(WatchedSelection selection, WatchedOptions options) => selection with
+    {
+        Plays = NormalizeRange(selection.Plays, options.Plays),
+        Time = NormalizeRange(selection.Time, options.Time),
+    };
+
+    /// <summary>Folds the edits made in the filter back into the remembered selection, as <see cref="MergeCounts"/>.</summary>
+    public static WatchedSelection MergeWatched(WatchedSelection current, WatchedSelection edited, WatchedOptions options) => edited with
+    {
+        Plays = MergeRange(current.Plays, edited.Plays, options.Plays),
+        Time = MergeRange(current.Time, edited.Time, options.Time),
+    };
+
+    public static string LastWatchedLabel(LastWatchedFilter last) => last switch
+    {
+        LastWatchedFilter.PastWeek => "Past week",
+        LastWatchedFilter.PastMonth => "Past month",
+        LastWatchedFilter.PastYear => "Past year",
+        LastWatchedFilter.Longer => "Longer ago",
+        _ => "Any time",
+    };
+
     private static IntRange NormalizeRange(IntRange range, RangeBounds? bounds)
     {
         if (bounds is not { } b) return IntRange.None;
@@ -140,12 +167,13 @@ public static class MovieFilterOptions
         [MovieFeatureFilterOption.LegacyNfoDriftBothChanged] = [NfoDriftKind.BothChanged],
     };
 
+    /// <summary>What the Features group offers; <see cref="MovieFeatureFilterOption.NeverWatched"/> is in the Watched section.</summary>
     public static readonly MovieFeatureFilterOption[] Features =
     [
         MovieFeatureFilterOption.Favorites,
         MovieFeatureFilterOption.HasFavoriteScene,
         .. Enum.GetValues<MovieFeatureFilterOption>()
-            .Where(f => f is not MovieFeatureFilterOption.Favorites and not MovieFeatureFilterOption.HasScenes and not MovieFeatureFilterOption.HasFavoriteScene && !LegacyNfoFeatures.ContainsKey(f)),
+            .Where(f => f is not MovieFeatureFilterOption.Favorites and not MovieFeatureFilterOption.HasScenes and not MovieFeatureFilterOption.HasFavoriteScene and not MovieFeatureFilterOption.NeverWatched && !LegacyNfoFeatures.ContainsKey(f)),
     ];
 
     /// <summary>Moves a saved "Has scenes" feature (replaced by the Scenes count range) into that range as "at least 1",
@@ -199,7 +227,6 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.MetadataIncomplete => "Metadata incomplete",
         MovieFeatureFilterOption.HasUnidentifiedActor => "Has unidentified actor",
         MovieFeatureFilterOption.HasTrickplay => "Has trickplay",
-        MovieFeatureFilterOption.NeverWatched => "Never watched",
         _ => option.ToString(),
     };
 
@@ -219,6 +246,9 @@ public static class MovieFilterOptions
         "highlights" => "Highlights",
         "apexes" => "Apexes",
         "cast" => "Cast size",
+        "plays" => "Plays",
+        "watchtime" => "Time watched",
+        "lastwatched" => "Last watched",
         "random" => "Random",
         _ => "Added",
     };

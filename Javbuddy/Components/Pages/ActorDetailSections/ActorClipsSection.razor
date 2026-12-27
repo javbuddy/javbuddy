@@ -1,8 +1,10 @@
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.SceneMedia
 @inject ISceneWallQueryService SceneWall
 @inject ISceneMediaService SceneMedia
 @inject IHighlightMediaService HighlightMedia
 @inject IApexMediaService ApexMedia
+@inject IWatchHistorySettingsService WatchHistory
 @inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
 @inject ILogger<ActorClipsSection> Logger
@@ -27,19 +29,19 @@
                         case PlayerClipKind.Apex:
                             @foreach (var card in apexCards)
                             {
-                                <ClipCard @key="card.ApexId" Apex="card" OnPlay="Play" />
+                                <ClipCard @key="card.ApexId" Apex="card" ShowPlays="watchHistoryOn" OnPlay="Play" />
                             }
                             break;
                         case PlayerClipKind.Highlight:
                             @foreach (var card in highlightCards)
                             {
-                                <ClipCard @key="card.HighlightId" Highlight="card" OnPlay="Play" />
+                                <ClipCard @key="card.HighlightId" Highlight="card" ShowPlays="watchHistoryOn" OnPlay="Play" />
                             }
                             break;
                         default:
                             @foreach (var card in sceneCards)
                             {
-                                <ClipCard @key="card.SceneId" Scene="card" OnPlay="Play" />
+                                <ClipCard @key="card.SceneId" Scene="card" ShowPlays="watchHistoryOn" OnPlay="Play" />
                             }
                             break;
                     }
@@ -82,6 +84,7 @@
     private List<ApexWallCard> apexCards = [];
     private int total;
     private bool loading;
+    private bool watchHistoryOn;
     private bool disposed;
     // Bumped by every reload, so a page still loading for the previous actor is dropped when it lands.
     private int generation;
@@ -129,6 +132,7 @@
         total = 0;
         playingClip = null;
         playlist = null;
+        watchHistoryOn = await WatchHistory.IsEnabledAsync();
         // The prerender shows the same cards but leaves queueing missing media to the circuit's pass, which
         // loads them again anyway: the per-movie checks would only hold up the first byte.
         await LoadAsync(0, PageSize, append: false, queueMissingMedia: RendererInfo.IsInteractive, FirstPages);

@@ -81,7 +81,7 @@
                                              OnSelectNone="SelectNoGenres"
                                              MatchAll="State.MatchAllGenres" OnMatchAllChanged="MatchAllGenresChanged" />
                 }
-                <FilterSection Label="Features" ActiveCount="@(State.Features.Count + State.NfoDriftKinds.Count)">
+                <FilterSection Label="Features" ActiveCount="@(State.Features.Count(f => f != MovieFeatureFilterOption.NeverWatched) + State.NfoDriftKinds.Count)">
                     <MultiSelectFilterGroup GroupLabel="Features" Options="@FeatureFilterOptions" AlwaysExpanded="true" />
                     <MultiSelectFilterGroup GroupLabel="NFO drift" Options="@NfoDriftFilterOptions" />
                 </FilterSection>
@@ -90,6 +90,13 @@
                     <FilterSection Label="Clips" ActiveCount="@State.Counts.Count">
                         <MovieCountFilters Options="Choices.Counts" Selection="State.Counts" SelectionChanged="OnCountsChanged" />
                     </FilterSection>
+                }
+                @if (ShowDatabaseFilters)
+                {
+                    <WatchedFilters HistoryOn="watchHistoryOn" Options="Choices.Watched"
+                                    Selection="State.Watched" SelectionChanged="OnWatchedChanged"
+                                    Never="@State.Features.Contains(MovieFeatureFilterOption.NeverWatched)"
+                                    NeverChanged="@(_ => ChangeAsync(() => State.Features.Toggle(MovieFeatureFilterOption.NeverWatched)))" />
                 }
                 <MovieRangeFilters Options="Choices.Ranges" Selection="State.Ranges" SelectionChanged="OnRangesChanged" />
                 @if (Choices.Actors.Count > 0 || Choices.ActorTags.Count > 0 || (ShowActorAttributes && Choices.ActorAttributes.HasAny) || Choices.Ranges.CastSize is not null)
@@ -130,7 +137,7 @@
                                 ShowMenu="showSortDropdown"
                                 OnToggle="ToggleSortDropdown"
                                 OnClose="CloseDropdowns">
-                @foreach (var field in MovieFilterOptions.SortFields)
+                @foreach (var field in SortFields)
                 {
                     <button type="button" class="sort-dropdown-item @(State.SortField == field ? "active" : "")" @onclick="() => SelectSort(field)">
                         @MovieFilterOptions.SortFieldLabel(field)
@@ -162,7 +169,7 @@
     /// <summary>Off hides the All/Wanted/Got buttons, for a host that only ever lists one status
     /// (the DeoVR group editor lists Got movies only).</summary>
     [Parameter] public bool ShowStatusFilter { get; set; } = true;
-    /// <summary>Off hides Features' "Has trickplay" and "Never watched", for a host that filters its movies in memory, which can't see the stored trickplay and plays.</summary>
+    /// <summary>Off hides Features' "Has trickplay" and the Watched filters and sorts, for a host that filters its movies in memory, which can't see the stored trickplay and plays.</summary>
     [Parameter] public bool ShowDatabaseFilters { get; set; } = true;
 
     [Parameter] public string SearchPlaceholder { get; set; } = "Filter by code or title…";
@@ -248,6 +255,7 @@
             + State.Features.Count
             + State.Counts.Count
             + State.Ranges.Count
+            + State.Watched.Count
             + State.ActorIds.Count
             + State.ExcludedActorIds.Count
             + State.ActorTagIds.Count
@@ -452,13 +460,7 @@
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> FeatureFilterOptions => MovieFilterOptions.Features
-        .Where(feature => feature switch
-        {
-            MovieFeatureFilterOption.HasTrickplay => ShowDatabaseFilters,
-            // Kept while it is on, such as in a saved view, so it can be turned off.
-            MovieFeatureFilterOption.NeverWatched => ShowDatabaseFilters && (watchHistoryOn || State.Features.Contains(feature)),
-            _ => true,
-        })
+        .Where(feature => ShowDatabaseFilters || feature != MovieFeatureFilterOption.HasTrickplay)
         .Select(feature => new MultiSelectOption(
             MovieFilterOptions.FeatureLabel(feature),
             State.Features.Contains(feature),
@@ -500,6 +502,13 @@
 
     private Task OnRangesChanged(MovieRangeSelection edited) =>
         ChangeAsync(() => State.Ranges = MovieFilterOptions.MergeRanges(State.Ranges, edited, Choices.Ranges));
+
+    private Task OnWatchedChanged(WatchedSelection edited) =>
+        ChangeAsync(() => State.Watched = MovieFilterOptions.MergeWatched(State.Watched, edited, Choices.Watched));
+
+    // While the watch history is off, only the sort in use stays listed.
+    private IEnumerable<string> SortFields => MovieFilterOptions.SortFields
+        .Where(name => (ShowDatabaseFilters && watchHistoryOn) || name == State.SortField || !MovieGridSortFields.Watched.Contains(name));
 
     private Task OnActorAttributesChanged(ActorAttributeSelection edited) =>
         ChangeAsync(() => State.ActorAttributes = MovieFilterOptions.MergeActorAttributes(State.ActorAttributes, edited, Choices.ActorAttributes));

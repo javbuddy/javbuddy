@@ -5,6 +5,7 @@
 @using Javbuddy.Components.Pages.MoviesSections
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.R18Dev
 @implements IAsyncDisposable
 @inject IMovieGridQueryService GridQueries
@@ -234,6 +235,7 @@ else
     private ActorAttributeOptions actorAttributeOptions = ActorAttributeOptions.None;
     private MovieCountOptions countOptions = MovieCountOptions.None;
     private MovieRangeOptions rangeOptions = MovieRangeOptions.None;
+    private WatchedOptions watchedOptions = WatchedOptions.None;
 
     private bool showOptionsModal;
 
@@ -354,7 +356,7 @@ else
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
             totalCount, missingCount, gotCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
             availableCodecs, actorAttributeOptions, countOptions,
-            ViewState, filters.RandomSortSeed, rangeOptions, FromCircuit: RendererInfo.IsInteractive).ToBytes());
+            ViewState, filters.RandomSortSeed, rangeOptions, watchedOptions, FromCircuit: RendererInfo.IsInteractive).ToBytes());
         return Task.CompletedTask;
     }
 
@@ -373,6 +375,7 @@ else
         actorAttributeOptions = state.ActorAttributeOptions;
         countOptions = state.CountOptions;
         rangeOptions = state.RangeOptions;
+        watchedOptions = state.WatchedOptions;
         filters.Apply(state.Filters);
         browse.Restore(state.Filters);
         filters.RandomSortSeed = state.RandomSortSeed;
@@ -709,6 +712,7 @@ else
         actorAttributeOptions = options.ActorAttributes;
         countOptions = options.Counts;
         rangeOptions = options.Ranges;
+        watchedOptions = options.Watched;
         availableActors = options.Actors;
         availableActorTags = options.ActorTags;
         libraryListsLoaded = true;
@@ -772,11 +776,13 @@ else
         var normalized = MovieFilterOptions.NormalizeActorAttributes(filters.ActorAttributes, actorAttributeOptions);
         var normalizedCounts = MovieFilterOptions.NormalizeCounts(filters.Counts, countOptions);
         var normalizedRanges = MovieFilterOptions.NormalizeRanges(filters.Ranges, rangeOptions);
-        if (!normalized.SameAs(filters.ActorAttributes) || normalizedCounts != filters.Counts || normalizedRanges != filters.Ranges)
+        var normalizedWatched = MovieFilterOptions.NormalizeWatched(filters.Watched, watchedOptions);
+        if (!normalized.SameAs(filters.ActorAttributes) || normalizedCounts != filters.Counts || normalizedRanges != filters.Ranges || normalizedWatched != filters.Watched)
         {
             filters.ActorAttributes = normalized;
             filters.Counts = normalizedCounts;
             filters.Ranges = normalizedRanges;
+            filters.Watched = normalizedWatched;
             changed = true;
         }
 
@@ -879,6 +885,7 @@ else
         ActorTags = availableActorTags,
         Counts = countOptions,
         Ranges = rangeOptions,
+        Watched = watchedOptions,
         ActorAttributes = actorAttributeOptions,
     };
 

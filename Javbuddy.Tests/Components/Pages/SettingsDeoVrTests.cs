@@ -5,6 +5,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -182,7 +183,8 @@ public class SettingsDeoVrTests : InteractiveBunitContext
             Ranges: new MovieRangeSelection { RuntimeMinutes = new IntRange(90, 150) },
             ExcludedStudios: ["Idea Pocket"],
             ExcludedGenres: ["Solo"],
-            ExcludedActorIds: [9]);
+            ExcludedActorIds: [9],
+            Watched: new WatchedSelection { Plays = new IntRange(2, null), Last = LastWatchedFilter.PastMonth });
         var groups = new DeoVrGroupService(dbFactory);
         var id = await groups.SaveAsync(0, "Rich", filter, "title", false);
         var cut = RenderPage();

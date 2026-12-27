@@ -1,11 +1,13 @@
 @using Javbuddy.Services.Infrastructure
 @using Javbuddy.Models
 @page "/movies/scenes"
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.SceneMedia
 @inject ISceneWallQueryService SceneWall
 @inject ISceneMediaService SceneMedia
 @inject IHighlightMediaService HighlightMedia
 @inject IApexMediaService ApexMedia
+@inject IWatchHistorySettingsService WatchHistory
 @inject NavigationManager Navigation
 @inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
@@ -123,6 +125,9 @@
                             }
                         </FilterSection>
                     }
+                    <WatchedFilters HistoryOn="watchHistoryOn" Options="options.Watched" TimeUnit="min"
+                                    Selection="AppliedWatched" SelectionChanged="SetWatchedAsync"
+                                    Never="neverWatched" NeverChanged="SetNeverWatchedAsync" />
                     <DropdownToggleItem Label="Favorites only" Active="@(favoritesOnly)" Pressed="@(favoritesOnly)" OnClick="ToggleFavoritesOnlyAsync" />
                     @* Hiding a scene never hides a highlight or an apex. *@
                     @if (CurrentView == WallView.Scenes)
@@ -134,7 +139,7 @@
 
             <div class="sort-dropdown-wrapper">
                 <DropdownMenuButton Label="@($"Sort: {SortLabel(sort)}")" Arrow="" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
-                    @foreach (var option in Enum.GetValues<SceneWallSort>())
+                    @foreach (var option in Sorts)
                     {
                         <button type="button" class="sort-dropdown-item @(sort == option ? "active" : "")" @onclick="() => SelectSortAsync(option)">
                             @SortLabel(option)
@@ -189,21 +194,21 @@
             {
                 @foreach (var card in apexCards)
                 {
-                    <ClipCard @key="card.ApexId" Apex="card" OnPlay="PlayClip" />
+                    <ClipCard @key="card.ApexId" Apex="card" ShowPlays="watchHistoryOn" OnPlay="PlayClip" />
                 }
             }
             else if (HighlightsView)
             {
                 @foreach (var card in highlightCards)
                 {
-                    <ClipCard @key="card.HighlightId" Highlight="card" OnPlay="PlayClip" />
+                    <ClipCard @key="card.HighlightId" Highlight="card" ShowPlays="watchHistoryOn" OnPlay="PlayClip" />
                 }
             }
             else
             {
                 @foreach (var card in cards)
                 {
-                    <ClipCard @key="card.SceneId" Scene="card" OnPlay="PlayClip" />
+                    <ClipCard @key="card.SceneId" Scene="card" ShowPlays="watchHistoryOn" OnPlay="PlayClip" />
                 }
             }
         </div>
@@ -262,6 +267,10 @@
     // Actress attributes, kept like the selections above; AppliedActorAttributes is the
     // part the current view's options still offer.
     private ActorAttributeSelection actorAttributes = ActorAttributeSelection.Empty;
+    // The clip's own plays and time; AppliedWatched is the part within the current view's bounds.
+    private WatchedSelection watched = WatchedSelection.Empty;
+    private bool neverWatched;
+    private bool watchHistoryOn;
     private bool favoritesOnly;
     private bool showHidden;
     private string textFilter = "";
@@ -298,7 +307,9 @@
         bool MatchAllTags = false,
         bool MatchAllActorTags = false,
         bool MatchAllApexTags = false,
-        List<MovieContentType>? ContentTypes = null);
+        List<MovieContentType>? ContentTypes = null,
+        bool NeverWatched = false,
+        WatchedSelection? Watched = null);
 
     private enum WallView
     {
@@ -369,8 +380,11 @@
     private ActorAttributeSelection AppliedActorAttributes =>
         options is null ? ActorAttributeSelection.Empty : MovieFilterOptions.NormalizeActorAttributes(actorAttributes, options.ActorAttributes);
 
+    private WatchedSelection AppliedWatched =>
+        options is null ? WatchedSelection.Empty : MovieFilterOptions.NormalizeWatched(watched, options.Watched);
+
     private int ActiveFilterCount => AppliedTags.Count + AppliedActors.Count + AppliedActorTags.Count + AppliedStudios.Count + contentTypeFilter.Count + AppliedActorAttributes.Count + AppliedApexTags.Count
-        + (favoritesOnly ? 1 : 0) + (ShowsHidden ? 1 : 0) + (AppliesApexOnly ? 1 : 0);
+        + AppliedWatched.Count + (neverWatched ? 1 : 0) + (favoritesOnly ? 1 : 0) + (ShowsHidden ? 1 : 0) + (AppliesApexOnly ? 1 : 0);
 
     private string EmptyText => CurrentView switch
     {
@@ -395,7 +409,9 @@
         matchAllTags,
         matchAllActorTags,
         matchAllApexTags,
-        contentTypeFilter.Count > 0 ? [.. contentTypeFilter] : null);
+        contentTypeFilter.Count > 0 ? [.. contentTypeFilter] : null,
+        NeverWatched: neverWatched,
+        Watched: AppliedWatched is { IsEmpty: false } applied ? applied : null);
 
     private IReadOnlyList<MultiSelectOption> TagOptions => IdOptions(options!.Tags, tagFilter);
 
@@ -418,9 +434,17 @@
             nestSubtags && option.Name.Contains(MultiSelectOption.Separator)))
         .ToList();
 
+    // The watch history's sorts are hidden while it is off, but for the one in use.
+    private IEnumerable<SceneWallSort> Sorts =>
+        new[] { SceneWallSort.ReleaseDate, SceneWallSort.DateAdded, SceneWallSort.Plays, SceneWallSort.TimeWatched, SceneWallSort.LastWatched, SceneWallSort.Random }
+            .Where(s => watchHistoryOn || s == sort || s is not (SceneWallSort.Plays or SceneWallSort.TimeWatched or SceneWallSort.LastWatched));
+
     private static string SortLabel(SceneWallSort value) => value switch
     {
         SceneWallSort.DateAdded => "Date added",
+        SceneWallSort.Plays => "Plays",
+        SceneWallSort.TimeWatched => "Time watched",
+        SceneWallSort.LastWatched => "Last watched",
         SceneWallSort.Random => "Random",
         _ => "Release date",
     };
@@ -428,6 +452,7 @@
     protected override async Task OnInitializedAsync()
     {
         SceneMediaQueue.Generated += OnMediaGenerated;
+        watchHistoryOn = await WatchHistory.IsEnabledAsync();
         options = await LoadOptionsAsync(includeHidden: false);
     }
 
@@ -501,6 +526,8 @@
         DropLoneMatchAll();
         // Kept as remembered; AppliedActorAttributes drops what the view doesn't offer.
         actorAttributes = state.ActorAttributes ?? ActorAttributeSelection.Empty;
+        watched = state.Watched ?? WatchedSelection.Empty;
+        neverWatched = state.NeverWatched;
         favoritesOnly = state.FavoritesOnly;
         textFilter = state.Text ?? "";
         sort = Enum.IsDefined(state.Sort) ? state.Sort : SceneWallSort.ReleaseDate;
@@ -509,7 +536,7 @@
     private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, new ScenesViewState(
         [.. tagFilter], [.. actorFilter], [.. studioFilter], favoritesOnly, textFilter, sort, showHidden,
         actorAttributes, apexOnly, [.. apexTagFilter], [.. actorTagFilter], matchAllTags, matchAllActorTags, matchAllApexTags,
-        [.. contentTypeFilter]));
+        [.. contentTypeFilter], neverWatched, watched));
 
     private async Task FiltersChangedAsync()
     {
@@ -620,7 +647,9 @@
         if (options is not null)
         {
             actorAttributes = MovieFilterOptions.MergeActorAttributes(actorAttributes, ActorAttributeSelection.Empty, options.ActorAttributes);
+            watched = MovieFilterOptions.MergeWatched(watched, WatchedSelection.Empty, options.Watched);
         }
+        neverWatched = false;
         favoritesOnly = false;
         if (CurrentView == WallView.Scenes) showHidden = false;
         textFilter = "";
@@ -636,6 +665,18 @@
     private Task SetActorAttributesAsync(ActorAttributeSelection edited)
     {
         actorAttributes = MovieFilterOptions.MergeActorAttributes(actorAttributes, edited, options!.ActorAttributes);
+        return FiltersChangedAsync();
+    }
+
+    private Task SetWatchedAsync(WatchedSelection edited)
+    {
+        watched = MovieFilterOptions.MergeWatched(watched, edited, options!.Watched);
+        return FiltersChangedAsync();
+    }
+
+    private Task SetNeverWatchedAsync(bool never)
+    {
+        neverWatched = never;
         return FiltersChangedAsync();
     }
 

@@ -1,9 +1,11 @@
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Scenes;
@@ -848,5 +850,53 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         var apex = Assert.Single((await wall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards);
         Assert.Equal([aikaId], apex.ActorItems.Select(a => a.ActorId));
         Assert.Equal(ActorSource.Highlight, apex.ActorsFrom);
+    }
+
+    [Fact]
+    public async Task Watched_GoesByEachClipsOwnPlaysAndTime()
+    {
+        await SeedAsync();
+        var highlights = TestServices.MovieHighlightService(factory);
+        var best = (await highlights.AddHighlightAsync(oldMovieId, 10, 40, null)).HighlightId!.Value;
+        await highlights.AddHighlightAsync(oldMovieId, 50, 80, null);
+        var now = DateTime.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var ids = await db.Scenes.OrderBy(s => s.MovieId).ThenBy(s => s.StartSeconds).Select(s => s.Id).ToListAsync();
+            MoviePlayback Played(int daysAgo, double seconds, PlaybackKind kind = PlaybackKind.Scene) =>
+                new() { MovieId = oldMovieId, MovieCode = "OLD-001", Kind = kind, ClipSeconds = 100, StartedAt = now.AddDays(-daysAgo), SecondsPlayed = seconds };
+            MoviePlayback Of(int scene, MoviePlayback playback)
+            {
+                playback.SceneId = ids[scene];
+                return playback;
+            }
+            var highlight = Played(1, 100, PlaybackKind.Highlight);
+            highlight.HighlightId = best;
+            var apexes = new[] { new MovieApex { MovieId = oldMovieId, Seconds = 100 }, new MovieApex { MovieId = oldMovieId, Seconds = 900 } };
+            db.MovieApexes.AddRange(apexes);
+            var apex = Played(1, 100, PlaybackKind.Apex);
+            apex.Apexes.Add(new MoviePlaybackApex { Apex = apexes[1] });
+            // The intro twice for 2 minutes, scene 2 once for 5; the movie's own play is no clip's.
+            db.MoviePlaybacks.AddRange(Of(0, Played(400, 60)), Of(0, Played(400, 60)), Of(1, Played(2, 290)), Of(1, Played(1, 10)), highlight, apex, Played(1, 9000, PlaybackKind.Movie));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(["NEW-001/Scene 1"], await TitlesAsync(new(NeverWatched: true)));
+        Assert.Equal(["OLD-001/Intro"], await TitlesAsync(new(Watched: new() { Plays = new(2) })));
+        Assert.Equal(["OLD-001/Scene 2"], await TitlesAsync(new(Watched: new() { Time = new(3, 5) })));
+        Assert.Equal(["OLD-001/Scene 2"], await TitlesAsync(new(Watched: new() { Last = LastWatchedFilter.PastWeek })));
+        Assert.Equal(["OLD-001/Intro"], await TitlesAsync(new(Watched: new() { Last = LastWatchedFilter.Longer })));
+
+        Assert.Equal(["OLD-001/Intro", "OLD-001/Scene 2", "NEW-001/Scene 1"], await TitlesAsync(new(), SceneWallSort.Plays));
+        Assert.Equal(["OLD-001/Scene 2", "OLD-001/Intro", "NEW-001/Scene 1"], await TitlesAsync(new(), SceneWallSort.TimeWatched));
+        Assert.Equal(["OLD-001/Scene 2", "OLD-001/Intro", "NEW-001/Scene 1"], await TitlesAsync(new(), SceneWallSort.LastWatched));
+
+        Assert.Equal([2, 1, 0], (await wall.GetPageAsync(new(), SceneWallSort.Plays, 1, 0, 50)).Cards.Select(c => c.Plays));
+        Assert.Equal([1, 0], (await wall.GetHighlightPageAsync(new(), SceneWallSort.Plays, 1, 0, 50)).Cards.Select(c => c.Plays));
+        Assert.Equal([(900, 1), (100, 0)], (await wall.GetApexPageAsync(new(), SceneWallSort.LastWatched, 1, 0, 50)).Cards.Select(c => (c.Seconds, c.Plays)));
+        Assert.Single((await wall.GetApexPageAsync(new(NeverWatched: true), SceneWallSort.TimeWatched, 1, 0, 50)).Cards);
+        Assert.Equal(new WatchedOptions(new(0, 2), new(0, 5)), (await wall.GetOptionsAsync()).Watched);
+        Assert.Equal(new WatchedOptions(new(0, 1), new(0, 2)), (await wall.GetHighlightOptionsAsync()).Watched);
+        Assert.Equal(new WatchedOptions(new(0, 1), new(0, 2)), (await wall.GetApexOptionsAsync()).Watched);
     }
 }

@@ -1,0 +1,45 @@
+@using Javbuddy.Services.Playback
+
+@if (Shown)
+{
+    <FilterSection Label="Watched" ActiveCount="@(Selection.Count + (Never ? 1 : 0))">
+        <DropdownToggleItem Label="Never watched" Active="@Never" Pressed="@Never" OnClick="@(() => NeverChanged.InvokeAsync(!Never))" />
+        <RangeFilterRows Rows="Rows" Selection="Selection" SelectionChanged="SelectionChanged" />
+        <MultiSelectFilterGroup GroupLabel="Last watched" Options="@LastOptions" />
+    </FilterSection>
+}
+
+@code {
+    /// <summary>The "Watched" section of a Filter menu, for movies and clips alike: never watched, how often, how long and
+    /// when last. Edits are raised as a modified copy of <see cref="Selection"/>. Hidden while the watch history is off,
+    /// unless something in it is set, so that can still be cleared.</summary>
+    [Parameter, EditorRequired] public bool HistoryOn { get; set; }
+
+    [Parameter, EditorRequired] public WatchedOptions Options { get; set; } = WatchedOptions.None;
+
+    [Parameter, EditorRequired] public WatchedSelection Selection { get; set; } = WatchedSelection.Empty;
+
+    [Parameter] public EventCallback<WatchedSelection> SelectionChanged { get; set; }
+
+    [Parameter] public bool Never { get; set; }
+
+    [Parameter] public EventCallback<bool> NeverChanged { get; set; }
+
+    /// <summary>The unit of the time watched.</summary>
+    [Parameter] public string TimeUnit { get; set; } = "h";
+
+    private bool Shown => HistoryOn || Never || !Selection.IsEmpty;
+
+    private IEnumerable<RangeRow<WatchedSelection>> Rows =>
+    [
+        new("Plays", "", Options.Plays, Selection.Plays, (s, r) => s with { Plays = r }),
+        new("Time watched", TimeUnit, Options.Time, Selection.Time, (s, r) => s with { Time = r }),
+    ];
+
+    // One at a time: picking another replaces it, and picking it again clears it.
+    private IReadOnlyList<MultiSelectOption> LastOptions =>
+        [.. Enum.GetValues<LastWatchedFilter>().Where(last => last != LastWatchedFilter.Any).Select(last => new MultiSelectOption(
+            MovieFilterOptions.LastWatchedLabel(last),
+            Selection.Last == last,
+            EventCallback.Factory.Create(this, () => SelectionChanged.InvokeAsync(Selection with { Last = Selection.Last == last ? LastWatchedFilter.Any : last }))))];
+}

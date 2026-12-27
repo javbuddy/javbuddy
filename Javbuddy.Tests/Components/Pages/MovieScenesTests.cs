@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
@@ -21,6 +22,7 @@ public class MovieScenesTests : BunitContext
     private readonly ISceneMediaService media = Substitute.For<ISceneMediaService>();
     private readonly IHighlightMediaService highlightMedia = Substitute.For<IHighlightMediaService>();
     private readonly IApexMediaService apexMedia = Substitute.For<IApexMediaService>();
+    private readonly IWatchHistorySettingsService watchHistory = StandIns.WatchHistory();
     private readonly BunitJSModuleInterop clipCardModule;
 
     private static SceneWallCard Card(int id, string code, long? thumb = 111, long? preview = 222) =>
@@ -53,6 +55,7 @@ public class MovieScenesTests : BunitContext
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
+        Services.AddSingleton(watchHistory);
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Trickplay.IHighlightTrickplayService>());
@@ -1122,5 +1125,49 @@ public class MovieScenesTests : BunitContext
         cut.Find(".scene-wall-view-btn[data-view=scenes]").Click();
         wall.Received().GetPageAsync(Arg.Is<SceneWallFilter>(f => f.ApexOnly && f.ApexTagIds!.Single() == 9 && f.IncludeHidden),
             Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(0), Arg.Is(48), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Watched_FiltersAndSortsTheWall_AndIsRemembered()
+    {
+        var filters = new List<(SceneWallFilter Filter, SceneWallSort Sort)>();
+        wall.GetPageAsync(Arg.Do<SceneWallFilter>(_ => { }), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                filters.Add((call.Arg<SceneWallFilter>(), call.Arg<SceneWallSort>()));
+                return new SceneWallPage([Card(1, "ABC-123") with { Plays = 4 }], 1);
+            });
+        wall.GetOptionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Options with { Watched = new(new(0, 9), null) });
+        // More plays than any scene has now: no limit there.
+        RememberedState("""{"NeverWatched":true,"Watched":{"Plays":{"Min":3,"Max":50},"Last":1},"Sort":4}""");
+
+        var cut = Render<MovieScenes>();
+
+        cut.WaitForAssertion(() => Assert.Equal((true, SceneWallSort.Plays), (Assert.Single(filters).Filter.NeverWatched, filters[0].Sort)));
+        Assert.Equal(new WatchedSelection { Plays = new(3), Last = LastWatchedFilter.PastWeek }, filters[0].Filter.Watched);
+        Assert.Equal("▶ 4", cut.Find(".scene-wall-plays").TextContent);
+        ClickButton(cut, "Filter (3)");
+        ClickButton(cut, "Watched (3)");
+        ClickButton(cut, "Never watched");
+        Assert.False(filters[^1].Filter.NeverWatched);
+        cut.Find("[aria-label='Reset filters'], [title*='eset']").Click();
+        Assert.Null(filters[^1].Filter.Watched);
+    }
+
+    [Fact]
+    public void Watched_IsLeftOutWhileTheWatchHistoryIsOff()
+    {
+        wall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SceneWallPage([Card(1, "ABC-123") with { Plays = 4 }], 1));
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        var cut = Render<MovieScenes>();
+        cut.WaitForElement(".scene-wall-card");
+        ClickButton(cut, "Filter");
+        Assert.DoesNotContain("Watched", cut.Markup);
+        ClickButton(cut, "Sort:");
+
+        Assert.Equal(["Release date", "Date added", "Random"], cut.FindAll(".sort-dropdown-item").Select(b => b.TextContent.Trim()));
+        Assert.Empty(cut.FindAll(".scene-wall-plays"));
     }
 }

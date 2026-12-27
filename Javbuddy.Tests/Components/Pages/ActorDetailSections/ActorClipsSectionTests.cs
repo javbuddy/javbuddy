@@ -37,6 +37,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Movies.IMovieSubtitleService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
+        Services.AddSingleton(StandIns.WatchHistory());
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         Services.AddSingleton(Substitute.For<IHighlightTrickplayService>());

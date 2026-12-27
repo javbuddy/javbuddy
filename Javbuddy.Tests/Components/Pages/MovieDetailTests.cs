@@ -12,6 +12,7 @@ using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
@@ -33,6 +34,7 @@ public class MovieDetailTests : InteractiveBunitContext
 {
     public MovieDetailTests() => Services.AddSingleton(ImageUploadSettings.Default);
 
+    private readonly IPlaybackHistoryService history = Substitute.For<IPlaybackHistoryService>();
     private readonly ITestLocalLibrary localLibraryClient = Substitute.For<ITestLocalLibrary>();
     private readonly IMovieExtraFanartService extraFanartService = Substitute.For<IMovieExtraFanartService>();
 
@@ -73,7 +75,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(jellyfinClient);
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
+        Services.AddSingleton(history);
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         var dumpStore = r18DevDumpStore ?? Substitute.For<IR18DevDumpStore>();
@@ -1342,6 +1344,20 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task WatchedLine_ShowsOnceTheMovieWasPlayed_AndFollowsThePlayer()
+    {
+        using var factory = SetUpServices();
+        await AddPlayableMovieWithClipsAsync(factory, 0, 0);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+        Assert.Empty(cut.FindAll(".movie-detail-watched"));
+
+        history.GetMovieAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new MovieWatched(3, 8640, new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc)));
+        await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
+
+        cut.WaitForAssertion(() => Assert.Equal("Watched 3 times · 2.4\u00a0h · last on Dec 12 2026", cut.Find(".movie-detail-watched").TextContent));
+    }
+
+    [Fact]
     public async Task ClosingThePlayer_ShowsTagsAddedInItsMovieTagsEditor()
     {
         using var factory = SetUpServices();
@@ -2287,7 +2303,8 @@ public class MovieDetailTests : InteractiveBunitContext
             [new SceneItem(1, 0, "Scene 1", null, 0, 60, 60) { ExcludedTagIds = new HashSet<int> { 2 } }],
             [new SceneActorItem(3, "Mikami Yua")],
             [new HighlightItem(4, 0, "Highlight", null, 10, 20, false, 0)],
-            [new ApexItem(6, 0, 15, [new SceneTagItem(2, "Maid", "Cosplay")])]);
+            [new ApexItem(6, 0, 15, [new SceneTagItem(2, "Maid", "Cosplay")])],
+            new MovieWatched(3, 8640, new DateTime(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc)));
 
         var back = HandoverJson.RoundTrip(screen);
 
@@ -2385,7 +2402,7 @@ public class MovieDetailTests : InteractiveBunitContext
         ComponentFactories.Add(() => new MovieDetail
         {
             PrerenderedFirstScreen = new MovieDetail.MovieDetailFirstScreen(
-                "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, [new MovieCastEntry("Mei", 3, false)], [], [], [], []),
+                "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, [new MovieCastEntry("Mei", 3, false)], [], [], [], [], null),
             PrerenderedActorTags = new MovieActorTags([new ActorTagRow(ActorTagLevel.Movie, 5, 3, 7)], [new ActorTagListItem(7, "Tall", 1)]),
         });
 
@@ -2501,7 +2518,7 @@ public class MovieDetailTests : InteractiveBunitContext
         {
             PrerenderedFirstScreen = new MovieDetail.MovieDetailFirstScreen(
                 "ABP-001", new Movie { Id = 5, Code = "ABP-001", Status = MovieStatus.Got }, null, R18DevRelatedReleases.None, "v1", null,
-                [new MovieCastEntry("Mei", 3, false)], [], [], [], []),
+                [new MovieCastEntry("Mei", 3, false)], [], [], [], [], null),
         });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABP-001"));

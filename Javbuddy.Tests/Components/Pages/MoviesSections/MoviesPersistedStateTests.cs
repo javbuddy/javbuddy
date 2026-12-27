@@ -2,6 +2,7 @@ using System.Text.Json;
 using Javbuddy.Components.Pages.MoviesSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.R18Dev;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -38,7 +39,7 @@ public class MoviesPersistedStateTests
             AvailableCodecs: ["h264", "hevc", "av1", "vp9", "mpeg4", "wmv3"],
             ActorAttributeOptions.None, MovieCountOptions.None,
             new MoviesViewState(TextFilter: "三上悠亜", StudioFilter: ["エスワン ナンバーワンスタイル"], GenreFilter: ["単体作品", "美少女"]),
-            RandomSortSeed: 123_456, MovieRangeOptions.None);
+            RandomSortSeed: 123_456, MovieRangeOptions.None, WatchedOptions.None);
 
         var size = CircuitStartStateSize(state);
 
@@ -83,9 +84,11 @@ public class MoviesPersistedStateTests
                 Counts: new MovieCountSelection { Scenes = new IntRange(1, 3) },
                 Ranges: new MovieRangeSelection { ReleaseYear = new IntRange(2020, 2024) },
                 ExcludedStudioFilter: ["Moodyz"], ExcludedGenreFilter: ["VR"], ContentTypeFilter: [MovieContentType.Decensored],
+                Watched: new WatchedSelection { Plays = new IntRange(2), Last = LastWatchedFilter.PastYear },
                 CatalogFilter: new R18DevCatalogFilter { CodePrefix = "SSIS", Studios = ["S1"], YearFrom = 2021 }),
             RandomSortSeed: 5,
             MovieRangeOptions.FromExtremes((2001, 2026), (60, 240), (2_000, 30_000), (1L << 30, 20L << 30), 8),
+            new WatchedOptions(new RangeBounds(0, 9), new RangeBounds(0, 4)),
             FromCircuit: true);
 
         var restored = MoviesPersistedState.FromBytes(state.ToBytes())!;

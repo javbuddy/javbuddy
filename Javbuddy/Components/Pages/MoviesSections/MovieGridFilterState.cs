@@ -1,6 +1,7 @@
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.R18Dev;
 
 namespace Javbuddy.Components.Pages.MoviesSections;
@@ -30,6 +31,7 @@ public sealed class MovieGridFilterState
     public ActorAttributeSelection ActorAttributes { get; set; } = ActorAttributeSelection.Empty;
     public MovieCountSelection Counts { get; set; } = MovieCountSelection.Empty;
     public MovieRangeSelection Ranges { get; set; } = MovieRangeSelection.Empty;
+    public WatchedSelection Watched { get; set; } = WatchedSelection.Empty;
     // The include/exclude groups' excluded values; a value is in its group's included set or here, never both.
     public HashSet<string> ExcludedStudios { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> ExcludedGenres { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -72,6 +74,7 @@ public sealed class MovieGridFilterState
         [.. ExcludedActorTagIds],
         [.. ContentTypes],
         [.. ExcludedContentTypes],
+        Watched: Watched.IsEmpty ? null : Watched,
         Labels: [.. Labels],
         Series: [.. Series],
         Directors: [.. Directors]);
@@ -79,7 +82,7 @@ public sealed class MovieGridFilterState
     public MovieGridSort ToSort() => new(SortField, SortDescending, RandomSortSeed);
 
     private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
-        + ActorIds.Count + ActorTagIds.Count + ActorAttributes.Count + Counts.Count + Ranges.Count
+        + ActorIds.Count + ActorTagIds.Count + ActorAttributes.Count + Counts.Count + Ranges.Count + Watched.Count
         + ExcludedStudios.Count + ExcludedGenres.Count + ExcludedActorIds.Count + ExcludedActorTagIds.Count;
 
     public bool HasActiveFilters =>
@@ -109,7 +112,7 @@ public sealed class MovieGridFilterState
         var changed = Status != target?.Status || (Library ?? "") != (target?.Library ?? "")
             || !Labels.SetEquals(labels) || !Series.SetEquals(series) || !Directors.SetEquals(directors)
             || !Resolutions.SetEquals(resolutions) || !ContentTypes.SetEquals(contentTypes) || !Codecs.SetEquals(codecs) || !ActorTagIds.SetEquals(actorTags)
-            || !ActorAttributes.SameAs(attributes) || Ranges != ranges
+            || !ActorAttributes.SameAs(attributes) || Ranges != ranges || !Watched.IsEmpty
             || ScanTypes.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || !Features.SetEquals(features)
             || ActorIds.Count > 0 || Counts != counts
             || ExcludedStudios.Count > 0 || ExcludedGenres.Count > 0 || ExcludedActorIds.Count > 0 || ExcludedActorTagIds.Count > 0;
@@ -132,6 +135,7 @@ public sealed class MovieGridFilterState
         ActorAttributes = attributes;
         Counts = counts;
         Ranges = ranges;
+        Watched = WatchedSelection.Empty;
         ExcludedStudios.Clear();
         ExcludedGenres.Clear();
         ExcludedActorIds.Clear();
@@ -180,7 +184,7 @@ public sealed class MovieGridFilterState
         ActorAttributes, [.. ActorIds], ActorTagFilter: [.. ActorTagIds], MatchAllGenres: MatchAllGenres, MatchAllActorTags: MatchAllActorTags, Counts: Counts,
         Ranges: Ranges, ExcludedStudioFilter: [.. ExcludedStudios], ExcludedGenreFilter: [.. ExcludedGenres],
         ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes],
-        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors]);
+        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors], Watched: Watched);
 
     /// <summary>Applies a saved selection; a list the state doesn't carry (a cookie written before
     /// that filter existed) keeps its current value.</summary>
@@ -205,6 +209,7 @@ public sealed class MovieGridFilterState
         if (state.ActorFilter is not null) ActorIds = [.. state.ActorFilter];
         if (state.ActorTagFilter is not null) ActorTagIds = [.. state.ActorTagFilter];
         if (state.Ranges is not null) Ranges = state.Ranges;
+        if (state.Watched is not null) Watched = state.Watched;
         if (state.ExcludedStudioFilter is not null) ExcludedStudios = new HashSet<string>(state.ExcludedStudioFilter, StringComparer.OrdinalIgnoreCase);
         if (state.ExcludedGenreFilter is not null) ExcludedGenres = new HashSet<string>(state.ExcludedGenreFilter, StringComparer.OrdinalIgnoreCase);
         if (state.ExcludedActorFilter is not null) ExcludedActorIds = [.. state.ExcludedActorFilter];
@@ -260,7 +265,8 @@ public sealed record MoviesViewState(
     List<MovieContentType>? ExcludedContentTypeFilter = null,
     List<string>? LabelFilter = null,
     List<string>? SeriesFilter = null,
-    List<string>? DirectorFilter = null)
+    List<string>? DirectorFilter = null,
+    WatchedSelection? Watched = null)
 {
     public const string CookieName = "javbuddy-movies-view";
 
