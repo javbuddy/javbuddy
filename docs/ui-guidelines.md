@@ -172,6 +172,8 @@ A page or component never swaps its layout for a "Loading…" line. A routed pag
 2. **Otherwise render the layout at once, with the data unpopulated.** The toolbar, headings, section frames and grid render on the first pass; values, images and counts that aren't there yet are `Skeleton` slots sized like the real content, so nothing moves when the data arrives. A shimmer of a component's own is added to the reduced-motion rule in `app.css`. Buttons that need the data render disabled. This also covers what loads after the first screen (a section's list, a modal's body).
 3. **Render nothing until the data is there**, only where an empty frame makes no sense (a small modal body, a single value). Never put text in its place.
 
+**Switching to a view that loads quickly keeps the old one for a moment.** Slots that stand for a few frames are a flash: `SystemStatistics.razor` shows a new tab once it has loaded (`TabLoad`), or with its slots after 300 ms.
+
 **Drop a load that was overtaken.** A page instance is reused from one route parameter to the next, and two reloads can overlap: bump a version when a load starts, and after every `await` return without touching the state when it is no longer the current one (`loadVersion` in `MovieDetail.razor` and `ActorDetail.razor`).
 
 Whichever applies, **tell "still loading" apart from "empty"**: keep a loaded flag, and show an empty-state message ("No photos yet", a count of 0) only once loading has finished. **A slow action still says so** (a button reading "Refreshing…", a spinner on a toolbar menu): that's progress for something the user started, not a loading placeholder.

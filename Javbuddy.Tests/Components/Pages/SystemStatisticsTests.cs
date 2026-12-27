@@ -8,6 +8,7 @@ using Javbuddy.Services.Statistics;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -19,6 +20,7 @@ public class SystemStatisticsTests : BunitContext
 
     private readonly ILibraryStatisticsService service = Substitute.For<ILibraryStatisticsService>();
     private readonly IWatchHistorySettingsService watchHistory = Substitute.For<IWatchHistorySettingsService>();
+    private readonly FakeTimeProvider time = new();
     private readonly MovieFilterNavigationState filters = new(TimeProvider.System);
 
     public SystemStatisticsTests()
@@ -26,6 +28,7 @@ public class SystemStatisticsTests : BunitContext
         Services.AddSingleton(service);
         watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
         Services.AddSingleton(watchHistory);
+        Services.AddSingleton<TimeProvider>(time);
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(filters);
         service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview);
@@ -121,6 +124,44 @@ public class SystemStatisticsTests : BunitContext
         service.DidNotReceive().GetStorageAsync(Arg.Any<CancellationToken>());
         cut.Find("#stats-tab-overview").Click();
         Assert.EndsWith("/system/statistics", Navigation.Uri);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewTab_ReplacesTheOldOneOnceItHasLoaded_OrTakesTooLong(bool slow)
+    {
+        var library = new TaskCompletionSource<LibraryTabStatistics>();
+        var loaded = await service.GetLibraryAsync();
+        service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(library.Task);
+        var cut = RenderAt("/system/statistics");
+        string Shown() => Assert.Single(cut.FindAll("[role=tabpanel]:not([hidden])")).Id!;
+
+        cut.Find("#stats-tab-library").Click();
+
+        Assert.Equal("true", cut.Find("#stats-tab-library").GetAttribute("aria-selected"));
+        Assert.Equal("stats-panel-overview", Shown());
+
+        if (slow) time.Advance(TimeSpan.FromMilliseconds(300));
+        else library.SetResult(loaded);
+
+        cut.WaitForAssertion(() => Assert.Equal("stats-panel-library", Shown()));
+        Assert.Equal(slow, cut.FindAll("#stats-panel-library .skeleton").Count > 0);
+    }
+
+    [Fact]
+    public void ATabLeftWhileItLoads_DoesNotComeUpLater()
+    {
+        var library = new TaskCompletionSource<LibraryTabStatistics>();
+        service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(library.Task);
+        var cut = RenderAt("/system/statistics");
+
+        cut.Find("#stats-tab-library").Click();
+        cut.Find("#stats-tab-storage").Click();
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Equal("Storage", OpenTab(cut)));
+        Assert.Equal("stats-panel-storage", Assert.Single(cut.FindAll("[role=tabpanel]:not([hidden])")).Id);
     }
 
     [Fact]

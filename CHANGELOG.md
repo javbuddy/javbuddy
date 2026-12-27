@@ -24,7 +24,7 @@ Conventions:
 
 ### Changed
 
-- **Statistics has tabs.** (#560) Overview, Library, Storage, Actors and Scenes each load when you first open them, and the address remembers which one is open. Movies added and space freed per month are now column charts that also show the months with nothing. A replaced file or an extra version no longer counts as an added movie. Top actors, top tags and the biggest savings link to the actor, the movies with that tag and the movie. The library roots are compared by size instead of by number of movies.
+- **Statistics has tabs.** (#560) Overview, Library, Storage, Actors and Scenes each load when you first open them, and the address remembers which one is open. The tab you leave stays in view until the next one has its numbers, so switching doesn't flicker. Movies added and space freed per month are now column charts that also show the months with nothing. A replaced file or an extra version no longer counts as an added movie. Top actors, top tags and the biggest savings link to the actor, the movies with that tag and the movie. The library roots are compared by size instead of by number of movies.
 - **Long filter selections are remembered.** (#567) A page with many studios, genres or other names picked in its filters no longer comes back with an older selection. The Movies page forgets the names when there are too many for the browser to store.
 - **Statistics groups resolutions by width.** (#567) Before, it went by height, so a 7680×3840 VR movie counted as 4K while the Movies page's filter lists it under 8K.
 
