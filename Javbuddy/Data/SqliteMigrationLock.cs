@@ -33,39 +33,41 @@ public sealed class SqliteMigrationLock : IDisposable
     private readonly DatabaseFacade _database;
     private readonly string? _connectionString;
     private readonly FileStream? _file;
+    private readonly TimeProvider _time;
 
-    private SqliteMigrationLock(DatabaseFacade database, string? connectionString, FileStream? file)
+    private SqliteMigrationLock(DatabaseFacade database, string? connectionString, FileStream? file, TimeProvider time)
     {
         _database = database;
         _connectionString = connectionString;
         _file = file;
+        _time = time;
     }
 
     /// <summary>Takes the lock file, waiting (and saying so in the log) while another process has it. Does nothing for a
     /// database that isn't a SQLite file. When the file can't be opened at all it goes on without, and
     /// <see cref="ClearLeftoverAsync"/> then won't clear anything.</summary>
-    public static async Task<SqliteMigrationLock> AcquireAsync(DatabaseFacade database, ILogger logger, CancellationToken ct = default)
+    public static async Task<SqliteMigrationLock> AcquireAsync(DatabaseFacade database, ILogger logger, TimeProvider time, CancellationToken ct = default)
     {
         if (!database.IsSqlite())
         {
-            return new SqliteMigrationLock(database, null, null);
+            return new SqliteMigrationLock(database, null, null, time);
         }
         var connection = new SqliteConnectionStringBuilder(database.GetConnectionString());
         // A URI is only used for in-memory databases: the rest of the app takes the data source for a path.
         if (connection.DataSource is "" or ":memory:" || connection.Mode == SqliteOpenMode.Memory
             || connection.DataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
-            return new SqliteMigrationLock(database, null, null);
+            return new SqliteMigrationLock(database, null, null, time);
         }
 
         var path = Path.GetFullPath(connection.DataSource) + FileSuffix;
-        var waiting = new WaitLog();
+        var waiting = new WaitLog(time);
         while (true)
         {
             try
             {
                 var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                return new SqliteMigrationLock(database, connection.ConnectionString, file);
+                return new SqliteMigrationLock(database, connection.ConnectionString, file, time);
             }
             catch (IOException ex) when (IsHeldByAnother(ex))
             {
@@ -74,12 +76,12 @@ public sealed class SqliteMigrationLock : IDisposable
                     logger.LogWarning(
                         "Another Javbuddy process is preparing or upgrading this database (it holds {LockFile}). Waiting for it to finish.", path);
                 }
-                await Task.Delay(ProbeInterval, ct);
+                await Task.Delay(ProbeInterval, time, ct);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 logger.LogWarning(ex, "Could not open {LockFile}, which keeps two Javbuddy processes from upgrading the database at once.", path);
-                return new SqliteMigrationLock(database, connection.ConnectionString, null);
+                return new SqliteMigrationLock(database, connection.ConnectionString, null, time);
             }
         }
     }
@@ -106,7 +108,7 @@ public sealed class SqliteMigrationLock : IDisposable
             SqliteConnection.ClearPool(own);
         }
 
-        var waiting = new WaitLog();
+        var waiting = new WaitLog(_time);
         string? takenAt = null;
         var quiet = 0;
         while (true)
@@ -145,7 +147,7 @@ public sealed class SqliteMigrationLock : IDisposable
                     }
                     break;
             }
-            await Task.Delay(ProbeInterval, ct);
+            await Task.Delay(ProbeInterval, _time, ct);
         }
     }
 
@@ -157,17 +159,17 @@ public sealed class SqliteMigrationLock : IDisposable
         (OperatingSystem.IsWindows() ? unchecked((int)0x80070020) : OperatingSystem.IsMacOS() ? 35 : 11);
 
     /// <summary>Lets a wait be logged at once and then every <see cref="LogInterval"/>.</summary>
-    private sealed class WaitLog
+    private sealed class WaitLog(TimeProvider time)
     {
         private long? _last;
 
         public bool IsDue()
         {
-            if (_last is { } last && TimeProvider.System.GetElapsedTime(last) < LogInterval)
+            if (_last is { } last && time.GetElapsedTime(last) < LogInterval)
             {
                 return false;
             }
-            _last = TimeProvider.System.GetTimestamp();
+            _last = time.GetTimestamp();
             return true;
         }
     }

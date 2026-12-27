@@ -454,12 +454,12 @@ public sealed class TorrentSortService(
     private async Task<OperationResult> WaitUntilOrganizedAsync(int torrentDownloadId, string jobId, CancellationToken ct)
     {
         var failedChecks = 0;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(OrganizePollTimeout);
+        using var timeout = new CancellationTokenSource(OrganizePollTimeout, timeProvider);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
 
         try
         {
-            using var timer = new PeriodicTimer(OrganizePollInterval);
+            using var timer = new PeriodicTimer(OrganizePollInterval, timeProvider);
             while (await timer.WaitForNextTickAsync(cts.Token))
             {
                 var job = await javinizerClient.GetBatchJobAsync(jobId, includeData: false, cts.Token);
@@ -967,7 +967,7 @@ public sealed class TorrentSortService(
                 var refreshResult = await localRefresh.RefreshLocalMetadataAsync(movieId, ct);
                 if (refreshResult.IsConflict && attempt < LibraryRefreshAttempts)
                 {
-                    await Task.Delay(LibraryRefreshRetryDelay, ct);
+                    await Task.Delay(LibraryRefreshRetryDelay, timeProvider, ct);
                     continue;
                 }
                 if (!refreshResult.Success) return;
@@ -987,7 +987,7 @@ public sealed class TorrentSortService(
             catch (Exception ex) when (attempt < LibraryRefreshAttempts && !ct.IsCancellationRequested)
             {
                 logger.LogDebug(ex, "Reading the library folder of movie {MovieId} failed, trying again", movieId);
-                await Task.Delay(LibraryRefreshRetryDelay, ct);
+                await Task.Delay(LibraryRefreshRetryDelay, timeProvider, ct);
             }
         }
     }

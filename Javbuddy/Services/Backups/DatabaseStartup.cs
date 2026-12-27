@@ -46,7 +46,7 @@ public static class DatabaseStartup
         {
             // Refuses a database migrated by a newer build (after rolling back an image tag, say) rather than running
             // against a schema this build doesn't know.
-            if (!await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, backup, ct))
+            if (!await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time, backup, ct))
             {
                 return false;
             }
