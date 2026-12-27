@@ -117,20 +117,20 @@ public class ScheduledTaskOverviewServiceTests
     }
 
     [Fact]
-    public async Task GetActiveRunAsync_ReturnsTheMostRecentlyStartedUnfinishedRunOfAVisibleTask()
+    public async Task GetActiveRunsAsync_ReturnsTheUnfinishedRunsOfVisibleTasks_FirstQueuedFirst()
     {
         using var factory = new TestDbContextFactory();
         var t0 = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
-        await AddRunAsync(factory, "visible", t0, t0.AddMinutes(1));
-        await AddRunAsync(factory, "visible", t0, t0.AddMinutes(5));
+        await AddRunAsync(factory, "visible", t0.AddMinutes(5), t0.AddMinutes(5));
+        await AddRunAsync(factory, "visible", t0.AddMinutes(1), t0.AddMinutes(6));
         await AddRunAsync(factory, "visible", t0, t0, t0.AddMinutes(2));
         await AddRunAsync(factory, "hidden", t0, t0.AddMinutes(9));
         var service = new ScheduledTaskOverviewService(factory, [Task("visible", TimeSpan.FromHours(1)), Task("hidden", TimeSpan.FromHours(1), show: false)], new ScheduledTaskRunTracker(TimeProvider.System));
 
-        var active = await service.GetActiveRunAsync();
+        var active = await service.GetActiveRunsAsync();
 
-        Assert.Equal(t0.AddMinutes(5), active?.StartedAt);
-        Assert.Equal("visible", active?.TaskName);
+        Assert.Equal([t0.AddMinutes(1), t0.AddMinutes(5)], active.Select(r => r.QueuedAt));
+        Assert.All(active, r => Assert.Equal("visible", r.TaskName));
     }
 
     [Fact]

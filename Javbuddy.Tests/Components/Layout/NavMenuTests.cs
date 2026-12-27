@@ -18,7 +18,8 @@ namespace Javbuddy.Tests.Components.Layout;
 /// <summary>Coverage for the sidebar's Activity badge — the number of torrents still sitting in
 /// the queue (same RemovedFromClientAt/SortedAt filter as ActivityQueue.razor's own row query),
 /// kept live via <see cref="TorrentChangeNotifier"/> the same way Movies.razor and
-/// ActivityQueue.razor stay live — and for the active-task status line, kept live via
+/// ActivityQueue.razor stay live — and for the running tasks
+/// (<see cref="ActiveTasks"/>, whose list of several is covered by <see cref="ActiveTasksTests"/>), kept live via
 /// <see cref="ScheduledTaskChangeNotifier"/> the same way.</summary>
 public class NavMenuTests : BunitContext
 {
@@ -229,12 +230,12 @@ public class NavMenuTests : BunitContext
         long activityId = 0;
         await cut.InvokeAsync(() => activityId = tracker.Start("Jellyfin · ABC-123", "Checking Jellyfin…"));
         cut.WaitForAssertion(() => Assert.Contains("Checking Jellyfin…", cut.Find(".active-task-status").TextContent));
-        Assert.Single(cut.FindAll(".active-task-spinner"));
+        Assert.Single(cut.FindAll(".active-task-status .active-task-spinner"));
 
         await cut.InvokeAsync(() => tracker.Complete(activityId, "Jellyfin is not configured.", failed: true));
         cut.WaitForAssertion(() => Assert.Contains("Jellyfin is not configured.", cut.Find(".active-task-status").TextContent));
-        Assert.Empty(cut.FindAll(".active-task-spinner"));
-        Assert.Single(cut.FindAll(".active-task-result-error"));
+        Assert.Empty(cut.FindAll(".active-task-status .active-task-spinner"));
+        Assert.Single(cut.FindAll(".active-task-status .active-task-result-error"));
     }
 
     [Fact]
@@ -322,8 +323,12 @@ public class NavMenuTests : BunitContext
         firstGate.SetResult();
         await first.Task!;
 
-        // Sidebar must update to reflect the second movie now actively repairing.
-        cut.WaitForAssertion(() => Assert.Equal("Repairing · BBB-002", cut.Find(".active-task-name").TextContent));
+        // Sidebar must show the second movie now actively repairing, below the first one's result (shown for 5 seconds).
+        cut.WaitForAssertion(() =>
+        {
+            var running = Assert.Single(cut.FindAll(".active-task-status"), r => r.QuerySelector(".active-task-spinner") is not null);
+            Assert.Equal("Repairing · BBB-002", running.QuerySelector(".active-task-name")!.TextContent);
+        });
 
         // Complete the second repair.
         secondGate.SetResult();
@@ -331,9 +336,9 @@ public class NavMenuTests : BunitContext
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Equal("Repairing · BBB-002", cut.Find(".active-task-name").TextContent);
-            Assert.Contains("Repaired BBB-002.mp4 (BBB-002).", cut.Find(".active-task-message").TextContent);
-            Assert.Single(cut.FindAll(".active-task-result"));
+            var row = Assert.Single(cut.FindAll(".active-task-status"), r => r.TextContent.Contains("Repairing · BBB-002"));
+            Assert.Contains("Repaired BBB-002.mp4 (BBB-002).", row.QuerySelector(".active-task-message")!.TextContent);
+            Assert.NotNull(row.QuerySelector(".active-task-result"));
         });
     }
 

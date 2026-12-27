@@ -1,5 +1,6 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -41,16 +42,15 @@ public class ActiveTaskSidebarIndicatorFlowTests
             // something scoped to System > Tasks' own polling.
             await page.GetByRole(AriaRole.Link, new() { Name = "Movies", Exact = true }).ClickAsync();
             await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Movies", Exact = true })).ToBeVisibleAsync();
-            var indicator = page.Locator(".active-task-status");
+            var indicator = page.Locator(".active-task-status", new() { HasText = "Jellyfin Link Sync" });
             await Expect(indicator).ToBeVisibleAsync();
-            await Expect(indicator).ToContainTextAsync("Jellyfin Link Sync");
 
             // Check real CSS geometry: progress must touch the collapse button at the bottom,
             // including when the viewport is short enough to make navigation scroll.
             foreach (var height in new[] { 900, 400 })
             {
                 await page.SetViewportSizeAsync(1280, height);
-                var statusBounds = await indicator.BoundingBoxAsync();
+                var statusBounds = await page.Locator(".active-tasks").BoundingBoxAsync();
                 var buttonBounds = await page.Locator(".sidebar-collapse-toggle").BoundingBoxAsync();
                 Assert.NotNull(statusBounds);
                 Assert.NotNull(buttonBounds);
@@ -67,6 +67,58 @@ public class ActiveTaskSidebarIndicatorFlowTests
         {
             // Released on failure too, so a held lookup can't keep the run open into later tests.
             lookupGate.TrySetResult();
+            await page.CloseAsync();
+        }
+    }
+
+    /// <summary>What bUnit can't see: the phone menu's own onclick (any click in it closes it) must leave the menu open
+    /// when the list is expanded, and the collapsed sidebar swaps the rows for one icon with a count.</summary>
+    [Fact]
+    public async Task MoreTasksThanFit_ExpandInTheOpenPhoneMenu_AndBecomeACountInTheCollapsedSidebar()
+    {
+        string[] names = ["Image Cache", "Library Rescan", "Library Maintenance", "Trickplay Backfill"];
+        var runIds = new List<int>();
+        foreach (var name in names)
+        {
+            var run = await DbSeeding.SeedScheduledTaskRunAsync(
+                fixture.DbFactory, name, progressStage: "Checking movies", progressCurrent: 812, progressTotal: 2410);
+            runIds.Add(run.Id);
+        }
+
+        var page = await fixture.NewPageAsync();
+        try
+        {
+            await page.SetViewportSizeAsync(390, 800);
+            await page.GotoInteractiveAsync("/system/tasks");
+            await page.Locator(".navbar-toggler").ClickAsync();
+            var rows = page.Locator(".active-task-status");
+            await Expect(rows).ToHaveCountAsync(3);
+
+            await page.GetByRole(AriaRole.Button, new() { Name = "+1 more" }).ClickAsync();
+            await Expect(rows).ToHaveCountAsync(4);
+            await Expect(rows.Last).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Show less" })).ToBeVisibleAsync();
+
+            // Expanded on a short window, the list scrolls and the collapse button stays at the bottom.
+            await page.SetViewportSizeAsync(1280, 400);
+            var list = await page.Locator(".active-tasks-list").BoundingBoxAsync();
+            var button = await page.Locator(".sidebar-collapse-toggle").BoundingBoxAsync();
+            Assert.NotNull(list);
+            Assert.NotNull(button);
+            Assert.InRange(list.Height, 1, 201);
+            Assert.InRange(Math.Abs(button.Y + button.Height - 400), 0, 1);
+
+            await page.Locator(".sidebar-collapse-toggle").ClickAsync();
+            await Expect(rows.First).ToBeHiddenAsync();
+            await Expect(page.Locator(".active-tasks-summary")).ToBeVisibleAsync();
+            await Expect(page.Locator(".active-tasks-count")).ToHaveTextAsync("4");
+            await page.AssertNoBlazorErrorAsync();
+        }
+        finally
+        {
+            // Unfinished runs would stay in the sidebar of every later test.
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            await db.ScheduledTaskRuns.Where(r => runIds.Contains(r.Id)).ExecuteDeleteAsync();
             await page.CloseAsync();
         }
     }

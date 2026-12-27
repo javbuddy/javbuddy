@@ -34,9 +34,8 @@ public class SystemTasksDismissStuckTaskFlowTests
             await page.GotoInteractiveAsync("/system/tasks");
 
             // Sidebar indicator should be visible for the active stuck task
-            var sidebarIndicator = page.Locator(".active-task-status");
+            var sidebarIndicator = page.Locator(".active-task-status", new() { HasText = "Image Cache" });
             await Expect(sidebarIndicator).ToBeVisibleAsync();
-            await Expect(sidebarIndicator).ToContainTextAsync("Image Cache");
 
             // In the Queue table, the stuck task has a running icon and the dismiss button
             var queueRow = page.Locator(".tasks-row-queue", new() { HasText = "Image Cache" }).First;

@@ -149,83 +149,6 @@
     background-color: var(--jb-dark-border);
 }
 
-.active-task-status {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.5rem 1.4rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    color: var(--jb-dark-text-dim);
-    font-size: 0.8rem;
-    background-color: var(--jb-dark-border);
-    overflow: hidden;
-}
-
-.active-task-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-}
-
-.active-task-name {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.active-task-stage,
-.active-task-progress,
-.active-task-message {
-    display: block;
-}
-
-.active-task-stage {
-    overflow-wrap: anywhere;
-}
-
-.active-task-message {
-    font-size: 0.75rem;
-    white-space: normal;
-}
-
-.active-task-progress {
-    font-size: 0.75rem;
-    overflow-wrap: anywhere;
-}
-
-.active-task-result {
-    flex-shrink: 0;
-    width: 0.85rem;
-    color: #67cf85;
-    text-align: center;
-}
-
-.active-task-result-error {
-    color: #ff9090;
-}
-
-.active-task-spinner {
-    flex-shrink: 0;
-    width: 0.85rem;
-    height: 0.85rem;
-    border: 2px solid rgba(185, 191, 209, 0.35);
-    border-top-color: var(--jb-info);
-    border-radius: 50%;
-    animation: active-task-spin 0.8s linear infinite;
-}
-
-@keyframes active-task-spin {
-    from {
-        transform: rotate(0deg);
-    }
-
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-
 .sidebar-collapse-toggle {
     appearance: none;
     cursor: pointer;
@@ -254,12 +177,6 @@
 /* The collapsed, icons-only sidebar is a wide-layout thing: on a phone the menu opens as a full-width panel,
    which has room for the labels whatever the (desktop-set) preference says. */
 @media (min-width: 641px) {
-    :root[data-sidebar-collapsed="true"] .active-task-status {
-        justify-content: center;
-        padding-left: 0;
-        padding-right: 0;
-    }
-
     :root[data-sidebar-collapsed="true"] .nav-label,
     :root[data-sidebar-collapsed="true"] .nav-badge,
     :root[data-sidebar-collapsed="true"] .nav-subitems {

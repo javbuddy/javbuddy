@@ -22,8 +22,8 @@ public interface IScheduledTaskOverviewService
 {
     Task<ScheduledTaskOverview> GetOverviewAsync(CancellationToken ct = default);
 
-    /// <summary>The run of a task shown in the Tasks UI that is still unfinished (most recently started), or null.</summary>
-    Task<ScheduledTaskRun?> GetActiveRunAsync(CancellationToken ct = default);
+    /// <summary>The unfinished runs of the tasks shown in the Tasks UI, the one queued first at the top.</summary>
+    Task<IReadOnlyList<ScheduledTaskRun>> GetActiveRunsAsync(CancellationToken ct = default);
 
     Task<ScheduledTaskRunState> GetRunStateAsync(string taskName, CancellationToken ct = default);
 }
@@ -91,15 +91,16 @@ public sealed class ScheduledTaskOverviewService(
         return new ScheduledTaskOverview(rows, history, db.Database.IsSqlite());
     }
 
-    public async Task<ScheduledTaskRun?> GetActiveRunAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<ScheduledTaskRun>> GetActiveRunsAsync(CancellationToken ct = default)
     {
         var visibleTaskNames = scheduledTasks.Where(t => t.ShowInTasksUi).Select(t => t.Name).ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.ScheduledTaskRuns
             .AsNoTracking()
             .Where(r => r.EndedAt == null && visibleTaskNames.Contains(r.TaskName))
-            .OrderByDescending(r => r.StartedAt)
-            .FirstOrDefaultAsync(ct);
+            .OrderBy(r => r.QueuedAt)
+            .ThenBy(r => r.Id)
+            .ToListAsync(ct);
     }
 
     public async Task<ScheduledTaskRunState> GetRunStateAsync(string taskName, CancellationToken ct = default)
