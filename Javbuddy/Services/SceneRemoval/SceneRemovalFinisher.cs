@@ -5,6 +5,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.VideoRepair;
@@ -230,6 +231,10 @@ public sealed class SceneRemovalFinisher(
                 }
                 apex.Seconds = SceneRemovalPlan.Shift(cuts, apex.Seconds);
             }
+            // Nothing is saved yet, so this still finds the clips as they were.
+            await PlaybackDetails.KeepClipsAsync(db, movieId, PlaybackKind.Scene, removedScenes);
+            await PlaybackDetails.KeepClipsAsync(db, movieId, PlaybackKind.Highlight, removedHighlights);
+            await PlaybackDetails.KeepClipsAsync(db, movieId, PlaybackKind.Apex, removedApexes);
             db.CompletedSceneRemovals.Add(new CompletedSceneRemoval
             {
                 MovieId = movieId,

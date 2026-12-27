@@ -20,6 +20,8 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<MovieFile> MovieFiles => Set<MovieFile>();
     public DbSet<MoviePlayback> MoviePlaybacks => Set<MoviePlayback>();
     public DbSet<MoviePlaybackApex> MoviePlaybackApexes => Set<MoviePlaybackApex>();
+    public DbSet<MoviePlaybackActor> MoviePlaybackActors => Set<MoviePlaybackActor>();
+    public DbSet<MoviePlaybackTag> MoviePlaybackTags => Set<MoviePlaybackTag>();
     public DbSet<Actor> Actors => Set<Actor>();
     public DbSet<ActorAlias> ActorAliases => Set<ActorAlias>();
     public DbSet<ActorCupSizePeriod> ActorCupSizePeriods => Set<ActorCupSizePeriod>();
@@ -402,6 +404,32 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             entity.HasOne(link => link.Apex)
                 .WithMany()
                 .HasForeignKey(link => link.ApexId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MoviePlaybackActor>(entity =>
+        {
+            entity.HasKey(link => new { link.PlaybackId, link.ActorId });
+            entity.HasOne(link => link.Playback)
+                .WithMany(playback => playback.Actors)
+                .HasForeignKey(link => link.PlaybackId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(link => link.Actor)
+                .WithMany()
+                .HasForeignKey(link => link.ActorId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MoviePlaybackTag>(entity =>
+        {
+            entity.HasKey(link => new { link.PlaybackId, link.TagId });
+            entity.HasOne(link => link.Playback)
+                .WithMany(playback => playback.Tags)
+                .HasForeignKey(link => link.PlaybackId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(link => link.Tag)
+                .WithMany()
+                .HasForeignKey(link => link.TagId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

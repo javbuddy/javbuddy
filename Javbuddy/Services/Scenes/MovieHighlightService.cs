@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Microsoft.EntityFrameworkCore;
 
@@ -302,13 +303,18 @@ public sealed class MovieHighlightService(IDbContextFactory<AppDbContext> dbFact
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieId = await db.MovieHighlights.Where(h => h.Id == highlightId).Select(h => (int?)h.MovieId).FirstOrDefaultAsync(ct);
-        var deleted = await db.MovieHighlights.Where(h => h.Id == highlightId).ExecuteDeleteAsync(ct);
-        if (deleted == 0 || movieId is null)
+        if (movieId is null) return HighlightOperationResult.Fail("Highlight not found.");
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            return HighlightOperationResult.Fail("Highlight not found.");
+            // ExecuteDelete bypasses ClipActorStaleInterceptor: apexes inheriting from it change. Before the delete, as in
+            // MovieApexService.DeleteApexAsync.
+            await ClipActorStale.MarkAsync(db, movieId.Value, ct);
+            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, PlaybackKind.Highlight, [highlightId], ct);
+            await db.SaveChangesAsync(ct);
+            var deleted = await db.MovieHighlights.Where(h => h.Id == highlightId).ExecuteDeleteAsync(ct);
+            if (deleted == 0) return HighlightOperationResult.Fail("Highlight not found.");
+            await transaction.CommitAsync(ct);
         }
-        // ExecuteDelete bypasses ClipActorStaleInterceptor: apexes inheriting from it change.
-        await ClipActorStale.MarkAsync(db, movieId.Value, ct);
         clipActors.Signal();
         await highlightMedia.DeleteForHighlightAsync(highlightId, ct);
         highlightMedia.NoteHighlightsChanged(movieId.Value);

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Javbuddy.Tests.Data;
 
 /// <summary>The AddPlaybackMovieDetails and KeepPlaybacksOfDeletedMovies migrations give the playbacks recorded before them their movie's code, title and
-/// length, and going back drops only those whose movie is gone.</summary>
+/// length, and going back drops only those whose movie is gone. KeepCastOfDeletedMovies, after them, leaves all of it as it is.</summary>
 public sealed class KeptPlaybacksMigrationTests : IDisposable
 {
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-kept-playbacks-");
@@ -67,6 +67,13 @@ public sealed class KeptPlaybacksMigrationTests : IDisposable
             await upgraded.Movies.Where(m => m.Code == "OLD-002").ExecuteDeleteAsync();
             Assert.Equal(1, await upgraded.MoviePlaybacks.CountAsync(p => p.MovieId == null));
             Assert.Equal(2, await upgraded.MoviePlaybackApexes.CountAsync());
+        }
+
+        await migrator.MigrateAsync(migrations.Single(m => m.EndsWith("_KeepCastOfDeletedMovies", StringComparison.Ordinal)));
+        await using (var withCast = await OpenAtItsSchemaAsync(open))
+        {
+            Assert.Equal(2, await withCast.MoviePlaybacks.CountAsync(p => !p.ClipDetailsKept && p.MovieStudio == null));
+            Assert.Equal(2, await withCast.MoviePlaybackApexes.CountAsync());
         }
 
         await migrator.MigrateAsync(migrations[before]);

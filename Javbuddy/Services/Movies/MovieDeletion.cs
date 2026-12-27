@@ -5,6 +5,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Playback;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -14,7 +15,7 @@ public static class MovieDeletion
 {
     /// <summary>Deletes a movie: with <paramref name="deleteFiles"/> its folder first
     /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
-    /// the deletion history, the space it freed (<see cref="MovieFileDeletion"/>), its unidentified performers' images, the
+    /// the deletion history, what its watch history keeps of it (<see cref="PlaybackDetails"/>), the space it freed (<see cref="MovieFileDeletion"/>), its unidentified performers' images, the
     /// record itself and its stored cover crop.
     /// Takes the clock, not a time: the deletion is stamped after the folder is gone, which can take a while.</summary>
     /// <param name="whenGone">The answer for a movie that doesn't exist any more.</param>
@@ -53,6 +54,7 @@ public static class MovieDeletion
             var now = timeProvider.GetUtcNow().UtcDateTime;
             await DeletedMovieHistory.RecordAsync(db, movie, now, ct);
             if (freedBytes is > 0 and var bytes) db.MovieFileDeletions.Add(new MovieFileDeletion { Code = movie.Code, FreedBytes = bytes, DeletedAt = now });
+            await PlaybackDetails.KeepMovieAsync(db, movie, ct);
             await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
             db.Movies.Remove(movie);
             await db.SaveChangesAsync(ct);

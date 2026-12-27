@@ -973,6 +973,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             e => e.HighlightId, e => new HighlightTagExclusion { HighlightId = e.HighlightId, MovieId = e.MovieId, TagId = targetTagId }, ct);
         await LinkRepointer.RepointAsync(db.ApexTagExclusions, e => sourceTagIds.Contains(e.TagId), e => e.TagId == targetTagId,
             e => e.ApexId, e => new ApexTagExclusion { ApexId = e.ApexId, MovieId = e.MovieId, TagId = targetTagId }, ct);
+        // The watch history of deleted movies and clips.
+        await LinkRepointer.RepointAsync(db.MoviePlaybackTags, pt => sourceTagIds.Contains(pt.TagId), pt => pt.TagId == targetTagId,
+            pt => pt.PlaybackId, pt => new MoviePlaybackTag { PlaybackId = pt.PlaybackId, TagId = targetTagId }, ct);
     }
 
     public async Task<OperationResult> SetMovieTagPropagatesDownAsync(int movieId, int tagId, bool propagatesDown, CancellationToken ct = default)

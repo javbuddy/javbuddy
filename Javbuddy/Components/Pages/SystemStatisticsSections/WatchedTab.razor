@@ -27,7 +27,7 @@
             <BarList LoadingRows="10" Rows="@ClipRows(stats?.Clips, option)" />
         </StatCard>
         <StatCard Title="Most watched actors" Options="ActorOptions" Wide="true" Context="option"
-                  Note="A movie counts in full for each of its actors, a clip only for the ones in it. Plays counts both movies and clips. Movies you deleted are not included.">
+                  Note="A movie counts in full for each of its actors, a clip only for the ones in it. Plays counts both movies and clips. Movies and clips you deleted still count.">
             <ActorRanking Actors="@(option == Plays ? stats?.Actors.ByPlays : stats?.Actors.ByTime)" Format="@(value => option == Plays ? value.ToString("N0") : WatchTimeFormat.Format(value))" />
         </StatCard>
         <StatCard Title="Watched or not" Wide="true" Note="Share of the movies with a file. Playing only clips of a movie, or too little of it for a play, leaves it never watched.">

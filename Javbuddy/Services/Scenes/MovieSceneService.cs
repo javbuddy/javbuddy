@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Microsoft.EntityFrameworkCore;
 
@@ -233,13 +234,18 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieId = await db.Scenes.Where(s => s.Id == sceneId).Select(s => (int?)s.MovieId).FirstOrDefaultAsync(ct);
-        var deleted = await db.Scenes.Where(s => s.Id == sceneId).ExecuteDeleteAsync(ct);
-        if (deleted == 0 || movieId is null)
+        if (movieId is null) return SceneOperationResult.Fail("Scene not found.");
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            return SceneOperationResult.Fail("Scene not found.");
+            // ExecuteDelete bypasses ClipActorStaleInterceptor: what its highlights and apexes inherit changes. Before the
+            // delete, as in MovieApexService.DeleteApexAsync.
+            await ClipActorStale.MarkAsync(db, movieId.Value, ct);
+            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, PlaybackKind.Scene, [sceneId], ct);
+            await db.SaveChangesAsync(ct);
+            var deleted = await db.Scenes.Where(s => s.Id == sceneId).ExecuteDeleteAsync(ct);
+            if (deleted == 0) return SceneOperationResult.Fail("Scene not found.");
+            await transaction.CommitAsync(ct);
         }
-        // ExecuteDelete bypasses ClipActorStaleInterceptor: what its highlights and apexes inherit changes.
-        await ClipActorStale.MarkAsync(db, movieId.Value, ct);
         clipActors.Signal();
         await sceneMedia.DeleteForSceneAsync(sceneId, ct);
         sceneMedia.NoteScenesChanged(movieId.Value);
