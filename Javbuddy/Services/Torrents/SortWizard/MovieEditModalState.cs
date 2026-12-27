@@ -38,7 +38,9 @@ public sealed class MovieEditModalState(
 
     /// <summary>What the page keeps of the open editor through a long disconnect, for <see cref="ReopenEditModal"/>.</summary>
     public EditedResult? Edited => outdated
-        ?? (EditingResultId is { } id && EditingMovie is { } movie ? Versions(id, movie) with { ChangedElsewhere = IsChangedElsewhere(LiveResult(id)?.Movie) } : null);
+        ?? (EditingResultId is { } id && EditingMovie is { } movie
+            ? Versions(id, KeepsLiveCast && LiveResult(id)?.Movie is { } live ? live : movie) with { ChangedElsewhere = IsChangedElsewhere(LiveResult(id)) }
+            : null);
 
     // Set when the result was changed during a long disconnect: the versions its unsaved edits are based on.
     private EditedResult? outdated;
@@ -48,7 +50,10 @@ public sealed class MovieEditModalState(
         "Note down what you want to keep, then close the editor and open it again.";
 
     public const string ChangedElsewhereMessage =
-        "This movie was changed in javinizer-go while you were editing it, so nothing was saved. Close the editor and open it again to load that change, then redo your edits.";
+        "This movie has changed since you opened the editor, so nothing was saved. Close the editor and open it again to load the current version, then redo your edits.";
+
+    public const string ReloadFailedMessage =
+        "Nothing was saved: the movie's current version couldn't be loaded from javinizer-go. Try again in a moment.";
 
     public string? EditingResultId { get; private set; }
     public MovieViewDto? EditingMovie { get; private set; }
@@ -76,6 +81,10 @@ public sealed class MovieEditModalState(
     /// <summary>The movie as javinizer-go had it when the buffer was cloned, plus the source values
     /// taken since. The save compares it with the live movie to notice an edit made elsewhere.</summary>
     private MovieViewDto? baseline;
+
+    /// <summary>The movie's other parts as they were at opening, by result id. A save goes to all of
+    /// them, but a source picked in javinizer-go changes one part only.</summary>
+    private Dictionary<string, MovieViewDto> otherParts = [];
 
     private Dictionary<string, string> fieldSources = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, string> actressSources = new(StringComparer.OrdinalIgnoreCase);
@@ -128,6 +137,7 @@ public sealed class MovieEditModalState(
         var buffer = TorrentSortEditingHelper.Clone(movie);
         EditingMovie = LoadBuffer?.Invoke(buffer) ?? buffer;
         baseline = TorrentSortEditingHelper.Clone(movie);
+        otherParts = OtherParts(LiveResult(resultId)).ToDictionary(p => p.ResultId, p => p.Movie!);
         EditModalError = null;
         IsDirty = !ReferenceEquals(EditingMovie, buffer);
         ConfirmingDiscard = false;
@@ -159,8 +169,28 @@ public sealed class MovieEditModalState(
     private EditedResult Versions(string resultId, MovieViewDto movie) =>
         new(resultId, TorrentSortEditingHelper.MovieRevisions(session.JobData, LiveResult(resultId)), movie.CastVersion);
 
-    private bool IsChangedElsewhere(MovieViewDto? live) =>
-        baseline is not null && live is not null && !TorrentSortEditingHelper.HasSameMetadata(baseline, live);
+    /// <summary>The cast wasn't edited here, so a save sends the live one. javinizer-go can change it by
+    /// itself: after an actor conflict was decided, its next write to the movie updates the cast.</summary>
+    private bool KeepsLiveCast =>
+        baseline is not null && EditingMovie is not null && TorrentSortEditingHelper.HasSameCast(baseline, EditingMovie);
+
+    private bool IsChangedElsewhere(BatchFileResultDto? live)
+    {
+        if (baseline is null || live?.Movie is not { } movie) return false;
+        return !TorrentSortEditingHelper.HasSameMetadata(baseline, movie, ignoreCast: KeepsLiveCast)
+            || OtherParts(live).Any(p => otherParts.TryGetValue(p.ResultId, out var opened)
+                && !TorrentSortEditingHelper.HasSameMetadata(opened, p.Movie!)
+                && !IsCopyOf(movie, p));
+    }
+
+    /// <summary>A save, also one of the drawer's media actions, writes the same movie to every part.</summary>
+    private static bool IsCopyOf(MovieViewDto movie, BatchFileResultDto part) =>
+        TorrentSortEditingHelper.HasSameMetadata(movie, part.Movie!);
+
+    private IEnumerable<BatchFileResultDto> OtherParts(BatchFileResultDto? live) =>
+        TorrentSortEditingHelper.MovieRevisions(session.JobData, live) is { } parts
+            ? session.JobData!.Results!.Values.Where(p => p.ResultId != live!.ResultId && p.Movie is not null && parts.ContainsKey(p.ResultId))
+            : [];
 
     private BatchFileResultDto? LiveResult(string resultId) =>
         session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
@@ -192,6 +222,7 @@ public sealed class MovieEditModalState(
         EditingResultId = null;
         EditingMovie = null;
         baseline = null;
+        otherParts = [];
         EditModalError = null;
         SourcesBusy = false;
         IsDirty = false;
@@ -265,6 +296,13 @@ public sealed class MovieEditModalState(
     {
         if (EditingResultId is null || EditingMovie is null) return false;
         var generation = editGeneration;
+        // The pick changes the opened part only: parts a media action made the same as it until now
+        // would look changed elsewhere afterwards.
+        if (LiveResult(EditingResultId) is { Movie: { } before } opened)
+        {
+            foreach (var part in OtherParts(opened).Where(p => IsCopyOf(before, p))) otherParts[part.ResultId] = part.Movie!;
+        }
+
         SourcesBusy = true;
         SourcesError = null;
         session.NotifyStateChanged();
@@ -409,6 +447,7 @@ public sealed class MovieEditModalState(
         // EditModalError already says why.
         if (outdated is not null) return;
         var generation = editGeneration;
+        var resultId = EditingResultId;
         SavingMovie = true;
         EditModalError = null;
         session.NotifyStateChanged();
@@ -429,18 +468,36 @@ public sealed class MovieEditModalState(
                     .ToList();
             }
 
+            if (session.JobDataOutdated)
+            {
+                await refreshJobData(ct);
+                if (session.JobDataOutdated)
+                {
+                    if (generation == editGeneration) EditModalError = ReloadFailedMessage;
+                    return;
+                }
+            }
+
+            // Closed, or another result opened, during the awaits above: the checks below would be on that one.
+            if (generation != editGeneration) return;
+
             // Media actions in the drawer already went to javinizer-go; take those fields (and the
             // CAS revisions they bumped) from the live result rather than the buffer cloned at open.
-            var resultId = EditingResultId;
             var live = LiveResult(resultId);
             if (live?.Movie is { } liveMovie)
             {
                 // A source pick or media action since opening also loaded the current revisions, so
                 // javinizer-go would accept this older text over an edit made there meanwhile (#486).
-                if (IsChangedElsewhere(liveMovie))
+                if (IsChangedElsewhere(live))
                 {
-                    if (generation == editGeneration) EditModalError = ChangedElsewhereMessage;
+                    EditModalError = ChangedElsewhereMessage;
                     return;
+                }
+
+                if (KeepsLiveCast)
+                {
+                    toSave.Actresses = liveMovie.Actresses is { } cast ? [.. cast] : [];
+                    toSave.CastVersion = liveMovie.CastVersion;
                 }
 
                 TorrentSortEditingHelper.CopyMediaFields(liveMovie, toSave);

@@ -93,8 +93,9 @@ public static class TorrentSortEditingHelper
     /// <summary>Whether two copies of a movie have the same metadata, apart from what
     /// <see cref="CopyMediaFields"/> takes from the live result. Ignores what javinizer-go changes by
     /// itself when it saves: the rendered display title, database ids, the order of cast and genres,
-    /// and empty values coming back as null, "" or 0.</summary>
-    public static bool HasSameMetadata(MovieViewDto a, MovieViewDto b)
+    /// and empty values coming back as null, "" or 0. It can also update the cast itself; pass
+    /// <paramref name="ignoreCast"/> where that doesn't matter.</summary>
+    public static bool HasSameMetadata(MovieViewDto a, MovieViewDto b, bool ignoreCast = false)
     {
         return SameText(a.Id, b.Id)
             && SameText(a.Title, b.Title)
@@ -110,7 +111,7 @@ public static class TorrentSortEditingHelper
             && (a.Runtime ?? 0) == (b.Runtime ?? 0)
             && (a.RatingScore ?? 0) == (b.RatingScore ?? 0)
             && (a.RatingVotes ?? 0) == (b.RatingVotes ?? 0)
-            && CastNames(a).SequenceEqual(CastNames(b))
+            && (ignoreCast || CastNames(a).SequenceEqual(CastNames(b)))
             && GenreNames(a).SequenceEqual(GenreNames(b));
 
         static bool SameText(string? x, string? y) => (x ?? "") == (y ?? "");
@@ -118,6 +119,15 @@ public static class TorrentSortEditingHelper
             (m.Actresses ?? []).Select(x => (x.FirstName ?? "", x.LastName ?? "", x.JapaneseName ?? "")).Order();
         static IEnumerable<string> GenreNames(MovieViewDto m) =>
             (m.Genres ?? []).Select(g => g.Name ?? "").Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>Whether both have the same cast entries in the same order, as when neither was edited.</summary>
+    public static bool HasSameCast(MovieViewDto a, MovieViewDto b)
+    {
+        return Entries(a).SequenceEqual(Entries(b));
+
+        static IEnumerable<(int?, int?, string?, string?, string?, string?)> Entries(MovieViewDto m) =>
+            (m.Actresses ?? []).Select(x => (x.Id, x.DmmId, x.FirstName, x.LastName, x.JapaneseName, x.ThumbUrl));
     }
 
     /// <summary>The revisions a save of <paramref name="result"/> must be based on: those of every part

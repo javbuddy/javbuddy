@@ -31,8 +31,9 @@ Conventions:
 - **A filter clicked on another page, or a search in the header, opens its list at the top.** (#604) Clicking a studio or a cup size on the Statistics page, for example, went to wherever you had last scrolled on the Movies or Actors page. Going back to either page still returns to where you left it.
 - **More unsaved changes survive a long disconnect.** (#590) Edit Metadata on a movie's page, the metadata editor of the sort wizard, Add a movie and Add an actor come back with what you had entered. When a movie's field you edited was changed elsewhere meanwhile, saving still asks before replacing it; the sort wizard refuses to save over a result that was.
 - **A page that comes back after a long disconnect with the video player open can be clicked again.** (#590) Parts of it stayed blocked until you reloaded.
-- **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor.
-- **Saving in Torrent Sort's Review step works after taking the cast from another source.** Current javinizer-go versions could refuse that save because the cast had changed.
+- **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor. It also notices a source picked there for another part of the same movie.
+- **Saving in Torrent Sort's Review step works after an actor conflict was decided.** (#606) If you then picked another source or fanart, or removed a screenshot, current javinizer-go versions could refuse the save because they had updated the cast themselves.
+- **Saving in Torrent Sort's Review step works after taking the cast from another source.** (#606) Current javinizer-go versions could refuse that save because the cast had changed.
 
 ## [0.20.0] - 2026-12-27
 
