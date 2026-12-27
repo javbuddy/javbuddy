@@ -666,7 +666,8 @@ public class MovieDetailTests : InteractiveBunitContext
         cut.Find("button.movie-detail-edit-tags-btn").Click();
         cut.Find(".movie-detail-tag-remove-btn").Click();
 
-        Assert.DoesNotContain(cut.FindAll("button.movie-detail-badge"), b => b.TextContent.Trim() == "Drama");
+        // Removing takes the tag catalog's process-wide lock, which a test running in parallel can hold.
+        cut.WaitForAssertion(() => Assert.DoesNotContain(cut.FindAll("button.movie-detail-badge"), b => b.TextContent.Trim() == "Drama"));
 
         using var verifyDb = factory.CreateDbContext();
         Assert.Empty(verifyDb.MovieTags.Where(mt => mt.MovieId == movieId));
