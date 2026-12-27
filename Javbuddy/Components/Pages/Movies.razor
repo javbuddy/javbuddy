@@ -204,6 +204,9 @@ else
     private bool restoredFromPersistedState;
     private bool refreshRestoredWindow;
 
+    // The ?q= the circuit this page was resumed from had already applied, until the first parameters are in.
+    private string? appliedAddressText;
+
     // The target this page was opened with, kept for OnParametersSetAsync: while OnInitializedAsync awaits its queries the
     // page renders once, and that first render consumes the pending one. Prerendered state already carries it.
     private MovieFilterNavigationTarget? initialNavigationTarget;
@@ -301,6 +304,7 @@ else
                     // Resumed after a long disconnect: the view is still right, the data is as old as the snapshot.
                     // OnParametersSetAsync refreshes the grid.
                     refreshRestoredWindow = true;
+                    appliedAddressText = persisted.AddressText;
                     // A range the grid asks for before then must not reuse the snapshot's movies.
                     window.MarkDataChanged();
                     await LoadLibraryOptionsAsync();
@@ -356,7 +360,7 @@ else
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
             totalCount, missingCount, gotCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
             availableCodecs, actorAttributeOptions, countOptions,
-            ViewState, filters.RandomSortSeed, rangeOptions, watchedOptions, FromCircuit: RendererInfo.IsInteractive).ToBytes());
+            ViewState, filters.RandomSortSeed, rangeOptions, watchedOptions, FromCircuit: RendererInfo.IsInteractive, AddressText: Q).ToBytes());
         return Task.CompletedTask;
     }
 
@@ -581,7 +585,10 @@ else
         // Falls back to the current field (rather than blank) when there's no incoming deep
         // link, so a persisted view-state cookie restored in OnInitializedAsync
         // survives this method instead of being reset to empty on every parameter-set pass.
-        var newTextFilter = targetCodePrefix ?? Q ?? (hasTarget ? "" : filters.Text);
+        // A resumed page's address still has the ?q= it was opened with, which mustn't undo what was typed since.
+        var addressText = Q is not null && Q == appliedAddressText ? null : Q;
+        appliedAddressText = null;
+        var newTextFilter = targetCodePrefix ?? addressText ?? (hasTarget ? "" : filters.Text);
 
         var newStudioFilter = string.IsNullOrWhiteSpace(targetStudio)
             ? hasTarget ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : filters.Studios

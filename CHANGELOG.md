@@ -37,6 +37,7 @@ Conventions:
 - **The Movies page is up to date after a long disconnect.** (#580) It came back with the movies and counts from before the connection was lost. Filters, sort order and position are kept, as before. Activity > Queue and some Settings and System pages could also show old data, if you had clicked the link of the page you were already on.
 - **Movies > Tags no longer flickers with a very long tag list.** (#582) The first rows and the counts stay in view while the rest loads. Searching, sorting or selecting all before that waits for the whole list.
 - **System > Status no longer jumps when the disk space comes in.** (#582) Each location has its row from the start.
+- **The Movies page keeps a search typed over the one in its address.** (#582) After a long disconnect, a page opened from a link with a search showed that search again.
 - **A damaged filter cookie no longer breaks a page.** (#578) Movies, Actors, Missing and other pages that remember their filters showed an error until the cookie was cleared. They now open with the default filters.
 
 ## [0.19.3] - 2026-12-26

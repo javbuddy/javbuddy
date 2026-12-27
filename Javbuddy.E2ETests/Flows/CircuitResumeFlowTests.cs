@@ -114,6 +114,33 @@ public sealed class CircuitResumeFlowTests
         await Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
     }
 
+    [Fact]
+    public async Task AResumedMoviesPage_KeepsTheSearchTypedOverTheOneInTheAddress()
+    {
+        var prefix = $"Q{Guid.NewGuid():N}"[..9].ToUpperInvariant();
+        foreach (var suffix in new[] { "A", "B", "C" })
+        {
+            await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"{prefix}{suffix}-1", MovieStatus.Missing);
+        }
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/?q={prefix}A");
+        var search = page.Locator("main input[type=search]").First;
+        await search.FillAsync($"{prefix}B");
+        await Assertions.Expect(page.Locator(".poster-card")).ToContainTextAsync($"{prefix}B-1");
+        Assert.True(await page.EvaluateAsync<bool>("async () => await Blazor.pauseCircuit()"));
+
+        await ResumeAsync(page);
+
+        // Its card is there before and after the page has loaded again, so wait for the resumed page to answer first.
+        await search.WaitForInteractiveAsync();
+        await Assertions.Expect(search).ToHaveValueAsync($"{prefix}B");
+        await Assertions.Expect(page.Locator(".poster-card")).ToContainTextAsync($"{prefix}B-1");
+
+        await page.EvaluateAsync("url => Blazor.navigateTo(url)", $"/?q={prefix}C");
+        await Assertions.Expect(search).ToHaveValueAsync($"{prefix}C");
+        await Assertions.Expect(page.Locator(".poster-card")).ToContainTextAsync($"{prefix}C-1");
+    }
+
     // Clicking the open page's own link hands its data over again, to an instance that has already taken it once.
     [Fact]
     public async Task APageOpenedAgainFromItsOwnLink_ShowsTheDataAsItIsNow_WhenResumed()
