@@ -95,12 +95,6 @@ button.movie-detail-badge {
     font-weight: 600;
 }
 
-.movie-detail-badge.movie-detail-badge-watched {
-    color: #7fd99a;
-    background-color: rgba(47, 168, 79, 0.15);
-    border-color: rgba(47, 168, 79, 0.5);
-}
-
 .movie-detail-badge-play,
 .movie-detail-badge-jellyfin {
     display: inline-flex;

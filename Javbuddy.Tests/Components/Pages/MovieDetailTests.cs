@@ -1084,7 +1084,7 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void LinkedToJellyfin_RendersPlayBadgeButtonBeforeOpenInJellyfin()
+    public void LinkedToJellyfin_AndWatched_RendersThePlayBadgeLast()
     {
         using var factory = SetUpServices();
         factory.Add(new Movie
@@ -1096,6 +1096,8 @@ public class MovieDetailTests : InteractiveBunitContext
             JellyfinServerId = "jf-srv-1",
         });
 
+        history.GetMovieAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new MovieWatched(1, 3600, DateTime.UtcNow));
+
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
         var playBtn = Assert.Single(cut.FindAll("button.movie-detail-badge-play"));
@@ -1103,6 +1105,8 @@ public class MovieDetailTests : InteractiveBunitContext
 
         var jellyfinBadge = Assert.Single(cut.FindAll("a.movie-detail-badge-jellyfin"));
         Assert.NotNull(jellyfinBadge);
+        string[] last = [.. cut.FindAll(".movie-detail-badges > *").TakeLast(3).Select(b => b.TextContent.Trim())];
+        Assert.Equal(["Open in Jellyfin", "Watched once · 1\u00a0h", "Play"], last);
 
         // Verify no play button in toolbar or on poster
         Assert.Empty(cut.FindAll(".page-toolbar-btn-play"));
@@ -1354,7 +1358,7 @@ public class MovieDetailTests : InteractiveBunitContext
         history.GetMovieAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new MovieWatched(3, 8640, new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc)));
         await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
 
-        cut.WaitForAssertion(() => Assert.Equal("✓ Watched 3× · 2.4\u00a0h", cut.Find(".movie-detail-badge-watched").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal("Watched 3× · 2.4\u00a0h", cut.Find(".movie-detail-badge-watched").TextContent));
         Assert.Equal("Last watched on Dec 12 2026", cut.Find(".movie-detail-badge-watched").GetAttribute("title"));
     }
 
