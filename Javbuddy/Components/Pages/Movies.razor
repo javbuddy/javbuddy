@@ -578,8 +578,15 @@ else
         if (NewSearch is not null && NewSearch != handledSearch)
         {
             searchInAddress = NewSearch;
-            // Also when its text is the one already shown, which loads nothing again.
-            scrollToTopPending |= initialized;
+            // Also when its text is the one already shown, which loads nothing again. Not when the page was opened with it:
+            // the grid starts at the top then.
+            scrollToTopPending |= initialized || !openedWithNewList;
+            if (!initialized)
+            {
+                // It can also arrive while OnInitializedAsync still loads a page opened without it.
+                openedWithNewList = true;
+                initialWindowStart = 0;
+            }
         }
         handledSearch = NewSearch;
 

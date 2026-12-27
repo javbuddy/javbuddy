@@ -1616,7 +1616,7 @@ public class MoviesTests : BunitContext
     }
 
     [Fact]
-    public void EachNewSearch_StartsAtTheTop_AndLeavesTheAddress()
+    public void ANewSearch_StartsAtTheTop_AndEachOneLeavesTheAddress()
     {
         using var factory = SetUpServices();
         factory.AddRange(new Movie { Code = "AAA-001" }, new Movie { Code = "BBB-002" });
@@ -1635,6 +1635,35 @@ public class MoviesTests : BunitContext
 
         IEnumerable<object?> RemovedSearches() => JSInterop.Invocations["lsAddress.removeQueryParameter"]
             .Where(i => Equals(i.Arguments[0], "newSearch")).Select(i => i.Arguments[1]);
+    }
+
+    // Back on a page left scrolled down, then a search before it has loaded.
+    [Fact]
+    public async Task ANewSearch_WhileThePageStillLoads_StartsAtTheTop()
+    {
+        using var factory = SetUpServices();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = "javbuddy-movies-window-start=60";
+        Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = httpContext });
+        var options = await TestServices.MovieGridQueryService(factory).GetLibraryOptionsAsync();
+        var loading = new TaskCompletionSource<MovieLibraryOptions>();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).Returns(loading.Task);
+        query.CountAsync(default!, default).ReturnsForAnyArgs(200);
+        query.GetStatusCountsAsync(default!, default).ReturnsForAnyArgs(new MovieStatusCounts(200, 200, 0));
+        query.GetDownloadingCodesAsync(default).ReturnsForAnyArgs([]);
+        query.GetRangeAsync(default!, default!, default, default).ReturnsForAnyArgs(call => Enumerable.Range(call.ArgAt<int>(2) + 1, call.ArgAt<int>(3))
+            .Select(i => new Movie { Id = i, Code = $"AAA-{i:000}" }).ToList());
+        Services.AddSingleton(query);
+        var cut = Render<Movies>();
+
+        Nav.NavigateTo("/?q=AAA&newSearch=one");
+        loading.SetResult(options);
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".poster-card")));
+        var spacer = cut.Find(".virtualized-grid-spacer");
+        Assert.Equal("0", spacer.GetAttribute("data-window-start"));
+        Assert.True(spacer.HasAttribute("data-start-at-top"));
     }
 
     [Fact]
