@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **Leaving the Scenes page no longer crashes the page you open.** (#595) Opening another page, such as Review, from the Highlights or Apexes view, or right after opening Scenes, could fail with an error until you reloaded. The wall also no longer switches to the Scenes view on the way out.
+
 ## [0.20.0] - 2026-12-27
 
 **Updating from 0.19.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup.
