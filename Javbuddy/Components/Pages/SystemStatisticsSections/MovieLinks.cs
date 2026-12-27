@@ -39,5 +39,11 @@ internal static class MovieLinks
     public static MovieFilterNavigationTarget? Subtitles(string kind) =>
         kind == "Subtitle file" ? new(Feature: MovieFeatureFilterOption.HasSubtitles) : null;
 
+    public const string NeverWatched = "Never watched";
+
+    /// <summary>For the Watched tab's share of movies watched, which counts movies with a file.</summary>
+    public static MovieFilterNavigationTarget? Watched(string kind) =>
+        kind == NeverWatched ? new(Status: MovieStatus.Got, Feature: MovieFeatureFilterOption.NeverWatched) : null;
+
     private static MovieFilterNavigationTarget WithFile(MovieCountSelection counts) => new(Status: MovieStatus.Got, Counts: counts);
 }

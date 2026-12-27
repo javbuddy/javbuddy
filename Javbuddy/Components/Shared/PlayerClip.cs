@@ -1,4 +1,6 @@
 using System.Globalization;
+using Javbuddy.Models;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
 
 namespace Javbuddy.Components.Shared;
@@ -48,10 +50,24 @@ public sealed record PlayerClip(
 
     /// <summary>Movie Detail's deep link, which opens its player with the editor; an
     /// apex has none of its own, so its clip's start time (?t=) stands in.</summary>
-    public string EditUrl => Kind switch
+    public string EditUrl => EditUrlFor(Kind, Id, Code, StartSeconds);
+
+    public static string EditUrlFor(PlayerClipKind kind, int id, string code, double startSeconds) => kind switch
     {
-        PlayerClipKind.Apex => $"/movies/{Uri.EscapeDataString(Code)}?t={StartSeconds.ToString("0.###", CultureInfo.InvariantCulture)}",
-        PlayerClipKind.Highlight => $"/movies/{Uri.EscapeDataString(Code)}?highlight={Id}",
-        _ => $"/movies/{Uri.EscapeDataString(Code)}?scene={Id}",
+        PlayerClipKind.Apex => $"/movies/{Uri.EscapeDataString(code)}?t={startSeconds.ToString("0.###", CultureInfo.InvariantCulture)}",
+        PlayerClipKind.Highlight => $"/movies/{Uri.EscapeDataString(code)}?highlight={id}",
+        _ => $"/movies/{Uri.EscapeDataString(code)}?scene={id}",
     };
+
+    /// <summary>What playing it is recorded as.</summary>
+    public PlaybackTarget PlaybackTarget => new(
+        MovieId,
+        Kind switch
+        {
+            PlayerClipKind.Apex => PlaybackKind.Apex,
+            PlayerClipKind.Highlight => PlaybackKind.Highlight,
+            _ => PlaybackKind.Scene,
+        },
+        Id,
+        (EndSeconds ?? DurationSeconds) - StartSeconds is > 0 and var length ? length : null);
 }

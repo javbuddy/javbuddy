@@ -3,10 +3,12 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Statistics;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -17,11 +19,17 @@ public class SystemStatisticsTests : BunitContext
     private const long Gb = 1024L * 1024 * 1024;
 
     private readonly ILibraryStatisticsService service = Substitute.For<ILibraryStatisticsService>();
+    private readonly IWatchHistorySettingsService watchHistory = Substitute.For<IWatchHistorySettingsService>();
+    private readonly FakeTimeProvider time = new();
     private readonly MovieFilterNavigationState filters = new(TimeProvider.System);
 
     public SystemStatisticsTests()
     {
         Services.AddSingleton(service);
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
+        Services.AddSingleton(watchHistory);
+        Services.AddSingleton<TimeProvider>(time);
+        JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(filters);
         service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview);
         service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(new LibraryTabStatistics(
@@ -46,7 +54,15 @@ public class SystemStatisticsTests : BunitContext
             [new RangeStat("20–24", 4, 20, 24), new RangeStat("25–29", 1, 25, 29)], [new RangeStat("150–154", 3, 150, 154), new RangeStat("155–159", 1, 155, 159)], [new CupSizeStat("H+", 2, ["H", "M"])],
             [new StatRow("One movie", 1), new StatRow("Two to four", 2), new StatRow("Five or more", 1)]));
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(Scenes);
+        service.GetWatchedAsync(Arg.Any<CancellationToken>()).Returns(Watched);
     }
+
+    private static readonly WatchedStatistics Watched = new(
+        Seconds: 46800, ClipSeconds: 7200, Plays: 3, ClipPlays: 6, LocalMovies: 5, Watched: 2,
+        new MostWatched([new WatchedMovie("WAT-001", 2)], [new WatchedMovie("WAT-002", 5400), new WatchedMovie("WAT-003", 20)]),
+        new MostPlayedClips([new PlayedClip(7, "WAT-001", "Scene 2", 600, 3)], [new PlayedClip(8, "WAT-001", "Best", 700, 2)], [new PlayedClip(9, "WAT-002", "Apex", 715.5, 1)]),
+        [new WatchedMonth(new DateTime(2026, 11, 1), 0, 0), new WatchedMonth(new DateTime(2026, 12, 1), 5400, 1800)],
+        Since: new DateTime(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc));
 
     private static readonly SceneStatistics Scenes = new(
         AverageSceneSeconds: 738, ScenesPerMovie: 5.29, AverageHighlightSeconds: 34.4, ApexesPerHour: 1.86,
@@ -108,6 +124,44 @@ public class SystemStatisticsTests : BunitContext
         service.DidNotReceive().GetStorageAsync(Arg.Any<CancellationToken>());
         cut.Find("#stats-tab-overview").Click();
         Assert.EndsWith("/system/statistics", Navigation.Uri);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewTab_ReplacesTheOldOneOnceItHasLoaded_OrTakesTooLong(bool slow)
+    {
+        var library = new TaskCompletionSource<LibraryTabStatistics>();
+        var loaded = await service.GetLibraryAsync();
+        service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(library.Task);
+        var cut = RenderAt("/system/statistics");
+        string Shown() => Assert.Single(cut.FindAll("[role=tabpanel]:not([hidden])")).Id!;
+
+        cut.Find("#stats-tab-library").Click();
+
+        Assert.Equal("true", cut.Find("#stats-tab-library").GetAttribute("aria-selected"));
+        Assert.Equal("stats-panel-overview", Shown());
+
+        if (slow) time.Advance(TimeSpan.FromMilliseconds(300));
+        else library.SetResult(loaded);
+
+        cut.WaitForAssertion(() => Assert.Equal("stats-panel-library", Shown()));
+        Assert.Equal(slow, cut.FindAll("#stats-panel-library .skeleton").Count > 0);
+    }
+
+    [Fact]
+    public void ATabLeftWhileItLoads_DoesNotComeUpLater()
+    {
+        var library = new TaskCompletionSource<LibraryTabStatistics>();
+        service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(library.Task);
+        var cut = RenderAt("/system/statistics");
+
+        cut.Find("#stats-tab-library").Click();
+        cut.Find("#stats-tab-storage").Click();
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        cut.WaitForAssertion(() => Assert.Equal("Storage", OpenTab(cut)));
+        Assert.Equal("stats-panel-storage", Assert.Single(cut.FindAll("[role=tabpanel]:not([hidden])")).Id);
     }
 
     [Fact]
@@ -450,6 +504,59 @@ public class SystemStatisticsTests : BunitContext
         Assert.NotNull(Card("Top tags").QuerySelector("span.bar-list-label"));
         Switch("Top tags", 2);
         Assert.Contains("No data.", Card("Top tags").TextContent);
+    }
+
+    [Fact]
+    public void Watched_ShowsTheHistory_AndNeverWatchedOpensThoseMovies()
+    {
+        var cut = RenderAt("/system/statistics?view=watched");
+        cut.WaitForElement(".bar-list-label");
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+
+        Assert.Equal(["13\u00a0h", "2\u00a0h", "3", "6", "2", "3"], cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim()));
+        Assert.Contains("Recorded since Nov 15 2026.", Card("Watch history").TextContent);
+        Assert.Empty(Card("Watch history").QuerySelectorAll("button"));
+        Assert.Equal("/movies/WAT-001", Card("Most played movies").QuerySelector("a")!.GetAttribute("href"));
+        Card("Most played movies").QuerySelectorAll(".stat-card-switch button")[1].Click();
+        Assert.Equal(["1.5\u00a0h", "1\u00a0min"], Card("Most played movies").QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
+
+        Assert.Contains("Movies: 1\u00a0h\nClips: 30\u00a0min", System.Net.WebUtility.HtmlDecode(Card("Watched per month").InnerHtml));
+        var clips = new List<(string, string)>();
+        foreach (var kind in new[] { 0, 1, 2 })
+        {
+            Card("Most played clips").QuerySelectorAll(".stat-card-switch button")[kind].Click();
+            var link = Card("Most played clips").QuerySelector("a")!;
+            clips.Add((link.TextContent.Trim(), link.GetAttribute("href")!));
+        }
+        Assert.Equal([("WAT-001 · Scene 2", "/movies/WAT-001?scene=7"), ("WAT-001 · Best", "/movies/WAT-001?highlight=8"), ("WAT-002 · Apex", "/movies/WAT-002?t=715.5")], clips);
+
+        Assert.Single(Card("Watched or not").QuerySelectorAll("button")).Click();
+        Assert.Equal(new(Status: MovieStatus.Got, Feature: MovieFeatureFilterOption.NeverWatched), OpenedFilter);
+    }
+
+    [Fact]
+    public void TheAddressChangingBeforeTheTabsAreKnown_OpensTheNewOne()
+    {
+        var enabled = new TaskCompletionSource<bool>();
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(enabled.Task);
+        var cut = RenderAt("/system/statistics");
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/system/statistics?view=watched");
+        enabled.SetResult(true);
+
+        cut.WaitForAssertion(() => Assert.Equal("Watched", cut.Find("[role=tab][aria-selected=true]").TextContent.Trim()));
+    }
+
+    [Fact]
+    public void Watched_IsGoneWhileTheWatchHistoryIsOff()
+    {
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        var cut = RenderAt("/system/statistics?view=watched");
+
+        Assert.Equal(["Overview", "Library", "Storage", "Actors", "Scenes"], cut.FindAll("[role=tab]").Select(t => t.TextContent.Trim()));
+        Assert.Equal("Overview", cut.Find("[role=tab][aria-selected=true]").TextContent.Trim());
+        service.DidNotReceive().GetWatchedAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

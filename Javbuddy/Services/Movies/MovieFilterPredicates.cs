@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Trickplay;
 
 namespace Javbuddy.Services.Movies;
@@ -248,6 +249,10 @@ public static class MovieFilterPredicates
         if (features.Contains(MovieFeatureFilterOption.HasUnidentifiedActor))
         {
             query = query.Where(m => m.MovieActors.Any(ma => ma.Actor.PlaceholderMovieId != null));
+        }
+        if (features.Contains(MovieFeatureFilterOption.NeverWatched))
+        {
+            query = query.Where(m => !m.Playbacks.AsQueryable().Any(PlaybackRules.IsPlay));
         }
         return query;
     }

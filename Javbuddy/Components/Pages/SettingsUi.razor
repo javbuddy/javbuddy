@@ -2,8 +2,10 @@
 @using Javbuddy.Components.Pages.ActorDetailSections
 @using System.Globalization
 @using Javbuddy.Models
+@using Javbuddy.Services.Playback
 @inject IJSRuntime JS
 @inject IApexPlaybackSettingsService ApexPlayback
+@inject IWatchHistorySettingsService WatchHistory
 @inject ILogger<SettingsUi> Logger
 @rendermode InteractiveServer
 
@@ -104,12 +106,47 @@
     </div>
 </div>
 
+<div class="card mt-4" style="max-width: 640px;">
+    <div class="card-body">
+        <h5 class="card-title">Watch history</h5>
+        @if (watchHistoryOn is { } on)
+        {
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="watch-history-check" checked="@on"
+                       disabled="@WatchHistory.IsSetByEnvironment" @onchange="SaveWatchHistoryAsync" />
+                <label class="form-check-label" for="watch-history-check">Record what is watched</label>
+                @if (WatchHistory.IsSetByEnvironment)
+                {
+                    <div class="form-text">Set by the <code>WatchHistory__Enabled</code> environment variable.</div>
+                }
+                @if (watchHistoryError is not null)
+                {
+                    <div class="text-danger">@watchHistoryError</div>
+                }
+            </div>
+        }
+        <p class="text-muted">
+            Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of System &gt; Statistics
+            and the "Never watched" filter. Off hides both and records nothing more; what was recorded before is kept
+            until you clear it. It applies to every browser.
+        </p>
+        <ClearWatchHistoryButton OnCleared="() => watchHistoryCleared = true" />
+        @if (watchHistoryCleared)
+        {
+            <span class="text-muted ms-2" role="status">Cleared.</span>
+        }
+    </div>
+</div>
+
 @code {
     private string theme = "auto";
     private bool movieBackdrop;
     private bool apexCountdownOn;
     private int apexCountdownSeconds = ApexRanges.DefaultCountdownSeconds;
     private IReadOnlyList<ActorDetailSection> actorDetailSections = ActorDetailSectionOrder.Default;
+    private bool? watchHistoryOn;
+    private string? watchHistoryError;
+    private bool watchHistoryCleared;
     private bool apexPlaybackLoaded;
     private readonly WindowSide leadIn = new();
     private readonly WindowSide tail = new();
@@ -129,6 +166,18 @@
         leadIn.Text = Format(window.LeadInSeconds);
         tail.Text = Format(window.TailSeconds);
         apexPlaybackLoaded = true;
+        watchHistoryOn = await WatchHistory.IsEnabledAsync();
+    }
+
+    private async Task SaveWatchHistoryAsync(ChangeEventArgs e)
+    {
+        var on = e.Value is true;
+        watchHistoryOn = on;
+        // A failed save leaves the switch where the setting still is.
+        if (!await UiGuard.RunAsync(() => WatchHistory.SaveAsync(on), Logger, message => watchHistoryError = message, "Could not save the watch history setting"))
+        {
+            watchHistoryOn = !on;
+        }
     }
 
     private RenderFragment WindowField(string id, string field, string label, double min, WindowSide side,

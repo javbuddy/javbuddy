@@ -23,6 +23,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         Services.AddSingleton<IDeoVrGroupService>(new DeoVrGroupService(dbFactory));
         Services.AddSingleton<IMovieGridQueryService>(TestServices.MovieGridQueryService(dbFactory));
         Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(StandIns.WatchHistory());
     }
 
     protected override void Dispose(bool disposing)

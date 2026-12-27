@@ -22,6 +22,7 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
@@ -544,6 +545,19 @@ public static class TestServices
             clipTags ?? Substitute.For<IClipTagSyncService>(),
             clipActors ?? new ClipActorRefreshSignal(),
             TimeProvider.System);
+
+    public static LibraryStatisticsService LibraryStatisticsService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        ILibraryFolderResolver folders,
+        TimeProvider? time = null) =>
+        new(
+            dbFactory,
+            folders,
+            MovieSceneService(dbFactory),
+            MovieHighlightService(dbFactory),
+            MovieApexService(dbFactory),
+            new LibraryStatisticsCache(time ?? TimeProvider.System),
+            time ?? TimeProvider.System);
 
     public static MovieSceneService MovieSceneService(
         IDbContextFactory<AppDbContext> dbFactory,

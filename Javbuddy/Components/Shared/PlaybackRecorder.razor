@@ -1,0 +1,85 @@
+@using Javbuddy.Services.Playback
+@inject IJSRuntime JS
+@inject ILogger<PlaybackRecorder> Logger
+@implements IAsyncDisposable
+
+@* Records how long a player's video really runs, for the statistics of what was watched. Renders nothing:
+   PlaybackRecorder.razor.js measures in the browser and reports now and then. Key it by target, so the time still to be
+   reported when another one comes up goes to the movie or clip it was measured on. *@
+
+@code {
+    /// <summary>What the video plays.</summary>
+    [Parameter, EditorRequired] public PlaybackTarget Target { get; set; } = default!;
+
+    /// <summary>CSS selector of the <c>&lt;video&gt;</c>.</summary>
+    [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
+
+    /// <summary>What the player has recorded since it was opened.</summary>
+    [Parameter, EditorRequired] public PlaybackSession Session { get; set; } = default!;
+
+    private readonly string key = Guid.NewGuid().ToString("N");
+    private readonly JsModule jsModule = new("./Components/Shared/PlaybackRecorder.razor.js");
+    private DotNetObjectReference<PlaybackRecorder>? selfRef;
+    private double recorded;
+    private bool started;
+    private bool disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var module = await jsModule.ImportAsync(JS);
+            // Closed during the import: nothing would stop it again.
+            if (disposed) return;
+            started = true;
+            selfRef = DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("start", key, VideoSelector, selfRef);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        {
+        }
+    }
+
+    /// <param name="recorder">The key of the recorder that reports. After a circuit resume, one left over from before it can
+    /// reach this component instead of its own.</param>
+    /// <param name="total">The seconds measured since it started. A total, so that a report lost with the connection is made
+    /// up for by the next one.</param>
+    [JSInvokable]
+    public async Task RecordAsync(string recorder, double total)
+    {
+        if (recorder != key || !double.IsFinite(total) || total <= recorded) return;
+        // Taken before saving, as the next report can come in meanwhile.
+        var seconds = total - recorded;
+        recorded = total;
+        try
+        {
+            await Session.AddAsync(Target, seconds);
+        }
+        catch (Exception ex)
+        {
+            // Never in the way of the video. The next report includes these seconds again.
+            recorded -= seconds;
+            Logger.LogWarning(ex, "Recording the playback of movie {MovieId} failed", Target.MovieId);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        if (started)
+        {
+            try
+            {
+                var module = await jsModule.ImportAsync(JS);
+                await RecordAsync(key, await module.InvokeAsync<double>("stop", key));
+            }
+            // The page is gone, and with it the few seconds since its last report.
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+            {
+            }
+        }
+        selfRef?.Dispose();
+        await jsModule.DisposeAsync();
+    }
+}

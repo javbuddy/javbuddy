@@ -24,6 +24,9 @@ else
     private bool loadFailed;
     private readonly CancellationTokenSource cts = new();
 
+    /// <summary>The page's, which waits for it before it switches to this tab.</summary>
+    [CascadingParameter] public TabLoad? TabLoad { get; set; }
+
     [Parameter, EditorRequired] public Func<CancellationToken, Task<TStats>> Load { get; set; } = default!;
 
     [Parameter] public RenderFragment<TStats?>? Tiles { get; set; }
@@ -49,6 +52,7 @@ else
             loadFailed = true;
         }
         StateHasChanged();
+        TabLoad?.SetLoaded();
     }
 
     public void Dispose()

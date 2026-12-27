@@ -1,7 +1,9 @@
 @using Javbuddy.Components.Pages.MoviesSections
 @using Javbuddy.Models
+@using Javbuddy.Services.Playback
 @implements IDisposable
 @inject TimeProvider TimeProvider
+@inject IWatchHistorySettingsService WatchHistory
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     @if (!ReleasesBrowseMode && ShowStatusFilter)
@@ -160,8 +162,8 @@
     /// <summary>Off hides the All/Wanted/Got buttons, for a host that only ever lists one status
     /// (the DeoVR group editor lists Got movies only).</summary>
     [Parameter] public bool ShowStatusFilter { get; set; } = true;
-    /// <summary>Off hides Features' "Has trickplay", for a host that filters its movies in memory, which can't see the stored trickplay.</summary>
-    [Parameter] public bool ShowTrickplayFilter { get; set; } = true;
+    /// <summary>Off hides Features' "Has trickplay" and "Never watched", for a host that filters its movies in memory, which can't see the stored trickplay and plays.</summary>
+    [Parameter] public bool ShowDatabaseFilters { get; set; } = true;
 
     [Parameter] public string SearchPlaceholder { get; set; } = "Filter by code or title…";
 
@@ -207,12 +209,15 @@
 
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
+    private bool watchHistoryOn;
     private bool showFilterDropdown;
     private bool showSortDropdown;
     private string localTextFilter = "";
     private Debouncer? textFilterDebouncer;
 
     private string? lastSyncedTextFilter;
+
+    protected override async Task OnInitializedAsync() => watchHistoryOn = await WatchHistory.IsEnabledAsync();
 
     protected override void OnParametersSet()
     {
@@ -447,7 +452,13 @@
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> FeatureFilterOptions => MovieFilterOptions.Features
-        .Where(feature => ShowTrickplayFilter || feature != MovieFeatureFilterOption.HasTrickplay)
+        .Where(feature => feature switch
+        {
+            MovieFeatureFilterOption.HasTrickplay => ShowDatabaseFilters,
+            // Kept while it is on, such as in a saved view, so it can be turned off.
+            MovieFeatureFilterOption.NeverWatched => ShowDatabaseFilters && (watchHistoryOn || State.Features.Contains(feature)),
+            _ => true,
+        })
         .Select(feature => new MultiSelectOption(
             MovieFilterOptions.FeatureLabel(feature),
             State.Features.Contains(feature),

@@ -1,0 +1,37 @@
+@using Javbuddy.Services.Playback
+@inject IPlaybackHistoryService PlaybackHistory
+@inject ILogger<ClearWatchHistoryButton> Logger
+
+@* Forgets everything that was watched, once confirmed. *@
+<button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => confirming = true">Clear watch history</button>
+
+@if (confirming)
+{
+    <DeleteConfirmDialog Title="Clear the watch history?" ConfirmText="Clear" Busy="busy"
+                         Message="@(error ?? "All plays and the time watched are removed for good. Your movies stay as they are.")"
+                         OnConfirm="ClearAsync" OnCancel="Close" />
+}
+
+@code {
+    [Parameter] public EventCallback OnCleared { get; set; }
+
+    private bool confirming;
+    private bool busy;
+    private string? error;
+
+    private async Task ClearAsync()
+    {
+        busy = true;
+        var cleared = await UiGuard.RunAsync(() => PlaybackHistory.ClearAsync(), Logger, message => error = message, "Couldn't clear the watch history");
+        busy = false;
+        if (!cleared) return;
+        confirming = false;
+        await OnCleared.InvokeAsync();
+    }
+
+    private void Close()
+    {
+        confirming = false;
+        error = null;
+    }
+}

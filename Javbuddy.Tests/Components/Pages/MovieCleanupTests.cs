@@ -69,6 +69,7 @@ public class MovieCleanupTests : BunitContext
         Services.AddSingleton(cleanupService);
         Services.AddSingleton(streamService ?? StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(trickplayService ?? Substitute.For<ITrickplayService>());
         Services.AddSingleton(repairService ?? Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>());
         Services.AddSingleton(movieChangeNotifier ?? TestServices.MovieChangeNotifier());

@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
-using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -49,7 +48,7 @@ public class ActorPlaceholderIntegrationTests
         var library = Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
 
-        var service = new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
+        var service = TestServices.LibraryStatisticsService(factory, library);
 
         Assert.Equal(1, (await service.GetOverviewAsync()).Actors);
         Assert.Equal(["Hatano Yui"], (await service.GetActorsAsync()).Top.ByMovies.Select(a => a.Name));

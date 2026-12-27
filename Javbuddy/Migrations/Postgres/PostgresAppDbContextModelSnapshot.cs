@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226200528_AddMovieFileDeletion";
+    public override string LastMigrationId => "20261227104909_AddMoviePlayback";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1831,6 +1831,66 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MovieHighlights");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<double?>("ClipSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<int?>("HighlightId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("SceneId")
+                    .HasColumnType("integer");
+
+                b.Property<double>("SecondsPlayed")
+                    .HasColumnType("double precision");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("HighlightId");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("SceneId");
+
+                b.ToTable("MoviePlaybacks");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MoviePlaybackApex", b =>
+            {
+                b.Property<int>("PlaybackId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("ApexId")
+                    .HasColumnType("integer");
+
+                b.HasKey("PlaybackId", "ApexId");
+
+                b.HasIndex("ApexId");
+
+                b.ToTable("MoviePlaybackApexes");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.Property<int>("MovieId")
@@ -2581,6 +2641,22 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("TrickplaySettings");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.WatchHistorySettings", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.ToTable("WatchHistorySettings");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.Actor", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", null)
@@ -3020,6 +3096,50 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                b.HasOne("Javbuddy.Models.MovieHighlight", "Highlight")
+                    .WithMany()
+                    .HasForeignKey("HighlightId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany("Playbacks")
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Javbuddy.Models.Scene", "Scene")
+                    .WithMany()
+                    .HasForeignKey("SceneId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Highlight");
+
+                b.Navigation("Movie");
+
+                b.Navigation("Scene");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MoviePlaybackApex", b =>
+            {
+                b.HasOne("Javbuddy.Models.MovieApex", "Apex")
+                    .WithMany()
+                    .HasForeignKey("ApexId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Javbuddy.Models.MoviePlayback", "Playback")
+                    .WithMany("Apexes")
+                    .HasForeignKey("PlaybackId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Apex");
+
+                b.Navigation("Playback");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
@@ -3290,6 +3410,8 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("MovieTags");
 
+                b.Navigation("Playbacks");
+
                 b.Navigation("Scenes");
             });
 
@@ -3305,6 +3427,11 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("HighlightActors");
 
                 b.Navigation("HighlightTags");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                b.Navigation("Apexes");
             });
 
         modelBuilder.Entity("Javbuddy.Models.Scene", b =>

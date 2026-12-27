@@ -70,6 +70,11 @@ html:has(.video-player-modal-backdrop, .gallery-lightbox, .image-lightbox-backdr
     padding-right: var(--jb-scrollbar-width, 0px);
 }
 
+/* Statistics' tabs differ in height: without this the page would get narrower and wider with the scrollbar. */
+html:has(.stats) {
+    scrollbar-gutter: stable;
+}
+
 a, .btn-link {
     color: #006bb7;
 }

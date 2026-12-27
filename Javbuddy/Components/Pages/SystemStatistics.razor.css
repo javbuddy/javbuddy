@@ -32,6 +32,16 @@
     color: var(--stats-muted);
 }
 
+/* As wide as in bold, so the tabs beside it stay put when it is selected. */
+.stats-tab::after {
+    content: attr(data-title);
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+}
+
 .stats-tab:hover,
 .stats-tab[aria-selected="true"] {
     color: inherit;
