@@ -2,6 +2,7 @@
 @using Javbuddy.Services.Movies
 @using Javbuddy.Services.Scenes
 @using Javbuddy.Services.Actors
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.R18Dev
 @inject IMovieService MovieService
 @inject IMovieCleanupService MovieCleanupService
@@ -11,8 +12,8 @@
 
 @* Movie Detail's badge row: status, content type, the NFO drift, Cleanup blacklist and broken B-frame flags,
    the cast age warning, runtime, year, code, studio, label and series, the resolution, VR format and file size, the
-   Versions picker for the primary version, the Play button with its menu of the highlights and apexes, and the
-   Jellyfin link. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
+   Versions picker for the primary version, the Play button with its menu of the highlights and apexes, the
+   Jellyfin link, and how often and long it was watched. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
 <div class="movie-detail-badges">
     <span class="movie-detail-badge movie-detail-badge-status-@(Movie.Status == MovieStatus.Got ? "got" : "missing")" title="@MovieDetailText.MetaFetchedTooltip(Movie)">@Movie.Status.ToDisplayName()</span>
     <button type="button" class="movie-detail-badge movie-detail-badge-content-type" @onclick="() => FilterByContentType(Movie.ContentType)" disabled="@(!Interactive)" title="Content type: show all @MovieFilterOptions.ContentTypeLabel(Movie.ContentType) movies">@MovieFilterOptions.ContentTypeLabel(Movie.ContentType)</button>
@@ -187,6 +188,10 @@
             Open in Jellyfin
         </a>
     }
+    @if (Watched is not null)
+    {
+        <span class="movie-detail-badge movie-detail-badge-watched" title="@MovieDetailText.WatchedTooltip(Watched)"><span aria-hidden="true">✓ </span>@MovieDetailText.Watched(Watched)</span>
+    }
 </div>
 
 @code {
@@ -205,6 +210,9 @@
     [Parameter] public bool CanPlay { get; set; }
 
     [Parameter] public string? JellyfinWebUrl { get; set; }
+
+    /// <summary>How often and how long the movie was watched; null leaves the badge out.</summary>
+    [Parameter] public MovieWatched? Watched { get; set; }
 
     /// <summary>False until the interactive circuit is up: a click on the prerendered HTML is silently dropped.</summary>
     [Parameter] public bool Interactive { get; set; }

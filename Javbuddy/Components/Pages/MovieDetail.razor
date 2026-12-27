@@ -102,16 +102,13 @@ else
                                    Apexes="apexes"
                                    CanPlay="CanPlay"
                                    JellyfinWebUrl="@jellyfinWebUrl"
+                                   Watched="watched"
                                    Interactive="interactive"
                                    OnOpenDialog="OpenDialog"
                                    OnReload="LoadAsync"
                                    OnNotice="OnNotice"
                                    OnPlay="OpenVideoPlayerModal"
                                    OnPlayClips="PlayClips" />
-                @if (watched is not null)
-                {
-                    <p class="movie-detail-watched">@MovieDetailText.Watched(watched)</p>
-                }
                 @if (!string.IsNullOrWhiteSpace(movie.MetaDescription))
                 {
                     <p class="movie-detail-overview">@movie.MetaDescription</p>

@@ -1344,17 +1344,18 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public async Task WatchedLine_ShowsOnceTheMovieWasPlayed_AndFollowsThePlayer()
+    public async Task WatchedBadge_ShowsOnceTheMovieWasPlayed_AndFollowsThePlayer()
     {
         using var factory = SetUpServices();
         await AddPlayableMovieWithClipsAsync(factory, 0, 0);
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
-        Assert.Empty(cut.FindAll(".movie-detail-watched"));
+        Assert.Empty(cut.FindAll(".movie-detail-badge-watched"));
 
         history.GetMovieAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new MovieWatched(3, 8640, new DateTime(2026, 12, 12, 12, 0, 0, DateTimeKind.Utc)));
         await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
 
-        cut.WaitForAssertion(() => Assert.Equal("Watched 3 times · 2.4\u00a0h · last on Dec 12 2026", cut.Find(".movie-detail-watched").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal("✓ Watched 3× · 2.4\u00a0h", cut.Find(".movie-detail-badge-watched").TextContent));
+        Assert.Equal("Last watched on Dec 12 2026", cut.Find(".movie-detail-badge-watched").GetAttribute("title"));
     }
 
     [Fact]

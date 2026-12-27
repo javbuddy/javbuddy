@@ -37,9 +37,13 @@ public static class MovieDetailText
             ? $"{movie.Code} - {movie.DisplayName}"
             : movie.DisplayName;
 
-    /// <summary>"Watched 3 times · 2.4 h · last on Dec 12 2026".</summary>
+    /// <summary>"Watched 3× · 2.4 h".</summary>
     public static string Watched(MovieWatched watched) =>
-        $"Watched {(watched.Plays == 1 ? "once" : $"{watched.Plays} times")} · {WatchTimeFormat.Format(watched.Seconds)} · last on {watched.LastPlayedAt.ToLocalTime().ToString("MMM d yyyy", CultureInfo.InvariantCulture)}";
+        $"Watched {(watched.Plays == 1 ? "once" : $"{watched.Plays}×")} · {WatchTimeFormat.Format(watched.Seconds)}";
+
+    /// <summary>"Last watched on Dec 12 2026".</summary>
+    public static string WatchedTooltip(MovieWatched watched) =>
+        $"Last watched on {watched.LastPlayedAt.ToLocalTime().ToString("MMM d yyyy", CultureInfo.InvariantCulture)}";
 
     public static string ActorThumbUrl(int? actorId, long? imageVersion) =>
         $"/actor-image/{actorId}/thumb{(imageVersion is { } v ? $"?v={v}" : "")}";

@@ -146,12 +146,6 @@
     margin-bottom: 0.4rem;
 }
 
-.movie-detail-watched {
-    font-size: 0.8rem;
-    color: var(--jb-dark-muted);
-    margin-bottom: 0.5rem;
-}
-
 .movie-detail-overview,
 .movie-detail-notes {
     max-width: 900px;
