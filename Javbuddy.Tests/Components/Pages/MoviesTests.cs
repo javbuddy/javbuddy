@@ -194,7 +194,7 @@ public class MoviesTests : BunitContext
     }
 
     [Fact]
-    public void PrerenderedState_IsShownWithoutLoadingItAgain()
+    public async Task PrerenderedState_IsShownWithoutLoadingItAgain()
     {
         using var factory = SetUpServices();
         AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, StaleState(fromCircuit: false).ToBytes());
@@ -203,6 +203,8 @@ public class MoviesTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("OLD-001", cut.Markup));
         Assert.Contains("All (61)", cut.Markup);
+        // The filter lists still load on the thread pool: join that load, as the database can't be closed under it.
+        await Services.GetRequiredService<IMovieGridQueryService>().GetLibraryOptionsAsync();
     }
 
     [Fact]
