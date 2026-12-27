@@ -18,6 +18,10 @@ public sealed class WizardSession(TaskActivityTracker activities)
     public TorrentDownload? Torrent { get; set; }
     public WizardStep Step { get; set; } = WizardStep.Scan;
     public BatchJobResponseDto? JobData { get; set; }
+
+    /// <summary>The last reload of <see cref="JobData"/> after an action failed, so it misses what that action changed.</summary>
+    public bool JobDataOutdated { get; set; }
+
     public string Destination { get; set; } = "";
 
     /// <summary>Shown on the Review step; written by the review actions and by the review-to-preview
