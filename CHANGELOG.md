@@ -11,6 +11,12 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor. It also notices a source picked there for another part of the same movie.
+- **Saving in Torrent Sort's Review step works after an actor conflict was decided.** (#606) If you then picked another source or fanart, or removed a screenshot, current javinizer-go versions could refuse the save because they had updated the cast themselves.
+- **Saving in Torrent Sort's Review step works after taking the cast from another source.** (#606) Current javinizer-go versions could refuse that save because the cast had changed.
+
 ## [0.20.1] - 2026-12-28
 
 **Updating from 0.20.0** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first.

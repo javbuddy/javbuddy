@@ -90,6 +90,46 @@ public static class TorrentSortEditingHelper
         to.Extra = from.Extra != null ? new Dictionary<string, JsonElement>(from.Extra) : null;
     }
 
+    /// <summary>Whether two copies of a movie have the same metadata, apart from what
+    /// <see cref="CopyMediaFields"/> takes from the live result. Ignores what javinizer-go changes by
+    /// itself when it saves: the rendered display title, database ids, the order of cast and genres,
+    /// and empty values coming back as null, "" or 0. It can also update the cast itself; pass
+    /// <paramref name="ignoreCast"/> where that doesn't matter.</summary>
+    public static bool HasSameMetadata(MovieViewDto a, MovieViewDto b, bool ignoreCast = false)
+    {
+        return SameText(a.Id, b.Id)
+            && SameText(a.Title, b.Title)
+            && SameText(a.OriginalTitle, b.OriginalTitle)
+            && SameText(a.Description, b.Description)
+            && SameText(a.Director, b.Director)
+            && SameText(a.Maker, b.Maker)
+            && SameText(a.Label, b.Label)
+            && SameText(a.Series, b.Series)
+            && SameText(a.TrailerUrl, b.TrailerUrl)
+            && a.ReleaseDate?.Date == b.ReleaseDate?.Date
+            && (a.ReleaseYear ?? 0) == (b.ReleaseYear ?? 0)
+            && (a.Runtime ?? 0) == (b.Runtime ?? 0)
+            && (a.RatingScore ?? 0) == (b.RatingScore ?? 0)
+            && (a.RatingVotes ?? 0) == (b.RatingVotes ?? 0)
+            && (ignoreCast || CastNames(a).SequenceEqual(CastNames(b)))
+            && GenreNames(a).SequenceEqual(GenreNames(b));
+
+        static bool SameText(string? x, string? y) => (x ?? "") == (y ?? "");
+        static IEnumerable<(string, string, string)> CastNames(MovieViewDto m) =>
+            (m.Actresses ?? []).Select(x => (x.FirstName ?? "", x.LastName ?? "", x.JapaneseName ?? "")).Order();
+        static IEnumerable<string> GenreNames(MovieViewDto m) =>
+            (m.Genres ?? []).Select(g => g.Name ?? "").Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>Whether both have the same cast entries in the same order, as when neither was edited.</summary>
+    public static bool HasSameCast(MovieViewDto a, MovieViewDto b)
+    {
+        return Entries(a).SequenceEqual(Entries(b));
+
+        static IEnumerable<(int?, int?, string?, string?, string?, string?)> Entries(MovieViewDto m) =>
+            (m.Actresses ?? []).Select(x => (x.Id, x.DmmId, x.FirstName, x.LastName, x.JapaneseName, x.ThumbUrl));
+    }
+
     /// <summary>The revisions a save of <paramref name="result"/> must be based on: those of every part
     /// of its movie in <paramref name="job"/>, by result id. javinizer-go counts every
     /// result whose <c>movie_id</c> (from the file name) or scraped id is this result's <c>movie_id</c>,

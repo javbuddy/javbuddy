@@ -184,6 +184,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
     {
         session.ActorConflicts = await torrentSortService.SettleActorConflictsAsync(session.TorrentDownloadId, ct);
         var poll = await torrentSortService.PollJobAsync(session.TorrentDownloadId, includeData: true, ct);
+        session.JobDataOutdated = !poll.Success || poll.Data is null;
         if (poll.Success && poll.Data is not null)
         {
             session.JobData = poll.Data;
@@ -207,6 +208,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         if (poll.Success && poll.Data is not null)
         {
             session.JobData = poll.Data;
+            session.JobDataOutdated = false;
         }
         else
         {
