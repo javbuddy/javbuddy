@@ -139,13 +139,18 @@ public class TagNormalizationBatchTests
             await db.SaveChangesAsync();
         }
 
-        // The reference: the per-movie call on every movie.
+        // The reference: the per-movie call on every movie. Each on a context of its own, as in the app: one that tracks
+        // the whole library looks through all of it at every save, which took this test half a minute.
+        List<int> movieIds;
         await using (var db = await viaMovies.CreateDbContextAsync())
         {
-            foreach (var movie in await db.Movies.OrderBy(m => m.Id).ToListAsync())
-            {
-                await TagNormalization.ApplyToMovieAsync(db, movie);
-            }
+            movieIds = await db.Movies.OrderBy(m => m.Id).Select(m => m.Id).ToListAsync();
+        }
+        Assert.Equal(MovieCount, movieIds.Count);
+        foreach (var id in movieIds)
+        {
+            await using var db = await viaMovies.CreateDbContextAsync();
+            await TagNormalization.ApplyToMovieAsync(db, await db.Movies.SingleAsync(m => m.Id == id));
         }
 
         var library = await SnapshotAsync(viaLibrary);
