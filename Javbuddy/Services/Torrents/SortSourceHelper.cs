@@ -94,7 +94,11 @@ public static class SortSourceHelper
                 to.ReleaseDate = from.ReleaseDate;
                 to.ReleaseYear = from.ReleaseYear;
                 break;
-            case "actresses": to.Actresses = from.Actresses is { } a ? new List<ActressViewDto>(a) : []; break;
+            case "actresses":
+                to.Actresses = from.Actresses is { } a ? new List<ActressViewDto>(a) : [];
+                // Belongs to this cast: javinizer-go refuses a save that sends it with an older version.
+                to.CastVersion = from.CastVersion;
+                break;
             case "genres": to.Genres = from.Genres is { } g ? new List<GenreViewDto>(g) : []; break;
         }
     }
