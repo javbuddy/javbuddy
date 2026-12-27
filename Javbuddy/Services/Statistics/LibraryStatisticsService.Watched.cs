@@ -33,8 +33,8 @@ public sealed record MostWatched(IReadOnlyList<WatchedMovie> ByPlays, IReadOnlyL
 /// <param name="Deleted">The movie isn't in the library any more.</param>
 public sealed record WatchedMovie(string Code, double Value, bool Deleted = false);
 
-/// <summary>A movie counts in full for each of its actors, a clip only for the ones in it. Deleted movies count for
-/// nobody.</summary>
+/// <summary>A movie counts in full for each of its actors, a clip only for the ones in it. Deleted ones count for the actors
+/// saved with their playbacks (<see cref="PlaybackDetails"/>).</summary>
 /// <param name="ByTime">In seconds.</param>
 /// <param name="ByPlays">Of movies and clips.</param>
 public sealed record MostWatchedActors(IReadOnlyList<ActorStat> ByTime, IReadOnlyList<ActorStat> ByPlays);
@@ -172,12 +172,13 @@ public sealed partial class LibraryStatisticsService
         return new MostWatchedActors(named[0], named[1]);
     }
 
-    /// <summary>What each actor gets: a clip's playbacks for the actors in it, and those of the movie itself and of a clip that
-    /// was deleted for the whole cast. Added up per movie or clip before the actors come in, which is many times faster.</summary>
+    /// <summary>What each actor gets: a clip's playbacks for the actors in it, and those of the movie itself, and of a clip
+    /// deleted before its actors were saved, for the whole cast. Added up per movie or clip before the actors come in, which is many times faster.</summary>
     private static IQueryable<ActorCredit> Credits(AppDbContext db, IQueryable<MoviePlayback> ofMovies, IQueryable<MoviePlayback> ofClips)
     {
         var movies = WholeCast(ofMovies);
-        var deletedClips = WholeCast(ofClips.Where(p => p.SceneId == null && p.HighlightId == null && !p.Apexes.Any()));
+        var clipsOfUnknown = WholeCast(ofClips.Where(p => p.SceneId == null && p.HighlightId == null && !p.Apexes.Any() && !p.ClipDetailsKept));
+        var deletedMovies = Kept(ofMovies.Where(p => p.MovieId == null)).Select(c => new ActorCredit { ActorId = c.ActorId, Seconds = c.Seconds, Plays = 1 });
         var scenes = from total in ofClips.Where(p => p.SceneId != null).GroupBy(p => p.SceneId)
                          .Select(g => new { Id = g.Key, Seconds = g.Sum(p => p.SecondsPlayed), Plays = g.Count() })
                      join a in db.SceneEffectiveActors on total.Id equals a.SceneId
@@ -186,14 +187,19 @@ public sealed partial class LibraryStatisticsService
                              .Select(g => new { Id = g.Key, Seconds = g.Sum(p => p.SecondsPlayed), Plays = g.Count() })
                          join a in db.HighlightEffectiveActors on total.Id equals a.HighlightId
                          select new ActorCredit { ActorId = a.ActorId, Seconds = total.Seconds, Plays = total.Plays };
-        // Grouped apexes that share an actor are one playback of them.
-        var apexes = (from p in ofClips
-                      from link in p.Apexes
-                      join a in db.ApexEffectiveActors on link.ApexId equals a.ApexId
-                      select new { p.Id, a.ActorId, p.SecondsPlayed })
-            .Distinct()
-            .Select(x => new ActorCredit { ActorId = x.ActorId, Seconds = x.SecondsPlayed, Plays = 1 });
-        return movies.Concat(deletedClips).Concat(scenes).Concat(highlights).Concat(apexes);
+        // Grouped apexes that share an actor are one playback of them, also when some of the group are deleted.
+        var apexesAndDeletedClips = (from p in ofClips
+                                     from link in p.Apexes
+                                     join a in db.ApexEffectiveActors on link.ApexId equals a.ApexId
+                                     select new PlaybackActor { PlaybackId = p.Id, ActorId = a.ActorId, Seconds = p.SecondsPlayed })
+            .Union(Kept(ofClips))
+            .Select(x => new ActorCredit { ActorId = x.ActorId, Seconds = x.Seconds, Plays = 1 });
+        return movies.Concat(deletedMovies).Concat(clipsOfUnknown).Concat(scenes).Concat(highlights).Concat(apexesAndDeletedClips);
+
+        IQueryable<PlaybackActor> Kept(IQueryable<MoviePlayback> played) =>
+            from p in played
+            join a in db.MoviePlaybackActors on p.Id equals a.PlaybackId
+            select new PlaybackActor { PlaybackId = p.Id, ActorId = a.ActorId, Seconds = p.SecondsPlayed };
 
         IQueryable<ActorCredit> WholeCast(IQueryable<MoviePlayback> played) =>
             from total in played.Where(p => p.MovieId != null).GroupBy(p => p.MovieId)
@@ -212,6 +218,13 @@ public sealed partial class LibraryStatisticsService
         public int ActorId { get; init; }
         public double Seconds { get; init; }
         public int Plays { get; init; }
+    }
+
+    private sealed record PlaybackActor
+    {
+        public int PlaybackId { get; init; }
+        public int ActorId { get; init; }
+        public double Seconds { get; init; }
     }
 
     private sealed record ClipOfMovie

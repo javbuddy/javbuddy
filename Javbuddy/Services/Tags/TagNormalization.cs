@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
 
@@ -343,7 +344,7 @@ public static class TagNormalization
     /// that nothing uses any more: the pass unlinked them from the movies and scenes, but their catalog rows would linger.
     /// One still in use stays: on a movie with no genre text, on a scene (its links were matched by "Parent##Name", these
     /// by bare name, so an ignored "Sample" leaves a scene's "Play##Sample"), or put on something while the pass
-    /// ran.</summary>
+    /// ran. The watch history of deleted movies and clips doesn't keep one: it goes on with the rule's target.</summary>
     private static async Task DeleteSupersededTagsAsync(AppDbContext db, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
@@ -355,7 +356,7 @@ public static class TagNormalization
             .ToList();
         if (candidateIds.Count == 0) return;
 
-        // Every kind of link: they all cascade away with the tag.
+        // Every kind of link in the library: they all cascade away with the tag.
         var unused = db.Tags.Where(t => candidateIds.Contains(t.Id)
             && !db.MovieTags.Any(link => link.TagId == t.Id)
             && !db.SceneTags.Any(link => link.TagId == t.Id)
@@ -371,6 +372,10 @@ public static class TagNormalization
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var unusedIds = await unused.Select(t => t.Id).ToListAsync(ct);
             if (unusedIds.Count == 0) return;
+
+            // Read again after a rolled back try.
+            db.ChangeTracker.Clear();
+            await RepointHistoryAsync(db, context, unusedIds, ct);
 
             // Its subtags move to the top level.
             await db.Tags.Where(t => t.ParentTagId != null && unusedIds.Contains(t.ParentTagId.Value))
@@ -728,6 +733,35 @@ public static class TagNormalization
                 if (present.Add((clipId, target))) db.Add(copied(row, target));
             }
         }
+    }
+
+    /// <summary>Gives what the watch history saved of deleted movies and clips the rules' target tags instead of the ones about
+    /// to be deleted. An ignored tag has none, and goes from the history too.</summary>
+    private static async Task RepointHistoryAsync(AppDbContext db, NormalizationContext context, List<int> deletedIds, CancellationToken ct)
+    {
+        var tagsById = context.KnownTags.ToDictionary(t => t.Id);
+        var saved = await db.MoviePlaybackTags.Where(t => deletedIds.Contains(t.TagId)).Select(t => t.TagId).Distinct().ToListAsync(ct);
+        foreach (var sources in saved.Select(id => (Id: id, Target: TargetOf(id))).Where(t => t.Target is not null).GroupBy(t => t.Target!.Value, t => t.Id))
+        {
+            var (sourceIds, targetId) = (sources.ToList(), sources.Key);
+            await LinkRepointer.RepointAsync(db.MoviePlaybackTags, t => sourceIds.Contains(t.TagId), t => t.TagId == targetId,
+                t => t.PlaybackId, t => new MoviePlaybackTag { PlaybackId = t.PlaybackId, TagId = targetId }, ct);
+        }
+        await db.SaveChangesAsync(ct);
+
+        // On to the next rule when the target is deleted too.
+        int? TargetOf(int tagId)
+        {
+            var seen = new HashSet<int>();
+            int? current = tagId;
+            while (current is { } id && deletedIds.Contains(id)) current = seen.Add(id) ? Next(id) : null;
+            return current;
+        }
+
+        // By the bare name as well, which is what these tags are deleted by.
+        int? Next(int tagId) =>
+            RuleTargetOf(tagId, tagsById, context)
+            ?? (tagsById.TryGetValue(tagId, out var tag) && !IsIgnored(tag.Name, context) ? FindRule(tag.Name, context.Rules)?.TargetTagId : null);
     }
 
     /// <summary>The tag a replacement rule repoints the tag to, or null (no rule, the rule targets the tag itself,

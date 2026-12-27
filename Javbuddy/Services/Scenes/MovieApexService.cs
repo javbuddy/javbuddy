@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Microsoft.EntityFrameworkCore;
 
@@ -391,6 +392,8 @@ public sealed class MovieApexService(
             // ExecuteDelete bypasses ClipActorStaleInterceptor. Before the delete, because this locks the movie's row on
             // Postgres, which ClipActorSync also takes first: the other way round, each could hold what the other needs.
             await ClipActorStale.MarkAsync(db, movieId.Value, ct);
+            await PlaybackDetails.KeepClipsAsync(db, movieId.Value, [(PlaybackKind.Apex, apexId)], ct);
+            await db.SaveChangesAsync(ct);
             var deleted = await db.MovieApexes.Where(a => a.Id == apexId).ExecuteDeleteAsync(ct);
             if (deleted == 0)
             {

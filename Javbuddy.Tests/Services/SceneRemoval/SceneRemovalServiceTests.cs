@@ -227,6 +227,35 @@ public sealed class SceneRemovalServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Remove_KeepsWhoWasInTheRemovedClips_InTheWatchHistory()
+    {
+        var movieId = await SeedAsync(m =>
+        {
+            var (hana, sora) = (new MovieActor { Actor = new Actor { FirstName = "Hana" } }, new MovieActor { Actor = new Actor { FirstName = "Sora" } });
+            m.MovieActors.Add(hana);
+            m.MovieActors.Add(sora);
+            var two = m.Scenes.Single(s => s.Title == "Two");
+            two.SceneActors.Add(new SceneActor { MovieActor = hana });
+            MoviePlayback Played(PlaybackKind kind) => new() { MovieCode = m.Code, Kind = kind, SecondsPlayed = 60 };
+            var (scene, highlight, apex, kept) = (Played(PlaybackKind.Scene), Played(PlaybackKind.Highlight), Played(PlaybackKind.Apex), Played(PlaybackKind.Scene));
+            scene.Scene = two;
+            highlight.Highlight = m.Highlights.Single(h => h.Title == "Gone");
+            apex.Apexes.Add(new MoviePlaybackApex { Apex = m.Apexes.Single(a => a.Seconds == 150) });
+            kept.Scene = m.Scenes.Single(s => s.Title == "Three");
+            foreach (var playback in new[] { scene, highlight, apex, kept }) m.Playbacks.Add(playback);
+        });
+
+        Assert.True((await RemoveAsync(movieId, "Two")).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var playbacks = await db.MoviePlaybacks.Include(p => p.Actors).ThenInclude(a => a.Actor).ToListAsync();
+        Assert.All(playbacks.Where(p => p.SceneId is null), p => Assert.Equal((true, "Hana"), (p.ClipDetailsKept, Assert.Single(p.Actors).Actor.FirstName)));
+        var untouched = Assert.Single(playbacks, p => p.SceneId is not null);
+        Assert.False(untouched.ClipDetailsKept);
+        Assert.Empty(untouched.Actors);
+    }
+
+    [Fact]
     public async Task Remove_RecordsWhatItSaved()
     {
         var movieId = await SeedAsync();

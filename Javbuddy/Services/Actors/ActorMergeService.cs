@@ -244,6 +244,10 @@ public sealed class ActorMergeService(
         await LinkRepointer.RepointAsync(db.HighlightActors, ha => ha.ActorId == source.Id, ha => ha.ActorId == target.Id,
             ha => ha.HighlightId, ha => new HighlightActor { HighlightId = ha.HighlightId, MovieId = ha.MovieId, ActorId = target.Id }, ct);
 
+        // The watch history of deleted movies and clips.
+        await LinkRepointer.RepointAsync(db.MoviePlaybackActors, pa => pa.ActorId == source.Id, pa => pa.ActorId == target.Id,
+            pa => pa.PlaybackId, pa => new MoviePlaybackActor { PlaybackId = pa.PlaybackId, ActorId = target.Id }, ct);
+
         // Actor tags hang off the cast links too; the target keeps its own and gains the source's.
         await RepointActorTagsAsync(db, source.Id, target.Id, ct);
 

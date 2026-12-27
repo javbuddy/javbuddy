@@ -153,6 +153,37 @@ public static class ClipAssignments
         static SceneTagItem Passed(int tagId) => new(tagId, "", null) { PropagatesDown = true };
     }
 
+    /// <summary>The tags of each of the movie's clips: its own, those it inherits and those that roll up to it, as
+    /// <see cref="ClipRollupQueries"/> has them, but without waiting for the stored ones.</summary>
+    public static async Task<(ILookup<int, int> Scenes, ILookup<int, int> Highlights, ILookup<int, int> Apexes)> LoadClipTagIdsAsync(
+        AppDbContext db, MovieClipRows rows, int movieId, CancellationToken ct)
+    {
+        var sceneTags = (await db.SceneTags.Where(t => t.Scene.MovieId == movieId).Select(t => new { t.SceneId, t.TagId }).ToListAsync(ct)).ToLookup(t => t.SceneId, t => Named(t.TagId));
+        var highlightTags = (await db.HighlightTags.Where(t => t.Highlight.MovieId == movieId).Select(t => new { t.HighlightId, t.TagId }).ToListAsync(ct)).ToLookup(t => t.HighlightId, t => Named(t.TagId));
+        var apexTags = (await db.ApexTags.Where(t => t.Apex.MovieId == movieId).Select(t => new { t.ApexId, t.TagId }).ToListAsync(ct)).ToLookup(t => t.ApexId, t => Named(t.TagId));
+        var (_, scenes, highlights, apexes) = ToClipItems(rows)[movieId];
+        scenes = [.. scenes.Select(s => s with { Tags = [.. sceneTags[s.Id]] })];
+        highlights = [.. highlights.Select(h => h with { Tags = [.. highlightTags[h.Id]] })];
+        apexes = [.. apexes.Select(a => a with { Tags = [.. apexTags[a.Id]] })];
+        var rollup = ClipRollup.Compute(scenes, highlights, apexes);
+        var inherited = await LoadInheritedTagsAsync(db, movieId, ct);
+
+        return (
+            Merge(scenes.Select(s => (s.Id, s.Tags)), rollup.Scenes, inherited.Scenes),
+            Merge(highlights.Select(h => (h.Id, h.Tags)), rollup.Highlights, inherited.Highlights),
+            Merge(apexes.Select(a => (a.Id, a.Tags)), new Dictionary<int, IReadOnlyList<ImplicitTag>>(), inherited.Apexes));
+
+        static SceneTagItem Named(int tagId) => new(tagId, "", null);
+
+        static ILookup<int, int> Merge(
+            IEnumerable<(int Id, IReadOnlyList<SceneTagItem> Tags)> own, IReadOnlyDictionary<int, IReadOnlyList<ImplicitTag>> rolledUp, IReadOnlyDictionary<int, IReadOnlyList<InheritedTag>> inherited) =>
+            own.SelectMany(clip => clip.Tags.Select(t => (clip.Id, t.TagId)))
+                .Concat(rolledUp.SelectMany(clip => clip.Value.Select(t => (clip.Key, t.Tag.TagId))))
+                .Concat(inherited.SelectMany(clip => clip.Value.Where(t => !t.IsExcluded).Select(t => (clip.Key, t.Tag.TagId))))
+                .Distinct()
+                .ToLookup(t => t.Item1, t => t.Item2);
+    }
+
     private static async Task<MovieClipRows> LoadClipRowsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
         var ids = movieIds.Distinct().ToList();

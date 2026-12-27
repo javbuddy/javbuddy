@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227142544_KeepPlaybacksOfDeletedMovies";
+    public override string LastMigrationId => "20261227160253_KeepCastOfDeletedMovies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1852,6 +1852,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<bool>("ClipDetailsKept")
+                    .HasColumnType("INTEGER");
+
                 b.Property<double?>("ClipSeconds")
                     .HasColumnType("REAL");
 
@@ -1868,11 +1871,29 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("MovieDirector")
+                    .HasColumnType("TEXT");
+
                 b.Property<int?>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("MovieIsVr")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("MovieLabel")
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("MovieReleaseYear")
                     .HasColumnType("INTEGER");
 
                 b.Property<double?>("MovieSeconds")
                     .HasColumnType("REAL");
+
+                b.Property<string>("MovieSeries")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MovieStudio")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MovieTitle")
                     .HasColumnType("TEXT");
@@ -1893,17 +1914,32 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("MovieCode", "Kind", "SecondsPlayed", "MovieSeconds", "MovieId");
-
                 b.HasIndex("StartedAt", "Kind", "SecondsPlayed");
 
                 b.HasIndex("HighlightId", "Kind", "SecondsPlayed", "ClipSeconds", "StartedAt");
+
+                b.HasIndex("MovieCode", "Kind", "SecondsPlayed", "MovieSeconds", "MovieId");
 
                 b.HasIndex("MovieId", "Kind", "SecondsPlayed", "MovieSeconds", "StartedAt");
 
                 b.HasIndex("SceneId", "Kind", "SecondsPlayed", "ClipSeconds", "StartedAt");
 
                 b.ToTable("MoviePlaybacks");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MoviePlaybackActor", b =>
+            {
+                b.Property<int>("PlaybackId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("ActorId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("PlaybackId", "ActorId");
+
+                b.HasIndex("ActorId");
+
+                b.ToTable("MoviePlaybackActors");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MoviePlaybackApex", b =>
@@ -1919,6 +1955,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ApexId", "PlaybackId");
 
                 b.ToTable("MoviePlaybackApexes");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MoviePlaybackTag", b =>
+            {
+                b.Property<int>("PlaybackId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("TagId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("PlaybackId", "TagId");
+
+                b.HasIndex("TagId");
+
+                b.ToTable("MoviePlaybackTags");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
@@ -3151,6 +3202,25 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Scene");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlaybackActor", b =>
+            {
+                b.HasOne("Javbuddy.Models.Actor", "Actor")
+                    .WithMany()
+                    .HasForeignKey("ActorId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Javbuddy.Models.MoviePlayback", "Playback")
+                    .WithMany("Actors")
+                    .HasForeignKey("PlaybackId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Actor");
+
+                b.Navigation("Playback");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MoviePlaybackApex", b =>
             {
                 b.HasOne("Javbuddy.Models.MovieApex", "Apex")
@@ -3168,6 +3238,25 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Apex");
 
                 b.Navigation("Playback");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MoviePlaybackTag", b =>
+            {
+                b.HasOne("Javbuddy.Models.MoviePlayback", "Playback")
+                    .WithMany("Tags")
+                    .HasForeignKey("PlaybackId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Javbuddy.Models.Tag", "Tag")
+                    .WithMany()
+                    .HasForeignKey("TagId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Playback");
+
+                b.Navigation("Tag");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
@@ -3461,7 +3550,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
             {
+                b.Navigation("Actors");
+
                 b.Navigation("Apexes");
+
+                b.Navigation("Tags");
             });
 
         modelBuilder.Entity("Javbuddy.Models.Scene", b =>

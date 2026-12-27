@@ -19,6 +19,25 @@ public sealed class MoviePlayback
     /// <summary>How long the movie was when it was played; null when that was unknown.</summary>
     public double? MovieSeconds { get; set; }
 
+    // What else is left of a deleted movie, saved when it is deleted (PlaybackDetails); null until then.
+    public string? MovieStudio { get; set; }
+    public string? MovieLabel { get; set; }
+    public string? MovieSeries { get; set; }
+    public string? MovieDirector { get; set; }
+    public int? MovieReleaseYear { get; set; }
+
+    /// <summary>Null also when the movie had no file any more to tell by.</summary>
+    public bool? MovieIsVr { get; set; }
+
+    /// <summary>Who and what was in it: of the movie, once that is deleted, or of the clip, once either is. Until then, and
+    /// for the movie itself once it is added again, what the library says goes.</summary>
+    public ICollection<MoviePlaybackActor> Actors { get; } = new List<MoviePlaybackActor>();
+    public ICollection<MoviePlaybackTag> Tags { get; } = new List<MoviePlaybackTag>();
+
+    /// <summary>The clip was deleted and its <see cref="Actors"/> and <see cref="Tags"/> saved, even if it had none. False for
+    /// a clip deleted before that was done: it counts for the movie's whole cast.</summary>
+    public bool ClipDetailsKept { get; set; }
+
     public PlaybackSource Source { get; set; }
 
     public PlaybackKind Kind { get; set; }
@@ -51,6 +70,26 @@ public sealed class MoviePlaybackApex
 
     public int ApexId { get; set; }
     public MovieApex Apex { get; set; } = null!;
+}
+
+/// <summary>An actor in what a playback played, saved when that was deleted. Goes with either of them.</summary>
+public sealed class MoviePlaybackActor
+{
+    public int PlaybackId { get; set; }
+    public MoviePlayback Playback { get; set; } = null!;
+
+    public int ActorId { get; set; }
+    public Actor Actor { get; set; } = null!;
+}
+
+/// <summary>As <see cref="MoviePlaybackActor"/>, for a tag.</summary>
+public sealed class MoviePlaybackTag
+{
+    public int PlaybackId { get; set; }
+    public MoviePlayback Playback { get; set; } = null!;
+
+    public int TagId { get; set; }
+    public Tag Tag { get; set; } = null!;
 }
 
 /// <summary>What played the movie. Stored by name, so a member is never renamed.</summary>
