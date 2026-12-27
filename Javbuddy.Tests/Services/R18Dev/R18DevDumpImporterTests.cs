@@ -19,6 +19,7 @@ namespace Javbuddy.Tests.Services.R18Dev;
 /// progress reporting added for the r18.dev import task's System &gt; Tasks live progress —
 /// row counts and dump parsing itself are covered separately by DumpParserTests.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public class R18DevDumpImporterTests : IDisposable
 {
     private readonly string tempDir;

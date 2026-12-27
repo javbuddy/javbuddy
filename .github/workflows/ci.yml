@@ -49,9 +49,20 @@ jobs:
       - run: dotnet build Javbuddy.slnx -warnaserror "-warnnotaserror:NU1900;NU1901"
       - run: dotnet format Javbuddy.slnx --verify-no-changes
 
+  # In two halves: the classes that share process-wide state run one after another (Run=Serial, see
+  # Javbuddy.Tests/TestSupport/SerialTests.cs), which would otherwise leave three of the runner's four cores idle.
   test:
+    name: test (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: parallel
+            filter: Run!=Serial
+          - part: serial
+            filter: Run=Serial
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,11 +74,11 @@ jobs:
           cache-dependency-path: |
             Javbuddy/packages.lock.json
             Directory.Packages.props
-      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit.trx" --results-directory TestResults/unit
+      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "${{ matrix.filter }}" --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit.trx" --results-directory TestResults/unit
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results-unit
+          name: test-results-unit-${{ matrix.part }}
           path: TestResults/unit/*.trx
           if-no-files-found: ignore
           overwrite: true
@@ -75,11 +86,22 @@ jobs:
   # The DB-backed unit tests again, on PostgreSQL (see docs/database-workflow.md, "Testing on PostgreSQL").
   # The bUnit component tests are left out: they always run on SQLite.
   test-postgres:
+    name: test-postgres (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: parallel
+            filter: Run!=Serial
+          - part: serial
+            filter: Run=Serial
     services:
       postgres:
         image: postgres:18
+        # Every database is thrown away, so none has to survive a crash.
+        command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -100,22 +122,33 @@ jobs:
           global-json-file: global.json
           cache: true
           cache-dependency-path: |
-        # Every database is thrown away, so none has to survive a crash.
-        command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
             Javbuddy/packages.lock.json
             Directory.Packages.props
-      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName!~Javbuddy.Tests.Components" --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit-postgres.trx" --results-directory TestResults/unit-postgres
+      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName!~Javbuddy.Tests.Components&${{ matrix.filter }}" --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit-postgres.trx" --results-directory TestResults/unit-postgres
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results-unit-postgres
+          name: test-results-postgres-${{ matrix.part }}
           path: TestResults/unit-postgres/*.trx
           if-no-files-found: ignore
           overwrite: true
 
+  # The tests share one app and browser, so they run one after another; two runners halve that. Shard 1 names the
+  # slowest classes, to about half of the total time, and shard 2 runs everything else, new classes included.
   e2e:
+    name: e2e (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            filter: >-
+              FullyQualifiedName~.SmokeTests.|FullyQualifiedName~.ActorPhotosLoadingTests.|FullyQualifiedName~.VirtualizedGridReconnectTests.|FullyQualifiedName~.HighlightFlowTests.|FullyQualifiedName~.WatchHistoryFlowTests.|FullyQualifiedName~.NfoEditorFlowTests.|FullyQualifiedName~.MoviesGridScrollTests.
+          - shard: 2
+            filter: >-
+              FullyQualifiedName!~.SmokeTests.&FullyQualifiedName!~.ActorPhotosLoadingTests.&FullyQualifiedName!~.VirtualizedGridReconnectTests.&FullyQualifiedName!~.HighlightFlowTests.&FullyQualifiedName!~.WatchHistoryFlowTests.&FullyQualifiedName!~.NfoEditorFlowTests.&FullyQualifiedName!~.MoviesGridScrollTests.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,7 +167,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('Directory.Packages.props') }}
       - run: pwsh Javbuddy.E2ETests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
-      - run: dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj --no-build --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=e2e.trx" --results-directory TestResults/e2e
+      - run: dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj --no-build --filter "${{ matrix.filter }}" --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=e2e.trx" --results-directory TestResults/e2e
         env:
           E2E_TRACE_DIR: ${{ github.workspace }}/TestResults/e2e/traces
       # A Playwright trace is recorded for every page; drop those of tests that passed before uploading.
@@ -152,14 +185,14 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-traces
+          name: e2e-traces-${{ matrix.shard }}
           path: TestResults/e2e/traces/*.zip
           if-no-files-found: ignore
           retention-days: 7
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-results-e2e
+          name: test-results-e2e-${{ matrix.shard }}
           path: TestResults/e2e/*.trx
           if-no-files-found: ignore
           overwrite: true
@@ -186,19 +219,19 @@ jobs:
         with:
           check_name: Unit test results
           comment_title: Unit test results
-          files: artifacts/test-results-unit/*.trx
+          files: artifacts/test-results-unit-*/*.trx
       - name: Unit test results (PostgreSQL)
         uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
           check_name: Unit test results (PostgreSQL)
           comment_title: Unit test results (PostgreSQL)
-          files: artifacts/test-results-unit-postgres/*.trx
+          files: artifacts/test-results-postgres-*/*.trx
       - name: E2E test results
         uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
           check_name: E2E test results
           comment_title: E2E test results
-          files: artifacts/test-results-e2e/*.trx
+          files: artifacts/test-results-e2e-*/*.trx
 
   # Each platform builds natively on its own runner (compiling ffmpeg under QEMU emulation would be
   # far too slow) and pushes by digest; docker-merge then stitches the digests into one multi-arch tag.

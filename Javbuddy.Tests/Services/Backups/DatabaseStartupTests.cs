@@ -15,6 +15,7 @@ namespace Javbuddy.Tests.Services.Backups;
 /// before it is migrated, a fresh or current one gets none, a staged restore isn't snapshotted twice, and a failed backup
 /// stops the upgrade.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class DatabaseStartupTests : IDisposable
 {
     /// <summary>The oldest Postgres schema a released build left (0.16.0, the first with Postgres support).</summary>

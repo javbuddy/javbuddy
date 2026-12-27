@@ -16,6 +16,7 @@ namespace Javbuddy.Tests.Services.Tags;
 /// chunk: nothing here depends on timing. Each movie must then be as if the edit had come after the whole pass (the movies of
 /// the first chunk) or before it (the others).</summary>
 [Collection(TagCatalogIsolatedCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class TagLibraryPassInterleavingTests
 {
     private const int ChunkSize = 2;

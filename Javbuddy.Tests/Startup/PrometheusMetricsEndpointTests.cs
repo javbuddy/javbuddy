@@ -11,6 +11,7 @@ namespace Javbuddy.Tests.Startup;
 /// Isolated because another test's JavbuddyMetrics, disposed mid-test, would deactivate this app's shared metric
 /// streams (see <see cref="JavbuddyMeterIsolatedCollection"/>).</summary>
 [Collection(JavbuddyMeterIsolatedCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed partial class PrometheusMetricsEndpointTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
     /// <summary>Every Javbuddy series: exposed name, Prometheus type, and the labels each sample carries.</summary>

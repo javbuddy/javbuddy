@@ -9,6 +9,7 @@ using NSubstitute;
 namespace Javbuddy.Tests.Services.Backups;
 
 [Collection(Javbuddy.Tests.TestSupport.SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class BackupServiceTests : IDisposable
 {
     private readonly BackupTestEnvironment env = new();

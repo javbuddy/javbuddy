@@ -6,6 +6,7 @@ using Javbuddy.Tests.Services.Backups;
 namespace Javbuddy.Tests.Services.Tasks;
 
 [Collection(Javbuddy.Tests.TestSupport.SqlitePoolCollection.Name)]
+[Trait(Javbuddy.Tests.TestSupport.SerialTests.Trait, Javbuddy.Tests.TestSupport.SerialTests.Value)]
 public sealed class DatabaseBackupTaskTests : IDisposable
 {
     private readonly BackupTestEnvironment env = new();

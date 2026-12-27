@@ -13,6 +13,7 @@ namespace Javbuddy.Tests.Services.R18Dev;
 /// from a small synthetic pg_dump — so the facet columns and indexes R18DevCatalogFacets adds at import
 /// are exercised along with the queries that read them.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public class R18DevDumpStoreCatalogTests : IDisposable
 {
     private readonly string tempDir;

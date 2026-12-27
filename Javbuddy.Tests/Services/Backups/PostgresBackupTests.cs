@@ -12,6 +12,7 @@ namespace Javbuddy.Tests.Services.Backups;
 /// <summary>Backups on Postgres: the same SQLite archive as on SQLite, so a backup restores on either provider, which is
 /// also how an existing SQLite library moves to Postgres.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class PostgresBackupTests : IDisposable
 {
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-pg-backup-");

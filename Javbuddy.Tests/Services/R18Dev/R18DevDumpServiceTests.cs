@@ -10,6 +10,7 @@ namespace Javbuddy.Tests.Services.R18Dev;
 /// <summary>Deleting the r18.dev dump and the settings bookkeeping that goes with it, against a real
 /// temp-dir sidecar file and the real settings table.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public class R18DevDumpServiceTests : IDisposable
 {
     private readonly string tempDir = Directory.CreateTempSubdirectory("r18devdumpservice").FullName;

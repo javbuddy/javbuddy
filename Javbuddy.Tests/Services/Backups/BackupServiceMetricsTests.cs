@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Javbuddy.Tests.Services.Backups;
 
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class BackupServiceMetricsTests : IDisposable
 {
     private readonly BackupTestEnvironment env = new();

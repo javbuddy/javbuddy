@@ -15,6 +15,7 @@ namespace Javbuddy.Tests.Services.R18Dev;
 /// (MIDE ended around MIDE-511). Pages through a dump built by the real importer, where every release
 /// has those extra rows, with the real store and browse service the way "Show more" does.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public class R18DevCatalogPagingTests : IDisposable
 {
     private const int Releases = 250;

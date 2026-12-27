@@ -4,6 +4,7 @@ using Javbuddy.Services.Backups;
 namespace Javbuddy.Tests.Services.Backups;
 
 [Collection(Javbuddy.Tests.TestSupport.SqlitePoolCollection.Name)]
+[Trait(Javbuddy.Tests.TestSupport.SerialTests.Trait, Javbuddy.Tests.TestSupport.SerialTests.Value)]
 public sealed class BackupSettingsServiceTests
 {
     [Fact]
