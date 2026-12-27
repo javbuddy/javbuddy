@@ -193,32 +193,14 @@ else
 {
     <div class="text-danger mb-2" role="alert">@diskSpaceError</div>
 }
-else if (diskSpace is null)
-{
-    <div class="disk-space-table" aria-busy="true">
-        <div class="data-table-row data-table-header disk-space-row disk-space-header">
-            <span>Location</span>
-            <span>Used Space</span>
-            <span>Free Space</span>
-            <span>Total Space</span>
-            <span></span>
-        </div>
-        <div class="data-table-row disk-space-row">
-            <span><Skeleton Width="60%" /></span>
-            <span><Skeleton Width="4rem" /></span>
-            <span><Skeleton Width="4rem" /></span>
-            <span><Skeleton Width="4rem" /></span>
-            <span></span>
-        </div>
-    </div>
-}
-else if (diskSpace.Count == 0)
+else if (diskSpace is { Count: 0 })
 {
     <div class="text-muted">No locations to report.</div>
 }
 else
 {
-    <div class="disk-space-table">
+    @* Until the figures are in, a row for each location to report, so the About section below stays where it is. *@
+    <div class="disk-space-table" aria-busy="@(diskSpace is null ? "true" : null)">
         <div class="data-table-row data-table-header disk-space-row disk-space-header">
             <span>Location</span>
             <span>Used Space</span>
@@ -226,26 +208,28 @@ else
             <span>Total Space</span>
             <span></span>
         </div>
-        @foreach (var location in diskSpace)
+        @if (diskSpace is not null)
+        {
+            @foreach (var location in diskSpace)
+            {
+                @DiskRow(location.Location, location.Label, location)
+            }
+        }
+        else if (diskLocations is not null)
+        {
+            @foreach (var location in diskLocations)
+            {
+                @DiskRow(location.Location, location.Label, null)
+            }
+        }
+        else
         {
             <div class="data-table-row disk-space-row">
-                <span class="disk-space-location">
-                    @if (!string.IsNullOrEmpty(location.Label))
-                    {
-                        <span class="disk-space-location-label">@location.Label</span>
-                        <span class="disk-space-location-path">@location.Location</span>
-                    }
-                    else
-                    {
-                        <span>@location.Location</span>
-                    }
-                </span>
-                <span>@ByteSizeFormatter.Format(location.UsedBytes)</span>
-                <span>@ByteSizeFormatter.Format(location.FreeBytes)</span>
-                <span>@ByteSizeFormatter.Format(location.TotalBytes)</span>
-                <span class="disk-space-bar" title="@FormatUsedPercent(location)">
-                    <span class="disk-space-bar-fill" style="width: @(UsedPercent(location))%"></span>
-                </span>
+                <span><Skeleton Width="60%" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span></span>
             </div>
         }
     </div>
@@ -307,6 +291,7 @@ else
     private bool purging;
 
     private List<DiskSpaceInfo>? diskSpace;
+    private List<DiskLocation>? diskLocations;
 
     // Per-section failures, shown in place of the section's loading slot, which would otherwise spin forever.
     private string? subServiceError;
@@ -317,10 +302,13 @@ else
     private CancellationTokenSource? slowSectionsCts;
     private bool initialized;
 
-    /// <summary>The health report, handed from the prerender to the interactive render, so an in-app navigation keeps
-    /// the Health section instead of blanking while it checks again. The slow sections only ever load interactively.</summary>
+    /// <summary>The health report and the locations the Disk Space section lists, handed from the prerender to the
+    /// interactive render, so an in-app navigation keeps them instead of blanking while it loads them again. The slow
+    /// sections' figures only ever load interactively.</summary>
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
-    public SystemHealthReport? PrerenderedHealth { get; set; }
+    public StatusFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    public sealed record StatusFirstScreen(SystemHealthReport Health, List<DiskLocation> DiskLocations);
 
     protected override async Task OnInitializedAsync()
     {
@@ -328,13 +316,47 @@ else
         databaseProvider = Configuration.GetValue("Database:Provider", "Sqlite") ?? "Sqlite";
         dataDirectory = Javbuddy.Services.Monitoring.DiskSpaceService.ResolveDataDirectory(Configuration, Env.ContentRootPath);
 
-        var report = PrerenderedHealth ?? await SystemStatusService.GetHealthReportAsync();
-        PrerenderedHealth = RendererInfo.IsInteractive ? null : report;
+        var screen = PrerenderedFirstScreen
+            ?? new(await SystemStatusService.GetHealthReportAsync(), await DiskSpaceService.GetLocationsAsync());
+        PrerenderedFirstScreen = RendererInfo.IsInteractive ? null : screen;
+        var report = screen.Health;
+        diskLocations = screen.DiskLocations;
         migrationVersion = report.MigrationVersion;
         configuredFlags = report.Configured;
         healthMessages = report.Messages.ToList();
         initialized = true;
     }
+
+    // A location with its figures, or with slots for them (null).
+    private RenderFragment DiskRow(string location, string? label, DiskSpaceInfo? space) => @<div class="data-table-row disk-space-row">
+        <span class="disk-space-location">
+            @if (!string.IsNullOrEmpty(label))
+            {
+                <span class="disk-space-location-label">@label</span>
+                <span class="disk-space-location-path">@location</span>
+            }
+            else
+            {
+                <span>@location</span>
+            }
+        </span>
+        @if (space is not null)
+        {
+            <span>@ByteSizeFormatter.Format(space.UsedBytes)</span>
+            <span>@ByteSizeFormatter.Format(space.FreeBytes)</span>
+            <span>@ByteSizeFormatter.Format(space.TotalBytes)</span>
+            <span class="disk-space-bar" title="@FormatUsedPercent(space)">
+                <span class="disk-space-bar-fill" style="width: @(UsedPercent(space))%"></span>
+            </span>
+        }
+        else
+        {
+            <span><Skeleton Width="4rem" /></span>
+            <span><Skeleton Width="4rem" /></span>
+            <span><Skeleton Width="4rem" /></span>
+            <span class="disk-space-bar"></span>
+        }
+    </div>;
 
     // An image cache figure, or its slot until the stats are in.
     private RenderFragment CacheValue(Func<ImageCacheStats, string> format) => __builder =>

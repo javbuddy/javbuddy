@@ -53,6 +53,7 @@ public class SystemStatusTests : InteractiveBunitContext
         var diskSpace = Substitute.For<IDiskSpaceService>();
         diskSpace.GetDiskSpaceAsync(Arg.Any<CancellationToken>())
             .Returns([]);
+        diskSpace.GetLocationsAsync(Arg.Any<CancellationToken>()).Returns([]);
 
         var pathMappings = Substitute.For<IPathMappingService>();
         pathMappings.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
@@ -166,7 +167,7 @@ public class SystemStatusTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void ThePrerender_HandsOverTheHealthReport_ThatRoundTripsThroughJson()
+    public void ThePrerender_HandsOverTheHealthReportAndTheDiskLocations_ThatRoundTripThroughJson()
     {
         Interactive = false;
         SetUpServices();
@@ -174,10 +175,13 @@ public class SystemStatusTests : InteractiveBunitContext
         var status = Substitute.For<ISystemStatusService>();
         status.GetHealthReportAsync(Arg.Any<CancellationToken>()).Returns(new SystemHealthReport("3", ["Prowlarr is not configured"], configured));
         Services.AddScoped(_ => status);
+        Services.GetRequiredService<IDiskSpaceService>().GetLocationsAsync(Arg.Any<CancellationToken>()).Returns([new DiskLocation("/cache", "Image Cache", "Image Cache")]);
 
         var cut = Render<SystemStatus>();
 
-        var back = HandoverJson.RoundTrip(cut.Instance.PrerenderedHealth!);
+        var screen = HandoverJson.RoundTrip(cut.Instance.PrerenderedFirstScreen!);
+        Assert.Equal(new DiskLocation("/cache", "Image Cache", "Image Cache"), Assert.Single(screen.DiskLocations));
+        var back = screen.Health;
         Assert.Equal("3", back.MigrationVersion);
         Assert.Equal("Prowlarr is not configured", Assert.Single(back.Messages));
         Assert.Equal(configured, back.Configured);
@@ -368,6 +372,23 @@ public class SystemStatusTests : InteractiveBunitContext
         Assert.Contains("/data", cut.Markup);
         Assert.Contains("50 GB", cut.Markup);
         Assert.Contains("200 GB", cut.Markup);
+    }
+
+    // The section's height depends on the paths themselves, which wrap (SystemStatusHealthFlowTests measures it).
+    [Fact]
+    public void UntilTheDiskFiguresAreIn_EveryLocationHasItsRow()
+    {
+        SetUpServices();
+        var diskSpace = Services.GetRequiredService<IDiskSpaceService>();
+        diskSpace.GetLocationsAsync(Arg.Any<CancellationToken>()).Returns([new("/data", null, "Data"), new("/cache", "Image Cache", "Image Cache")]);
+        diskSpace.GetDiskSpaceAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<List<DiskSpaceInfo>>().Task);
+
+        var cut = Render<SystemStatus>();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".about-table[aria-busy]")));
+        var rows = cut.FindAll(".disk-space-table[aria-busy] .disk-space-row").Skip(1).ToList();
+        Assert.Equal(["/data", "Image Cache/cache"], rows.Select(r => string.Concat(r.TextContent.Where(c => c != '\n' && c != '\r')).Replace("  ", "")));
+        Assert.All(rows, r => Assert.Equal(3, r.QuerySelectorAll(".skeleton").Length));
     }
 
     [Fact]

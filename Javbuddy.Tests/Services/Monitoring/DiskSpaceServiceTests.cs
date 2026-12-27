@@ -137,6 +137,21 @@ public class DiskSpaceServiceTests
     }
 
     [Fact]
+    public async Task GetLocationsAsync_ListsEachLocationOnce_WithoutAskingTheLibraryRoots()
+    {
+        using var dataDir = new TempDirectory();
+        var service = CreateService(
+            CreateLocalLibraryClient("/gone/a", "/gone/b", "/gone/a"),
+            Stores(objectStore: null),
+            imageCacheRoot: "/gone/cache",
+            connectionString: $"Data Source={System.IO.Path.Combine(dataDir.Path, "Javbuddy.db")}");
+
+        var result = await service.GetLocationsAsync();
+
+        Assert.Equal([(dataDir.Path, null), ("/gone/a", null), ("/gone/b", null)], result.Select(l => (l.Location, l.Label)));
+    }
+
+    [Fact]
     public async Task GetDiskSpaceAsync_WithoutArguments_FallsBackToTheContentRootForABareDatabaseFileName()
     {
         using var contentRoot = new TempDirectory();
