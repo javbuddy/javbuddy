@@ -140,6 +140,19 @@ function restoreScrollPosition(state) {
     const key = state.options.scrollStorageKey;
     if (!key || state.options.startAtTop) return;
 
+    // A link to a part of the page (an actor's #photos) goes there, not to where the page was left. The hash has done
+    // its job then: kept, Blazor would scroll to it again on every way back to the page.
+    const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+    if (target) {
+        history.replaceState(history.state, '', location.pathname + location.search);
+        // Blazor has scrolled there already, but the spacers may just have moved it.
+        if (state.totalCount > 0) keepScrollingUntil(state, () => {
+            target.scrollIntoView({ behavior: 'instant' });
+            return true;
+        });
+        return;
+    }
+
     let saved;
     try {
         saved = Number(sessionStorage.getItem(key));
@@ -149,16 +162,24 @@ function restoreScrollPosition(state) {
     if (!saved) return;
 
     let deadline = 0;
+    keepScrollingUntil(state, () => {
+        deadline ||= performance.now() + 2000;
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        window.scrollTo({ top: Math.min(saved, maxScroll), behavior: 'instant' });
+        return saved - maxScroll < 1 || performance.now() >= deadline;
+    });
+}
+
+// Runs scroll() each frame, once the spacers have their real height, until it returns true or the user scrolls.
+function keepScrollingUntil(state, scroll) {
     const stop = () => stopRestoring(state);
     state.stopRestoring = stop;
     function attempt() {
         if (!isLive(state)) return;
         if (resizeSpacers(state)) {
-            deadline ||= performance.now() + 2000;
-            const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-            window.scrollTo({ top: Math.min(saved, maxScroll), behavior: 'instant' });
+            const done = scroll();
             schedule(state);
-            if (saved - maxScroll < 1 || performance.now() >= deadline) {
+            if (done) {
                 stop();
                 return;
             }

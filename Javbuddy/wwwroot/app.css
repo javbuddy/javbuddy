@@ -3,7 +3,7 @@ html, body {
 }
 
 /* Overrides Bootstrap reboot's `:root { scroll-behavior: smooth; }`. Nothing in this app relies on
-   smooth scrolling (no in-page anchor links, no scrollIntoView calls) — it only ever surfaces as an
+   smooth scrolling (a link to an actor's #photos should land there at once) — it only ever surfaces as an
    unwanted side effect of the browser's own scroll resets that don't pass an explicit `behavior`,
    like Blazor enhanced navigation's `window.scrollTo(0, 0)` on every page navigation, which
    otherwise visibly animates the outgoing page scrolling to the top before the new page appears. */

@@ -126,7 +126,7 @@ else
                         @for (var i = 0; i < section.Photos.Count; i++)
                         {
                             var current = section.Photos[i];
-                            <div class="actor-photo-tile"
+                            <button type="button" class="actor-photo-tile"
                                  @key="current.Id"
                                  style="--ar: @(current.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
                                  @onclick="() => OpenLightbox(current)">
@@ -135,21 +135,7 @@ else
                                      alt="@current.ActorDisplayName"
                                      decoding="async" />
                                 <AnimatedPhotoOverlay Src="@($"/actor-photo/{current.Id}/original")" Kind="current.MediaKind" />
-                                <div class="actor-photo-tile-overlay" @onclick:stopPropagation="true">
-                                    <a class="actor-photo-tile-actor" href="@($"/actors/{Uri.EscapeDataString(current.ActorDisplayName)}")">
-                                        <img class="actor-photo-tile-avatar"
-                                             data-src="@($"/actor-image/{current.ActorId}/thumb")"
-                                             alt=""
-                                             decoding="async"
-                                             onerror="this.style.display='none'" />
-                                        <span class="actor-photo-tile-name" title="@current.ActorDisplayName">@current.ActorDisplayName</span>
-                                    </a>
-                                    @if (!string.IsNullOrEmpty(current.AlbumName))
-                                    {
-                                        <span class="actor-photo-tile-album" title="@current.AlbumName">@current.AlbumName</span>
-                                    }
-                                </div>
-                            </div>
+                            </button>
                         }
                     </div>
                 </section>
@@ -176,7 +162,7 @@ else
             </a>
             @if (!string.IsNullOrEmpty(FilteredPhotos[i].AlbumName))
             {
-                <span class="gallery-album-badge">@FilteredPhotos[i].AlbumName</span>
+                <a class="gallery-album-badge" href="@AlbumUrl(FilteredPhotos[i])" title="Open this album">@FilteredPhotos[i].AlbumName</a>
             }
         </Title>
         <Actions Context="i">
@@ -512,6 +498,10 @@ else
 
     private GlobalActorPhotoItem? ActiveLightboxPhoto =>
         activeLightboxIndex >= 0 && activeLightboxIndex < FilteredPhotos.Count ? FilteredPhotos[activeLightboxIndex] : null;
+
+    // The actor's page with the album open, scrolled to its photos (ActorPhotoGallery's section id).
+    private static string AlbumUrl(GlobalActorPhotoItem photo) => string.Create(CultureInfo.InvariantCulture,
+        $"/actors/{Uri.EscapeDataString(photo.ActorDisplayName)}?album={photo.AlbumId}#photos");
 
     private void OpenLightbox(GlobalActorPhotoItem photo)
     {

@@ -131,14 +131,13 @@ public class ActorPhotosTests : BunitContext
         Assert.Equal("/actor-photo/1/thumb", firstImg.GetAttribute("data-src"));
         Assert.Null(firstImg.GetAttribute("src"));
 
-        // Check actor overlay attribution
-        Assert.Contains("Mikami Yua", firstTile.TextContent);
-        Assert.Contains("Summer Gravure", firstTile.TextContent);
+        Assert.Contains("--ar: 0.75", tiles[1].GetAttribute("style"));
 
-        // Second tile has no album
-        var secondTile = tiles[1];
-        Assert.Contains("--ar: 0.75", secondTile.GetAttribute("style"));
-        Assert.Null(secondTile.QuerySelector(".actor-photo-tile-album"));
+        // Reachable by keyboard
+        Assert.All(tiles, tile => Assert.Equal("BUTTON", tile.TagName));
+
+        // The names are only in the lightbox
+        Assert.All(tiles, tile => Assert.Equal("", tile.TextContent.Trim()));
     }
 
     [Fact]
@@ -162,7 +161,7 @@ public class ActorPhotosTests : BunitContext
 
         // The filter waits for typing to pause, so the tiles change only after the debounce.
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
-        Assert.Contains("Fukada Eimi", cut.Find(".actor-photo-tile").TextContent);
+        Assert.Equal("Fukada Eimi", cut.Find(".actor-photo-tile-img").GetAttribute("alt"));
 
         // Search for non-matching term
         searchInput.Input("NonExistentActor");
@@ -291,6 +290,22 @@ public class ActorPhotosTests : BunitContext
         Assert.Equal("/actors/Mikami%20Yua", cut.Find(".gallery-actor-link").GetAttribute("href"));
         Assert.Empty(cut.FindAll(".gallery-topbar-actions a"));
         Assert.Single(cut.FindAll(".gallery-topbar-actions button.btn-outline-danger"));
+        Assert.Empty(cut.FindAll(".gallery-album-badge"));
+    }
+
+    [Fact]
+    public void Lightbox_LinksThePhotosAlbum()
+    {
+        ServePhotos([new(1, 101, "Mikami Yua", 10, "Summer Gravure", 1.5, DateTime.UtcNow)]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<ActorWithPhotoCountSummary>());
+
+        var cut = Render<ActorPhotos>();
+        cut.Find(".actor-photo-tile").Click();
+
+        var link = cut.Find("a.gallery-album-badge");
+        Assert.Equal("Summer Gravure", link.TextContent);
+        Assert.Equal("/actors/Mikami%20Yua?album=10#photos", link.GetAttribute("href"));
     }
 
     [Fact]
@@ -486,11 +501,6 @@ public class ActorPhotosTests : BunitContext
             Assert.NotNull(photoImg);
             Assert.Null(photoImg.GetAttribute("src"));
             Assert.NotNull(photoImg.GetAttribute("data-src"));
-
-            var avatarImg = tile.QuerySelector(".actor-photo-tile-avatar");
-            Assert.NotNull(avatarImg);
-            Assert.Null(avatarImg.GetAttribute("src"));
-            Assert.NotNull(avatarImg.GetAttribute("data-src"));
         }
     }
 
