@@ -35,7 +35,7 @@
                          OnOpen="@(kind => Navigation.To(FilterNavigationState, MovieLinks.Watched(kind)))" />
         </StatCard>
         <StatCard Title="Watch history" Wide="true"
-                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. A deleted movie stays in the history with its code and title. Deleting a clip removes its plays, and the time stays with the movie. You can turn recording off, or clear the history, in Settings > UI.">
+                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. A deleted movie stays in the history with its code and title. A deleted clip leaves the lists, but its plays and time still count. You can turn recording off, or clear the history, in Settings > UI.">
             <StatValue Text="@(stats is null ? null : Recorded(stats.Since))" Width="12rem" />
         </StatCard>
     </Cards>

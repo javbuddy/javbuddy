@@ -23,7 +23,7 @@ public sealed class MoviePlayback
 
     public PlaybackKind Kind { get; set; }
 
-    /// <summary>The scene played. Null for the other kinds, and once the scene is deleted: the time stays the movie's.</summary>
+    /// <summary>The scene played. Null for the other kinds, and once the scene is deleted: its play and time still count.</summary>
     public int? SceneId { get; set; }
     public Scene? Scene { get; set; }
 
