@@ -4,13 +4,18 @@ namespace Javbuddy.Components.Shared;
 
 /// <summary>What every integration's section does around its <see cref="ConnectionSettingsCard{TSettings}"/>: load the
 /// saved row into <paramref name="fields"/>, save it, test the connection with what is saved, and keep the state the
-/// card shows meanwhile.</summary>
+/// card shows meanwhile. It also brings the form's unsaved input back after a long disconnect (see
+/// <see cref="UnsavedInput{T}"/>), but a secret the user typed only as a note to type it again.</summary>
 public sealed class ConnectionSettingsForm<TSettings, TResult>(
+    IServiceProvider services,
     EnvFieldForm<TSettings> fields,
     Func<Task<TSettings>> load,
     Func<TSettings, Task> save,
-    Func<Task<TResult>> test) where TSettings : class, new() where TResult : ConnectionTestResult
+    Func<Task<TResult>> test) : IDisposable where TSettings : class, new() where TResult : ConnectionTestResult
 {
+    private readonly UnsavedInput<TSettings> unsaved = new(services, $"connection-{typeof(TSettings).Name}", () => fields.Settings, fields.EditableNames);
+    private readonly ResumedState<UnsavedSecret> unsavedSecret = new(services, $"connection-{typeof(TSettings).Name}-secret", () => fields.UnsavedSecret);
+
     public TResult? TestResult { get; private set; }
 
     /// <summary><see cref="TestResult"/> as the card takes it.</summary>
@@ -25,6 +30,7 @@ public sealed class ConnectionSettingsForm<TSettings, TResult>(
     {
         var stored = await load();
         fields.Load(stored);
+        fields.Restore(unsaved.Load(fields.Settings!), unsavedSecret.Value);
         return stored;
     }
 
@@ -34,6 +40,7 @@ public sealed class ConnectionSettingsForm<TSettings, TResult>(
         Saved = false;
         TestResult = null;
         Saved = await fields.SaveAsync(load, save);
+        if (Saved) unsaved.MarkSaved();
         return Saved;
     }
 
@@ -54,5 +61,11 @@ public sealed class ConnectionSettingsForm<TSettings, TResult>(
         {
             Testing = false;
         }
+    }
+
+    public void Dispose()
+    {
+        unsaved.Dispose();
+        unsavedSecret.Dispose();
     }
 }

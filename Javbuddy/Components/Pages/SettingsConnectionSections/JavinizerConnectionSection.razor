@@ -4,6 +4,8 @@
 @inject IJavinizerClient JavinizerClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <ConnectionSettingsCard TSettings="JavinizerSettings"
                          Title="javinizer-go"
@@ -58,10 +60,12 @@
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<JavinizerSettings>(JavinizerEnvConfig.Fields, Configuration, new SecretField<JavinizerSettings>(nameof(JavinizerSettings.ApiToken), x => x.ApiToken, (x, v) => x.ApiToken = v), [new UrlField<JavinizerSettings>(nameof(JavinizerSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<JavinizerSettings>(nameof(JavinizerSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        connection = new ConnectionSettingsForm<JavinizerSettings, ConnectionTestResult>(form,
+        connection = new ConnectionSettingsForm<JavinizerSettings, ConnectionTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetJavinizerAsync(),
             row => ConnectionSettingsSaveService.SaveJavinizerAsync(row),
             () => JavinizerClient.TestConnectionAsync());
         await connection.LoadAsync();
     }
+
+    public void Dispose() => connection.Dispose();
 }

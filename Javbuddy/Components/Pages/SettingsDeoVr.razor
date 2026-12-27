@@ -9,7 +9,9 @@
 @inject IMovieGridQueryService GridQuery
 @inject NavigationManager Navigation
 @inject ILogger<SettingsDeoVr> Logger
+@inject IServiceProvider ServiceProvider
 @rendermode InteractiveServer
+@implements IDisposable
 
 @* Settings > DeoVR: turns on the /deovr JSON routes DeoVR browses, and edits the
    groups listed there after "All movies". A field set by its DeoVr__<Field> environment variable
@@ -180,6 +182,11 @@ else
 
     private IReadOnlyList<DeoVrGroupDefinition> groups = [];
     private GroupEditor? editor;
+
+    // What a circuit resumed after a long disconnect brings back: the unsaved input, and which group was being edited.
+    private UnsavedInput<DeoVrSettings> unsavedSettings = null!;
+    private UnsavedInput<GroupInput> unsavedGroup = null!;
+    private ResumedState<EditedGroup> editedGroup = null!;
     private MovieLibraryOptions? summary;
     private IReadOnlyList<MovieActorOption> actorOptions = [];
     private int? matchCount;
@@ -207,18 +214,22 @@ else
     protected override async Task OnInitializedAsync()
     {
         allFromEnv = SettingsService.IsSetByEnvironment(nameof(DeoVrSettings.Enabled));
+        unsavedSettings = new(ServiceProvider, "deovr-settings", () => allFromEnv ? null : settings);
+        unsavedGroup = new(ServiceProvider, "deovr-group-input", () => editor?.ToInput());
+        editedGroup = new(ServiceProvider, "deovr-group", () => editor is null ? null : new(editor.Id, editor.OriginalName));
         if (PrerenderedFirstScreen is { } prerendered)
         {
             PrerenderedFirstScreen = null;
-            settings = prerendered.Stored;
+            settings = unsavedSettings.Load(prerendered.Stored);
             effective = prerendered.Effective;
             groups = prerendered.Groups;
             return;
         }
 
-        settings = await SettingsService.GetStoredAsync();
+        settings = unsavedSettings.Load(await SettingsService.GetStoredAsync());
         effective = await SettingsService.GetEffectiveAsync();
         groups = await GroupService.ListAsync();
+        if (editedGroup.Value is { } edited) await ReopenEditorAsync(edited);
         if (!RendererInfo.IsInteractive)
         {
             var screen = new DeoVrFirstScreen(settings, effective, [.. groups]);
@@ -226,6 +237,30 @@ else
                 ? screen
                 : null;
         }
+    }
+
+    private async Task ReopenEditorAsync(EditedGroup edited)
+    {
+        if (edited.Id == 0)
+        {
+            await AddAsync();
+        }
+        else if (groups.FirstOrDefault(g => g.Id == edited.Id) is { } group)
+        {
+            await EditAsync(group);
+        }
+        else
+        {
+            unsavedGroup.Drop();
+            groupsError = $"\"{edited.Name}\" was deleted while the connection was lost, so your changes to it are gone.";
+        }
+    }
+
+    public void Dispose()
+    {
+        unsavedSettings.Dispose();
+        unsavedGroup.Dispose();
+        editedGroup.Dispose();
     }
 
     private RenderFragment EnvNote(string field) => @<text>
@@ -241,7 +276,7 @@ else
         settingsSaved = await UiGuard.RunAsync(async () =>
         {
             await SettingsService.SaveAsync(settings!);
-            settings = await SettingsService.GetStoredAsync();
+            settings = unsavedSettings.Load(await SettingsService.GetStoredAsync());
             effective = await SettingsService.GetEffectiveAsync();
         }, Logger, e => settingsError = e, "Could not save the settings");
     }
@@ -255,6 +290,7 @@ else
         // The options don't depend on the group's filter, so they're read once per editor rather than on every change.
         summary = await GridQuery.GetLibraryOptionsAsync();
         actorOptions = await GridQuery.GetActorOptionsWithFilesAsync();
+        next.Apply(unsavedGroup.Load(next.ToInput()));
         editor = next;
         editorError = null;
         await RefreshMatchesAsync();
@@ -350,6 +386,11 @@ else
         deleting = null;
     }
 
+    private sealed record EditedGroup(int Id, string Name);
+
+    /// <summary>What the editor's fields hold.</summary>
+    private sealed record GroupInput(string Name, MovieGridFilter Filter, string SortField, bool SortDescending);
+
     /// <summary>The group being added or edited. Its filter is the toolbar's own state, mapped to and from the saved
     /// <see cref="MovieGridFilter"/> (the DeoVR lists have no status, code prefix, excluded content types or actor tags).</summary>
     private sealed class GroupEditor
@@ -374,11 +415,21 @@ else
             Text = string.IsNullOrWhiteSpace(Filter.Text) ? null : Filter.Text.Trim(),
         };
 
+        public GroupInput ToInput() => new(Name, ToFilter(), Filter.SortField, Filter.SortDescending);
+
         public static GroupEditor From(DeoVrGroupDefinition group)
         {
-            var f = group.Filter;
-            var editor = new GroupEditor { Id = group.Id, OriginalName = group.Name, Name = group.Name };
-            var state = editor.Filter;
+            var editor = new GroupEditor { Id = group.Id, OriginalName = group.Name };
+            editor.Apply(new(group.Name, group.Filter, group.Sort.Field, group.Sort.Descending));
+            return editor;
+        }
+
+        public void Apply(GroupInput input)
+        {
+            Name = input.Name;
+            var f = input.Filter;
+            var state = Filter;
+            state.Clear();
             state.Library = f.Library;
             state.Text = f.Text ?? string.Empty;
             state.Resolutions.UnionWith(f.Resolutions ?? []);
@@ -397,9 +448,8 @@ else
             state.Ranges = f.Ranges ?? MovieRangeSelection.Empty;
             state.Watched = f.Watched ?? WatchedSelection.Empty;
             state.ActorAttributes = f.ActorAttributes ?? ActorAttributeSelection.Empty;
-            state.SortField = group.Sort.Field;
-            state.SortDescending = group.Sort.Descending;
-            return editor;
+            state.SortField = input.SortField;
+            state.SortDescending = input.SortDescending;
         }
     }
 }

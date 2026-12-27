@@ -2,6 +2,8 @@
 @using Javbuddy.Services.Trickplay
 @inject ITrickplaySettingsService SettingsService
 @inject ILogger<TrickplaySection> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 @* Settings > Metadata's Trickplay drawer. A field set by its Trickplay__<Field>
    environment variable is shown with that value and can't be changed here. *@
@@ -48,6 +50,7 @@
         [nameof(TrickplaySettings.GenerateForNewFiles), nameof(TrickplaySettings.KeyframeOnly)];
 
     private TrickplaySettings? settings;
+    private UnsavedInput<TrickplaySettings> unsaved = null!;
     private TrickplaySettings? effective;
     private bool allFromEnv;
     private bool saved;
@@ -56,7 +59,8 @@
     protected override async Task OnInitializedAsync()
     {
         allFromEnv = Fields.All(SettingsService.IsSetByEnvironment);
-        settings = await SettingsService.GetStoredAsync();
+        unsaved = new(ServiceProvider, "trickplay-settings", () => settings, [.. Fields.Where(f => !SettingsService.IsSetByEnvironment(f))]);
+        settings = unsaved.Load(await SettingsService.GetStoredAsync());
         effective = await SettingsService.GetEffectiveAsync();
     }
 
@@ -78,11 +82,14 @@
         }
     </div>;
 
+    public void Dispose() => unsaved.Dispose();
+
     private Task SaveAsync() => UiGuard.RunAsync(async () =>
     {
         saved = false;
         await SettingsService.SaveAsync(settings!);
         effective = await SettingsService.GetEffectiveAsync();
+        unsaved.MarkSaved();
         saved = true;
         await OnSaved.InvokeAsync();
     }, Logger, e => error = e, "Could not save the settings");

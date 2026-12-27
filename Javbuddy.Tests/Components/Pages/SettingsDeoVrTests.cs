@@ -252,4 +252,34 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Equal(["B"], cut.FindAll(".deovr-group").Select(g => g.TextContent.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0])));
         Assert.Equal(["B"], (await groups.ListAsync()).Select(g => g.Name));
     }
+
+    [Fact]
+    public async Task AResumedCircuit_BringsBackANewGroupsInput()
+    {
+        CircuitSnapshot.Of(("deovr-group", new { id = 0, name = "" }), ("deovr-group-input", new { name = "Typed", filter = new { text = "abc" }, sortField = "title" })).Start(this);
+
+        var cut = RenderPage();
+        WaitForEditor(cut);
+
+        Assert.Equal("New group", cut.Find(".deovr-editor h6").TextContent);
+        Assert.Equal("Typed", cut.Find(".deovr-name").GetAttribute("value"));
+        cut.FindAll("button").Single(b => b.TextContent == "Save group").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".deovr-editor")));
+        var group = (await new DeoVrGroupService(dbFactory).ListAsync()).Single(g => g.Name == "Typed");
+        Assert.Equal(("abc", "title"), (group.Filter.Text, group.Sort.Field));
+    }
+
+    [Fact]
+    public void AResumedCircuit_WhoseGroupWasDeletedMeanwhile_SaysSo_AndDoesNotPutItsInputInAnother()
+    {
+        CircuitSnapshot.Of(("deovr-group", new { id = 999, name = "Gone" }), ("deovr-group-input", new { name = "Typed" })).Start(this);
+
+        var cut = RenderPage();
+        Assert.Contains("\"Gone\" was deleted", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".deovr-editor"));
+
+        cut.FindAll("button").Single(b => b.TextContent == "Edit").Click();
+        WaitForEditor(cut);
+        Assert.Equal("All movies", cut.Find(".deovr-name").GetAttribute("value"));
+    }
 }

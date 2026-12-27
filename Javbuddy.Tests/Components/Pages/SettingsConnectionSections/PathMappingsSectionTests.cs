@@ -120,4 +120,35 @@ public class PathMappingsSectionTests : BunitContext
         Assert.Empty(cut.FindAll(".path-mapping-card button"));
         Assert.True(cut.Find("#pm-0-qbittorrent").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public async Task AResumedCircuit_BringsBackTheUnsavedPrefixes_OverWhatIsSavedNow()
+    {
+        var pause = new CircuitSnapshot().Start(this);
+        Register([
+            new PathMapping { Id = 7, QBittorrentPrefix = "/downloads", JavinizerPrefix = "/scratch" },
+            new PathMapping { Id = 8, QBittorrentPrefix = "/gone", JavinizerPrefix = "/gone" },
+        ]);
+        var before = Render<PathMappingsSection>();
+        before.Find("#pm-7-qbittorrent").Input("/typed");
+        before.Find("#pm-8-qbittorrent").Input("/typed-too");
+        before.Find("#pm-new-javinizer").Input("/new");
+        var snapshot = await pause();
+
+        await using var resumed = new BunitContext();
+        snapshot.Start(resumed);
+        var service = Substitute.For<IPathMappingService>();
+        service.GetAllAsync(Arg.Any<CancellationToken>()).Returns([new PathMapping { Id = 7, QBittorrentPrefix = "/downloads", JavinizerPrefix = "/changed" }]);
+        resumed.Services.AddSingleton(service);
+        resumed.Services.AddSingleton<IConfiguration>(TestConfig.Empty);
+        var cut = resumed.Render<PathMappingsSection>();
+
+        Assert.Equal("/typed", cut.Find("#pm-7-qbittorrent").GetAttribute("value"));
+        Assert.Equal("/changed", cut.Find("#pm-7-javinizer").GetAttribute("value"));
+        Assert.Equal("/new", cut.Find("#pm-new-javinizer").GetAttribute("value"));
+        Assert.Empty(cut.FindAll("#pm-8-qbittorrent"));
+        // Still unsaved: Save is offered for it.
+        await cut.FindAll(".path-mapping-card")[0].QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Save").ClickAsync(new());
+        await service.Received(1).UpdateAsync(7, "/typed", "/changed", "", Arg.Any<CancellationToken>());
+    }
 }

@@ -3,6 +3,8 @@
 @inject IChallengeSolverClient ChallengeSolver
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <ConnectionSettingsCard TSettings="FlareSolverrSettings"
                          Title="Challenge solver"
@@ -52,10 +54,12 @@
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<FlareSolverrSettings>(ChallengeSolverEnvConfig.Fields, Configuration, null, [new UrlField<FlareSolverrSettings>(nameof(FlareSolverrSettings.BaseUrl), "Base URL", x => x.BaseUrl)]);
-        connection = new ConnectionSettingsForm<FlareSolverrSettings, ConnectionTestResult>(form,
+        connection = new ConnectionSettingsForm<FlareSolverrSettings, ConnectionTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetFlareSolverrAsync(),
             row => ConnectionSettingsSaveService.SaveFlareSolverrAsync(row),
             () => ChallengeSolver.TestConnectionAsync());
         await connection.LoadAsync();
     }
+
+    public void Dispose() => connection.Dispose();
 }

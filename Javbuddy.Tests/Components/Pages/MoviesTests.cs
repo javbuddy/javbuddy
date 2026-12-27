@@ -176,6 +176,23 @@ public class MoviesTests : BunitContext
         Assert.DoesNotContain("OLD-001", cut.Markup);
     }
 
+    [Theory]
+    [InlineData("AAA", "BBB-001")]
+    [InlineData("AAA-0", "AAA-001")]
+    public void ResumedCircuit_KeepsTheTypedSearch_UnlessTheAddressAsksForAnother(string addressText, string shown)
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(new Movie { Code = "AAA-001", Status = MovieStatus.Missing }, new Movie { Code = "BBB-001", Status = MovieStatus.Missing });
+        // Opened with ?q=AAA, then BBB typed.
+        var state = StaleState(fromCircuit: true) with { Filters = new MoviesViewState(TextFilter: "BBB"), WindowStart = 0, AddressText = "AAA" };
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, state.ToBytes());
+        Nav.NavigateTo($"/?q={addressText}");
+
+        var cut = Render<Movies>();
+
+        cut.WaitForAssertion(() => Assert.Contains(shown, Assert.Single(cut.FindAll(".poster-card")).TextContent));
+    }
+
     [Fact]
     public void PrerenderedState_IsShownWithoutLoadingItAgain()
     {

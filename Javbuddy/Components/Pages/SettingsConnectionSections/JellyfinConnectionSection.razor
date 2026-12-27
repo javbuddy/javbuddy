@@ -5,6 +5,8 @@
 @inject IJellyfinClient JellyfinClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <ConnectionSettingsCard TSettings="JellyfinSettings"
                          Title="Jellyfin"
@@ -96,7 +98,7 @@
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<JellyfinSettings>(JellyfinEnvConfig.Fields, Configuration, new SecretField<JellyfinSettings>(nameof(JellyfinSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<JellyfinSettings>(nameof(JellyfinSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<JellyfinSettings>(nameof(JellyfinSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        connection = new ConnectionSettingsForm<JellyfinSettings, MediaServerTestResult>(form,
+        connection = new ConnectionSettingsForm<JellyfinSettings, MediaServerTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetJellyfinAsync(),
             row => ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(row),
             () => JellyfinClient.TestConnectionAsync());
@@ -108,4 +110,6 @@
         lastLinkSyncChecked = stored.LastLinkSyncChecked ?? 0;
         lastLinkSyncMatched = stored.LastLinkSyncMatched ?? 0;
     }
+
+    public void Dispose() => connection.Dispose();
 }

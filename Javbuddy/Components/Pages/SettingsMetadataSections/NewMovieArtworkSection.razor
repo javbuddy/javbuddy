@@ -1,6 +1,8 @@
 @using Javbuddy.Models
 @inject INewMovieArtworkSettingsService SettingsService
 @inject ILogger<NewMovieArtworkSection> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 @* Settings > Metadata's "New movie artwork" drawer. A field set by its NewMovieArtwork__<Field>
    environment variable is shown with that value and can't be changed here. *@
@@ -45,6 +47,7 @@
         [nameof(NewMovieArtworkSettings.GenerateExtraFanart), nameof(NewMovieArtworkSettings.GeneratePosterAndFanart)];
 
     private NewMovieArtworkSettings? settings;
+    private UnsavedInput<NewMovieArtworkSettings> unsaved = null!;
     private NewMovieArtworkSettings? effective;
     private bool allFromEnv;
     private bool saved;
@@ -53,7 +56,8 @@
     protected override async Task OnInitializedAsync()
     {
         allFromEnv = Fields.All(SettingsService.IsSetByEnvironment);
-        settings = await SettingsService.GetStoredAsync();
+        unsaved = new(ServiceProvider, "new-movie-artwork-settings", () => settings, [.. Fields.Where(f => !SettingsService.IsSetByEnvironment(f))]);
+        settings = unsaved.Load(await SettingsService.GetStoredAsync());
         effective = await SettingsService.GetEffectiveAsync();
     }
 
@@ -75,11 +79,14 @@
         }
     </div>;
 
+    public void Dispose() => unsaved.Dispose();
+
     private Task SaveAsync() => UiGuard.RunAsync(async () =>
     {
         saved = false;
         await SettingsService.SaveAsync(settings!);
         effective = await SettingsService.GetEffectiveAsync();
+        unsaved.MarkSaved();
         saved = true;
         await OnSaved.InvokeAsync();
     }, Logger, e => error = e, "Could not save the settings");

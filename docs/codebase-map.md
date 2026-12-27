@@ -126,6 +126,7 @@ One row per product area.
 | `PosterGridSkeleton.razor` | `PosterGridSkeletonTests.cs` |
 | `PosterImageLoading.cs` | via `PosterCardTests.cs` |
 | `PrerenderedViewState.cs` | `PrerenderedViewStateTests.cs` |
+| `UnsavedInput.cs`, `ResumedState.cs` | `UnsavedInputTests.cs`; `Javbuddy.E2ETests/Flows/UnsavedInputResumeFlowTests.cs` |
 | `ProwlarrSearchModal.razor` | `ProwlarrSearchModalTests.cs` |
 | `R18DevReleaseCard.razor` | `R18DevReleaseCardTests.cs` |
 | `RangeFilter.razor` | `RangeFilterTests.cs` |

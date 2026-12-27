@@ -37,15 +37,15 @@
             <div class="tags-rail-label">Tags</div>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.AllTags ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.AllTags)">
                 <span>All Tags</span>
-                <span class="tags-rail-count">@RailCount(state.Loaded ? state.AllTags?.Count : null)</span>
+                <span class="tags-rail-count">@RailCount(state.TagCount)</span>
             </button>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.NeedsReview ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.NeedsReview)">
                 <span>Needs Review</span>
-                <span class="tags-rail-count">@RailCount(state.Loaded ? state.AllTags?.Count(t => t.NeedsReview) : null)</span>
+                <span class="tags-rail-count">@RailCount(state.NeedsReviewCount)</span>
             </button>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.ActorTags ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.ActorTags)">
                 <span>Actor Tags</span>
-                <span class="tags-rail-count">@RailCount(state.Loaded ? state.ActorTags.Count : null)</span>
+                <span class="tags-rail-count">@RailCount(state.ActorTagCount)</span>
             </button>
         </div>
 
@@ -55,11 +55,11 @@
             <div class="tags-rail-label">Automation</div>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.Rules ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.Rules)">
                 <span>Replacement Rules</span>
-                <span class="tags-rail-count">@RailCount(state.Rules?.Count)</span>
+                <span class="tags-rail-count">@RailCount(state.RuleCount)</span>
             </button>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.Ignored ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.Ignored)">
                 <span>Ignored Tags</span>
-                <span class="tags-rail-count">@RailCount(state.IgnoredTags?.Count)</span>
+                <span class="tags-rail-count">@RailCount(state.IgnoredTagCount)</span>
             </button>
         </div>
     </nav>
@@ -81,7 +81,7 @@
 
     /// <summary>The page's lists (a compressed <see cref="TagsPageState.FirstScreen"/>), handed from the prerender to the
     /// interactive render, so opening the page keeps the counts and the table instead of blanking while it loads them
-    /// again.</summary>
+    /// again. A catalog too large for that hands over its first rows and the counts, and the rest is loaded behind them.</summary>
     // Not on a circuit resume, whose snapshot holds the list as it was when the page opened: that loads it again.
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public byte[]? PrerenderedFirstScreen { get; set; }
@@ -92,13 +92,13 @@
         if (CompressedJson.FromHandoverBytes<TagsPageState.FirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
         {
             state.Apply(prerendered);
-            return;
+            if (state.Loaded) return;
         }
 
         await state.LoadAsync();
         if (!RendererInfo.IsInteractive)
         {
-            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(state.ToFirstScreen());
+            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(state.ToFirstScreen()) ?? CompressedJson.ToHandoverBytes(state.ToFirstRows());
         }
     }
 

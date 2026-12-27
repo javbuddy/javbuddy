@@ -5,6 +5,8 @@
 @inject IPathMappingService PathMappingService
 @inject IConfiguration Configuration
 @inject ILogger<PathMappingsSection> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <div class="card mt-4" style="max-width: 640px;">
     <div class="card-body">
@@ -89,6 +91,9 @@
 </div>
 
 @code {
+    /// <summary>What the fields of a mapping hold.</summary>
+    private sealed record MappingInput(string QBittorrentPrefix = "", string JavinizerPrefix = "", string AppPrefix = "");
+
     private sealed class MappingDraft(PathMapping? original)
     {
         public PathMapping? Original { get; } = original;
@@ -97,6 +102,12 @@
         public string AppPrefix { get; set; } = original?.AppPrefix ?? "";
         public string? Error { get; set; }
         public bool Saved { get; set; }
+
+        public MappingInput Input
+        {
+            get => new(QBittorrentPrefix, JavinizerPrefix, AppPrefix);
+            set => (QBittorrentPrefix, JavinizerPrefix, AppPrefix) = value;
+        }
 
         public string Key => Original is null ? "new" : Original.Id.ToString(CultureInfo.InvariantCulture);
 
@@ -112,11 +123,17 @@
     private MappingDraft newDraft = new(null);
     private bool envConfigured;
 
+    // Every mapping's fields by its key, the new one's included.
+    private UnsavedInput<Dictionary<string, MappingInput>> unsavedInput = null!;
+
     protected override async Task OnInitializedAsync()
     {
         envConfigured = PathMappingEnvConfig.IsSet(Configuration);
+        unsavedInput = new(ServiceProvider, "path-mappings", () => drafts?.Append(newDraft).ToDictionary(d => d.Key, d => d.Input));
         await ReloadAsync();
     }
+
+    public void Dispose() => unsavedInput.Dispose();
 
     private RenderFragment PrefixFields(MappingDraft draft) =>
         @<div class="path-mapping-fields">
@@ -147,6 +164,12 @@
         drafts = mappings
             .Select(m => unsaved.TryGetValue(m.Id, out var pending) ? pending : new MappingDraft(m) { Saved = m.Id == savedId })
             .ToList();
+
+        // Unsaved input is in the drafts already, unless a resumed circuit has just brought it back.
+        var saved = mappings.Select(m => new MappingDraft(m)).Append(new MappingDraft(null)).ToDictionary(d => d.Key, d => d.Input);
+        var shown = unsavedInput.Load(saved);
+        if (ReferenceEquals(shown, saved)) return;
+        foreach (var draft in drafts.Append(newDraft)) draft.Input = shown[draft.Key];
     }
 
     private Task AddPathMapping() => UiGuard.RunAsync(async () =>

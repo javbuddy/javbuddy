@@ -18,6 +18,9 @@ public sealed class EnvFieldSet<TSettings> where TSettings : class, new()
 
     private readonly List<Field> fields = [];
 
+    /// <summary>The fields, by property name.</summary>
+    public IEnumerable<string> Names => fields.Select(f => f.Name);
+
     /// <summary>A text field (URL, key, category): set when non-blank.</summary>
     public EnvFieldSet<TSettings> Text(string name, string key, Func<TSettings, string?> get, Action<TSettings, string?> set, string? deprecatedKey = null)
     {

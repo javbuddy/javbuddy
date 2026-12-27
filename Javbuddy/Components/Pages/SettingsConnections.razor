@@ -2,6 +2,8 @@
 @using Javbuddy.Components.Pages.SettingsConnectionSections
 @rendermode InteractiveServer
 @inject IConnectionStatusService ConnectionStatusService
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <PageTitle>Connections · Javbuddy</PageTitle>
 
@@ -57,6 +59,7 @@
 
     private List<ConnectionStatus>? statuses;
     private string? activeKey;
+    private ResumedState<string> openDrawer = null!;
 
     private string DrawerTitle => Tiles.FirstOrDefault(t => t.Key == activeKey)?.Title ?? "";
 
@@ -67,6 +70,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        openDrawer = new(ServiceProvider, "connections-drawer", () => activeKey);
+        activeKey = openDrawer.Value;
         if (PrerenderedStatuses is { } prerendered)
         {
             PrerenderedStatuses = null;
@@ -77,6 +82,8 @@
         statuses = await ConnectionStatusService.GetStatusesAsync();
         if (!RendererInfo.IsInteractive) PrerenderedStatuses = statuses;
     }
+
+    public void Dispose() => openDrawer.Dispose();
 
     private ConnectionStatus Get(string key) =>
         statuses?.FirstOrDefault(s => s.Key == key) ?? new ConnectionStatus(key, false, false, "Not configured");

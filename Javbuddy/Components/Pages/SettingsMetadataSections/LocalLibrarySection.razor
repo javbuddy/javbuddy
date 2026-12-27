@@ -2,6 +2,8 @@
 @using Javbuddy.Services.LocalLibrary
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <ConnectionSettingsCard TSettings="LocalLibrarySettings"
                          Title="Local Library"
@@ -58,12 +60,14 @@
     [Parameter] public EventCallback OnSaved { get; set; }
 
     private LocalLibrarySettings? settings;
+    private UnsavedInput<LocalLibrarySettings> unsaved = null!;
     private bool saved;
     private bool envConfigured;
 
     protected override async Task OnInitializedAsync()
     {
         envConfigured = LocalLibraryEnvConfig.IsSet(Configuration);
+        unsaved = new(ServiceProvider, "local-library-settings", () => envConfigured ? null : settings);
         if (envConfigured)
         {
             var envPaths = LocalLibraryEnvConfig.GetRootPaths(Configuration);
@@ -74,14 +78,17 @@
         }
         else
         {
-            settings = await ConnectionSettingsSaveService.GetLocalLibraryAsync();
+            settings = unsaved.Load(await ConnectionSettingsSaveService.GetLocalLibraryAsync());
         }
     }
+
+    public void Dispose() => unsaved.Dispose();
 
     private async Task Save()
     {
         saved = false;
         await ConnectionSettingsSaveService.SaveLocalLibraryAsync(settings!);
+        unsaved.MarkSaved();
         saved = true;
         await OnSaved.InvokeAsync();
     }

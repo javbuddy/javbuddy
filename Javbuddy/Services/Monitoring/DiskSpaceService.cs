@@ -20,6 +20,17 @@ public interface IDiskSpaceService
     /// exist, an unmounted network share) are silently omitted, same precedent as
     /// DiskSpaceGuard.CheckFreeSpace.</summary>
     Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default);
+
+    /// <summary>The locations <see cref="GetDiskSpaceAsync(CancellationToken)"/> is to report, in its order, without
+    /// touching the library roots: one on a network share can be slow to answer, so one that turns out unreachable is
+    /// still listed here.</summary>
+    Task<List<DiskLocation>> GetLocationsAsync(CancellationToken ct = default);
+}
+
+/// <summary>A location whose disk space is reported; see <see cref="DiskSpaceInfo"/> for the members.</summary>
+public sealed record DiskLocation(string Location, string? Label, string Name)
+{
+    public bool IsLibraryRoot { get; init; }
 }
 
 /// <param name="Name">A short name that says what the location is without showing where it is ("Data", "Library 2"), for
@@ -46,20 +57,28 @@ public sealed class DiskSpaceService(
     public static string ResolveDataDirectory(IConfiguration configuration, string contentRootPath) =>
         DataDirectory.Resolve(configuration, contentRootPath);
 
+    public async Task<List<DiskLocation>> GetLocationsAsync(CancellationToken ct = default)
+    {
+        var locations = await GetLocationsAsync(ResolveDataDirectory(configuration, environment.ContentRootPath), imageCache.RootPath, ct);
+        // The app's own folders are at hand, and one can be missing for long: the object store until something is stored.
+        return locations.FindAll(l => l.IsLibraryRoot || TryGetDriveInfo(l.Location) is not null);
+    }
+
+    private async Task<List<DiskLocation>> GetLocationsAsync(string dataDirectory, string imageCachePath, CancellationToken ct)
+    {
+        var locations = new List<DiskLocation> { new(dataDirectory, null, "Data") };
+        var roots = (await folderResolver.GetRootPathsAsync(ct)).ToList();
+        locations.AddRange(roots.Select((path, i) => new DiskLocation(path, null, roots.Count > 1 ? $"Library {i + 1}" : "Library") { IsLibraryRoot = true }));
+        locations.Add(new(imageCachePath, "Image Cache", "Image Cache"));
+        if (objectStores.LocalRoot is { } objectStoreRoot) locations.Add(new(objectStoreRoot, "Object Store", "Object Store"));
+        return [.. locations.DistinctBy(l => l.Location, StringComparer.OrdinalIgnoreCase)];
+    }
+
     public async Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default)
     {
-        var locations = new List<(string Path, string? Label, string Name)> { (dataDirectory, null, "Data") };
-        var roots = (await folderResolver.GetRootPathsAsync(ct)).ToList();
-        locations.AddRange(roots.Select((path, i) => (path, (string?)null, roots.Count > 1 ? $"Library {i + 1}" : "Library")));
-        locations.Add((imageCachePath, "Image Cache", "Image Cache"));
-        if (objectStores.LocalRoot is { } objectStoreRoot) locations.Add((objectStoreRoot, "Object Store", "Object Store"));
-
         var result = new List<DiskSpaceInfo>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, label, name) in locations)
+        foreach (var (path, label, name) in await GetLocationsAsync(dataDirectory, imageCachePath, ct))
         {
-            if (!seen.Add(path)) continue;
-
             var drive = TryGetDriveInfo(path);
             if (drive is null) continue;
 

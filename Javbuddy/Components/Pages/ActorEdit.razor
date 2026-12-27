@@ -6,8 +6,10 @@
 @inject IActorImageCacheService ActorImageCacheService
 @inject NavigationManager Nav
 @inject TimeProvider TimeProvider
+@inject IServiceProvider ServiceProvider
 @inject ILogger<ActorEdit> Logger
 @rendermode InteractiveServer
+@implements IDisposable
 
 <PageTitle>@(actor is not null ? $"Edit {actor.DisplayName}" : "Edit Actor") · Javbuddy</PageTitle>
 
@@ -327,6 +329,7 @@ else
 
     private Actor? actor;
     private ActorUpdateModel model = new();
+    private UnsavedInput<ActorUpdateModel> unsaved = null!;
     private bool loaded;
     private bool saving;
     private bool interactive;
@@ -339,7 +342,13 @@ else
     private bool hasImage;
     private long imageVersion;
 
-    protected override void OnInitialized() => imageVersion = TimeProvider.GetUtcNow().UtcDateTime.Ticks;
+    protected override void OnInitialized()
+    {
+        imageVersion = TimeProvider.GetUtcNow().UtcDateTime.Ticks;
+        unsaved = new(ServiceProvider, "actor-edit", () => actor is null ? null : model);
+    }
+
+    public void Dispose() => unsaved.Dispose();
 
     // Prerendered HTML has no live circuit yet, so anything typed into the form in that window is
     // wiped when the interactive render replaces it — OnAfterRender's firstRender only fires once
@@ -397,7 +406,8 @@ else
         errorMessage = null;
         hasCustomImage = header.HasCustomImage;
         hasImage = header.HasImage;
-        if (actor is not null) model = ActorUpdateModel.From(actor);
+        if (actor is not null) model = unsaved.Load(ActorUpdateModel.From(actor));
+        else unsaved.Drop();
     }
 
     // From the 18th birthday of the birthdate being edited (none without one) to today.

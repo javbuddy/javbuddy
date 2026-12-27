@@ -2,6 +2,8 @@
 @using Javbuddy.Services.MediaInfo
 @inject IMediaInfoSettingsService SettingsService
 @inject ILogger<MediaInfoSection> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 @* Local Library drawer's MediaInfo section. *@
 <p class="text-muted">
@@ -37,15 +39,23 @@
     [Parameter] public EventCallback OnSaved { get; set; }
 
     private MediaInfoSettings? settings;
+    private UnsavedInput<MediaInfoSettings> unsaved = null!;
     private bool saved;
     private string? error;
 
-    protected override async Task OnInitializedAsync() => settings = await SettingsService.GetAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        unsaved = new(ServiceProvider, "media-info-settings", () => settings);
+        settings = unsaved.Load(await SettingsService.GetAsync());
+    }
+
+    public void Dispose() => unsaved.Dispose();
 
     private Task SaveAsync() => UiGuard.RunAsync(async () =>
     {
         saved = false;
         await SettingsService.SaveAsync(settings!);
+        unsaved.MarkSaved();
         saved = true;
         await OnSaved.InvokeAsync();
     }, Logger, e => error = e, "Could not save the settings");

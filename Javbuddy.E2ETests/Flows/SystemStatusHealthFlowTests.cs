@@ -59,6 +59,38 @@ public class SystemStatusHealthFlowTests
         await Expect(SubServiceRow(page, "javinizer-go").Locator(".status-icon-ok")).ToBeVisibleAsync();
     }
 
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(390)]
+    public async Task TheAboutSection_StaysWhereItIs_WhenTheDiskSpaceComesIn(int width)
+    {
+        // Two library roots, one long enough to wrap, next to the data, image cache and object store folders.
+        var roots = new[] { "a", string.Join('-', Enumerable.Repeat("long-folder-name", 12)) }
+            .Select(name => Directory.CreateDirectory(Path.Combine(DbSeeding.PlayableLibraryRoot, name)).FullName).ToList();
+        await DbSeeding.SeedLocalLibraryRootPathAsync(fixture.App.Services, string.Join('\n', roots));
+        var page = await fixture.NewPageAsync(new() { ViewportSize = new() { Width = width, Height = 900 } });
+        // The section's height at every change of the page, with whether it was still waiting for its figures.
+        await page.AddInitScriptAsync("""
+            window.diskSpaceHeights = [];
+            const record = () => {
+                const table = document.querySelector('.disk-space-table');
+                const headings = [...document.querySelectorAll('main h2')];
+                const top = text => headings.find(h => h.textContent === text)?.getBoundingClientRect().top;
+                if (table) window.diskSpaceHeights.push({ waiting: table.hasAttribute('aria-busy'), height: top('About') - top('Disk Space') });
+            };
+            new MutationObserver(record).observe(document, { childList: true, subtree: true, attributes: true });
+            """);
+
+        await page.GotoInteractiveAsync("/system/status");
+        await Expect(page.Locator(".disk-space-table[aria-busy]")).ToHaveCountAsync(0);
+        // The header and at least the data folder and the two roots.
+        Assert.InRange(await page.Locator(".disk-space-row").CountAsync(), 4, 6);
+
+        Assert.NotEqual(0, await page.EvaluateAsync<int>("() => window.diskSpaceHeights.filter(h => h.waiting).length"));
+        var heights = await page.EvaluateAsync<double[]>("() => [...new Set(window.diskSpaceHeights.map(h => Math.round(h.height)))]");
+        Assert.True(heights.Length == 1, $"The Disk Space section was {string.Join(", ", heights)} px high.");
+    }
+
     [Fact]
     public async Task Uptime_KeepsTickingOnItsOwn()
     {

@@ -11,9 +11,9 @@
     <div class="tags-panel-header">
         <h2 class="h5 mb-0">@(NeedsReviewOnly ? "Needs Review" : "All Tags")</h2>
         <p class="text-muted small mb-0">
-            @if (State.Loaded)
+            @if (State.TagCount is { } total)
             {
-                @($"{allTags.Count} tag{(allTags.Count == 1 ? "" : "s")} total, {allTags.Count(t => t.NeedsReview)} needing review")
+                @($"{total} tag{(total == 1 ? "" : "s")} total, {State.NeedsReviewCount} needing review")
             }
             else
             {
@@ -83,7 +83,7 @@
                     <tr>
                         <th style="width: 2.5rem;">
                             <input type="checkbox" class="form-check-input" aria-label="Select all"
-                                   checked="@selectedTagIds.AllSelected([.. tags.Select(t => t.Id)])"
+                                   checked="@(selectAllWhenLoaded ?? (State.AllTagsComplete && selectedTagIds.AllSelected([.. tags.Select(t => t.Id)])))"
                                    @onchange="e => ToggleSelectAll((bool)(e.Value ?? false))" />
                         </th>
                         <th>Name</th>
@@ -95,7 +95,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var tag in tags.Take(FirstRows))
+                    @foreach (var tag in tags.Take(TagsPageState.FirstRows))
                     {
                         @TagRow(tag)
                     }
@@ -128,19 +128,18 @@
     // measures the rendered rows and takes over from there.
     private const float TagRowHeight = 48;
 
-    // Rows drawn without Virtualize, a tall screen's worth: it draws none until its script has measured the page, so the table
-    // would open empty, in the prerender too.
-    private const int FirstRows = 50;
-
     // The part of the catalog the search box, the sort and Needs Review show, derived in memory (ApplyView).
     private List<TagListItem>? tags;
-    // The tags after the first rows, which Virtualize draws.
+    // The tags after the first rows (TagsPageState.FirstRows), which Virtualize draws. It draws none until its script has
+    // measured the page, so without those the table would open empty, in the prerender too.
     private List<TagListItem> laterTags = [];
     private IReadOnlyList<TagListItem> allTags = [];
     private string search = "";
     private TagSortOrder sort = TagSortOrder.NameAsc;
 
     private readonly SelectionSet<int> selectedTagIds = new();
+    // "Select all" clicked while only the first rows are in: it applies to the whole list once that is loaded.
+    private bool? selectAllWhenLoaded;
     private bool bulkIgnoreConfirming;
 
     private bool showCreateModal;
@@ -156,12 +155,25 @@
         if (State.AllTags is not { } catalog || ReferenceEquals(catalog, allTags)) return;
         allTags = catalog;
         ApplyView();
+        if (State.AllTagsComplete && selectAllWhenLoaded is { } selectAll)
+        {
+            selectAllWhenLoaded = null;
+            ToggleSelectAll(selectAll);
+        }
     }
 
     private void ApplyView()
     {
+        if (!State.AllTagsComplete && (NeedsReviewOnly || sort != TagSortOrder.NameAsc || !string.IsNullOrWhiteSpace(search)))
+        {
+            // Only the first rows by name are in: the list's slots, until the whole of it can be searched and sorted.
+            tags = null;
+            laterTags = [];
+            return;
+        }
+
         tags = TagListView.Apply(allTags, search, sort, needsReviewOnly: NeedsReviewOnly);
-        laterTags = [.. tags.Skip(FirstRows)];
+        laterTags = [.. tags.Skip(TagsPageState.FirstRows)];
     }
 
     private RenderFragment<TagListItem> TagRow => tag => @<tr @key="tag.Id">
@@ -258,6 +270,11 @@
     private void ToggleSelectAll(bool selected)
     {
         if (tags is null) return;
+        if (!State.AllTagsComplete)
+        {
+            selectAllWhenLoaded = selected;
+            return;
+        }
         selectedTagIds.SetAll(tags.Select(t => t.Id), selected);
     }
 
@@ -265,6 +282,7 @@
     public void ClearSelection()
     {
         selectedTagIds.Clear();
+        selectAllWhenLoaded = null;
         bulkIgnoreConfirming = false;
     }
 

@@ -18,11 +18,35 @@ public sealed class TagsPageState(
 {
     public enum PendingAction { Delete, Ignore, MakeActorTag }
 
+    /// <summary>The rows the tag table draws without Virtualize, a tall screen's worth, and what the prerender hands over
+    /// when the whole catalog is too large for that.</summary>
+    public const int FirstRows = 50;
+
     private bool disposed;
+
+    // The totals handed over with only the first rows, shown until the lists themselves are in.
+    private ListCounts? handedOverCounts;
+    private int lastRefresh;
+    private int shownRefresh;
 
     /// <summary>The tag catalog: every non-actor tag, with its counts. Null until it is first loaded; each refresh
     /// replaces the list, which is how the tag panel knows to filter and sort it again.</summary>
     public IReadOnlyList<TagListItem>? AllTags { get; private set; }
+
+    /// <summary>False while <see cref="AllTags"/> holds only the first rows by name, handed over by the prerender: nothing may
+    /// search, sort or select all of it yet.</summary>
+    public bool AllTagsComplete { get; private set; }
+
+    /// <summary>How many of each there are, or null while that isn't known.</summary>
+    public int? TagCount => AllTagsComplete ? AllTags!.Count : handedOverCounts?.Tags;
+
+    public int? NeedsReviewCount => AllTagsComplete ? AllTags!.Count(t => t.NeedsReview) : handedOverCounts?.NeedsReview;
+
+    public int? ActorTagCount => Loaded ? ActorTags.Count : handedOverCounts?.ActorTags;
+
+    public int? RuleCount => Rules?.Count ?? handedOverCounts?.Rules;
+
+    public int? IgnoredTagCount => IgnoredTags?.Count ?? handedOverCounts?.IgnoredTags;
 
     public IReadOnlyList<ActorTagListItem> ActorTags { get; private set; } = [];
 
@@ -63,30 +87,50 @@ public sealed class TagsPageState(
     }
 
     /// <summary>Everything <see cref="LoadAsync"/> loads, as the page hands it from the prerender to the interactive
-    /// render.</summary>
+    /// render. With <paramref name="Counts"/> it is only the first rows and those totals (<see cref="ToFirstRows"/>), and the
+    /// lists still have to be loaded.</summary>
     public sealed record FirstScreen(
         List<TagListItem> AllTags, List<ActorTagListItem> ActorTags, List<TagReplacementRuleItem> Rules, List<IgnoredTagItem> IgnoredTags,
-        bool AutoIgnoreNonLatin);
+        bool AutoIgnoreNonLatin, ListCounts? Counts = null);
+
+    public sealed record ListCounts(int Tags, int NeedsReview, int ActorTags, int Rules, int IgnoredTags);
 
     /// <summary>What to hand over; only once <see cref="Loaded"/>.</summary>
     public FirstScreen ToFirstScreen() => new([.. AllTags ?? []], [.. ActorTags], [.. Rules ?? []], [.. IgnoredTags ?? []], AutoIgnoreNonLatin);
 
-    /// <summary>Takes the prerender's data instead of loading it again.</summary>
+    /// <summary>What to hand over when <see cref="ToFirstScreen"/> is too large: what the page shows when it opens.</summary>
+    public FirstScreen ToFirstRows() => new([.. (AllTags ?? []).Take(FirstRows)], [], [], [], AutoIgnoreNonLatin,
+        new(TagCount ?? 0, NeedsReviewCount ?? 0, ActorTags.Count, Rules?.Count ?? 0, IgnoredTags?.Count ?? 0));
+
+    /// <summary>Takes the prerender's data instead of loading it again; <see cref="Loaded"/> stays false when that is only the
+    /// first rows.</summary>
     public void Apply(FirstScreen screen)
     {
         AllTags = screen.AllTags;
+        AutoIgnoreNonLatin = screen.AutoIgnoreNonLatin;
+        handedOverCounts = screen.Counts;
+        if (screen.Counts is not null) return;
+
+        AllTagsComplete = true;
         ActorTags = screen.ActorTags;
         Rules = screen.Rules;
         IgnoredTags = screen.IgnoredTags;
-        AutoIgnoreNonLatin = screen.AutoIgnoreNonLatin;
         Loaded = true;
     }
 
     /// <summary>One query for the whole catalog, refreshed whenever it could have changed (a rename, merge, approve,
     /// create, discovery...). The tag table, the rail's counts and the bulk merge all read from it, and searching or
     /// re-sorting never comes back here.</summary>
-    public async Task RefreshAllTagsAsync() =>
-        AllTags = (await tagService.GetTagsAsync()).ToList(); // always a new list, see AllTags
+    public async Task RefreshAllTagsAsync()
+    {
+        // A tag can be changed while the page's first load is still running, whose older list must not replace the newer one.
+        var refresh = ++lastRefresh;
+        var tags = (await tagService.GetTagsAsync()).ToList(); // always a new list, see AllTags
+        if (refresh < shownRefresh) return;
+        shownRefresh = refresh;
+        AllTags = tags;
+        AllTagsComplete = true;
+    }
 
     public async Task LoadActorTagsAsync() => ActorTags = await actorTagService.GetActorTagsAsync();
 

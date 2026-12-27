@@ -4,6 +4,8 @@
 @inject IQBittorrentClient QBittorrentClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 
 <ConnectionSettingsCard TSettings="QBittorrentSettings"
                          Title="qBittorrent"
@@ -59,10 +61,12 @@
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<QBittorrentSettings>(QBittorrentEnvConfig.Fields, Configuration, new SecretField<QBittorrentSettings>(nameof(QBittorrentSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<QBittorrentSettings>(nameof(QBittorrentSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<QBittorrentSettings>(nameof(QBittorrentSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        connection = new ConnectionSettingsForm<QBittorrentSettings, ConnectionTestResult>(form,
+        connection = new ConnectionSettingsForm<QBittorrentSettings, ConnectionTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetQBittorrentAsync(),
             row => ConnectionSettingsSaveService.SaveQBittorrentAsync(row),
             () => QBittorrentClient.TestConnectionAsync());
         await connection.LoadAsync();
     }
+
+    public void Dispose() => connection.Dispose();
 }
