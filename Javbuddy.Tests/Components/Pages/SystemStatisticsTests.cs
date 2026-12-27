@@ -3,6 +3,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Statistics;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -17,11 +18,14 @@ public class SystemStatisticsTests : BunitContext
     private const long Gb = 1024L * 1024 * 1024;
 
     private readonly ILibraryStatisticsService service = Substitute.For<ILibraryStatisticsService>();
+    private readonly IPlaybackHistoryService history = Substitute.For<IPlaybackHistoryService>();
     private readonly MovieFilterNavigationState filters = new(TimeProvider.System);
 
     public SystemStatisticsTests()
     {
         Services.AddSingleton(service);
+        Services.AddSingleton(history);
+        JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(filters);
         service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview);
         service.GetLibraryAsync(Arg.Any<CancellationToken>()).Returns(new LibraryTabStatistics(
@@ -46,7 +50,14 @@ public class SystemStatisticsTests : BunitContext
             [new RangeStat("20–24", 4, 20, 24), new RangeStat("25–29", 1, 25, 29)], [new RangeStat("150–154", 3, 150, 154), new RangeStat("155–159", 1, 155, 159)], [new CupSizeStat("H+", 2, ["H", "M"])],
             [new StatRow("One movie", 1), new StatRow("Two to four", 2), new StatRow("Five or more", 1)]));
         service.GetScenesAsync(Arg.Any<CancellationToken>()).Returns(Scenes);
+        service.GetWatchedAsync(Arg.Any<CancellationToken>()).Returns(Watched);
     }
+
+    private static readonly WatchedStatistics Watched = new(
+        Seconds: 46800, Plays: 3, LocalMovies: 5, Watched: 2,
+        new MostWatched([new WatchedMovie("WAT-001", 2)], [new WatchedMovie("WAT-002", 5400), new WatchedMovie("WAT-003", 20)]),
+        [new WatchedMonth(new DateTime(2026, 11, 1), 0), new WatchedMonth(new DateTime(2026, 12, 1), 5400)],
+        Since: new DateTime(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc));
 
     private static readonly SceneStatistics Scenes = new(
         AverageSceneSeconds: 738, ScenesPerMovie: 5.29, AverageHighlightSeconds: 34.4, ApexesPerHour: 1.86,
@@ -450,6 +461,43 @@ public class SystemStatisticsTests : BunitContext
         Assert.NotNull(Card("Top tags").QuerySelector("span.bar-list-label"));
         Switch("Top tags", 2);
         Assert.Contains("No data.", Card("Top tags").TextContent);
+    }
+
+    [Fact]
+    public void Watched_ShowsTheHistory_AndNeverWatchedOpensThoseMovies()
+    {
+        var cut = RenderAt("/system/statistics?view=watched");
+        cut.WaitForElement(".bar-list-label");
+        IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
+
+        Assert.Equal(["13\u00a0h", "3", "2", "3"], cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim()));
+        Assert.Contains("Recorded since Nov 15 2026.", Card("Watch history").TextContent);
+        Assert.Equal("/movies/WAT-001", Card("Most played movies").QuerySelector("a")!.GetAttribute("href"));
+        Card("Most played movies").QuerySelectorAll(".stat-card-switch button")[1].Click();
+        Assert.Equal(["1.5\u00a0h", "1\u00a0min"], Card("Most played movies").QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
+
+        Assert.Single(Card("Watched or not").QuerySelectorAll("button")).Click();
+        Assert.Equal(new(Status: MovieStatus.Got, Feature: MovieFeatureFilterOption.NeverWatched), OpenedFilter);
+    }
+
+    [Fact]
+    public void Watched_ClearsTheHistoryOnceConfirmed_AndLoadsAgain()
+    {
+        var cut = RenderAt("/system/statistics?view=watched");
+        void Clear() => cut.WaitForElement(".watched-history button:not([disabled])").Click();
+
+        Clear();
+        cut.Find(".delete-confirm-cancel-btn").Click();
+        history.DidNotReceive().ClearAsync(Arg.Any<CancellationToken>());
+
+        service.GetWatchedAsync(Arg.Any<CancellationToken>()).Returns(Watched with { Seconds = 0, Plays = 0, Watched = 0, Since = null });
+        Clear();
+        cut.Find(".delete-confirm-confirm-btn").Click();
+
+        history.Received(1).ClearAsync(Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() => Assert.Contains("Nothing recorded yet.", cut.Find(".watched-history").TextContent));
+        Assert.True(cut.Find(".watched-history button").HasAttribute("disabled"));
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
     }
 
     [Fact]

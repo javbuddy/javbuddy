@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Playback;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -10,11 +11,13 @@ public sealed class PlaybackHistoryServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
     private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+    private readonly LibraryStatisticsCache cache;
     private readonly PlaybackHistoryService service;
 
     public PlaybackHistoryServiceTests()
     {
-        service = new PlaybackHistoryService(factory, time);
+        cache = new LibraryStatisticsCache(time);
+        service = new PlaybackHistoryService(factory, cache, time);
     }
 
     public void Dispose() => factory.Dispose();
@@ -47,6 +50,24 @@ public sealed class PlaybackHistoryServiceTests : IDisposable
         Assert.Equal([(first, 17.5), (second, 4), (first, 1)], stored.Select(p => (p.MovieId, p.SecondsPlayed)));
         Assert.Equal(time.GetUtcNow().UtcDateTime.AddSeconds(-15), stored[0].StartedAt);
         Assert.Equal(PlaybackSource.Browser, stored[0].Source);
+    }
+
+    [Fact]
+    public async Task Clear_ForgetsEverything_AndAnOpenPlayerStartsAgain()
+    {
+        var movie = await AddMovieAsync("AAA-001");
+        var session = new PlaybackSession(service);
+        await session.AddAsync(movie, 400);
+        Task<WatchedStatistics> Cached(double seconds) =>
+            cache.Watched.GetOrComputeAsync(() => Task.FromResult(new WatchedStatistics(seconds, 0, 0, 0, new([], []), [], null)), CancellationToken.None);
+        await Cached(400);
+
+        await service.ClearAsync();
+
+        Assert.Empty(await StoredAsync());
+        Assert.Equal(0, (await Cached(0)).Seconds);
+        await session.AddAsync(movie, 15);
+        Assert.Equal(15, Assert.Single(await StoredAsync()).SecondsPlayed);
     }
 
     [Fact]

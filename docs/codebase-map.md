@@ -117,6 +117,7 @@ One row per product area.
 | `PlayerIcon.razor` | `PlayerIconTests.cs` |
 | `PlayerIconName.cs` | via `PlayerIconTests.cs` |
 | `PlayerIdleChrome.razor` | `PlayerIdleChromeTests.cs` |
+| `PlaybackRecorder.razor` | `PlaybackRecorderTests.cs`; `Javbuddy.E2ETests/Flows/WatchHistoryFlowTests.cs` |
 | `PlayheadShortcuts.cs` | via `ClipEditorHighlightTests.cs` |
 | `Playlist.cs` | `PlaylistTests.cs` |
 | `PosterCard.razor` | `PosterCardTests.cs` |
@@ -318,6 +319,7 @@ Per-integration subfolders (`Services/<Integration>/`):
 | `MovieDiscovery/` (+ `Sources/`) | `MovieDiscoveryService`, `MovieDiscoveryLauncher`, `DiscoverySettingsService`, `DiscoveryEnabledCache`, `DiscoveredCandidateMetadataMapper`, `MovieDiscoveryModels`, `IStudioDiscoverySource`; `UpTimelyDiscoverySource`, `UpTimelyHtmlParser`, `SodDiscoverySource`, `SodHtmlParser`, `DeepsDiscoverySource`, `DeepsHtmlParser`, `StudioPageFetcher`, `JapanDate` | New studio releases for the Discover page |
 | `VideoRepair/` | `VideoRepairService`, `VideoRepairJobTracker`, `VideoRepairModels`, `VideoFileReplacer` (safe in-place replace), `LibraryStagingJournal` (cleanup after an interrupted rewrite) | ffmpeg jobs that rewrite a video file |
 | `SceneRemoval/` | `SceneRemovalService` (what can be removed, and the job that cuts it out), `SceneRemovalPlan` (where to cut, and where everything moves), `SceneKeepChoices` (the dialog's **Keep only** preselections), `SubtitleRetimer`, `SceneRemovalFinisher` (moves the clips after the file swap, also at startup and every few minutes after an interruption: `PendingSceneRemoval`) | removing whole scenes from a movie's video |
+| `Playback/` | `PlaybackHistoryService` (stores and clears what was watched), `PlaybackSession` (what one opened player records), `PlaybackRules` (what counts as a play) | The watch history: `VideoPlayerShell`'s `PlaybackRecorder` writes it, System > Statistics and the "Never watched" filter read it |
 | `Statistics/` | `LibraryStatisticsService` (one partial file, record and cache entry per tab), `LibraryStatisticsCache`, `MonthStat`, `SceneRemovalSavings`, `DeletionSavings` | System > Statistics |
 | `HealthChecks/` | `DbHealthCheck` | The `/healthz/ready` database check |
 

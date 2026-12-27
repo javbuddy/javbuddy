@@ -194,7 +194,7 @@ The outside services Javbuddy works with, and whether each one is set up. Click 
 
 ## Statistics
 
-A library overview in tabs: growth, status, resolution, codec and release year breakdowns, storage, top studios and actors, and scenes, apexes and tags.
+A library overview in tabs: growth, status, resolution, codec and release year breakdowns, storage, top studios and actors, scenes, apexes and tags, and what was watched.
 
 ![Statistics](assets/statistics.png)
 

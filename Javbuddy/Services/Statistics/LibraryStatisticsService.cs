@@ -18,6 +18,8 @@ public interface ILibraryStatisticsService
     Task<ActorStatistics> GetActorsAsync(CancellationToken ct = default);
 
     Task<SceneStatistics> GetScenesAsync(CancellationToken ct = default);
+
+    Task<WatchedStatistics> GetWatchedAsync(CancellationToken ct = default);
 }
 
 /// <summary>The numbers on the Statistics page, computed in SQL. Each tab has its own statistics, computed and cached
@@ -35,6 +37,8 @@ public sealed partial class LibraryStatisticsService(IDbContextFactory<AppDbCont
     public Task<ActorStatistics> GetActorsAsync(CancellationToken ct = default) => GetAsync(cache.Actors, ComputeActorsAsync, ct);
 
     public Task<SceneStatistics> GetScenesAsync(CancellationToken ct = default) => GetAsync(cache.Scenes, ComputeScenesAsync, ct);
+
+    public Task<WatchedStatistics> GetWatchedAsync(CancellationToken ct = default) => GetAsync(cache.Watched, ComputeWatchedAsync, ct);
 
     private Task<T> GetAsync<T>(LibraryStatisticsCache.Entry<T> entry, Func<AppDbContext, CancellationToken, Task<T>> compute, CancellationToken ct) where T : class =>
         entry.GetOrComputeAsync(async () =>

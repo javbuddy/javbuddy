@@ -10,6 +10,7 @@ public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
     public Entry<StorageStatistics> Storage { get; } = new(timeProvider);
     public Entry<ActorStatistics> Actors { get; } = new(timeProvider);
     public Entry<SceneStatistics> Scenes { get; } = new(timeProvider);
+    public Entry<WatchedStatistics> Watched { get; } = new(timeProvider);
 
     public sealed class Entry<T>(TimeProvider timeProvider) where T : class
     {
@@ -33,6 +34,15 @@ public sealed class LibraryStatisticsCache(TimeProvider timeProvider)
             {
                 gate.Release();
             }
+        }
+
+        /// <summary>Forgets the statistics, so the next request computes them again.</summary>
+        public async Task ResetAsync(CancellationToken ct)
+        {
+            // Behind a computation under way, which may still have read the old rows.
+            await gate.WaitAsync(ct);
+            value = null;
+            gate.Release();
         }
     }
 }

@@ -58,6 +58,8 @@ public enum MovieFeatureFilterOption
     HasUnidentifiedActor,
     // Appended for the same cookie reason. A movie with generated trickplay (scrub-bar thumbnails).
     HasTrickplay,
+    // Appended for the same cookie reason. A movie without a play (PlaybackRules.IsPlay).
+    NeverWatched,
 }
 
 /// <summary>The sort fields <see cref="MovieGridSort.Field"/> takes, in the order the sort menu offers them; the first is the default.</summary>

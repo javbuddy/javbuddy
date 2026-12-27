@@ -449,6 +449,54 @@ public class LibraryStatisticsServiceTests
         Assert.Equal(1, (await service.GetOverviewAsync()).Movies);
     }
 
+    [Fact]
+    public async Task Get_Watched_CountsPlaysAndTime_AndAgreesWithTheNeverWatchedFilter()
+    {
+        using var factory = new TestDbContextFactory();
+        static Movie Played(string code, double? length, params (DateTime At, double Seconds)[] playbacks)
+        {
+            var movie = new Movie { Code = code, LocalFileSizeBytes = 1, MediaDurationSeconds = length };
+            foreach (var (at, seconds) in playbacks) movie.Playbacks.Add(new MoviePlayback { StartedAt = at, SecondsPlayed = seconds });
+            return movie;
+        }
+        await factory.AddRangeAsync(
+        [
+            Played("WAT-001", 7200, (Utc(2026, 12, 2), 300), (Utc(2026, 12, 3), 299), (Utc(2026, 11, 30), 400)),
+            // Longer in one go, but one play; too long ago for the months.
+            Played("WAT-002", 7200, (Utc(2025, 12, 31), 5000)),
+            // Half of a short movie is enough.
+            Played("WAT-003", 120, (Utc(2026, 1, 1), 60)),
+            // Not long enough, and of unknown length.
+            Played("WAT-004", null, (Utc(2026, 12, 5), 100)),
+            Played("WAT-005", 0),
+            new Movie { Code = "WAT-006" },
+        ]);
+
+        var stats = await Service(factory, time: December).GetWatchedAsync();
+
+        Assert.Equal((6159, 4, 5, 3), (stats.Seconds, stats.Plays, stats.LocalMovies, stats.Watched));
+        Assert.Equal([new("WAT-001", 2), new("WAT-002", 1), new("WAT-003", 1)], stats.Most.ByPlays);
+        Assert.Equal([new("WAT-002", 5000), new("WAT-001", 999), new("WAT-004", 100), new("WAT-003", 60)], stats.Most.ByTime);
+        Assert.Equal(12, stats.PerMonth.Count);
+        Assert.Equal([60, 400, 699], new[] { stats.PerMonth[0], stats.PerMonth[^2], stats.PerMonth[^1] }.Select(m => m.Seconds));
+        Assert.Equal(Utc(2025, 12, 31), stats.Since);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(["WAT-004", "WAT-005", "WAT-006"],
+            await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched]).Select(m => m.Code).Order().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Get_Watched_WithoutAnyHistory_IsEmpty()
+    {
+        using var factory = new TestDbContextFactory();
+
+        var stats = await Service(factory).GetWatchedAsync();
+
+        Assert.Equal((0, 0, null), (stats.Seconds, stats.Plays, stats.Since));
+        Assert.Empty(stats.Most.ByTime);
+        Assert.All(stats.PerMonth, m => Assert.Equal(0, m.Seconds));
+    }
+
     private static readonly FakeTimeProvider December = new(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
 
     private static MovieFile FileOf(DateTime? added, long bytes, bool primary = true) =>
