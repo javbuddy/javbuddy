@@ -30,6 +30,7 @@ public sealed class Movie : IMediaTechnicalInfo
     [JsonIgnore]
     public ICollection<MovieApex> Apexes { get; } = new List<MovieApex>();
 
+    [JsonIgnore]
     public ICollection<MoviePlayback> Playbacks { get; } = new List<MoviePlayback>();
 
     /// <summary>Number of local video files/versions tracked for this movie.</summary>

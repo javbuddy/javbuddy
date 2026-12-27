@@ -511,14 +511,15 @@ public class LibraryStatisticsServiceTests
         Clip(PlaybackKind.Highlight, 299, null).Highlight = highlight;
         var group = Clip(PlaybackKind.Apex, 10, 15);
         foreach (var apex in apexes) group.Apexes.Add(new MoviePlaybackApex { Apex = apex });
-        // Its scene is deleted.
-        Clip(PlaybackKind.Scene, 100, 100);
+        // Its scene or apex is deleted: the time stays, the play goes.
+        Clip(PlaybackKind.Scene, 90, 90);
+        Clip(PlaybackKind.Apex, 10, 10);
         movie.Playbacks.Add(new MoviePlayback { StartedAt = Utc(2026, 12, 3), SecondsPlayed = 62 });
         await factory.AddAsync(movie);
 
         var stats = await Service(factory, time: December).GetWatchedAsync();
 
-        Assert.Equal((6100, 6038, 0, 5, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
+        Assert.Equal((6100, 6038, 0, 4, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
         Assert.Equal(new WatchedMonth(new DateTime(2026, 12, 1), 6100, 6038), stats.PerMonth[^1]);
         Assert.Equal([new("WAT-001", 6100)], stats.Most.ByTime);
         Assert.Empty(stats.Most.ByPlays);

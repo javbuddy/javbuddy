@@ -17,8 +17,9 @@ public static class PlaybackRules
         && (p.SecondsPlayed >= PlaySeconds
             || (p.Movie.MediaDurationSeconds > 0 && p.SecondsPlayed >= p.Movie.MediaDurationSeconds / 2));
 
-    /// <summary>A clip ran for half its length, or for <see cref="PlayMinutes"/> minutes when its length is unknown.</summary>
+    /// <summary>A clip ran for half its length, or for <see cref="PlayMinutes"/> minutes when its length is unknown. Not a
+    /// play any more once the clip is deleted.</summary>
     public static readonly Expression<Func<MoviePlayback, bool>> IsClipPlay = p =>
-        p.Kind != PlaybackKind.Movie
+        (p.SceneId != null || p.HighlightId != null || p.Apexes.Any())
         && p.SecondsPlayed >= (p.ClipSeconds == null ? PlaySeconds : p.ClipSeconds / 2);
 }

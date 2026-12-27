@@ -68,6 +68,8 @@
 
     protected override void OnParametersSet()
     {
+        // The address changed before the tabs are known; this runs again once they are.
+        if (tabs.Count == 0) return;
         // A link to another page changes the address, and with it View, before this page is gone; without this the first tab
         // would flash up on the way out.
         if (opened.Count > 0 && !Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("system/statistics", StringComparison.OrdinalIgnoreCase)) return;

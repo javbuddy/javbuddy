@@ -20,6 +20,7 @@
     private readonly string key = Guid.NewGuid().ToString("N");
     private readonly JsModule jsModule = new("./Components/Shared/PlaybackRecorder.razor.js");
     private DotNetObjectReference<PlaybackRecorder>? selfRef;
+    private double recorded;
     private bool started;
     private bool disposed;
 
@@ -40,17 +41,25 @@
         }
     }
 
+    /// <param name="recorder">The key of the recorder that reports. After a circuit resume, one left over from before it can
+    /// reach this component instead of its own.</param>
+    /// <param name="total">The seconds measured since it started. A total, so that a report lost with the connection is made
+    /// up for by the next one.</param>
     [JSInvokable]
-    public async Task RecordAsync(double seconds)
+    public async Task RecordAsync(string recorder, double total)
     {
-        if (!double.IsFinite(seconds) || seconds <= 0) return;
+        if (recorder != key || !double.IsFinite(total) || total <= recorded) return;
+        // Taken before saving, as the next report can come in meanwhile.
+        var seconds = total - recorded;
+        recorded = total;
         try
         {
             await Session.AddAsync(Target, seconds);
         }
         catch (Exception ex)
         {
-            // Never in the way of the video.
+            // Never in the way of the video. The next report includes these seconds again.
+            recorded -= seconds;
             Logger.LogWarning(ex, "Recording the playback of movie {MovieId} failed", Target.MovieId);
         }
     }
@@ -63,7 +72,7 @@
             try
             {
                 var module = await jsModule.ImportAsync(JS);
-                await RecordAsync(await module.InvokeAsync<double>("stop", key));
+                await RecordAsync(key, await module.InvokeAsync<double>("stop", key));
             }
             // The page is gone, and with it the few seconds since its last report.
             catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)

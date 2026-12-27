@@ -494,6 +494,19 @@ public class SystemStatisticsTests : BunitContext
     }
 
     [Fact]
+    public void TheAddressChangingBeforeTheTabsAreKnown_OpensTheNewOne()
+    {
+        var enabled = new TaskCompletionSource<bool>();
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(enabled.Task);
+        var cut = RenderAt("/system/statistics");
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/system/statistics?view=watched");
+        enabled.SetResult(true);
+
+        cut.WaitForAssertion(() => Assert.Equal("Watched", cut.Find("[role=tab][aria-selected=true]").TextContent.Trim()));
+    }
+
+    [Fact]
     public void Watched_IsGoneWhileTheWatchHistoryIsOff()
     {
         watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
