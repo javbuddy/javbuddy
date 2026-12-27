@@ -459,6 +459,8 @@ else
 
         if (current is null)
         {
+            // Deleted during a long disconnect: the editor must not open by itself if the movie is added again.
+            CloseDialog(MovieDetailDialog.MetadataEditor);
             var found = await ReleaseBrowseService.GetPreviewAsync(RouteCode);
             if (version != loadVersion) return;
             preview = found;

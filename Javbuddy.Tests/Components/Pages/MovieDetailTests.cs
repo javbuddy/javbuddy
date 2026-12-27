@@ -137,6 +137,25 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task AResumedCircuit_WhoseMovieWasDeleted_DoesNotOpenTheMetadataEditor_OnceItIsAddedAgain()
+    {
+        var dumpStore = Substitute.For<IR18DevDumpStore>();
+        dumpStore.GetMovieByCodeAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(new R18DevMovieDetail("MGMJ-077", "Preview Title", null, "Preview Description", null, 120,
+                null, null, null, null, null, null, [], [], null, [], []));
+        using var factory = SetUpServices(r18DevDumpStore: dumpStore);
+        await factory.AddAsync(new R18DevSettings { Enabled = true });
+        CircuitSnapshot.Of(("movie-metadata-open", "MGMJ-077")).Start(this);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
+        cut.WaitForAssertion(() => Assert.Contains("Preview Title", cut.Markup));
+
+        await factory.AddAsync(new Movie { Code = "MGMJ-077", Status = MovieStatus.Missing });
+        await cut.InvokeAsync(() => cut.FindComponent<ProwlarrSearchModal>().Instance.OnMovieAdded.InvokeAsync(new Movie { Code = "MGMJ-077" }));
+
+        cut.WaitForAssertion(() => Assert.False(cut.FindComponent<MetadataEditorModal>().Instance.Show));
+    }
+
+    [Fact]
     public void ExistingMovie_RendersItsCode()
     {
         using var factory = SetUpServices();
