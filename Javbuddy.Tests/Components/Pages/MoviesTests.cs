@@ -154,6 +154,26 @@ public class MoviesTests : BunitContext
         });
     }
 
+    // The grid may ask for rows before the resumed page has refreshed them: the snapshot's must not be merged into those.
+    [Fact]
+    public async Task ResumedCircuit_ARangeAskedForMeanwhile_ReusesNoneOfTheSnapshotsMovies()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<MovieLibraryOptions>().Task);
+        query.GetRangeAsync(default!, default!, default, default).ReturnsForAnyArgs(call => Enumerable.Range(call.ArgAt<int>(2) + 1, call.ArgAt<int>(3))
+            .Select(i => new Movie { Id = i + 1000, Code = $"NEW-{i:000}" }).ToList());
+        Services.AddSingleton(query);
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key, StaleState(fromCircuit: true).ToBytes());
+        var cut = Render<Movies>();
+        Assert.Contains("OLD-001", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(0, 61, 1));
+
+        Assert.Contains("NEW-061", cut.Markup);
+        Assert.DoesNotContain("OLD-001", cut.Markup);
+    }
+
     [Fact]
     public void PrerenderedState_IsShownWithoutLoadingItAgain()
     {

@@ -9,7 +9,7 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 /// a loading placeholder again, flashing over the grid the user can already see) before it can render
 /// anything. A circuit's own snapshot, taken when it is paused or evicted, carries it too, marked
 /// <paramref name="FromCircuit"/>: the resumed page takes the view from it and loads the data again.
-/// An unreadable one (from an older build) is ignored, so its shape can change freely.
+/// Neither is stored anywhere that outlives the app's process for long, so its shape can change freely.
 ///
 /// Only data that stays small belongs here: the browser hands the persisted state back in a single
 /// SignalR message capped at MaximumReceiveMessageSize (Program.cs), and a message over it kills

@@ -299,6 +299,8 @@ else
                     // Resumed after a long disconnect: the view is still right, the data is as old as the snapshot.
                     // OnParametersSetAsync refreshes the grid.
                     refreshRestoredWindow = true;
+                    // A range the grid asks for before then must not reuse the snapshot's movies.
+                    window.MarkDataChanged();
                     await LoadLibraryOptionsAsync();
                     NormalizeFiltersToLibrary();
                     await LoadStatusCountsAsync();
