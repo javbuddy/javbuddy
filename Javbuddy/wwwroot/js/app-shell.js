@@ -448,6 +448,8 @@
         var root = document.documentElement;
         root.removeAttribute('data-scroll-restoring');
         var leading = document.querySelector('.virtualized-grid-spacer[data-scroll-storage-key]');
+        // A navigation within the page (a search in the header) keeps the grid, which already is where it should be.
+        if (leading && leading.hasAttribute('data-grid-running')) return;
         var saved = leading ? sizeGridEarly(leading) : 0;
         if (!saved || hasHashTarget()) return;
         root.setAttribute('data-scroll-restoring', '');

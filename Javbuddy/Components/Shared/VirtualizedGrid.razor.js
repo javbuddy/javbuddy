@@ -111,6 +111,8 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
     restoreScrollPosition(state);
     // Set by app-shell.js's early restore of a back-navigation; the circuit's re-render it guarded is done by now.
     document.documentElement.removeAttribute('data-scroll-restoring');
+    // Tells app-shell.js to leave the scroll position to this grid from here on.
+    leadingSpacer.dataset.gridRunning = '';
     return true;
 }
 
@@ -211,6 +213,7 @@ export function dispose(id) {
     const state = grids.get(id);
     if (!state) return;
     grids.delete(id);
+    delete state.leadingSpacer.dataset.gridRunning;
 
     // Last position out before the listeners go: a throttled write may still be waiting, and enhanced
     // navigation has usually already moved window.scrollY on to the next page, so the remembered

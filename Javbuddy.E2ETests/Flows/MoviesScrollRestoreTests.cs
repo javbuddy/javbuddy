@@ -100,7 +100,9 @@ public class MoviesScrollRestoreTests(E2EFixture fixture)
         async Task SearchAsync()
         {
             await page.Locator("input.search-input").FillAsync(prefix);
-            await page.Locator("input.search-input").PressAsync("Enter");
+            // The address may match before the search as well as after it.
+            await page.RunAndWaitForRequestFinishedAsync(() => page.Locator("input.search-input").PressAsync("Enter"),
+                new() { Predicate = r => r.Url.Contains("newSearch=") });
             await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($@"/\?q={prefix}$"));
             await WaitForGridAsync(page);
         }
@@ -118,10 +120,43 @@ public class MoviesScrollRestoreTests(E2EFixture fixture)
         await SearchAsync();
         await AssertStayedAtTopAsync(page);
 
-        await ScrollGridAsync(page, "movies", 700);
-        await SearchAsync();
-        await page.WaitForTimeoutAsync(1000);
-        Assert.Equal(0, await page.EvaluateAsync<double>("window.scrollY"));
+        for (var i = 0; i < 3; i++)
+        {
+            await ScrollGridAsync(page, "movies", 700);
+            await SearchAsync();
+            await page.WaitForTimeoutAsync(600);
+            Assert.Equal(0, await page.EvaluateAsync<double>("window.scrollY"));
+        }
+    }
+
+    /// <summary>The open grid goes to the top while the page's own request is still running; its answer must not bring the
+    /// old position back.</summary>
+    [Fact]
+    public async Task ASearchOnTheOpenMoviesPage_StaysAtTheTop_WhenTheResponseComesLater()
+    {
+        const string prefix = "E2ESEARCHOPEN";
+        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 300, prefix, MovieStatus.Got);
+        var page = await fixture.NewPageAsync();
+        await page.SetViewportSizeAsync(1280, 720);
+        await page.RouteAsync(url => url.Contains("newSearch="), async route =>
+        {
+            await Task.Delay(120);
+            await route.ContinueAsync();
+        });
+        await page.GotoInteractiveAsync("/");
+        await WaitForGridAsync(page);
+
+        // Another text, then the same one.
+        for (var i = 0; i < 2; i++)
+        {
+            await ScrollGridAsync(page, "movies", 700);
+            await page.Locator("input.search-input").FillAsync(prefix);
+            await page.RunAndWaitForRequestFinishedAsync(() => page.Locator("input.search-input").PressAsync("Enter"),
+                new() { Predicate = r => r.Url.Contains("newSearch=") });
+            await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($@"/\?q={prefix}$"));
+            await page.WaitForTimeoutAsync(600);
+            Assert.Equal(0, await page.EvaluateAsync<double>("window.scrollY"));
+        }
     }
 
     [Fact]

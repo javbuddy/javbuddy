@@ -1616,6 +1616,28 @@ public class MoviesTests : BunitContext
     }
 
     [Fact]
+    public void EachNewSearch_StartsAtTheTop_AndLeavesTheAddress()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(new Movie { Code = "AAA-001" }, new Movie { Code = "BBB-002" });
+        Nav.NavigateTo("/?q=AAA&newSearch=one");
+
+        var cut = RenderLoaded();
+
+        Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
+        Assert.True(cut.Find(".virtualized-grid-spacer").HasAttribute("data-start-at-top"));
+        cut.WaitForAssertion(() => Assert.Equal(["one"], RemovedSearches()));
+
+        Nav.NavigateTo("/?q=AAA&newSearch=two");
+        cut.WaitForAssertion(() => Assert.Equal(["one", "two"], RemovedSearches()));
+        Nav.NavigateTo("/?q=AAA&newSearch=three");
+        cut.WaitForAssertion(() => Assert.Equal(["one", "two", "three"], RemovedSearches()));
+
+        IEnumerable<object?> RemovedSearches() => JSInterop.Invocations["lsAddress.removeQueryParameter"]
+            .Where(i => Equals(i.Arguments[0], "newSearch")).Select(i => i.Arguments[1]);
+    }
+
+    [Fact]
     public async Task PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
     {
         using var factory = SetUpServices();

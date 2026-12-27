@@ -188,13 +188,15 @@ else
     [Parameter] public string? PendingFilterId { get; set; }
 
     /// <summary>The query parameter that marks a search just made in the header, as opposed to going back to one or reloading
-    /// it. Taken out of the address bar like the filter's id.</summary>
+    /// it. Its value is another one for each search: the page isn't told about an address it already had, and the server
+    /// doesn't see that it was taken out of the address bar (like the filter's id).</summary>
     public const string NewSearchParameter = "newSearch";
 
     [SupplyParameterFromQuery(Name = NewSearchParameter)]
-    [Parameter] public bool NewSearch { get; set; }
+    [Parameter] public string? NewSearch { get; set; }
 
-    private bool newSearchInAddress;
+    private string? handledSearch;
+    private string? searchInAddress;
 
     // The last id consumed. Going back can bring another one to this same page: a double click navigates twice.
     private string? handledFilterId;
@@ -295,7 +297,7 @@ else
         // different set of PosterCards, which flashes. Reading the last-known window here makes the first
         // render already right.
         // Not for a new list. The clicked filter is looked up before anything is awaited: the first render consumes it and can start the grid.
-        openedWithNewList = NewSearch || FilterNavigationState.PeekPendingFilter(PendingFilterId) is not null;
+        openedWithNewList = NewSearch is not null || FilterNavigationState.PeekPendingFilter(PendingFilterId) is not null;
         initialWindowStart = openedWithNewList ? 0 : VirtualizedGrid.ReadWindowStart(httpContextAccessor, WindowStartCookieName);
         // Seeds the initial filter values; OnParametersSetAsync's deep-link handling (an incoming
         // `?q=` or MovieFilterNavigationState target) still overrides these when present.
@@ -573,9 +575,13 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        newSearchInAddress = NewSearch;
-        // Also when the search is the one already shown, which loads nothing again.
-        scrollToTopPending |= NewSearch && initialized;
+        if (NewSearch is not null && NewSearch != handledSearch)
+        {
+            searchInAddress = NewSearch;
+            // Also when its text is the one already shown, which loads nothing again.
+            scrollToTopPending |= initialized;
+        }
+        handledSearch = NewSearch;
 
         var pendingFilter = FilterNavigationState.PeekPendingFilter(PendingFilterId) ?? initialNavigationTarget;
         initialNavigationTarget = null;
@@ -710,12 +716,12 @@ else
                 }
             }
 
-            if (newSearchInAddress)
+            if (searchInAddress is { } searchId)
             {
-                newSearchInAddress = false;
+                searchInAddress = null;
                 try
                 {
-                    await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", NewSearchParameter, "true");
+                    await JS.InvokeVoidAsync("lsAddress.removeQueryParameter", NewSearchParameter, searchId);
                 }
                 catch (JSException)
                 {

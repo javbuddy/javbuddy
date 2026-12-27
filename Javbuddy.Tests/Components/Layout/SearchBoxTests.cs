@@ -111,7 +111,12 @@ public class SearchBoxTests : BunitContext
         input.Input("ABP 1");
         cut.Find("form.search-box").Submit();
 
-        Assert.Equal("http://localhost/?q=ABP%201&newSearch=true", nav.Uri);
+        Assert.Matches("^http://localhost/\\?q=ABP%201&newSearch=[0-9a-f]{32}$", nav.Uri);
+        // The page isn't told about an address it already had.
+        var first = nav.Uri;
+        cut.Find("input.search-input").Input("ABP 1");
+        cut.Find("form.search-box").Submit();
+        Assert.NotEqual(first, nav.Uri);
         Assert.Empty(cut.FindAll(".search-dropdown"));
         Assert.Equal("", cut.Find("input.search-input").GetAttribute("value"));
     }
