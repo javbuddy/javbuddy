@@ -12,6 +12,8 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
+using Microsoft.JSInterop.Infrastructure;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
@@ -503,6 +505,67 @@ public class MovieScenesTests : BunitContext
         Assert.Equal("/highlight-image/1/preview?v=444", cut.Find(".scene-wall-card .scene-preview-live").GetAttribute("data-preview-src"));
     }
 
+    [Theory]
+    [InlineData("import")]
+    [InlineData("preventPlainCardClicks")]
+    [InlineData("measureTagOverflow")]
+    [InlineData("bindHoverPreviews")]
+    public async Task LeavingWhileTheCardScriptStarts_StopsThere_AndReleasesWhatArrivesLate(string heldCall)
+    {
+        var held = new TaskCompletionSource();
+        async ValueTask<T> Answer<T>(string call, T value)
+        {
+            if (call == heldCall) await held.Task;
+            return value;
+        }
+        var js = Substitute.For<IJSRuntime>();
+        var clipCard = Substitute.For<IJSObjectReference>();
+        var previews = Substitute.For<IJSObjectReference>();
+#pragma warning disable BL0016 // Stubbing the calls, not making them.
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Is<object?[]>(a => a.Contains("./Components/Shared/ClipCard.razor.js")))
+            .Returns(_ => Answer("import", clipCard));
+        foreach (var call in new[] { "preventPlainCardClicks", "measureTagOverflow" })
+        {
+            clipCard.InvokeAsync<IJSVoidResult>(call, Arg.Any<object?[]>()).Returns(_ => Answer<IJSVoidResult>(call, null!));
+        }
+        clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", Arg.Any<object?[]>()).Returns(_ => Answer("bindHoverPreviews", previews));
+#pragma warning restore BL0016
+        Services.AddSingleton(js);
+        var cut = Render<MovieScenes>();
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        var callsBefore = clipCard.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IJSObjectReference.InvokeAsync));
+        await cut.InvokeAsync(held.SetResult);
+
+        Assert.Equal(callsBefore, clipCard.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IJSObjectReference.InvokeAsync)));
+        await clipCard.Received(1).DisposeAsync();
+        await previews.Received(heldCall == "bindHoverPreviews" ? 1 : 0).DisposeAsync();
+        Assert.DoesNotContain(wall.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ISceneWallQueryService.GetPageAsync));
+    }
+
+    // Leaving for a page without ?view clears it on this one before the router disposes it.
+    [Fact]
+    public void NavigatingToAnotherPage_FromTheHighlightsView_DoesNotReloadTheWall()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Card(1, "ABC-123")], 1));
+        wall.GetHighlightPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new HighlightWallPage([], 0));
+        var nav = Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("/movies/scenes?view=highlights");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains(wall.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ISceneWallQueryService.GetHighlightPageAsync)));
+        wall.ClearReceivedCalls();
+
+        nav.NavigateTo("/movies/review");
+        cut.WaitForAssertion(() => Assert.Null(cut.Instance.View));
+        Assert.Empty(wall.ReceivedCalls());
+        Assert.Equal("true", cut.Find(".scene-wall-view-btn[data-view=highlights]").GetAttribute("aria-pressed"));
+
+        // The same change of ?view on the page itself does reload.
+        nav.NavigateTo("/movies/scenes?view=highlights");
+        nav.NavigateTo("/movies/scenes");
+        cut.WaitForAssertion(() => Assert.Contains(wall.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ISceneWallQueryService.GetPageAsync)));
+    }
+
     [Fact]
     public void SwitchingToHighlights_UpdatesUrlAndReloadsWithoutHiddenFlag()
     {
@@ -990,6 +1053,7 @@ public class MovieScenesTests : BunitContext
             .ReturnsForAnyArgs(new SceneWallPage([Card(1, "ABC-123") with { ApexCount = 2 }, Card(2, "XYZ-9")], 2));
         wall.GetHighlightPageAsync(default!, default, default, default, default, default)
             .ReturnsForAnyArgs(new HighlightWallPage([HCard(1, "ABC-123") with { ApexCount = 1 }], 1));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/movies/scenes");
         var cut = Render<MovieScenes>();
 
         var badge = cut.Find(".scene-wall-apex-count");

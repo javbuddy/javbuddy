@@ -160,6 +160,53 @@ public class VirtualizedGridTests : BunitContext
         await reference.Received(1).DisposeAsync();
     }
 
+    // A page's reload can finish after the user navigated away and the grid was disposed.
+    [Fact]
+    public async Task ScrollToTop_AfterDisposal_DoesNothing()
+    {
+        var reference = ReferenceThatThrowsOnceDisposed(() => ValueTask.FromResult(true));
+        var cut = RenderGrid();
+        var grid = cut.Instance;
+
+        await DisposeComponentsAsync();
+        await grid.ScrollToTopAsync();
+
+        await reference.Received(1).DisposeAsync();
+        Assert.DoesNotContain(reference.ReceivedCalls(), c => c.GetArguments() is ["scrollToTop", ..]);
+    }
+
+    [Fact]
+    public async Task APendingScrollToTop_IsDropped_WhenTheGridIsDisposedWhileTheJsStarts()
+    {
+        var init = new TaskCompletionSource<bool>();
+        var reference = ReferenceThatThrowsOnceDisposed(() => new ValueTask<bool>(init.Task));
+        var cut = RenderGrid(ready: false);
+        await cut.InvokeAsync(() => cut.Instance.ScrollToTopAsync());
+        cut.Render(p => p.Add(g => g.Ready, true));
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(() => init.SetResult(true));
+
+        Assert.DoesNotContain(reference.ReceivedCalls(), c => c.GetArguments() is ["scrollToTop", ..]);
+    }
+
+    // As the real JSObjectReference does; bUnit's own keeps answering after its disposal.
+    private IJSObjectReference ReferenceThatThrowsOnceDisposed(Func<ValueTask<bool>> init)
+    {
+        var js = Substitute.For<IJSRuntime>();
+        var reference = Substitute.For<IJSObjectReference>();
+        var released = false;
+#pragma warning disable BL0016 // Stubbing the calls, not making them.
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<CancellationToken>(), Arg.Any<object?[]>()).Returns(ValueTask.FromResult(reference));
+        reference.InvokeAsync<bool>("init", Arg.Any<CancellationToken>(), Arg.Any<object?[]>()).Returns(_ => init());
+        reference.When(r => r.DisposeAsync()).Do(_ => released = true);
+        reference.When(r => r.InvokeAsync<Microsoft.JSInterop.Infrastructure.IJSVoidResult>("scrollToTop", Arg.Any<object?[]>()))
+            .Do(_ => ObjectDisposedException.ThrowIf(released, reference));
+#pragma warning restore BL0016
+        Services.AddSingleton(js);
+        return reference;
+    }
+
     public static TheoryData<Exception> FailedImports => new()
     {
         // The circuit is gone, the import timed out on it, or the script couldn't be loaded.
