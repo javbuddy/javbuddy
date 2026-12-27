@@ -1,57 +1,56 @@
 @using Javbuddy.Services.Playback
 @using Javbuddy.Services.Statistics
 @inject ILibraryStatisticsService StatisticsService
-@inject IPlaybackHistoryService PlaybackHistory
 @inject MovieFilterNavigationState FilterNavigationState
 @inject NavigationManager Navigation
-@inject ILogger<WatchedTab> Logger
 
 @* Keyed, so clearing the history loads the statistics again. *@
 <StatisticsPanel @key="cleared" TStats="WatchedStatistics" Load="StatisticsService.GetWatchedAsync">
     <Tiles Context="stats">
         <StatTile Value="@(stats is null ? null : Time(stats.Seconds))">Watched</StatTile>
-        <StatTile Value="@stats?.Plays.ToString("N0")">Plays</StatTile>
+        <StatTile Value="@(stats is null ? null : Time(stats.ClipSeconds))">In clips</StatTile>
+        <StatTile Value="@stats?.Plays.ToString("N0")">Movie plays</StatTile>
+        <StatTile Value="@stats?.ClipPlays.ToString("N0")">Clip plays</StatTile>
         <StatTile Value="@stats?.Watched.ToString("N0")">Movies watched</StatTile>
         <StatTile Value="@(stats is null ? null : (stats.LocalMovies - stats.Watched).ToString("N0"))">Movies never watched</StatTile>
     </Tiles>
     <Cards Context="stats">
         <StatCard Title="Watched per month" Wide="true">
-            <ColumnChart Label="Watched per month" Points="@stats?.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, m.Seconds, Time(m.Seconds))).ToList()" />
+            <ColumnChart Label="Watched per month"
+                         Name="Movies" Points="@Months(stats, m => m.Seconds - m.ClipSeconds)"
+                         SecondName="Clips" SecondPoints="@Months(stats, m => m.ClipSeconds)" />
         </StatCard>
         <StatCard Title="Most played movies" Options="MostOptions" Context="option" Note="@PlayNote">
             <BarList LoadingRows="10" Rows="@MostRows(stats?.Most, option)" />
         </StatCard>
-        <StatCard Title="Watched or not" Note="Share of the movies with a file. One that never ran long enough for a play is never watched.">
+        <StatCard Title="Most played clips" Options="ClipOptions" Context="option"
+                  Note="A clip counts as played once half of it ran. However often it loops, it is one play until the player is closed.">
+            <BarList LoadingRows="10" Rows="@ClipRows(stats?.Clips, option)" />
+        </StatCard>
+        <StatCard Title="Watched or not" Wide="true" Note="Share of the movies with a file. Playing only clips of a movie, or too little of it for a play, leaves it never watched.">
             <ShareMeters Rows="@WatchedRows(stats)" Total="@(stats?.LocalMovies ?? 0)"
                          OnOpen="@(kind => Navigation.To(FilterNavigationState, MovieLinks.Watched(kind)))" />
         </StatCard>
         <StatCard Title="Watch history" Wide="true"
-                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. Deleting a movie removes its history.">
+                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. Deleting a movie removes its history; deleting a clip removes its plays, and the time stays with the movie. Settings > UI turns recording off.">
             <div class="watched-history">
                 <span><StatValue Text="@(stats is null ? null : Recorded(stats.Since))" Width="12rem" /></span>
-                <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(stats?.Since is null)" @onclick="() => confirmClear = true">Clear watch history</button>
+                <ClearWatchHistoryButton Disabled="@(stats?.Since is null)" OnCleared="() => cleared++" />
             </div>
         </StatCard>
     </Cards>
 </StatisticsPanel>
 
-@if (confirmClear)
-{
-    <DeleteConfirmDialog Title="Clear the watch history?" ConfirmText="Clear" Busy="busy"
-                         Message="@(error ?? "All plays and the time watched are removed for good. Your movies stay as they are.")"
-                         OnConfirm="ClearAsync" OnCancel="CloseConfirm" />
-}
-
 @code {
     private const string Plays = "Plays";
     private static readonly string[] MostOptions = [Plays, "Time"];
+    private const string Scenes = "Scenes";
+    private const string Highlights = "Highlights";
+    private static readonly string[] ClipOptions = [Scenes, Highlights, "Apexes"];
     private static readonly string PlayNote =
-        $"A play is {PlaybackRules.PlayMinutes} minutes of running time without closing the player, or half of the movie if that is less. Time counts everything.";
+        $"A play is {PlaybackRules.PlayMinutes} minutes of running time without closing the player, or half of the movie if that is less. Time counts everything, clips too.";
 
     private int cleared;
-    private bool confirmClear;
-    private bool busy;
-    private string? error;
 
     private static string Time(double seconds) => seconds switch
     {
@@ -72,33 +71,22 @@
             .ToList();
     }
 
+    private static List<ChartPoint>? Months(WatchedStatistics? stats, Func<WatchedMonth, double> seconds) =>
+        stats?.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, seconds(m), Time(seconds(m)))).ToList();
+
+    private static List<ChartRow>? ClipRows(MostPlayedClips? clips, string option)
+    {
+        var (played, kind) = option switch
+        {
+            Scenes => (clips?.Scenes, PlayerClipKind.Scene),
+            Highlights => (clips?.Highlights, PlayerClipKind.Highlight),
+            _ => (clips?.Apexes, PlayerClipKind.Apex),
+        };
+        return played?
+            .Select(c => new ChartRow($"{c.Code} · {c.Title}", c.Plays, c.Plays.ToString("N0"), PlayerClip.EditUrlFor(kind, c.Id, c.Code, c.StartSeconds)))
+            .ToList();
+    }
+
     private static StatRow[]? WatchedRows(WatchedStatistics? stats) =>
         stats is null ? null : [new("Watched", stats.Watched), new(MovieLinks.NeverWatched, stats.LocalMovies - stats.Watched)];
-
-    private async Task ClearAsync()
-    {
-        busy = true;
-        error = null;
-        try
-        {
-            await PlaybackHistory.ClearAsync();
-            confirmClear = false;
-            cleared++;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Clearing the watch history failed");
-            error = "Couldn't clear the watch history. Try again.";
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private void CloseConfirm()
-    {
-        confirmClear = false;
-        error = null;
-    }
 }

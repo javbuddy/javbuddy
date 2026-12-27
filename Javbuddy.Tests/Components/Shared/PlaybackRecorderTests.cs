@@ -16,11 +16,11 @@ public class PlaybackRecorderTests : BunitContext
     {
         module = JSInterop.SetupModule("./Components/Shared/PlaybackRecorder.razor.js");
         module.Mode = JSRuntimeMode.Loose;
-        history.RecordAsync(Arg.Any<int?>(), Arg.Any<int>(), Arg.Any<double>()).Returns(9);
+        history.RecordAsync(Arg.Any<int?>(), Arg.Any<PlaybackTarget>(), Arg.Any<double>()).Returns(9);
     }
 
     private IRenderedComponent<PlaybackRecorder> RenderRecorder() => Render<PlaybackRecorder>(p => p
-        .Add(x => x.MovieId, 7)
+        .Add(x => x.Target, new PlaybackTarget(7))
         .Add(x => x.VideoSelector, "video.video-player-video")
         .Add(x => x.Session, new PlaybackSession(history)));
 
@@ -36,8 +36,8 @@ public class PlaybackRecorderTests : BunitContext
         await target.RecordAsync(15);
         await cut.Instance.DisposeAsync();
 
-        await history.Received(1).RecordAsync(null, 7, 15);
-        await history.Received(1).RecordAsync(9, 7, 3.5);
+        await history.Received(1).RecordAsync(null, new PlaybackTarget(7), 15);
+        await history.Received(1).RecordAsync(9, new PlaybackTarget(7), 3.5);
         Assert.Equal(start.Arguments[0], Assert.Single(module.Invocations, i => i.Identifier == "stop").Arguments[0]);
     }
 
@@ -55,10 +55,10 @@ public class PlaybackRecorderTests : BunitContext
     [Fact]
     public async Task AFailedSave_LeavesThePlayerAlone()
     {
-        history.RecordAsync(Arg.Any<int?>(), Arg.Any<int>(), Arg.Any<double>()).ThrowsAsync(new InvalidOperationException("boom"));
+        history.RecordAsync(Arg.Any<int?>(), Arg.Any<PlaybackTarget>(), Arg.Any<double>()).ThrowsAsync(new InvalidOperationException("boom"));
 
         await RenderRecorder().Instance.RecordAsync(15);
 
-        await history.Received(1).RecordAsync(null, 7, 15);
+        await history.Received(1).RecordAsync(null, new PlaybackTarget(7), 15);
     }
 }

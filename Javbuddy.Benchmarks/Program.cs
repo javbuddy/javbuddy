@@ -146,7 +146,7 @@ var highlightTrickplay = Service<IHighlightTrickplayService>();
 var filmography = Service<IActorDetailQueryService>();
 var cleanup = Service<IMovieCleanupService>();
 var folders = Service<ILibraryFolderResolver>();
-LibraryStatisticsService Statistics() => new(factory, folders, new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
+LibraryStatisticsService Statistics() => new(factory, folders, movieScenes, movieHighlights, Service<IMovieApexService>(), new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 var clipMovie = (await detail.GetByIdAsync(clipMovieId))!;
 var byAdded = new MovieGridSort("added", true, 0);
 

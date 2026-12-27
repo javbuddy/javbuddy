@@ -13,7 +13,7 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 | Settings | Keys | How environment variables apply |
 |---|---|---|
 | javinizer-go, Prowlarr, Jellyfin, qBittorrent, challenge solver | `Javinizer__BaseUrl`/`ExternalUrl`/`ApiKey`, `Prowlarr__…`, `Jellyfin__Enabled`/`BaseUrl`/`ExternalUrl`/`ApiKey`, `QBittorrent__BaseUrl`/`ExternalUrl`/`ApiKey`/`Category`, `ChallengeSolver__BaseUrl`/`MaxTimeoutMs` | Per field |
-| Backups, DeoVR, trickplay, new-movie artwork, apex playback, r18.dev, minnano-av.com | `Backup__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
+| Backups, DeoVR, trickplay, new-movie artwork, apex playback, watch history, r18.dev, minnano-av.com | `Backup__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `WatchHistory__Enabled`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
 | Local library roots | `LocalLibrary__RootPaths__0`, `__1`, … | The whole list: any entry set replaces the saved list |
 | Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once both prefixes are set, it replaces every mapping saved in the UI |
 | Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*` including `Mcp__Key`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
@@ -256,6 +256,14 @@ How long an apex plays by default. Each variable overrides, and locks, its field
 |---|---|---|---|
 | `ApexPlayback:LeadInSeconds` | `ApexPlayback__LeadInSeconds` | `5` | Seconds played before the apex, 0 to 300. |
 | `ApexPlayback:TailSeconds` | `ApexPlayback__TailSeconds` | `5` | Seconds played after the apex, 1 to 300. |
+
+### Watch history
+
+It overrides, and locks, **Record what is watched** under **Watch history** on **Settings > UI**.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `WatchHistory:Enabled` | `WatchHistory__Enabled` | `true` | Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of **System > Statistics** and the "Never watched" filter. Off, both are hidden and nothing more is recorded; what was recorded before is kept until you clear it. |
 
 ### DeoVR
 

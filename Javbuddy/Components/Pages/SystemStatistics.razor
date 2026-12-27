@@ -1,6 +1,8 @@
 @page "/system/statistics"
 @using Javbuddy.Components.Pages.SystemStatisticsSections
+@using Javbuddy.Services.Playback
 @inject NavigationManager Navigation
+@inject IWatchHistorySettingsService WatchHistory
 @rendermode InteractiveServer
 
 <PageTitle>Statistics · Javbuddy</PageTitle>
@@ -9,10 +11,10 @@
     <h1 class="data-page-title">Statistics</h1>
 
     <div class="stats-tabs" role="tablist" aria-label="Statistics">
-        @for (var i = 0; i < Tabs.Count; i++)
+        @for (var i = 0; i < tabs.Count; i++)
         {
             var index = i;
-            var tab = Tabs[i];
+            var tab = tabs[i];
             var isCurrent = tab == Current;
             <button type="button" class="stats-tab" role="tab" id="stats-tab-@tab.Name" aria-controls="stats-panel-@tab.Name"
                     aria-selected="@(isCurrent ? "true" : "false")" tabindex="@(isCurrent ? 0 : -1)" @ref="tabButtons[index]"
@@ -21,7 +23,7 @@
     </div>
 
     @* A tab loads its statistics when it is first shown, and stays in the page after that. *@
-    @foreach (var tab in Tabs)
+    @foreach (var tab in tabs)
     {
         <div role="tabpanel" id="stats-panel-@tab.Name" aria-labelledby="stats-tab-@tab.Name" hidden="@(tab != Current)" @key="tab">
             @if (opened.Contains(tab))
@@ -39,30 +41,37 @@
         public string Name { get; } = Title.ToLowerInvariant();
     }
 
-    private static readonly IReadOnlyList<Tab> Tabs =
+    private static readonly Tab Watched = new("Watched", typeof(WatchedTab));
+
+    private static readonly IReadOnlyList<Tab> AllTabs =
     [
         new("Overview", typeof(OverviewTab)),
         new("Library", typeof(LibraryTab)),
         new("Storage", typeof(StorageTab)),
         new("Actors", typeof(ActorsTab)),
         new("Scenes", typeof(ScenesTab)),
-        new("Watched", typeof(WatchedTab)),
+        Watched,
     ];
 
-    private readonly ElementReference[] tabButtons = new ElementReference[Tabs.Count];
+    // Empty until it is known whether the watch history is on.
+    private IReadOnlyList<Tab> tabs = [];
+    private readonly ElementReference[] tabButtons = new ElementReference[AllTabs.Count];
     private readonly HashSet<Tab> opened = [];
 
     /// <summary>The open tab's name; none, or one that doesn't exist, is Overview.</summary>
     [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
 
-    private Tab Current { get; set; } = Tabs[0];
+    private Tab Current { get; set; } = AllTabs[0];
+
+    protected override async Task OnInitializedAsync() =>
+        tabs = await WatchHistory.IsEnabledAsync() ? AllTabs : [.. AllTabs.Where(t => t != Watched)];
 
     protected override void OnParametersSet()
     {
         // A link to another page changes the address, and with it View, before this page is gone; without this the first tab
         // would flash up on the way out.
         if (opened.Count > 0 && !Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("system/statistics", StringComparison.OrdinalIgnoreCase)) return;
-        Show(Tabs.FirstOrDefault(t => string.Equals(t.Name, View, StringComparison.OrdinalIgnoreCase)) ?? Tabs[0]);
+        Show(tabs.FirstOrDefault(t => string.Equals(t.Name, View, StringComparison.OrdinalIgnoreCase)) ?? tabs[0]);
     }
 
     private void Show(Tab tab)
@@ -75,7 +84,7 @@
     {
         if (tab == Current) return;
         Show(tab);
-        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", tab == Tabs[0] ? null : tab.Name));
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", tab == tabs[0] ? null : tab.Name));
     }
 
     // The arrow keys move the focus along the tabs; Enter or Space opens the focused one, being a click on its button.
@@ -83,6 +92,6 @@
     {
         var step = e.Key switch { "ArrowRight" => 1, "ArrowLeft" => -1, _ => 0 };
         if (step == 0 || e.AltKey || e.CtrlKey || e.MetaKey) return;
-        await tabButtons[(index + step + Tabs.Count) % Tabs.Count].FocusAsync();
+        await tabButtons[(index + step + tabs.Count) % tabs.Count].FocusAsync();
     }
 }

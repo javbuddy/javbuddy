@@ -1,10 +1,12 @@
 using System.Globalization;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -13,6 +15,7 @@ public class SettingsUiTests : BunitContext
     private readonly AfterNextSave afterSave = new();
     private readonly TestDbContextFactory dbFactory;
     private readonly Dictionary<string, string?> env = [];
+    private readonly IPlaybackHistoryService history = Substitute.For<IPlaybackHistoryService>();
 
     public SettingsUiTests()
     {
@@ -22,12 +25,58 @@ public class SettingsUiTests : BunitContext
         JSInterop.Setup<bool>("lsMovieBackdrop.get").SetResult(false);
         Services.AddSingleton<IApexPlaybackSettingsService>(_ =>
             new ApexPlaybackSettingsService(dbFactory, TestConfig.Of(env)));
+        Services.AddSingleton<IWatchHistorySettingsService>(_ =>
+            new WatchHistorySettingsService(dbFactory, TestConfig.Of(env), new WatchHistoryEnabledCache()));
+        Services.AddSingleton(history);
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing) dbFactory.Dispose();
         base.Dispose(disposing);
+    }
+
+    [Fact]
+    public void WatchHistory_IsOnUntilTurnedOff_AndCanBeCleared()
+    {
+        var cut = Render<SettingsUi>();
+        Assert.True(cut.Find("#watch-history-check").HasAttribute("checked"));
+
+        cut.Find("#watch-history-check").Change(false);
+        cut.WaitForAssertion(() =>
+        {
+            using var db = dbFactory.CreateDbContext();
+            Assert.False(Assert.Single(db.WatchHistorySettings).Enabled);
+        });
+
+        cut.FindAll("button").Single(b => b.TextContent == "Clear watch history").Click();
+        cut.Find(".delete-confirm-confirm-btn").Click();
+        cut.WaitForAssertion(() => Assert.Equal("Cleared.", cut.Find("[role=status]").TextContent));
+        history.Received(1).ClearAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void WatchHistory_AFailedClear_SaysSo_AndCanBeRetried()
+    {
+        history.ClearAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("boom")), Task.CompletedTask);
+        var cut = Render<SettingsUi>();
+        cut.FindAll("button").Single(b => b.TextContent == "Clear watch history").Click();
+
+        cut.Find(".delete-confirm-confirm-btn").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Couldn't clear the watch history", cut.Find(".delete-confirm-message").TextContent));
+
+        cut.Find(".delete-confirm-confirm-btn").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".delete-confirm-backdrop")));
+    }
+
+    [Fact]
+    public void WatchHistory_SetByTheEnvironment_IsReadOnly()
+    {
+        env["WatchHistory:Enabled"] = "false";
+
+        var check = Render<SettingsUi>().Find("#watch-history-check");
+
+        Assert.Equal((false, true), (check.HasAttribute("checked"), check.HasAttribute("disabled")));
     }
 
     [Fact]

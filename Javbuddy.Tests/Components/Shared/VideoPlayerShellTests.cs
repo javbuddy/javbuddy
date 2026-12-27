@@ -1,6 +1,8 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
 using Microsoft.AspNetCore.Components;
@@ -623,6 +625,28 @@ public class VideoPlayerShellTests : BunitContext
 
         pending.SetResult("/library/DEF-456/DEF-456.mp4");
         cut.WaitForAssertion(() => Assert.Equal("/stream/movies/2#t=30", cut.Find("video.video-player-video").GetAttribute("src")));
+    }
+
+    [Fact]
+    public void Records_WhatTheVideoPlays_NotWhatIsStillLoading()
+    {
+        var pending = new TaskCompletionSource<string?>();
+        streamService.GetMainFilePathAsync(2).Returns(pending.Task);
+        PlaybackTarget Clip(int movieId, int id) => new(movieId, PlaybackKind.Highlight, id, 20);
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
+        PlaybackTarget Recorded() => cut.FindComponent<PlaybackRecorder>().Instance.Target;
+        Assert.Equal(new PlaybackTarget(1), Recorded());
+
+        // Another clip of the same movie, also when it starts at the same time.
+        cut.Render(p => p.Add(x => x.Clip, Clip(1, 5)));
+        Assert.Equal(Clip(1, 5), Recorded());
+
+        cut.Render(p => p.Add(x => x.MovieId, 2).Add(x => x.Clip, Clip(2, 6)));
+        cut.Render(p => p.Add(x => x.Clip, Clip(2, 7)));
+        Assert.Equal(Clip(1, 5), Recorded());
+
+        pending.SetResult("/library/DEF-456/DEF-456.mp4");
+        cut.WaitForAssertion(() => Assert.Equal(Clip(2, 7), Recorded()));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -20,6 +21,7 @@ public class ActorMoviesSectionTests : BunitContext
     {
         Services.AddSingleton(movieService);
         Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(StandIns.WatchHistory());
         module = JSInterop.SetupModule(GridModule);
         module.Mode = JSRuntimeMode.Loose;
         module.Setup<bool>("init", _ => true).SetResult(true);

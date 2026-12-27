@@ -1,7 +1,9 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Models;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
@@ -74,6 +76,18 @@ public class ClipPlayerModalTests : BunitContext
         Assert.Empty(cut.FindAll(".video-player-side-panel"));
         Assert.Equal("/movies/ABC-123?highlight=4", cut.Find("a.clip-player-edit-btn").GetAttribute("href"));
         Assert.Equal("http://jf/web/details?id=item-123", cut.Find("a.video-player-external-btn").GetAttribute("href"));
+    }
+
+    [Theory]
+    [InlineData(PlayerClipKind.Scene, PlaybackKind.Scene, null, 90)]
+    [InlineData(PlayerClipKind.Highlight, PlaybackKind.Highlight, 100.5, 10.5)]
+    [InlineData(PlayerClipKind.Apex, PlaybackKind.Apex, 100.5, 10.5)]
+    public void IsRecordedAsTheClip_WithItsLength(PlayerClipKind kind, PlaybackKind recorded, double? end, double length)
+    {
+        var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight with { Kind = kind, EndSeconds = end }));
+
+        Assert.Equal(new PlaybackTarget(7, recorded, 4, length), cut.FindComponent<PlaybackRecorder>().Instance.Target);
+        Assert.Null((Highlight with { EndSeconds = null, DurationSeconds = null }).PlaybackTarget.ClipSeconds);
     }
 
     [Fact]

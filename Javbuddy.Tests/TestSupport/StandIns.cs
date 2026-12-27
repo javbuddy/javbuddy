@@ -5,6 +5,7 @@ using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
@@ -82,6 +83,13 @@ public static class StandIns
     {
         var settings = Substitute.For<IDeoVrSettingsService>();
         settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new DeoVrSettings { Enabled = false });
+        return settings;
+    }
+
+    public static IWatchHistorySettingsService WatchHistory(bool enabled = true)
+    {
+        var settings = Substitute.For<IWatchHistorySettingsService>();
+        settings.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(enabled);
         return settings;
     }
 

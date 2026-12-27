@@ -19,6 +19,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<MovieFileDeletion> MovieFileDeletions => Set<MovieFileDeletion>();
     public DbSet<MovieFile> MovieFiles => Set<MovieFile>();
     public DbSet<MoviePlayback> MoviePlaybacks => Set<MoviePlayback>();
+    public DbSet<MoviePlaybackApex> MoviePlaybackApexes => Set<MoviePlaybackApex>();
     public DbSet<Actor> Actors => Set<Actor>();
     public DbSet<ActorAlias> ActorAliases => Set<ActorAlias>();
     public DbSet<ActorCupSizePeriod> ActorCupSizePeriods => Set<ActorCupSizePeriod>();
@@ -75,6 +76,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<NewMovieArtworkSettings> NewMovieArtworkSettings => Set<NewMovieArtworkSettings>();
     public DbSet<BackupSettings> BackupSettings => Set<BackupSettings>();
     public DbSet<ApexPlaybackSettings> ApexPlaybackSettings => Set<ApexPlaybackSettings>();
+    public DbSet<WatchHistorySettings> WatchHistorySettings => Set<WatchHistorySettings>();
     public DbSet<DeoVrSettings> DeoVrSettings => Set<DeoVrSettings>();
     public DbSet<DeoVrGroup> DeoVrGroups => Set<DeoVrGroup>();
     public DbSet<PendingSceneRemoval> PendingSceneRemovals => Set<PendingSceneRemoval>();
@@ -368,6 +370,28 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             entity.HasOne(playback => playback.Movie)
                 .WithMany(movie => movie.Playbacks)
                 .HasForeignKey(playback => playback.MovieId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(playback => playback.Kind).HasConversion<string>().HasMaxLength(20);
+            entity.HasOne(playback => playback.Scene)
+                .WithMany()
+                .HasForeignKey(playback => playback.SceneId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(playback => playback.Highlight)
+                .WithMany()
+                .HasForeignKey(playback => playback.HighlightId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<MoviePlaybackApex>(entity =>
+        {
+            entity.HasKey(link => new { link.PlaybackId, link.ApexId });
+            entity.HasOne(link => link.Playback)
+                .WithMany(playback => playback.Apexes)
+                .HasForeignKey(link => link.PlaybackId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(link => link.Apex)
+                .WithMany()
+                .HasForeignKey(link => link.ApexId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

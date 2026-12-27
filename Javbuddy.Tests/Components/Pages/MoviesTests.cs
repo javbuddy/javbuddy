@@ -56,6 +56,7 @@ public class MoviesTests : BunitContext
     private void RegisterCommonServices()
     {
         Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(StandIns.WatchHistory());
         // Replaced by SetUpReleaseBrowsing for the tests that open "All releases (r18.dev)".
         Services.AddSingleton(Substitute.For<IR18DevReleaseBrowseService>());
         Services.AddSingleton(TestServices.MovieChangeNotifier());

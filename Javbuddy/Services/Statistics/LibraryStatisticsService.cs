@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Statistics;
@@ -24,7 +25,14 @@ public interface ILibraryStatisticsService
 
 /// <summary>The numbers on the Statistics page, computed in SQL. Each tab has its own statistics, computed and cached
 /// apart from the others, in its own file (<c>LibraryStatisticsService.Overview.cs</c> and so on).</summary>
-public sealed partial class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, LibraryStatisticsCache cache, TimeProvider timeProvider) : ILibraryStatisticsService
+public sealed partial class LibraryStatisticsService(
+    IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
+    IMovieSceneService sceneService,
+    IMovieHighlightService highlightService,
+    IMovieApexService apexService,
+    LibraryStatisticsCache cache,
+    TimeProvider timeProvider) : ILibraryStatisticsService
 {
     private const int TopCount = 10;
 

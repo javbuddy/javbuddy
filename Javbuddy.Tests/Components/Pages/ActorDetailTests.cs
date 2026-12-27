@@ -62,6 +62,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(new Javbuddy.Services.Trickplay.TrickplayGenerationTracker());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Trickplay.IHighlightTrickplayService>());
         Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(StandIns.WatchHistory());
         Services.AddSingleton(Substitute.For<IJellyfinClient>());
         Services.AddSingleton(Substitute.For<IMinnanoAvClient>());
         // Injected by the page's merge and MinnanoAV search modals.

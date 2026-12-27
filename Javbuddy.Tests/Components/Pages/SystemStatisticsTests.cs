@@ -19,12 +19,15 @@ public class SystemStatisticsTests : BunitContext
 
     private readonly ILibraryStatisticsService service = Substitute.For<ILibraryStatisticsService>();
     private readonly IPlaybackHistoryService history = Substitute.For<IPlaybackHistoryService>();
+    private readonly IWatchHistorySettingsService watchHistory = Substitute.For<IWatchHistorySettingsService>();
     private readonly MovieFilterNavigationState filters = new(TimeProvider.System);
 
     public SystemStatisticsTests()
     {
         Services.AddSingleton(service);
         Services.AddSingleton(history);
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
+        Services.AddSingleton(watchHistory);
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(filters);
         service.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(Overview);
@@ -54,9 +57,10 @@ public class SystemStatisticsTests : BunitContext
     }
 
     private static readonly WatchedStatistics Watched = new(
-        Seconds: 46800, Plays: 3, LocalMovies: 5, Watched: 2,
+        Seconds: 46800, ClipSeconds: 7200, Plays: 3, ClipPlays: 6, LocalMovies: 5, Watched: 2,
         new MostWatched([new WatchedMovie("WAT-001", 2)], [new WatchedMovie("WAT-002", 5400), new WatchedMovie("WAT-003", 20)]),
-        [new WatchedMonth(new DateTime(2026, 11, 1), 0), new WatchedMonth(new DateTime(2026, 12, 1), 5400)],
+        new MostPlayedClips([new PlayedClip(7, "WAT-001", "Scene 2", 600, 3)], [new PlayedClip(8, "WAT-001", "Best", 700, 2)], [new PlayedClip(9, "WAT-002", "Apex", 715.5, 1)]),
+        [new WatchedMonth(new DateTime(2026, 11, 1), 0, 0), new WatchedMonth(new DateTime(2026, 12, 1), 5400, 1800)],
         Since: new DateTime(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc));
 
     private static readonly SceneStatistics Scenes = new(
@@ -470,14 +474,36 @@ public class SystemStatisticsTests : BunitContext
         cut.WaitForElement(".bar-list-label");
         IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
 
-        Assert.Equal(["13\u00a0h", "3", "2", "3"], cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim()));
+        Assert.Equal(["13\u00a0h", "2\u00a0h", "3", "6", "2", "3"], cut.FindAll(".stat-tile-value").Select(v => v.TextContent.Trim()));
         Assert.Contains("Recorded since Nov 15 2026.", Card("Watch history").TextContent);
         Assert.Equal("/movies/WAT-001", Card("Most played movies").QuerySelector("a")!.GetAttribute("href"));
         Card("Most played movies").QuerySelectorAll(".stat-card-switch button")[1].Click();
         Assert.Equal(["1.5\u00a0h", "1\u00a0min"], Card("Most played movies").QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
 
+        Assert.Contains("Movies: 1\u00a0h\nClips: 30\u00a0min", System.Net.WebUtility.HtmlDecode(Card("Watched per month").InnerHtml));
+        var clips = new List<(string, string)>();
+        foreach (var kind in new[] { 0, 1, 2 })
+        {
+            Card("Most played clips").QuerySelectorAll(".stat-card-switch button")[kind].Click();
+            var link = Card("Most played clips").QuerySelector("a")!;
+            clips.Add((link.TextContent.Trim(), link.GetAttribute("href")!));
+        }
+        Assert.Equal([("WAT-001 · Scene 2", "/movies/WAT-001?scene=7"), ("WAT-001 · Best", "/movies/WAT-001?highlight=8"), ("WAT-002 · Apex", "/movies/WAT-002?t=715.5")], clips);
+
         Assert.Single(Card("Watched or not").QuerySelectorAll("button")).Click();
         Assert.Equal(new(Status: MovieStatus.Got, Feature: MovieFeatureFilterOption.NeverWatched), OpenedFilter);
+    }
+
+    [Fact]
+    public void Watched_IsGoneWhileTheWatchHistoryIsOff()
+    {
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        var cut = RenderAt("/system/statistics?view=watched");
+
+        Assert.Equal(["Overview", "Library", "Storage", "Actors", "Scenes"], cut.FindAll("[role=tab]").Select(t => t.TextContent.Trim()));
+        Assert.Equal("Overview", cut.Find("[role=tab][aria-selected=true]").TextContent.Trim());
+        service.DidNotReceive().GetWatchedAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

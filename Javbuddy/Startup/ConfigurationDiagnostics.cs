@@ -35,6 +35,7 @@ public static class ConfigurationDiagnostics
         Bool("R18Dev:Enabled"),
         Bool("Trickplay:GenerateForNewFiles"),
         Bool("Trickplay:KeyframeOnly"),
+        Bool("WatchHistory:Enabled"),
         new("Backup:FrequencyDays", $"a whole number of days from 1 to {BackupSettings.MaxDays}",
             c => BackupEnvConfig.GetDays(c, nameof(BackupSettings.FrequencyDays)) is not null),
         new("Backup:RetentionDays", $"a whole number of days from 1 to {BackupSettings.MaxDays}",

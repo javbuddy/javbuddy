@@ -4,10 +4,12 @@ using Javbuddy.Components.Pages.MoviesSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -17,8 +19,10 @@ public class MovieFilterToolbarTests : BunitContext
     {
         JSInterop.AllowEscapeKeys();
         Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(watchHistory);
     }
 
+    private readonly IWatchHistorySettingsService watchHistory = StandIns.WatchHistory();
     private int changes;
 
     // The toolbar edits the state it is given and then raises OnChanged; every test renders through here so it has both.
@@ -165,6 +169,27 @@ public class MovieFilterToolbarTests : BunitContext
 
         cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith("SD")).Click();
         Assert.Empty(state.Resolutions);
+    }
+
+    [Fact]
+    public void NeverWatched_IsLeftOutWhileTheWatchHistoryIsOff_UnlessItIsOn()
+    {
+        bool Offered(MovieGridFilterState state)
+        {
+            var cut = RenderToolbar(state);
+            OpenFilterMenu(cut);
+            cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
+            Assert.Contains("Has trickplay", cut.Markup);
+            return cut.Markup.Contains("Never watched");
+        }
+        MovieGridFilterState selected = new();
+        selected.Features.Add(MovieFeatureFilterOption.NeverWatched);
+        Assert.True(Offered(new()));
+
+        watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
+
+        Assert.False(Offered(new()));
+        Assert.True(Offered(selected));
     }
 
     [Fact]

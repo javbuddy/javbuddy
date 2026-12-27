@@ -4,12 +4,12 @@
 @implements IAsyncDisposable
 
 @* Records how long a player's video really runs, for the statistics of what was watched. Renders nothing:
-   PlaybackRecorder.razor.js measures in the browser and reports now and then. Key it by movie, so the time still to be
-   reported when another one comes up goes to the movie it was measured on. *@
+   PlaybackRecorder.razor.js measures in the browser and reports now and then. Key it by target, so the time still to be
+   reported when another one comes up goes to the movie or clip it was measured on. *@
 
 @code {
-    /// <summary>The movie the video belongs to.</summary>
-    [Parameter, EditorRequired] public int MovieId { get; set; }
+    /// <summary>What the video plays.</summary>
+    [Parameter, EditorRequired] public PlaybackTarget Target { get; set; } = default!;
 
     /// <summary>CSS selector of the <c>&lt;video&gt;</c>.</summary>
     [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
@@ -46,12 +46,12 @@
         if (!double.IsFinite(seconds) || seconds <= 0) return;
         try
         {
-            await Session.AddAsync(MovieId, seconds);
+            await Session.AddAsync(Target, seconds);
         }
         catch (Exception ex)
         {
             // Never in the way of the video.
-            Logger.LogWarning(ex, "Recording the playback of movie {MovieId} failed", MovieId);
+            Logger.LogWarning(ex, "Recording the playback of movie {MovieId} failed", Target.MovieId);
         }
     }
 

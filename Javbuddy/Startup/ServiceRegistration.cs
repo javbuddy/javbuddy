@@ -303,6 +303,8 @@ public static class ServiceRegistration
         services.AddSingleton<LibraryStatisticsCache>();
         services.AddScoped<ILibraryStatisticsService, LibraryStatisticsService>();
         services.AddScoped<IPlaybackHistoryService, PlaybackHistoryService>();
+        services.AddSingleton<WatchHistoryEnabledCache>();
+        services.AddScoped<IWatchHistorySettingsService, WatchHistorySettingsService>();
         services.AddScoped<IMovieDetailQueryService, MovieDetailQueryService>();
         services.AddScoped<ILibraryCodeMatcher, LibraryCodeMatcher>();
         services.AddScoped<ILibraryCodeStatusService, LibraryCodeStatusService>();
