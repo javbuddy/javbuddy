@@ -3,9 +3,9 @@
 
 <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
 
-@* A click in the open phone menu closes it, except on the button that expands the task list. Checked here because
+@* A click in the open phone menu closes it, except on the buttons of the task list. Checked here because
    stopping the event's propagation would keep it from Blazor too. *@
-<div class="nav-scrollable" onclick="if (!event.target.closest('.active-tasks-toggle')) document.querySelector('.navbar-toggler').click()">
+<div class="nav-scrollable" onclick="if (!event.target.closest('.active-tasks-toggle, .active-task-cancel')) document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
         <div class="nav-item">
             <a class="nav-link @(MoviesSectionActive ? "active" : null)" href="" aria-current="@(MoviesSectionActive ? "page" : null)">

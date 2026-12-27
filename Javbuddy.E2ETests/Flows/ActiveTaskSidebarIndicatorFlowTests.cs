@@ -1,6 +1,8 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
+using Javbuddy.Services.Monitoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -119,6 +121,40 @@ public class ActiveTaskSidebarIndicatorFlowTests
             // Unfinished runs would stay in the sidebar of every later test.
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
             await db.ScheduledTaskRuns.Where(r => runIds.Contains(r.Id)).ExecuteDeleteAsync();
+            await page.CloseAsync();
+        }
+    }
+
+    /// <summary>What bUnit can't see: the phone menu stays open for the second step, a real double-click counts once,
+    /// and the focus really lands on the row when its button goes.</summary>
+    [Fact]
+    public async Task CancellingInThePhoneMenu_TakesTwoSeparateClicks_AndKeepsTheMenuOpen()
+    {
+        var tracker = fixture.App.Services.GetRequiredService<TaskActivityTracker>();
+        var id = tracker.Start("E2E Trickplay", "Movie 1 of 3");
+        tracker.SetCancel(id, new TaskActivityCancel("First step", () =>
+            tracker.SetCancel(id, new TaskActivityCancel("Second step", () => tracker.SetCancel(id, null)))));
+
+        var page = await fixture.NewPhonePageAsync();
+        try
+        {
+            await page.GotoInteractiveAsync("/system/tasks");
+            await page.Locator(".navbar-toggler").ClickAsync();
+            var row = page.Locator(".active-task-status", new() { HasText = "E2E Trickplay" });
+
+            await row.GetByRole(AriaRole.Button, new() { Name = "First step" }).DblClickAsync();
+            var second = row.GetByRole(AriaRole.Button, new() { Name = "Second step" });
+            await Expect(second).ToBeVisibleAsync();
+
+            await second.ClickAsync();
+            await Expect(row.GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
+            await Expect(row).ToBeVisibleAsync();
+            await Expect(row).ToBeFocusedAsync();
+            await page.AssertNoBlazorErrorAsync();
+        }
+        finally
+        {
+            tracker.Complete(id, "Done");
             await page.CloseAsync();
         }
     }
