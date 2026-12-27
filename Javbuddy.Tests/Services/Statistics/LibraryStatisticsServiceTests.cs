@@ -511,7 +511,7 @@ public class LibraryStatisticsServiceTests
         Clip(PlaybackKind.Highlight, 299, null).Highlight = highlight;
         var group = Clip(PlaybackKind.Apex, 10, 15);
         foreach (var apex in apexes) group.Apexes.Add(new MoviePlaybackApex { Apex = apex });
-        // Its scene or apex is deleted: the time stays, the play goes.
+        // Its scene or apex is deleted: the time and the play still count.
         Clip(PlaybackKind.Scene, 90, 90);
         Clip(PlaybackKind.Apex, 10, 10);
         movie.Playbacks.Add(new MoviePlayback { MovieCode = "WAT-001", MovieSeconds = 7200, StartedAt = Utc(2026, 12, 3), SecondsPlayed = 62 });
@@ -519,7 +519,7 @@ public class LibraryStatisticsServiceTests
 
         var stats = await Service(factory, time: December).GetWatchedAsync();
 
-        Assert.Equal((6100, 6038, 0, 4, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
+        Assert.Equal((6100, 6038, 0, 6, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
         Assert.Equal(new WatchedMonth(new DateTime(2026, 12, 1), 6100, 6038), stats.PerMonth[^1]);
         Assert.Equal([new("WAT-001", 6100)], stats.Most.ByTime);
         Assert.Empty(stats.Most.ByPlays);
@@ -588,13 +588,13 @@ public class LibraryStatisticsServiceTests
         ofScene.SceneId = scene.Id;
         await factory.AddRangeAsync(
             Played(PlaybackKind.Movie, 1000), group, ofScene,
-            // Of a clip that is gone: too long ago to say whose, so everyone's, and no play.
+            // Of a clip that is gone: too long ago to say whose, so everyone's.
             Played(PlaybackKind.Highlight, 50));
 
         var stats = await Service(factory, time: December).GetWatchedAsync();
 
         Assert.Equal([("Two", 1150), ("Three", 1060), ("One", 1050)], stats.Actors.ByTime.Select(a => (a.Name, a.Value)));
-        Assert.Equal([("Two", 2), ("Three", 2), ("One", 1)], stats.Actors.ByPlays.Select(a => (a.Name, a.Value)));
+        Assert.Equal([("Two", 3), ("Three", 3), ("One", 2)], stats.Actors.ByPlays.Select(a => (a.Name, a.Value)));
     }
 
     [Fact]

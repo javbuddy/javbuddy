@@ -373,6 +373,14 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.SetNull);
             CaseInsensitive(entity.Property(playback => playback.MovieCode));
             entity.Property(playback => playback.Kind).HasConversion<string>().HasMaxLength(20);
+            // The Watched filters and sorts add up the playbacks of every movie or clip, so these hold all they read.
+            entity.HasIndex(playback => new { playback.MovieId, playback.Kind, playback.SecondsPlayed, playback.MovieSeconds, playback.StartedAt });
+            entity.HasIndex(playback => new { playback.SceneId, playback.Kind, playback.SecondsPlayed, playback.ClipSeconds, playback.StartedAt });
+            entity.HasIndex(playback => new { playback.HighlightId, playback.Kind, playback.SecondsPlayed, playback.ClipSeconds, playback.StartedAt });
+            // The statistics per month.
+            entity.HasIndex(playback => new { playback.StartedAt, playback.Kind, playback.SecondsPlayed });
+            // The most watched movies, and finding a deleted one again.
+            entity.HasIndex(playback => new { playback.MovieCode, playback.Kind, playback.SecondsPlayed, playback.MovieSeconds, playback.MovieId });
             entity.HasOne(playback => playback.Scene)
                 .WithMany()
                 .HasForeignKey(playback => playback.SceneId)
@@ -386,6 +394,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
         modelBuilder.Entity<MoviePlaybackApex>(entity =>
         {
             entity.HasKey(link => new { link.PlaybackId, link.ApexId });
+            entity.HasIndex(link => new { link.ApexId, link.PlaybackId });
             entity.HasOne(link => link.Playback)
                 .WithMany(playback => playback.Apexes)
                 .HasForeignKey(link => link.PlaybackId)

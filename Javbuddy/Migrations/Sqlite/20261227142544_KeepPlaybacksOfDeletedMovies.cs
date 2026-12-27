@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Javbuddy.Migrations.Sqlite;
 
 /// <inheritdoc />
-public partial class _20261227124211_KeepPlaybacksOfDeletedMovies : Migration
+public partial class _20261227142544_KeepPlaybacksOfDeletedMovies : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -21,34 +21,6 @@ public partial class _20261227124211_KeepPlaybacksOfDeletedMovies : Migration
             nullable: true,
             oldClrType: typeof(int),
             oldType: "INTEGER");
-
-        migrationBuilder.AddColumn<string>(
-            name: "MovieCode",
-            table: "MoviePlaybacks",
-            type: "TEXT",
-            nullable: false,
-            defaultValue: "",
-            collation: "NOCASE");
-
-        migrationBuilder.AddColumn<double>(
-            name: "MovieSeconds",
-            table: "MoviePlaybacks",
-            type: "REAL",
-            nullable: true);
-
-        migrationBuilder.AddColumn<string>(
-            name: "MovieTitle",
-            table: "MoviePlaybacks",
-            type: "TEXT",
-            nullable: true);
-
-        migrationBuilder.Sql(
-            """
-            UPDATE "MoviePlaybacks" SET
-                "MovieCode" = (SELECT "Code" FROM "Movies" WHERE "Movies"."Id" = "MoviePlaybacks"."MovieId"),
-                "MovieTitle" = (SELECT COALESCE("MetaTitle", "Title") FROM "Movies" WHERE "Movies"."Id" = "MoviePlaybacks"."MovieId"),
-                "MovieSeconds" = (SELECT "MediaDurationSeconds" FROM "Movies" WHERE "Movies"."Id" = "MoviePlaybacks"."MovieId");
-            """);
 
         migrationBuilder.AddForeignKey(
             name: "FK_MoviePlaybacks_Movies_MovieId",
@@ -68,18 +40,6 @@ public partial class _20261227124211_KeepPlaybacksOfDeletedMovies : Migration
 
         // Before this version a movie's history went with it.
         migrationBuilder.Sql("""DELETE FROM "MoviePlaybacks" WHERE "MovieId" IS NULL;""");
-
-        migrationBuilder.DropColumn(
-            name: "MovieCode",
-            table: "MoviePlaybacks");
-
-        migrationBuilder.DropColumn(
-            name: "MovieSeconds",
-            table: "MoviePlaybacks");
-
-        migrationBuilder.DropColumn(
-            name: "MovieTitle",
-            table: "MoviePlaybacks");
 
         migrationBuilder.AlterColumn<int>(
             name: "MovieId",

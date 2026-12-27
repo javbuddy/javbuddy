@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227124219_KeepPlaybacksOfDeletedMovies";
+    public override string LastMigrationId => "20261227142610_KeepPlaybacksOfDeletedMovies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1877,11 +1877,15 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("HighlightId");
+                b.HasIndex("MovieCode", "Kind", "SecondsPlayed", "MovieSeconds", "MovieId");
 
-                b.HasIndex("MovieId");
+                b.HasIndex("StartedAt", "Kind", "SecondsPlayed");
 
-                b.HasIndex("SceneId");
+                b.HasIndex("HighlightId", "Kind", "SecondsPlayed", "ClipSeconds", "StartedAt");
+
+                b.HasIndex("MovieId", "Kind", "SecondsPlayed", "MovieSeconds", "StartedAt");
+
+                b.HasIndex("SceneId", "Kind", "SecondsPlayed", "ClipSeconds", "StartedAt");
 
                 b.ToTable("MoviePlaybacks");
             });
@@ -1896,7 +1900,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("PlaybackId", "ApexId");
 
-                b.HasIndex("ApexId");
+                b.HasIndex("ApexId", "PlaybackId");
 
                 b.ToTable("MoviePlaybackApexes");
             });

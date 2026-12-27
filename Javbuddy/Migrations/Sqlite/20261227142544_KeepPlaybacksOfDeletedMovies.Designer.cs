@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Javbuddy.Migrations.Sqlite;
 
 [DbContext(typeof(AppDbContext))]
-[Migration("20261227124211_KeepPlaybacksOfDeletedMovies")]
-partial class _20261227124211_KeepPlaybacksOfDeletedMovies
+[Migration("20261227142544_KeepPlaybacksOfDeletedMovies")]
+partial class _20261227142544_KeepPlaybacksOfDeletedMovies
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1891,11 +1891,15 @@ partial class _20261227124211_KeepPlaybacksOfDeletedMovies
 
                 b.HasKey("Id");
 
-                b.HasIndex("HighlightId");
+                b.HasIndex("MovieCode", "Kind", "SecondsPlayed", "MovieSeconds", "MovieId");
 
-                b.HasIndex("MovieId");
+                b.HasIndex("StartedAt", "Kind", "SecondsPlayed");
 
-                b.HasIndex("SceneId");
+                b.HasIndex("HighlightId", "Kind", "SecondsPlayed", "ClipSeconds", "StartedAt");
+
+                b.HasIndex("MovieId", "Kind", "SecondsPlayed", "MovieSeconds", "StartedAt");
+
+                b.HasIndex("SceneId", "Kind", "SecondsPlayed", "ClipSeconds", "StartedAt");
 
                 b.ToTable("MoviePlaybacks");
             });
@@ -1910,7 +1914,7 @@ partial class _20261227124211_KeepPlaybacksOfDeletedMovies
 
                 b.HasKey("PlaybackId", "ApexId");
 
-                b.HasIndex("ApexId");
+                b.HasIndex("ApexId", "PlaybackId");
 
                 b.ToTable("MoviePlaybackApexes");
             });
