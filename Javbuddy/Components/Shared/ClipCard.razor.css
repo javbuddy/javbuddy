@@ -28,10 +28,16 @@
     justify-content: center;
 }
 
-.scene-wall-duration {
+.scene-wall-corner {
     position: absolute;
     right: 0.35rem;
     bottom: 0.35rem;
+    display: flex;
+    gap: 0.25rem;
+}
+
+.scene-wall-duration,
+.scene-wall-plays {
     padding: 0.05rem 0.35rem;
     border-radius: 3px;
     background-color: rgba(0, 0, 0, 0.7);

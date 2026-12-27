@@ -3,6 +3,7 @@
 @using Javbuddy.Components.Pages.MoviesSections
 @using Javbuddy.Models
 @using Javbuddy.Services.DeoVr
+@using Javbuddy.Services.Playback
 @inject IDeoVrSettingsService SettingsService
 @inject IDeoVrGroupService GroupService
 @inject IMovieGridQueryService GridQuery
@@ -394,6 +395,7 @@ else
             state.ExcludedGenres.UnionWith(f.ExcludedGenres ?? []);
             state.ExcludedActorIds.UnionWith(f.ExcludedActorIds ?? []);
             state.Ranges = f.Ranges ?? MovieRangeSelection.Empty;
+            state.Watched = f.Watched ?? WatchedSelection.Empty;
             state.ActorAttributes = f.ActorAttributes ?? ActorAttributeSelection.Empty;
             state.SortField = group.Sort.Field;
             state.SortDescending = group.Sort.Descending;

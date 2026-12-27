@@ -456,7 +456,7 @@ public class LibraryStatisticsServiceTests
         static Movie Played(string code, double? length, params (DateTime At, double Seconds)[] playbacks)
         {
             var movie = new Movie { Code = code, LocalFileSizeBytes = 1, MediaDurationSeconds = length };
-            foreach (var (at, seconds) in playbacks) movie.Playbacks.Add(new MoviePlayback { StartedAt = at, SecondsPlayed = seconds });
+            foreach (var (at, seconds) in playbacks) movie.Playbacks.Add(new MoviePlayback { MovieCode = code, MovieSeconds = length, StartedAt = at, SecondsPlayed = seconds });
             return movie;
         }
         await factory.AddRangeAsync(
@@ -498,7 +498,7 @@ public class LibraryStatisticsServiceTests
         foreach (var apex in apexes) movie.Apexes.Add(apex);
         MoviePlayback Clip(PlaybackKind kind, double seconds, double? length)
         {
-            var playback = new MoviePlayback { Kind = kind, StartedAt = Utc(2026, 12, 2), SecondsPlayed = seconds, ClipSeconds = length };
+            var playback = new MoviePlayback { MovieCode = "WAT-001", MovieSeconds = 7200, Kind = kind, StartedAt = Utc(2026, 12, 2), SecondsPlayed = seconds, ClipSeconds = length };
             movie.Playbacks.Add(playback);
             return playback;
         }
@@ -511,15 +511,15 @@ public class LibraryStatisticsServiceTests
         Clip(PlaybackKind.Highlight, 299, null).Highlight = highlight;
         var group = Clip(PlaybackKind.Apex, 10, 15);
         foreach (var apex in apexes) group.Apexes.Add(new MoviePlaybackApex { Apex = apex });
-        // Its scene or apex is deleted: the time stays, the play goes.
+        // Its scene or apex is deleted: the time and the play still count.
         Clip(PlaybackKind.Scene, 90, 90);
         Clip(PlaybackKind.Apex, 10, 10);
-        movie.Playbacks.Add(new MoviePlayback { StartedAt = Utc(2026, 12, 3), SecondsPlayed = 62 });
+        movie.Playbacks.Add(new MoviePlayback { MovieCode = "WAT-001", MovieSeconds = 7200, StartedAt = Utc(2026, 12, 3), SecondsPlayed = 62 });
         await factory.AddAsync(movie);
 
         var stats = await Service(factory, time: December).GetWatchedAsync();
 
-        Assert.Equal((6100, 6038, 0, 4, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
+        Assert.Equal((6100, 6038, 0, 6, 0), (stats.Seconds, stats.ClipSeconds, stats.Plays, stats.ClipPlays, stats.Watched));
         Assert.Equal(new WatchedMonth(new DateTime(2026, 12, 1), 6100, 6038), stats.PerMonth[^1]);
         Assert.Equal([new("WAT-001", 6100)], stats.Most.ByTime);
         Assert.Empty(stats.Most.ByPlays);
@@ -540,6 +540,106 @@ public class LibraryStatisticsServiceTests
         Assert.Equal((0, 0, null), (stats.Seconds, stats.Plays, stats.Since));
         Assert.Empty(stats.Most.ByTime);
         Assert.All(stats.PerMonth, m => Assert.Equal(0, m.Seconds));
+    }
+
+    [Fact]
+    public async Task Get_Watched_KeepsDeletedMovies_AndMarksThem()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+            new MoviePlayback { MovieCode = "GONE-001", StartedAt = Utc(2026, 12, 2), SecondsPlayed = 400 },
+            new MoviePlayback { MovieCode = "gone-001", StartedAt = Utc(2026, 12, 3), SecondsPlayed = 60, MovieSeconds = 100 },
+            new MoviePlayback { MovieCode = "GONE-001", StartedAt = Utc(2026, 12, 4), SecondsPlayed = 30, Kind = PlaybackKind.Scene, ClipSeconds = 60 });
+
+        var stats = await Service(factory, time: December).GetWatchedAsync();
+
+        Assert.Equal((490, 2, 1, 0), (stats.Seconds, stats.Plays, stats.ClipPlays, stats.Watched));
+        Assert.Equal((2, true), (Assert.Single(stats.Most.ByPlays).Value, stats.Most.ByPlays[0].Deleted));
+        Assert.Equal((490, true), (Assert.Single(stats.Most.ByTime).Value, stats.Most.ByTime[0].Deleted));
+        Assert.Empty(stats.Clips.Scenes);
+        Assert.Empty(stats.Actors.ByTime);
+    }
+
+    [Fact]
+    public async Task Get_Watched_CreditsAClipToItsActors_AndAMovieToItsWholeCast()
+    {
+        using var factory = new TestDbContextFactory();
+        var actors = new[] { new Actor { FirstName = "One" }, new Actor { FirstName = "Two" }, new Actor { FirstName = "Three" } };
+        await factory.AddRangeAsync(actors);
+        var movie = new Movie { Code = "ACT-001", MediaDurationSeconds = 7200 };
+        foreach (var actor in actors) movie.MovieActors.Add(new MovieActor { ActorId = actor.Id });
+        var scene = new Scene { StartSeconds = 0, EndSeconds = 600 };
+        movie.Scenes.Add(scene);
+        var apexes = new[] { new MovieApex { Seconds = 700 }, new MovieApex { Seconds = 705 } };
+        foreach (var apex in apexes) movie.Apexes.Add(apex);
+        await factory.AddAsync(movie);
+        await TestServices.MovieSceneService(factory).SetSceneActorsAsync(scene.Id, [actors[1].Id]);
+        // Both apexes are about the same actor, whom the group counts for once.
+        await factory.AddRangeAsync(apexes.Select(a => new ApexActor { ApexId = a.Id, MovieId = movie.Id, ActorId = actors[2].Id }).ToArray());
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await ClipActorSync.RefreshStaleAsync(db, NullLogger.Instance);
+        }
+        MoviePlayback Played(PlaybackKind kind, double seconds) =>
+            new() { MovieId = movie.Id, MovieCode = "ACT-001", MovieSeconds = 7200, Kind = kind, StartedAt = Utc(2026, 12, 2), SecondsPlayed = seconds, ClipSeconds = kind == PlaybackKind.Movie ? null : 20 };
+        var group = Played(PlaybackKind.Apex, 10);
+        foreach (var apex in apexes) group.Apexes.Add(new MoviePlaybackApex { ApexId = apex.Id });
+        var ofScene = Played(PlaybackKind.Scene, 100);
+        ofScene.SceneId = scene.Id;
+        await factory.AddRangeAsync(
+            Played(PlaybackKind.Movie, 1000), group, ofScene,
+            // Of a clip that is gone: too long ago to say whose, so everyone's.
+            Played(PlaybackKind.Highlight, 50));
+
+        var stats = await Service(factory, time: December).GetWatchedAsync();
+
+        Assert.Equal([("Two", 1150), ("Three", 1060), ("One", 1050)], stats.Actors.ByTime.Select(a => (a.Name, a.Value)));
+        Assert.Equal([("Two", 3), ("Three", 3), ("One", 2)], stats.Actors.ByPlays.Select(a => (a.Name, a.Value)));
+    }
+
+    [Fact]
+    public async Task GetWatchedMonth_RanksAndListsWhatWasPlayed_InTheServersMonth()
+    {
+        using var factory = new TestDbContextFactory();
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("ahead", TimeSpan.FromHours(2), null, null));
+        var movie = new Movie { Code = "MON-001", MetaTitle = "MON-001 First", MediaDurationSeconds = 7200 };
+        var scene = new Scene { StartSeconds = 60, EndSeconds = 160, Title = "Opening" };
+        movie.Scenes.Add(scene);
+        await factory.AddAsync(movie);
+        MoviePlayback Played(DateTime at, double seconds, string code = "MON-001") =>
+            new() { MovieId = code == "MON-001" ? movie.Id : null, MovieCode = code, MovieTitle = "Kept", MovieSeconds = 7200, StartedAt = at, SecondsPlayed = seconds };
+        MoviePlayback PlayedScene(DateTime at, double seconds)
+        {
+            var playback = Played(at, seconds);
+            (playback.Kind, playback.SceneId, playback.ClipSeconds) = (PlaybackKind.Scene, scene.Id, 100);
+            return playback;
+        }
+        await factory.AddRangeAsync(
+            // 23:30 in November there, and 00:30 in December.
+            Played(new DateTime(2026, 11, 30, 21, 30, 0, DateTimeKind.Utc), 300),
+            Played(new DateTime(2026, 11, 30, 22, 30, 0, DateTimeKind.Utc), 400),
+            PlayedScene(new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc), 50),
+            PlayedScene(new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc), 20),
+            Played(new DateTime(2026, 12, 5, 9, 0, 0, DateTimeKind.Utc), 900, "GONE-001"));
+        var service = Service(factory, time: time);
+
+        var month = await service.GetWatchedMonthAsync(new DateTime(2026, 12, 13));
+
+        Assert.Equal((new DateTime(2026, 12, 1), true, false, 1370, 2, 1), (month.Month, month.HasEarlier, month.HasLater, month.Seconds, month.Plays, month.ClipPlays));
+        Assert.Equal([new("GONE-001", "Kept", true, 1, 900), new("MON-001", "MON-001 First", false, 1, 470)], month.Movies);
+        var opening = new MonthClip(PlaybackKind.Scene, scene.Id, "MON-001", "Opening", 60, null, 1, 70);
+        Assert.Equal([opening], month.Clips);
+        Assert.Equal([(5, 920), (1, 450)], month.Days.Select(d => (d.Day.Day, d.Seconds)));
+        Assert.Equal(
+            [new(new DateTime(2026, 12, 5, 12, 0, 0), 20, PlaybackKind.Scene, "MON-001", "MON-001 First", false, opening), new(new DateTime(2026, 12, 5, 11, 0, 0), 900, PlaybackKind.Movie, "GONE-001", "Kept", true, null)],
+            month.Days[0].Playbacks);
+        var perMonth = (await service.GetWatchedAsync()).PerMonth;
+        Assert.Equal([300, 1370], perMonth.TakeLast(2).Select(m => m.Seconds));
+
+        var november = await service.GetWatchedMonthAsync(new DateTime(2026, 11, 1));
+        Assert.Equal((false, true, 300), (november.HasEarlier, november.HasLater, november.Seconds));
+        Assert.Empty((await service.GetWatchedMonthAsync(new DateTime(2026, 10, 1))).Days);
     }
 
     private static readonly FakeTimeProvider December = new(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));

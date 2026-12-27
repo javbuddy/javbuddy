@@ -3,6 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,7 @@ namespace Javbuddy.Services.Scenes;
 /// up; with ActorIds, it must be one of those actors who has it ("Mei, brunette"). MatchAllTags, MatchAllActorTags and
 /// MatchAllApexTags make a clip need every selected tag of that kind (each with its subtags) instead of any; for apex
 /// tags, one apex must carry them all, and for actor tags one actor (one of ActorIds, if set). MovieIds keeps the clips
-/// of those movies.</summary>
+/// of those movies. NeverWatched and Watched go by the clip's own plays and time.</summary>
 public sealed record SceneWallFilter(
     IReadOnlyCollection<int>? TagIds = null,
     IReadOnlyCollection<int>? ActorIds = null,
@@ -36,7 +37,9 @@ public sealed record SceneWallFilter(
     bool MatchAllApexTags = false,
     IReadOnlyCollection<MovieContentType>? ContentTypes = null,
     IReadOnlyCollection<int>? MovieIds = null,
-    bool NonFavoritesOnly = false);
+    bool NonFavoritesOnly = false,
+    bool NeverWatched = false,
+    WatchedSelection? Watched = null);
 
 public enum SceneWallSort
 {
@@ -44,6 +47,10 @@ public enum SceneWallSort
     DateAdded,
     // 2 was Rating; a remembered one falls back to the default sort.
     Random = 3,
+    // The most played, longest watched and last watched first.
+    Plays,
+    TimeWatched,
+    LastWatched,
 }
 
 public sealed record SceneWallCard(
@@ -73,6 +80,9 @@ public sealed record SceneWallCard(
 
     /// <summary>How many of the movie's apexes lie in the scene's effective range.</summary>
     public int ApexCount { get; init; }
+
+    /// <summary>How often the clip itself was played.</summary>
+    public int Plays { get; init; }
 
     /// <summary>Tags rolled up from its highlights and apexes that it doesn't hold itself.</summary>
     public IReadOnlyList<ImplicitTag> ImplicitTags { get; init; } = [];
@@ -117,6 +127,9 @@ public sealed record HighlightWallCard(
 
     /// <summary>How many of the movie's apexes lie in the highlight's range.</summary>
     public int ApexCount { get; init; }
+
+    /// <summary>How often the clip itself was played.</summary>
+    public int Plays { get; init; }
 
     /// <summary>Tags rolled up from its apexes that it doesn't hold itself.</summary>
     public IReadOnlyList<ImplicitTag> ImplicitTags { get; init; } = [];
@@ -174,6 +187,9 @@ public sealed record ApexWallCard(
     /// <summary>How many apexes are combined into this card (1 for an ungrouped apex).</summary>
     public int ApexCount { get; init; } = 1;
 
+    /// <summary>How often it was played, on its own or in its group.</summary>
+    public int Plays { get; init; }
+
     /// <summary>Tags it inherits from a parent that passes them down (ClipTagInheritance) and doesn't hold itself.</summary>
     public IReadOnlyList<SceneTagItem> InheritedTags { get; init; } = [];
 
@@ -203,6 +219,9 @@ public sealed record SceneWallOptions(
 
     /// <summary>Every actor tag (Tag.IsActorTag) some clip of the view has for an actor, for the Actor tag filter.</summary>
     public IReadOnlyList<SceneWallOption> ActorTags { get; init; } = [];
+
+    /// <summary>The bounds of the Watched filter.</summary>
+    public WatchedOptions Watched { get; init; } = WatchedOptions.None;
 }
 
 public interface ISceneWallQueryService
@@ -336,7 +355,7 @@ public sealed partial class SceneWallQueryService(
     {
         var query = Filter(db, filter);
         var total = await query.CountAsync(ct);
-        var rows = await Order(query, sort, randomSeed)
+        var rows = await Order(db, query, sort, randomSeed)
             .Skip(skip)
             .Take(take)
             .Select(s => new ClipRow(s.Id, s.MovieId, s.Movie.Code, s.Movie.MetaTitle ?? s.Movie.Title, s.Movie.JellyfinItemId, s.Movie.JellyfinServerId, s.Movie.MediaDurationSeconds, s.Movie.LocalFileSizeBytes))
@@ -349,7 +368,9 @@ public sealed partial class SceneWallQueryService(
         if (page.Count == 0) return [];
         var rollups = page.Select(p => p.MovieId).Distinct()
             .ToDictionary(id => id, id => ClipRollup.Compute(clips.Scenes[id], clips.Highlights[id], clips.Apexes[id]));
-        var inherited = await InheritedTagsAsync(db, ClipRollupQueries.SceneInheritedTags(db), page.Select(p => p.Id).ToList(), ct);
+        var ids = page.Select(p => p.Id).ToList();
+        var inherited = await InheritedTagsAsync(db, ClipRollupQueries.SceneInheritedTags(db), ids, ct);
+        var plays = await PlaysAsync(WatchedQueries.Scenes(db), ids, ct);
 
         return page
             .Select(p => (Row: p, Item: clips.Scenes[p.MovieId].FirstOrDefault(i => i.Id == p.Id)))
@@ -373,6 +394,7 @@ public sealed partial class SceneWallQueryService(
                 JellyfinServerId = x.Row.JellyfinServerId,
                 DurationSeconds = x.Row.MediaDurationSeconds,
                 ApexCount = clips.Apexes[x.Row.MovieId].Count(a => ApexRanges.IsWithin(x.Item.StartSeconds, x.Item.EffectiveEndSeconds, a.Seconds)),
+                Plays = plays.GetValueOrDefault(x.Item.Id),
                 ImplicitTags = NotInherited(rollups[x.Row.MovieId].Scenes.GetValueOrDefault(x.Item.Id, []), inherited[x.Item.Id]),
                 InheritedTags = NotOwn(inherited[x.Item.Id], x.Item.Tags),
                 ActorItems = x.Item.EffectiveActors.Actors,
@@ -396,6 +418,7 @@ public sealed partial class SceneWallQueryService(
             db.MovieActors.Where(ma => db.SceneEffectiveActors.Any(r =>
                 r.MovieId == ma.MovieId && r.ActorId == ma.ActorId && (includeHidden || !r.Scene.IsHiddenFromOverview))),
             db.SceneEffectiveActorTags.Where(r => includeHidden || !r.Scene.IsHiddenFromOverview).Select(r => r.Tag),
+            WatchedQueries.Scenes(db),
             ct);
     }
 
@@ -404,7 +427,7 @@ public sealed partial class SceneWallQueryService(
     /// effective actors and the tags those actors have. The apex view passes no <paramref name="tags"/>: its tags are
     /// the apex tags every view offers.</summary>
     private async Task<SceneWallOptions> LoadOptionsAsync<T>(AppDbContext db, IQueryable<T> clips, IQueryable<OwnerTag>? tags,
-        IQueryable<OwnerActor> actorRows, IQueryable<MovieActor> castLinks, IQueryable<Tag> actorTags, CancellationToken ct) where T : class
+        IQueryable<OwnerActor> actorRows, IQueryable<MovieActor> castLinks, IQueryable<Tag> actorTags, WatchedSource watched, CancellationToken ct) where T : class
     {
         var tagOptions = tags is null ? [] : TagOptions(await TagOptionsQuery(db, tags).ToListAsync(ct));
         var actors = await ActorsOf(db, actorRows).ToListAsync(ct);
@@ -424,6 +447,7 @@ public sealed partial class SceneWallQueryService(
         {
             ApexTags = await ApexTagOptionsAsync(db, ct),
             ActorTags = await ActorTagOptionsAsync(actorTags, ct),
+            Watched = await WatchedQueries.LoadOptionsAsync(watched, ct),
         };
     }
 
@@ -431,7 +455,7 @@ public sealed partial class SceneWallQueryService(
     {
         var query = FilterHighlights(db, filter);
         var total = await query.CountAsync(ct);
-        var rows = await OrderHighlights(query, sort, randomSeed)
+        var rows = await OrderHighlights(db, query, sort, randomSeed)
             .Skip(skip)
             .Take(take)
             .Select(h => new HighlightRow(h.Id, h.MovieId, h.Movie.Code, h.Movie.MetaTitle ?? h.Movie.Title, h.Title, h.StartSeconds, h.EndSeconds, h.IsFavorite,
@@ -470,6 +494,7 @@ public sealed partial class SceneWallQueryService(
         long? MediaVersion(int movieId, int id, double start, double end, string variant) =>
             media.Of(id, variant, HighlightMediaService.Window(start, end, sources.GetValueOrDefault(movieId)));
         var inherited = await InheritedTagsAsync(db, ClipRollupQueries.HighlightInheritedTags(db), ids, ct);
+        var plays = await PlaysAsync(WatchedQueries.Highlights(db), ids, ct);
 
         return page.Select(p =>
         {
@@ -496,6 +521,7 @@ public sealed partial class SceneWallQueryService(
                 JellyfinServerId = p.JellyfinServerId,
                 DurationSeconds = p.MediaDurationSeconds,
                 ApexCount = clips.Apexes[p.MovieId].Count(a => a.Seconds >= p.StartSeconds && a.Seconds < p.EndSeconds),
+                Plays = plays.GetValueOrDefault(p.Id),
                 ImplicitTags = NotInherited(rollups[p.MovieId].Highlights.GetValueOrDefault(p.Id, []), inherited[p.Id]),
                 InheritedTags = NotOwn(inherited[p.Id], tags),
                 ActorItems = highlightActors.Actors,
@@ -508,7 +534,7 @@ public sealed partial class SceneWallQueryService(
     {
         var query = FilterApexes(db, filter);
         var total = await query.CountAsync(ct);
-        var rows = await OrderApexes(query, sort, randomSeed)
+        var rows = await OrderApexes(db, query, sort, randomSeed)
             .Skip(skip)
             .Take(take)
             .Select(a => new ClipRow(a.Id, a.MovieId, a.Movie.Code, a.Movie.MetaTitle ?? a.Movie.Title, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds, a.Movie.LocalFileSizeBytes))
@@ -529,6 +555,7 @@ public sealed partial class SceneWallQueryService(
             .SelectMany(p => groupsByLeader[p.Id].Members.Select(m => m.Id))
             .ToList();
         var inherited = await InheritedTagsAsync(db, ClipRollupQueries.ApexInheritedTags(db), memberIds, ct);
+        var plays = await PlaysAsync(WatchedQueries.Apexes(db), page.Select(p => p.Id).ToList(), ct);
 
         return page
             .Where(p => groupsByLeader.ContainsKey(p.Id))
@@ -564,6 +591,7 @@ public sealed partial class SceneWallQueryService(
                     StartSeconds = group.StartSeconds,
                     EndSeconds = group.EndSeconds,
                     ApexCount = group.Members.Count,
+                    Plays = plays.GetValueOrDefault(leader.Id),
                     InheritedTags = NotOwn(inheritedTags, ownTags),
                     ActorItems = group.CombinedActors,
                     ActorsFrom = group.CombinedActorsFrom,
@@ -582,12 +610,21 @@ public sealed partial class SceneWallQueryService(
             ClipRollupQueries.ApexActors(db),
             db.MovieActors.Where(ma => db.ApexEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)),
             db.ApexEffectiveActorTags.Select(r => r.Tag),
+            WatchedQueries.Apexes(db),
             ct);
     }
 
     // The tags some clip of the view has for an actor.
     private static async Task<IReadOnlyList<SceneWallOption>> ActorTagOptionsAsync(IQueryable<Tag> usedTags, CancellationToken ct) =>
         [.. (await ActorTagOptions.LoadAsync(usedTags, ct)).Select(o => new SceneWallOption(o.Id, o.Label))];
+
+    /// <summary>How often each of the given clips was played; one that never was is left out.</summary>
+    private static Task<Dictionary<int, int>> PlaysAsync(WatchedSource watched, IReadOnlyCollection<int> ids, CancellationToken ct) =>
+        watched.Plays
+            .Where(p => ids.Contains(p.OwnerId))
+            .GroupBy(p => p.OwnerId)
+            .Select(g => new { OwnerId = g.Key, Plays = g.Count() })
+            .ToDictionaryAsync(g => g.OwnerId, g => g.Plays, ct);
 
     /// <summary>The stored inherited tags of the given clips, by clip, ordered by name.</summary>
     private static async Task<ILookup<int, SceneTagItem>> InheritedTagsAsync(AppDbContext db, IQueryable<OwnerTag> rows, IReadOnlyCollection<int> ids, CancellationToken ct) =>
@@ -629,6 +666,7 @@ public sealed partial class SceneWallQueryService(
             ClipRollupQueries.HighlightActors(db),
             db.MovieActors.Where(ma => db.HighlightEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)),
             db.HighlightEffectiveActorTags.Select(r => r.Tag),
+            WatchedQueries.Highlights(db),
             ct);
     }
 
@@ -763,7 +801,8 @@ public sealed partial class SceneWallQueryService(
         bool HasTitle,
         Expression<Func<T, bool>> IsFavorite,
         Expression<Func<T, bool>> IsNotFavorite,
-        IQueryable<ClipPair>? ApexPairs) where T : class;
+        IQueryable<ClipPair>? ApexPairs,
+        WatchedSource Watched) where T : class;
 
     private IQueryable<Scene> Filter(AppDbContext db, SceneWallFilter filter)
     {
@@ -783,7 +822,8 @@ public sealed partial class SceneWallQueryService(
             s => s.IsFavorite,
             s => !s.IsFavorite,
             // In the scene's effective range, by the same rule the roll-up uses.
-            ClipRollupQueries.ApexScenes(db)));
+            ClipRollupQueries.ApexScenes(db),
+            WatchedQueries.Scenes(db)));
     }
 
     private IQueryable<MovieHighlight> FilterHighlights(AppDbContext db, SceneWallFilter filter) =>
@@ -797,7 +837,8 @@ public sealed partial class SceneWallQueryService(
             HasTitle: true,
             h => h.IsFavorite,
             h => !h.IsFavorite,
-            ClipRollupQueries.ApexHighlights(db)));
+            ClipRollupQueries.ApexHighlights(db),
+            WatchedQueries.Highlights(db)));
 
     // One row per apex unit (singletons and each overlap group's leader); group filters run over the union of members.
     private IQueryable<MovieApex> FilterApexes(AppDbContext db, SceneWallFilter filter) =>
@@ -812,7 +853,8 @@ public sealed partial class SceneWallQueryService(
             // The leader itself, else a follower by the indexed GroupLeaderId (a COALESCE key can't use the index).
             leader => leader.IsFavorite || db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite),
             leader => !leader.IsFavorite && !db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite),
-            ApexPairs: null));
+            ApexPairs: null,
+            WatchedQueries.Apexes(db)));
 
     /// <summary>The wall's filters over one kind of clip, combined with AND.</summary>
     private IQueryable<T> FilterClips<T>(AppDbContext db, IQueryable<T> query, SceneWallFilter filter, ClipFilterSource<T> source) where T : class
@@ -853,7 +895,7 @@ public sealed partial class SceneWallQueryService(
         {
             query = WhereIdIn(query, WithApex(db, filter, source.ApexPairs));
         }
-        return query;
+        return WatchedQueries.Where(query, source.Watched, filter.NeverWatched, filter.Watched, timeProvider.GetUtcNow().UtcDateTime);
     }
 
     /// <summary>The movie's code or titles, or the clip's own title where it has one.</summary>
@@ -895,7 +937,7 @@ public sealed partial class SceneWallQueryService(
 
     /// <summary>Newest first for the date sorts; within a movie, clips stay in playback order. Shared by the
     /// scene, highlight and apex walls, each naming its own movie and playback-position columns.</summary>
-    private static IOrderedQueryable<T> OrderClips<T>(IQueryable<T> query, SceneWallSort sort, int randomSeed,
+    private static IOrderedQueryable<T> OrderClips<T>(IQueryable<T> query, WatchedSource watched, SceneWallSort sort, int randomSeed,
         Expression<Func<T, DateTime>> dateAdded, Expression<Func<T, DateTime?>> released,
         Expression<Func<T, int>> movieId, Expression<Func<T, double>> position) where T : class => sort switch
         {
@@ -903,16 +945,24 @@ public sealed partial class SceneWallQueryService(
                 .ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
             SceneWallSort.Random => query.OrderBy(x => (long)EF.Property<int>(x, "Id") * randomSeed % RandomSortModulus)
                 .ThenBy(x => EF.Property<int>(x, "Id")),
+            // Those never played last, and equal ones like the default sort.
+            SceneWallSort.Plays => query.OrderByDescending(x => watched.Plays.Count(p => p.OwnerId == EF.Property<int>(x, "Id")))
+                .ThenByDescending(released).ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
+            SceneWallSort.TimeWatched => query.OrderByDescending(x => watched.All.Where(p => p.OwnerId == EF.Property<int>(x, "Id")).Sum(p => p.Seconds))
+                .ThenByDescending(released).ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
+            SceneWallSort.LastWatched => query.OrderByDescending(x => watched.Plays.Any(p => p.OwnerId == EF.Property<int>(x, "Id")))
+                .ThenByDescending(x => watched.Plays.Where(p => p.OwnerId == EF.Property<int>(x, "Id")).Max(p => (DateTime?)p.StartedAt))
+                .ThenByDescending(released).ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
             _ => query.OrderByDescending(released)
                 .ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
         };
 
-    private static IOrderedQueryable<MovieApex> OrderApexes(IQueryable<MovieApex> query, SceneWallSort sort, int randomSeed) =>
-        OrderClips(query, sort, randomSeed, a => EF.Property<DateTime>(a.Movie, Movie.DateAddedColumn), a => a.Movie.MetaReleaseDate, a => a.MovieId, a => a.Seconds);
+    private static IOrderedQueryable<MovieApex> OrderApexes(AppDbContext db, IQueryable<MovieApex> query, SceneWallSort sort, int randomSeed) =>
+        OrderClips(query, WatchedQueries.Apexes(db), sort, randomSeed, a => EF.Property<DateTime>(a.Movie, Movie.DateAddedColumn), a => a.Movie.MetaReleaseDate, a => a.MovieId, a => a.Seconds);
 
-    private static IOrderedQueryable<MovieHighlight> OrderHighlights(IQueryable<MovieHighlight> query, SceneWallSort sort, int randomSeed) =>
-        OrderClips(query, sort, randomSeed, h => EF.Property<DateTime>(h.Movie, Movie.DateAddedColumn), h => h.Movie.MetaReleaseDate, h => h.MovieId, h => h.StartSeconds);
+    private static IOrderedQueryable<MovieHighlight> OrderHighlights(AppDbContext db, IQueryable<MovieHighlight> query, SceneWallSort sort, int randomSeed) =>
+        OrderClips(query, WatchedQueries.Highlights(db), sort, randomSeed, h => EF.Property<DateTime>(h.Movie, Movie.DateAddedColumn), h => h.Movie.MetaReleaseDate, h => h.MovieId, h => h.StartSeconds);
 
-    private static IOrderedQueryable<Scene> Order(IQueryable<Scene> query, SceneWallSort sort, int randomSeed) =>
-        OrderClips(query, sort, randomSeed, s => EF.Property<DateTime>(s.Movie, Movie.DateAddedColumn), s => s.Movie.MetaReleaseDate, s => s.MovieId, s => s.StartSeconds);
+    private static IOrderedQueryable<Scene> Order(AppDbContext db, IQueryable<Scene> query, SceneWallSort sort, int randomSeed) =>
+        OrderClips(query, WatchedQueries.Scenes(db), sort, randomSeed, s => EF.Property<DateTime>(s.Movie, Movie.DateAddedColumn), s => s.Movie.MetaReleaseDate, s => s.MovieId, s => s.StartSeconds);
 }

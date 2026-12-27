@@ -63,6 +63,44 @@ public class ApexGroupingTests
     }
 
     [Fact]
+    public async Task Grouping_GivesTheLeaderThePlaysOfItsMembers_OnceEach()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
+        var service = TestServices.MovieApexService(factory);
+        var a1 = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
+        var a2 = (await service.AddApexAsync(movieId, 106, [])).ApexId!.Value;
+        var a3 = (await service.AddApexAsync(movieId, 112, [])).ApexId!.Value;
+        async Task PlayAsync(params int[] apexIds)
+        {
+            var playback = new MoviePlayback { MovieId = movieId, MovieCode = "GRP-001", Kind = PlaybackKind.Apex, ClipSeconds = 10, SecondsPlayed = 10, StartedAt = DateTime.UtcNow };
+            foreach (var id in apexIds) playback.Apexes.Add(new MoviePlaybackApex { ApexId = id });
+            await factory.AddAsync(playback);
+        }
+        async Task<Dictionary<int, int>> PlaysAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            return await db.MoviePlaybackApexes.GroupBy(l => l.ApexId).ToDictionaryAsync(g => g.Key, g => g.Count());
+        }
+        await PlayAsync(a2);
+        await PlayAsync(a2, a3);
+
+        // On its own, a1 was never played.
+        await service.SetGroupWithPreviousAsync(a2, true);
+        Assert.Equal(new() { [a1] = 2, [a2] = 2, [a3] = 1 }, await PlaysAsync());
+        await PlayAsync(a3);
+        await service.SetGroupWithPreviousAsync(a3, true);
+        Assert.Equal(new() { [a1] = 3, [a2] = 2, [a3] = 2 }, await PlaysAsync());
+
+        var stats = await TestServices.LibraryStatisticsService(factory, NSubstitute.Substitute.For<Javbuddy.Services.LocalLibrary.ILibraryFolderResolver>()).GetWatchedAsync();
+        Assert.Equal([(a1, 3)], stats.Clips.Apexes.Select(c => (c.Id, c.Plays)));
+
+        // The next one leads the rest of the group, with all the group was played.
+        await service.DeleteApexAsync(a1);
+        Assert.Equal(new() { [a2] = 3, [a3] = 2 }, await PlaysAsync());
+    }
+
+    [Fact]
     public async Task SetGroupWithPrevious_FailsWithoutChangingAnything_WhenTheApexDoesNotOverlap()
     {
         using var factory = new TestDbContextFactory();

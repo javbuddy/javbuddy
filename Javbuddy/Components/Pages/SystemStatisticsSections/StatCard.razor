@@ -4,12 +4,7 @@
         <h2 class="stat-card-title">@Title</h2>
         @if (Options.Count > 0)
         {
-            <div class="stat-card-switch" role="group" aria-label="@Title">
-                @foreach (var option in Options)
-                {
-                    <button type="button" aria-pressed="@(option == Selected ? "true" : "false")" @onclick="() => chosen = option">@option</button>
-                }
-            </div>
+            <OptionSwitch Label="@Title" Options="Options" Selected="@Selected" OnSelect="@(option => chosen = option)" />
         }
     </div>
     @ChildContent(Selected)

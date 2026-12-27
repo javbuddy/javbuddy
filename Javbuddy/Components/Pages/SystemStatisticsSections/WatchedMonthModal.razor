@@ -1,0 +1,203 @@
+@using System.Globalization
+@using Javbuddy.Models
+@using Javbuddy.Services.Playback
+@using Javbuddy.Services.Statistics
+@using Javbuddy.Components.Pages.MoviesSections
+@inject ILibraryStatisticsService StatisticsService
+
+@* What was watched in one month: the movies and clips by how much, or everything day by day. *@
+<ModalShell Title="@MonthName(details?.Month ?? Month)" OnClose="OnClose" Themed="true" MaxWidth="680px" Height="85vh">
+    <HeaderActions>
+        <button type="button" class="watched-month-nav" aria-label="Previous month" title="Previous month" disabled="@(details is not { HasEarlier: true })" @onclick="() => ShowAsync(-1)">‹</button>
+        <button type="button" class="watched-month-nav" aria-label="Next month" title="Next month" disabled="@(details is not { HasLater: true })" @onclick="() => ShowAsync(1)">›</button>
+    </HeaderActions>
+    <ChildContent>
+        <div class="watched-month-bar">
+            <span>
+                @if (details is null)
+                {
+                    <Skeleton Width="16rem" />
+                }
+                else
+                {
+                    @Summary(details)
+                }
+            </span>
+            <OptionSwitch Label="Show" Options="Views" Selected="@view" OnSelect="Show" />
+        </div>
+        @if (details is null)
+        {
+            @for (var i = 0; i < 6; i++)
+            {
+                <Skeleton Block="true" Height="3.25rem" CssClass="mb-2" />
+            }
+        }
+        else if (view == Days)
+        {
+            var left = limit;
+            @foreach (var day in details.Days)
+            {
+                if (left <= 0) break;
+                var shown = day.Playbacks.Take(left).ToList();
+                left -= shown.Count;
+                <h6 class="watched-month-day">@day.Day.ToString("ddd d MMM", CultureInfo.InvariantCulture) · @WatchTimeFormat.Format(day.Seconds)</h6>
+                <ul class="watched-month-list">
+                    @foreach (var played in shown)
+                    {
+                        @Row(
+                            played.Kind == PlaybackKind.Movie ? CoverUrl(played.Code, played.Deleted) : ThumbUrl(played.Clip), false,
+                            played.Clip is { } clip ? ClipHref(clip) : played.Deleted ? null : MovieHref(played.Code),
+                            played.Kind == PlaybackKind.Movie ? Name(played.Code, played.Deleted) : $"{Name(played.Code, played.Deleted)} · {played.Clip?.Title ?? played.Kind.ToString()}",
+                            Subtitle(played.Title, played.Code),
+                            SceneTimeFormat.Format(played.Seconds), null, played.StartedAt.ToString("HH:mm", CultureInfo.InvariantCulture))
+                    }
+                </ul>
+            }
+        }
+        else
+        {
+            <ul class="watched-month-list">
+                @if (view == Movies)
+                {
+                    @foreach (var movie in details.Movies.Take(limit))
+                    {
+                        @Row(CoverUrl(movie.Code, movie.Deleted), true, movie.Deleted ? null : MovieHref(movie.Code), Name(movie.Code, movie.Deleted), Subtitle(movie.Title, movie.Code), WatchTimeFormat.Format(movie.Seconds), PlaysText(movie.Plays))
+                    }
+                }
+                else
+                {
+                    @foreach (var clip in details.Clips.Take(limit))
+                    {
+                        @Row(ThumbUrl(clip), false, ClipHref(clip), clip.Title, $"{clip.Code} · {clip.Kind}", SceneTimeFormat.Format(clip.Seconds), PlaysText(clip.Plays))
+                    }
+                }
+            </ul>
+        }
+        @if (details is not null && Rows(details) - limit is > 0 and var more)
+        {
+            <button type="button" class="btn btn-outline-secondary btn-sm watched-month-more" @onclick="() => limit += PageRows">Show more (@more.ToString("N0", CultureInfo.InvariantCulture) left)</button>
+        }
+        @if (details is not null && Empty(details) is { } empty)
+        {
+            <p class="watched-month-empty">@empty</p>
+        }
+    </ChildContent>
+</ModalShell>
+
+@code {
+    private const string Movies = "Movies";
+    private const string Clips = "Clips";
+    private const string Days = "Days";
+    private static readonly string[] Views = [Movies, Clips, Days];
+
+    private WatchedMonthDetails? details;
+    private string view = Movies;
+    private bool loading;
+
+    // A month of short clips can have thousands of rows, too many to render at once.
+    private const int PageRows = 100;
+    private int limit = PageRows;
+
+    /// <summary>The month to open with; from there it moves on by itself.</summary>
+    [Parameter, EditorRequired] public DateTime Month { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    protected override async Task OnInitializedAsync() => details = await StatisticsService.GetWatchedMonthAsync(Month);
+
+    private void Show(string chosen) => (view, limit) = (chosen, PageRows);
+
+    private int Rows(WatchedMonthDetails details) => view switch
+    {
+        Movies => details.Movies.Count,
+        Clips => details.Clips.Count,
+        _ => details.Days.Sum(d => d.Playbacks.Count),
+    };
+
+    // The month shown stays until the other one is there.
+    private async Task ShowAsync(int months)
+    {
+        if (loading || details is null) return;
+        loading = true;
+        try
+        {
+            details = await StatisticsService.GetWatchedMonthAsync(details.Month.AddMonths(months));
+            limit = PageRows;
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private static string MonthName(DateTime month) => month.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+
+    private static string Summary(WatchedMonthDetails details) =>
+        $"{WatchTimeFormat.Format(details.Seconds)} watched · {Count(details.Plays, "movie play")} · {Count(details.ClipPlays, "clip play")}";
+
+    private static string Count(int count, string noun) => $"{count:N0} {noun}{(count == 1 ? "" : "s")}";
+
+    private static string PlaysText(int plays) => Count(plays, "play");
+
+    private string? Empty(WatchedMonthDetails details) => (details.Days.Count, view == Clips && details.Clips.Count == 0) switch
+    {
+        (0, _) => "Nothing was watched in this month.",
+        (_, true) => "No clips were watched in this month.",
+        _ => null,
+    };
+
+    private static string Name(string code, bool deleted) => deleted ? $"{code} (deleted)" : code;
+
+    // Fetched titles start with the code, which already stands above them.
+    private static string? Subtitle(string? title, string code) =>
+        SceneWallQueryService.MovieTitleWithoutCode(title, code) is var rest && rest != code ? rest : null;
+
+    private static string MovieHref(string code) => $"/movies/{Uri.EscapeDataString(code)}";
+
+    private static string ClipHref(MonthClip clip) => PlayerClip.EditUrlFor(clip.Kind switch
+    {
+        PlaybackKind.Highlight => PlayerClipKind.Highlight,
+        PlaybackKind.Apex => PlayerClipKind.Apex,
+        _ => PlayerClipKind.Scene,
+    }, clip.Id, clip.Code, clip.StartSeconds);
+
+    private static string? CoverUrl(string code, bool deleted) => deleted ? null : MoviePosterText.ThumbUrl(code, null);
+
+    private static string? ThumbUrl(MonthClip? clip) => clip is { ThumbVersion: { } version }
+        ? $"/{clip.Kind.ToString().ToLowerInvariant()}-image/{clip.Id}/thumb?v={version}"
+        : null;
+
+    private static RenderFragment Row(string? imageUrl, bool poster, string? href, string name, string? subtitle, string time, string? plays, string? startedAt = null) => @<li class="watched-month-row">
+        @if (startedAt is not null)
+        {
+            <span class="watched-month-start">@startedAt</span>
+        }
+        <span class="watched-month-image @(poster ? "watched-month-poster" : null)" aria-hidden="true">
+            @if (imageUrl is not null)
+            {
+                <img @key="imageUrl" src="@imageUrl" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'" />
+            }
+        </span>
+        <span class="watched-month-text">
+            @if (href is not null)
+            {
+                <a class="data-table-link" href="@href">@name</a>
+            }
+            else
+            {
+                <span>@name</span>
+            }
+            @if (subtitle is not null)
+            {
+                <small title="@subtitle">@subtitle</small>
+            }
+        </span>
+        <span class="watched-month-value">
+            @time
+            @if (plays is not null)
+            {
+                <small>@plays</small>
+            }
+        </span>
+    </li>;
+}

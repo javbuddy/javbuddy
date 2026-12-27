@@ -2,6 +2,7 @@
 @using Javbuddy.Services.Movies
 @using Javbuddy.Services.Scenes
 @using Javbuddy.Services.Actors
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.R18Dev
 @inject IMovieService MovieService
 @inject IMovieCleanupService MovieCleanupService
@@ -11,8 +12,8 @@
 
 @* Movie Detail's badge row: status, content type, the NFO drift, Cleanup blacklist and broken B-frame flags,
    the cast age warning, runtime, year, code, studio, label and series, the resolution, VR format and file size, the
-   Versions picker for the primary version, the Play button with its menu of the highlights and apexes, and the
-   Jellyfin link. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
+   Versions picker for the primary version, the Jellyfin link, how often and long it was watched, and
+   last the Play button with its menu of the highlights and apexes. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
 <div class="movie-detail-badges">
     <span class="movie-detail-badge movie-detail-badge-status-@(Movie.Status == MovieStatus.Got ? "got" : "missing")" title="@MovieDetailText.MetaFetchedTooltip(Movie)">@Movie.Status.ToDisplayName()</span>
     <button type="button" class="movie-detail-badge movie-detail-badge-content-type" @onclick="() => FilterByContentType(Movie.ContentType)" disabled="@(!Interactive)" title="Content type: show all @MovieFilterOptions.ContentTypeLabel(Movie.ContentType) movies">@MovieFilterOptions.ContentTypeLabel(Movie.ContentType)</button>
@@ -124,9 +125,20 @@
             }
         </span>
     }
+    @if (!string.IsNullOrWhiteSpace(Movie.JellyfinItemId))
+    {
+        <a class="movie-detail-badge movie-detail-badge-jellyfin" href="@JellyfinWebUrl" target="_blank" rel="noopener noreferrer" title="@MovieDetailText.JellyfinLinkedTooltip(Movie)">
+            <JellyfinIcon Size="14" />
+            Open in Jellyfin
+        </a>
+    }
+    @if (Watched is not null)
+    {
+        <span class="movie-detail-badge movie-detail-badge-watched" title="@MovieDetailText.WatchedTooltip(Watched)">@MovieDetailText.Watched(Watched)</span>
+    }
     @if (CanPlay)
     {
-        @* Play, with a caret menu for the movie's highlights and apexes when it has any. *@
+        @* Always last. Play, with a caret menu for the movie's highlights and apexes when it has any. *@
         <span class="movie-detail-version-anchor movie-detail-play-split" @onkeydown="OnPlayMenuKeyDown">
             <button type="button" class="movie-detail-badge movie-detail-badge-play @(HasClipMenu ? "movie-detail-split-play-first" : null)" @onclick="OnPlay" title="Play movie">
                 <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" class="me-1">
@@ -180,13 +192,6 @@
             }
         </span>
     }
-    @if (!string.IsNullOrWhiteSpace(Movie.JellyfinItemId))
-    {
-        <a class="movie-detail-badge movie-detail-badge-jellyfin" href="@JellyfinWebUrl" target="_blank" rel="noopener noreferrer" title="@MovieDetailText.JellyfinLinkedTooltip(Movie)">
-            <JellyfinIcon Size="14" />
-            Open in Jellyfin
-        </a>
-    }
 </div>
 
 @code {
@@ -205,6 +210,9 @@
     [Parameter] public bool CanPlay { get; set; }
 
     [Parameter] public string? JellyfinWebUrl { get; set; }
+
+    /// <summary>How often and how long the movie was watched; null leaves the badge out.</summary>
+    [Parameter] public MovieWatched? Watched { get; set; }
 
     /// <summary>False until the interactive circuit is up: a click on the prerendered HTML is silently dropped.</summary>
     [Parameter] public bool Interactive { get; set; }

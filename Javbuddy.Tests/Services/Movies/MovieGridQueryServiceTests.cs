@@ -2,6 +2,7 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 
@@ -1100,5 +1101,47 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["SRT-001", "SRT-002", "SRT-003"], await Sorted("highlights", true));
         Assert.Equal(["SRT-002", "SRT-001", "SRT-003"], await Sorted("apexes", true));
         Assert.Equal(["SRT-001", "SRT-003", "SRT-002"], await Sorted("cast", false));
+    }
+
+    [Fact]
+    public async Task Watched_FiltersAndSortsByPlaysTimeAndTheLastPlay()
+    {
+        var now = DateTime.UtcNow;
+        static MoviePlayback Played(DateTime at, double seconds, PlaybackKind kind = PlaybackKind.Movie) => new() { StartedAt = at, SecondsPlayed = seconds, Kind = kind };
+        static Movie WithPlaybacks(string code, params MoviePlayback[] playbacks)
+        {
+            var movie = new Movie { Code = code };
+            foreach (var playback in playbacks) movie.Playbacks.Add(playback);
+            return movie;
+        }
+        await factory.AddRangeAsync(
+            WithPlaybacks("WAT-001", Played(now.AddDays(-2), 3600), Played(now.AddDays(-400), 3600)),
+            WithPlaybacks("WAT-002", Played(now.AddDays(-20), 9000)),
+            WithPlaybacks("WAT-003", Played(now.AddDays(-400), 300), Played(now.AddDays(-401), 300), Played(now.AddDays(-402), 300)),
+            // Too short for a play, and only a clip: some time, but never watched.
+            WithPlaybacks("WAT-004", Played(now, 20), Played(now, 1000, PlaybackKind.Scene)),
+            WithPlaybacks("WAT-005"));
+
+        async Task<string> Matching(WatchedSelection watched, string sort = "title", bool descending = false) =>
+            string.Join(",", (await service.GetRangeAsync(new(Watched: watched), new(sort, descending, 1), 0, 10)).Select(m => m.Code[^1..]));
+
+        Assert.Equal("1,3", await Matching(new() { Plays = new(2) }));
+        Assert.Equal("2,4,5", await Matching(new() { Plays = new(null, 1) }));
+        Assert.Equal("1", await Matching(new() { Time = new(1, 2) }));
+        Assert.Equal("3,4,5", await Matching(new() { Time = new(null, 1) }));
+        Assert.Equal("1", await Matching(new() { Last = LastWatchedFilter.PastWeek }));
+        Assert.Equal("1,2", await Matching(new() { Last = LastWatchedFilter.PastMonth }));
+        Assert.Equal("1,2", await Matching(new() { Last = LastWatchedFilter.PastYear }));
+        Assert.Equal("3", await Matching(new() { Last = LastWatchedFilter.Longer }));
+        Assert.Equal("1", await Matching(new() { Plays = new(2), Last = LastWatchedFilter.PastYear }));
+
+        Assert.Equal("3,1,2,4,5", await Matching(new(), "plays", descending: true));
+        Assert.Equal("4,5,2,1,3", await Matching(new(), "plays"));
+        Assert.Equal("2,1,4,3,5", await Matching(new(), "watchtime", descending: true));
+        // Never played last, either way.
+        Assert.Equal("1,2,3,4,5", await Matching(new(), "lastwatched", descending: true));
+        Assert.Equal("3,2,1,4,5", await Matching(new(), "lastwatched"));
+
+        Assert.Equal(new WatchedOptions(new(0, 3), new(0, 3)), (await service.GetLibraryOptionsAsync()).Watched);
     }
 }

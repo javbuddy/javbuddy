@@ -3,6 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +38,7 @@ public sealed record MovieGridFilter(
     IReadOnlyCollection<MovieContentType>? ContentTypes = null,
     IReadOnlyCollection<MovieContentType>? ExcludedContentTypes = null,
     bool NonFavoritesOnly = false,
+    WatchedSelection? Watched = null,
     // Not in the JSON: a DeoVR group, which saves this record, never has these.
     [property: JsonIgnore] IReadOnlyCollection<string>? Labels = null,
     [property: JsonIgnore] IReadOnlyCollection<string>? Series = null,
@@ -75,6 +77,9 @@ public sealed record MovieLibraryOptions(
     /// <summary>The release year / runtime / bitrate / file size / cast size filters' bounds. Like the lists above,
     /// unaffected by the active filters.</summary>
     public MovieRangeOptions Ranges { get; init; } = MovieRangeOptions.None;
+
+    /// <summary>The Watched filter's bounds. Up to the cache's lifetime behind what is being played.</summary>
+    public WatchedOptions Watched { get; init; } = WatchedOptions.None;
 
     public MovieCreditOptions Credits { get; init; } = MovieCreditOptions.None;
 
@@ -228,6 +233,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                 await LoadNamesAsync(db.Movies.Select(m => m.MetaDirector), ct)),
             Counts = await LoadCountOptionsAsync(db, ct),
             Ranges = await LoadRangeOptionsAsync(db, ct),
+            Watched = await WatchedQueries.LoadOptionsAsync(WatchedQueries.Movies(db), ct),
             Actors = await LoadLinkedActorOptionsAsync(db, ct),
             ActorTags = await LoadActorTagOptionsAsync(db, ct),
         };
@@ -531,6 +537,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         }
         query = MovieFilterPredicates.WhereCounts(query, filter.Counts);
         query = MovieFilterPredicates.WhereRanges(query, filter.Ranges);
+        query = WatchedQueries.Where(query, WatchedQueries.Movies(db), never: false, filter.Watched, timeProvider.GetUtcNow().UtcDateTime);
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);
         if (filter.ActorIds is { Count: > 0 } actorIds)
         {

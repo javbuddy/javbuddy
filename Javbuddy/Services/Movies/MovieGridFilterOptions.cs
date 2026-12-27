@@ -65,8 +65,11 @@ public enum MovieFeatureFilterOption
 /// <summary>The sort fields <see cref="MovieGridSort.Field"/> takes, in the order the sort menu offers them; the first is the default.</summary>
 public static class MovieGridSortFields
 {
+    /// <summary>The sorts by the watch history, which only the database can apply and which are hidden while it is off.</summary>
+    public static readonly IReadOnlyList<string> Watched = ["plays", "watchtime", "lastwatched"];
+
     public static readonly IReadOnlyList<string> All =
-        ["added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast", "random"];
+        ["added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast", .. Watched, "random"];
 
     /// <summary><paramref name="field"/> when it is a known sort field, else the default.</summary>
     public static string Normalize(string? field) => field is not null && All.Contains(field) ? field : All[0];

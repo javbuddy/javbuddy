@@ -6,8 +6,8 @@
 
 <StatisticsPanel TStats="WatchedStatistics" Load="StatisticsService.GetWatchedAsync">
     <Tiles Context="stats">
-        <StatTile Value="@(stats is null ? null : Time(stats.Seconds))">Watched</StatTile>
-        <StatTile Value="@(stats is null ? null : Time(stats.ClipSeconds))">In clips</StatTile>
+        <StatTile Value="@(stats is null ? null : WatchTimeFormat.Format(stats.Seconds))">Watched</StatTile>
+        <StatTile Value="@(stats is null ? null : WatchTimeFormat.Format(stats.ClipSeconds))">In clips</StatTile>
         <StatTile Value="@stats?.Plays.ToString("N0")">Movie plays</StatTile>
         <StatTile Value="@stats?.ClipPlays.ToString("N0")">Clip plays</StatTile>
         <StatTile Value="@stats?.Watched.ToString("N0")">Movies watched</StatTile>
@@ -16,7 +16,7 @@
     <Cards Context="stats">
         <StatCard Title="Watched per month" Wide="true">
             <ColumnChart Label="Watched per month"
-                         Name="Movies" Points="@Months(stats, m => m.Seconds - m.ClipSeconds)"
+                         Name="Movies" Points="@Months(stats, m => m.Seconds - m.ClipSeconds, open: true)"
                          SecondName="Clips" SecondPoints="@Months(stats, m => m.ClipSeconds)" />
         </StatCard>
         <StatCard Title="Most played movies" Options="MostOptions" Context="option" Note="@PlayNote">
@@ -26,33 +26,38 @@
                   Note="A clip counts as played once half of it ran. However often it loops, it is one play until the player is closed.">
             <BarList LoadingRows="10" Rows="@ClipRows(stats?.Clips, option)" />
         </StatCard>
+        <StatCard Title="Most watched actors" Options="ActorOptions" Wide="true" Context="option"
+                  Note="A movie counts in full for each of its actors, a clip only for the ones in it. Plays counts both movies and clips. Movies you deleted are not included.">
+            <ActorRanking Actors="@(option == Plays ? stats?.Actors.ByPlays : stats?.Actors.ByTime)" Format="@(value => option == Plays ? value.ToString("N0") : WatchTimeFormat.Format(value))" />
+        </StatCard>
         <StatCard Title="Watched or not" Wide="true" Note="Share of the movies with a file. Playing only clips of a movie, or too little of it for a play, leaves it never watched.">
             <ShareMeters Rows="@WatchedRows(stats)" Total="@(stats?.LocalMovies ?? 0)"
                          OnOpen="@(kind => Navigation.To(FilterNavigationState, MovieLinks.Watched(kind)))" />
         </StatCard>
         <StatCard Title="Watch history" Wide="true"
-                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. Deleting a movie removes its history; deleting a clip removes its plays, and the time stays with the movie. You can turn recording off, or clear the history, in Settings > UI.">
+                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. A deleted movie stays in the history with its code and title. A deleted clip leaves the lists, but its plays and time still count. You can turn recording off, or clear the history, in Settings > UI.">
             <StatValue Text="@(stats is null ? null : Recorded(stats.Since))" Width="12rem" />
         </StatCard>
     </Cards>
 </StatisticsPanel>
 
+@if (openMonth is { } month)
+{
+    <WatchedMonthModal Month="month" OnClose="() => openMonth = null" />
+}
+
 @code {
     private const string Plays = "Plays";
-    private static readonly string[] MostOptions = [Plays, "Time"];
+    private const string ByTime = "Time";
+    private static readonly string[] MostOptions = [Plays, ByTime];
+    private static readonly string[] ActorOptions = [ByTime, Plays];
     private const string Scenes = "Scenes";
     private const string Highlights = "Highlights";
     private static readonly string[] ClipOptions = [Scenes, Highlights, "Apexes"];
+    private DateTime? openMonth;
+
     private static readonly string PlayNote =
         $"A play is {PlaybackRules.PlayMinutes} minutes of running time without closing the player, or half of the movie if that is less. Time counts everything, clips too.";
-
-    private static string Time(double seconds) => seconds switch
-    {
-        0 => "0\u00a0h",
-        < 3600 => $"{Math.Max(1, seconds / 60):0}\u00a0min",
-        < 36000 => $"{seconds / 3600:0.#}\u00a0h",
-        _ => $"{seconds / 3600:N0}\u00a0h",
-    };
 
     private static string Recorded(DateTime? since) =>
         since is { } first ? $"Recorded since {first.ToLocalTime():MMM d yyyy}." : "Nothing recorded yet.";
@@ -61,12 +66,19 @@
     {
         var plays = option == Plays;
         return (plays ? most?.ByPlays : most?.ByTime)?
-            .Select(m => new ChartRow(m.Code, m.Value, plays ? m.Value.ToString("N0") : Time(m.Value), $"/movies/{Uri.EscapeDataString(m.Code)}"))
+            .Select(m => new ChartRow(m.Deleted ? $"{m.Code} (deleted)" : m.Code, m.Value, plays ? m.Value.ToString("N0") : WatchTimeFormat.Format(m.Value), m.Deleted ? null : $"/movies/{Uri.EscapeDataString(m.Code)}"))
             .ToList();
     }
 
-    private static List<ChartPoint>? Months(WatchedStatistics? stats, Func<WatchedMonth, double> seconds) =>
-        stats?.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, seconds(m), Time(seconds(m)))).ToList();
+    private List<ChartPoint>? Months(WatchedStatistics? stats, Func<WatchedMonth, double> seconds, bool open = false) =>
+        stats?.PerMonth.Select(m => ChartPoint.ForMonth(m.Month, seconds(m), WatchTimeFormat.Format(seconds(m))) with { OnOpen = open ? () => OpenMonth(m.Month) : null }).ToList();
+
+    // The chart calls this from its own click, which only renders the chart.
+    private void OpenMonth(DateTime month)
+    {
+        openMonth = month;
+        StateHasChanged();
+    }
 
     private static List<ChartRow>? ClipRows(MostPlayedClips? clips, string option)
     {

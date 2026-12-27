@@ -203,6 +203,53 @@ public static class BenchmarkSeeder
             db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
             log($"  clip casts refreshed: {await ClipActorSync.RefreshStaleAsync(db, NullLogger.Instance, ct: ct)} movies");
         }
+        rows += await AddPlaybacksAsync(createContext, random, now, ct);
+        return rows;
+    }
+
+    /// <summary>Two years of watch history: ten playbacks per local movie on average, some movies far more, some of them of clips.</summary>
+    private static async Task<int> AddPlaybacksAsync(Func<AppDbContext> createContext, Random random, DateTime now, CancellationToken ct)
+    {
+        await using var read = createContext();
+        var movies = await read.Movies.Where(m => m.LocalFileSizeBytes != null).OrderBy(m => m.Id).Select(m => new { m.Id, m.Code, m.MediaDurationSeconds }).ToListAsync(ct);
+        var scenes = (await read.Scenes.Select(s => new { s.Id, s.MovieId }).ToListAsync(ct)).ToLookup(s => s.MovieId, s => s.Id);
+        var highlights = (await read.MovieHighlights.Select(h => new { h.Id, h.MovieId }).ToListAsync(ct)).ToLookup(h => h.MovieId, h => h.Id);
+        var apexes = (await read.MovieApexes.Select(a => new { a.Id, a.MovieId }).ToListAsync(ct)).ToLookup(a => a.MovieId, a => a.Id);
+        var rows = 0;
+        foreach (var batch in Enumerable.Range(0, movies.Count * 10).Chunk(5_000))
+        {
+            await using var db = createContext();
+            foreach (var _ in batch)
+            {
+                var movie = movies[(int)(Math.Pow(random.NextDouble(), 2) * movies.Count)];
+                var playback = new MoviePlayback
+                {
+                    MovieId = movie.Id,
+                    MovieCode = movie.Code,
+                    MovieSeconds = movie.MediaDurationSeconds,
+                    StartedAt = now.AddMinutes(-random.Next(2 * 365 * 24 * 60)),
+                    SecondsPlayed = random.Next(10, 3_000),
+                };
+                var (kind, clips) = random.Next(9) switch
+                {
+                    0 => (PlaybackKind.Scene, scenes[movie.Id].ToList()),
+                    1 => (PlaybackKind.Highlight, highlights[movie.Id].ToList()),
+                    2 => (PlaybackKind.Apex, apexes[movie.Id].ToList()),
+                    _ => (PlaybackKind.Movie, []),
+                };
+                if (clips.Count > 0)
+                {
+                    var clip = clips[random.Next(clips.Count)];
+                    (playback.Kind, playback.ClipSeconds, playback.SecondsPlayed) = (kind, 60, random.Next(5, 120));
+                    if (kind == PlaybackKind.Scene) playback.SceneId = clip;
+                    else if (kind == PlaybackKind.Highlight) playback.HighlightId = clip;
+                    else playback.Apexes.Add(new MoviePlaybackApex { ApexId = clip });
+                }
+                db.MoviePlaybacks.Add(playback);
+                rows++;
+            }
+            await db.SaveChangesAsync(ct);
+        }
         return rows;
     }
 

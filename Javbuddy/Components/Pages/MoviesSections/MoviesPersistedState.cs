@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Playback;
 
 namespace Javbuddy.Components.Pages.MoviesSections;
 
@@ -35,6 +36,7 @@ public sealed record MoviesPersistedState(
     MoviesViewState Filters,
     int RandomSortSeed,
     MovieRangeOptions RangeOptions,
+    WatchedOptions WatchedOptions,
     bool FromCircuit = false)
 {
     public const string Key = "movies-initial-state";

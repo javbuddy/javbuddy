@@ -210,4 +210,18 @@ public class ClipCardTests : BunitContext
         Assert.Equal((295d, 320d), (played.StartSeconds, played.EndSeconds));
         Assert.Equal("3 apexes · Aika — Outdoor", played.DisplayTitle);
     }
+
+    [Fact]
+    public void Plays_ShowNextToTheLength_OnceThereAreAny_AndWhenAskedFor()
+    {
+        string Corner(Action<ComponentParameterCollectionBuilder<ClipCard>> card, bool show = true) => string.Join(" | ",
+            Render<ClipCard>(p => { card(p); p.Add(c => c.ShowPlays, show); }).FindAll(".scene-wall-corner > span").Select(s => $"{s.TextContent} {s.GetAttribute("title")}".Trim()));
+
+        Assert.Equal("▶ 5 Played 5 times | 9:00", Corner(p => p.Add(c => c.Scene, Scene with { Plays = 5 })));
+        Assert.Equal("▶ 1 Played once | 0:30", Corner(p => p.Add(c => c.Highlight, Highlight with { Plays = 1 })));
+        Assert.Equal("▶ 2 Played 2 times", Corner(p => p.Add(c => c.Apex, Apex with { Plays = 2 })));
+        Assert.Equal("9:00", Corner(p => p.Add(c => c.Scene, Scene)));
+        Assert.Empty(Render<ClipCard>(p => p.Add(c => c.Apex, Apex).Add(c => c.ShowPlays, true)).FindAll(".scene-wall-corner"));
+        Assert.Equal("9:00", Corner(p => p.Add(c => c.Scene, Scene with { Plays = 5 }), show: false));
+    }
 }

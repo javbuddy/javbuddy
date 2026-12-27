@@ -263,7 +263,7 @@ It overrides, and locks, **Record what is watched** under **Watch history** on *
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `WatchHistory:Enabled` | `WatchHistory__Enabled` | `true` | Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of **System > Statistics** and the "Never watched" filter. Off, both are hidden and nothing more is recorded; what was recorded before is kept until you clear it. |
+| `WatchHistory:Enabled` | `WatchHistory__Enabled` | `true` | Records how long movies and their clips run in Javbuddy's own players, for the Watched tab of **System > Statistics**, the Watched filters and sort orders, and the plays shown on movies and clips. Off, all of these are hidden and nothing more is recorded; what was recorded before is kept until you clear it. |
 
 ### DeoVR
 

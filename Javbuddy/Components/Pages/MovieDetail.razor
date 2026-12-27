@@ -2,6 +2,7 @@
 @using System.Text.Json
 @using Javbuddy.Models
 @using Javbuddy.Services.Jellyfin
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.R18Dev
 @using Javbuddy.Components.Pages.MovieDetailSections
 @inject IMovieDetailQueryService MovieDetailQuery
@@ -11,7 +12,10 @@
 @inject IMovieSceneService SceneService
 @inject IMovieClipService ClipService
 @inject IActorTagService ActorTagService
+@inject IPlaybackHistoryService PlaybackHistory
+@inject ILogger<MovieDetail> Logger
 @inject Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService ClipMediaQueue
+@implements IDisposable
 @rendermode InteractiveServer
 
 <PageTitle>@(movie?.DisplayName ?? preview?.DisplayTitle ?? "Movie") · Javbuddy</PageTitle>
@@ -100,6 +104,7 @@ else
                                    Apexes="apexes"
                                    CanPlay="CanPlay"
                                    JellyfinWebUrl="@jellyfinWebUrl"
+                                   Watched="watched"
                                    Interactive="interactive"
                                    OnOpenDialog="OpenDialog"
                                    OnReload="LoadAsync"
@@ -252,6 +257,7 @@ else
     // cache while a changed one gets a new URL.
     private string? posterVersion;
     private string? jellyfinWebUrl;
+    private MovieWatched? watched;
     private bool loadingRawNfo;
     private bool interactive;
 
@@ -281,7 +287,7 @@ else
     public sealed record MovieDetailFirstScreen(
         string RouteCode, Movie? Movie, R18DevMovieDetail? Preview, R18DevRelatedReleases Related, string? PosterVersion,
         string? JellyfinWebUrl, List<MovieCastEntry> Cast, IReadOnlyList<SceneItem> Scenes, IReadOnlyList<SceneActorItem> SceneCast,
-        IReadOnlyList<HighlightItem> Highlights, IReadOnlyList<ApexItem> Apexes);
+        IReadOnlyList<HighlightItem> Highlights, IReadOnlyList<ApexItem> Apexes, MovieWatched? Watched);
 
     // Keyed on the code rather than run once in OnInitializedAsync: the router reuses this page for
     // a link to another movie (the related releases shelf, the header search), so a new code has to
@@ -309,7 +315,7 @@ else
         if (!RendererInfo.IsInteractive)
         {
             var screen = new MovieDetailFirstScreen(
-                RouteCode, movie, preview, related, posterVersion, jellyfinWebUrl, castEntries, scenes, sceneCast, highlights, apexes);
+                RouteCode, movie, preview, related, posterVersion, jellyfinWebUrl, castEntries, scenes, sceneCast, highlights, apexes, watched);
             var screenBytes = JsonBytes(screen);
             PrerenderedFirstScreen = screenBytes <= FirstScreenBudgetBytes ? screen : null;
             PrerenderedActorTags = screenBytes + JsonBytes(actorTags) <= FirstScreenBudgetBytes ? actorTags : null;
@@ -336,6 +342,7 @@ else
         sceneCast = screen.SceneCast;
         highlights = screen.Highlights;
         apexes = screen.Apexes;
+        watched = screen.Watched;
         RecountScenes();
         imagesRefresh++;
         loaded = true;
@@ -364,6 +371,7 @@ else
         highlightCounts = new Dictionary<int, int>();
         apexCounts = new Dictionary<int, int>();
         jellyfinWebUrl = null;
+        watched = null;
         posterVersion = null;
         imagesRefresh = 0;
         coverSaveNotice = null;
@@ -460,6 +468,10 @@ else
             pendingParts |= MovieParts.Jellyfin;
         }
         parts = pendingParts;
+
+        var history = await PlaybackHistory.GetMovieAsync(current.Id);
+        if (version != loadVersion) return;
+        watched = history;
 
         if (parts.HasFlag(MovieParts.Poster))
         {
@@ -647,6 +659,27 @@ else
         castEntries = cast;
         await ReloadActorTagsAsync();
     }
+
+    protected override void OnInitialized() => PlaybackHistory.Finished += OnPlaybackFinished;
+
+    public void Dispose() => PlaybackHistory.Finished -= OnPlaybackFinished;
+
+    // The player reports its last seconds only after it closed, so the badge can't be refreshed on closing it.
+    private void OnPlaybackFinished(int movieId) => _ = InvokeAsync(async () =>
+    {
+        if (movie?.Id != movieId) return;
+        try
+        {
+            var history = await PlaybackHistory.GetMovieAsync(movieId);
+            if (movie?.Id != movieId) return;
+            watched = history;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not refresh what was watched of movie {MovieId}", movieId);
+        }
+    });
 
     private Task OnStillsSavedAsync() => imagesSection?.ReloadAsync() ?? Task.CompletedTask;
 

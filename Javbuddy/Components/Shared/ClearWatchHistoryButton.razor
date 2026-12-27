@@ -8,7 +8,7 @@
 @if (confirming)
 {
     <DeleteConfirmDialog Title="Clear the watch history?" ConfirmText="Clear" Busy="busy"
-                         Message="@(error ?? "All plays and the time watched are removed for good. Your movies stay as they are.")"
+                         Message="@(error ?? "All plays and the time watched are removed for good. Backups made before still have them. Your movies stay as they are.")"
                          OnConfirm="ClearAsync" OnCancel="Close" />
 }
 

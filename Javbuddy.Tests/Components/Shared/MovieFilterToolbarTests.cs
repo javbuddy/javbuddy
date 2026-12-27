@@ -172,24 +172,54 @@ public class MovieFilterToolbarTests : BunitContext
     }
 
     [Fact]
-    public void NeverWatched_IsLeftOutWhileTheWatchHistoryIsOff_UnlessItIsOn()
+    public void Watched_SetsItsFiltersOnTheState()
     {
-        bool Offered(MovieGridFilterState state)
+        var state = new MovieGridFilterState();
+        var cut = RenderToolbar(state, p => p.Add(x => x.Choices, new MovieFilterChoices { Watched = new(new(0, 9), new(0, 4)) }));
+        OpenFilterMenu(cut);
+        void Click(string label) => cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith(label)).Click();
+        Click("Features");
+        Assert.DoesNotContain("Never watched", cut.Markup);
+        Click("Watched");
+
+        Click("Never watched");
+        Assert.Contains(MovieFeatureFilterOption.NeverWatched, state.Features);
+        Click("Time watched");
+        cut.Find("input[type=range]").Change("1");
+        Assert.Equal(new IntRange(1), state.Watched.Time);
+        Click("Last watched");
+        Click("Past month");
+        Assert.Equal(LastWatchedFilter.PastMonth, state.Watched.Last);
+        Assert.Contains("Watched (3)", cut.Markup);
+        Click("Past month");
+        Assert.Equal(LastWatchedFilter.Any, state.Watched.Last);
+        Assert.Equal(4, changes);
+    }
+
+    [Fact]
+    public void Watched_IsLeftOutWhileTheWatchHistoryIsOff_UnlessItIsInUse()
+    {
+        (bool Filter, int Sorts) Offered(MovieGridFilterState state, bool database = true)
         {
-            var cut = RenderToolbar(state);
+            var cut = RenderToolbar(state, p => p.Add(x => x.ShowDatabaseFilters, database));
             OpenFilterMenu(cut);
-            cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
-            Assert.Contains("Has trickplay", cut.Markup);
-            return cut.Markup.Contains("Never watched");
+            var filter = cut.FindAll("button").Any(b => b.TextContent.StartsWith("Watched"));
+            cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith("Sort:")).Click();
+            return (filter, cut.FindAll(".sort-dropdown-item").Count(b => b.TextContent.Trim() is "Plays" or "Time watched" or "Last watched"));
         }
-        MovieGridFilterState selected = new();
-        selected.Features.Add(MovieFeatureFilterOption.NeverWatched);
-        Assert.True(Offered(new()));
+        Assert.Equal((true, 3), Offered(new()));
+        Assert.Equal((false, 0), Offered(new(), database: false));
 
         watchHistory.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(false);
 
-        Assert.False(Offered(new()));
-        Assert.True(Offered(selected));
+        Assert.Equal((false, 0), Offered(new()));
+        MovieGridFilterState never = new();
+        never.Features.Add(MovieFeatureFilterOption.NeverWatched);
+        Assert.Equal((true, 0), Offered(never));
+        Assert.True(Offered(new() { Watched = new() { Last = LastWatchedFilter.PastWeek } }).Filter);
+        var sorted = RenderToolbar(new() { SortField = "plays" });
+        sorted.FindAll("button").First(b => b.TextContent.Trim().StartsWith("Sort:")).Click();
+        Assert.Contains(sorted.FindAll(".sort-dropdown-item"), b => b.TextContent.Contains("Plays"));
     }
 
     [Fact]

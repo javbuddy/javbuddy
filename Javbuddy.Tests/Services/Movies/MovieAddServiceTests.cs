@@ -299,4 +299,16 @@ public class MovieAddServiceTests
         Assert.Null(outcome.Added);
         Assert.Equal(existingId, outcome.Existing?.Id);
     }
+
+    [Fact]
+    public async Task AddAsync_GivesTheMovieTheWatchHistoryOfTheDeletedOne()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new MoviePlayback { MovieCode = "ABC-123", SecondsPlayed = 400 });
+
+        var result = await CreateService(factory).AddAsync("abc-123");
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(result.Movie.Id, (await db.MoviePlaybacks.SingleAsync()).MovieId);
+    }
 }

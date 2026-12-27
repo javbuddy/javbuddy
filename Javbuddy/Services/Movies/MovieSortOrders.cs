@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Javbuddy.Models;
+using Javbuddy.Services.Playback;
 
 namespace Javbuddy.Services.Movies;
 
@@ -83,6 +84,17 @@ public static class MovieSortOrders
             "cast" => descending
                 ? query.OrderByDescending(m => m.MovieActors.Count).ThenBy(m => m.Code)
                 : query.OrderBy(m => m.MovieActors.Count).ThenBy(m => m.Code),
+            "plays" => descending
+                ? query.OrderByDescending(m => m.Playbacks.AsQueryable().Count(PlaybackRules.IsPlay)).ThenBy(m => m.Code)
+                : query.OrderBy(m => m.Playbacks.AsQueryable().Count(PlaybackRules.IsPlay)).ThenBy(m => m.Code),
+            "watchtime" => descending
+                ? query.OrderByDescending(m => m.Playbacks.Sum(p => p.SecondsPlayed)).ThenBy(m => m.Code)
+                : query.OrderBy(m => m.Playbacks.Sum(p => p.SecondsPlayed)).ThenBy(m => m.Code),
+            "lastwatched" => descending
+                ? query.OrderByDescending(m => m.Playbacks.AsQueryable().Any(PlaybackRules.IsPlay))
+                    .ThenByDescending(m => m.Playbacks.AsQueryable().Where(PlaybackRules.IsPlay).Max(p => (DateTime?)p.StartedAt)).ThenBy(m => m.Code)
+                : query.OrderByDescending(m => m.Playbacks.AsQueryable().Any(PlaybackRules.IsPlay))
+                    .ThenBy(m => m.Playbacks.AsQueryable().Where(PlaybackRules.IsPlay).Max(p => (DateTime?)p.StartedAt)).ThenBy(m => m.Code),
             // A fixed pseudo-random order, not ORDER BY RANDOM(): multiplying by a seed coprime
             // with the modulus (any nonzero seed, since the modulus is prime) and reducing mod that
             // modulus is a bijection over ids in range, i.e. a full shuffle — and unlike RANDOM(),

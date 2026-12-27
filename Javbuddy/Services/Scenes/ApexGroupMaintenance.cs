@@ -50,6 +50,7 @@ internal static class ApexGroupMaintenance
         if (ApplyAssignments(apexes, defaultWindow, durationSeconds))
         {
             await db.SaveChangesAsync(ct);
+            await GiveLeadersPlaysAsync(db, [movieId], ct);
         }
     }
 
@@ -89,8 +90,24 @@ internal static class ApexGroupMaintenance
         if (changed)
         {
             await db.SaveChangesAsync(ct);
+            await GiveLeadersPlaysAsync(db, movieIds, ct);
         }
         await transaction.CommitAsync(ct);
+    }
+
+    // A group is shown, filtered and sorted by its leader's plays, so the leader gets those its members had before they were
+    // grouped. It keeps them when the group is split again.
+    private static async Task GiveLeadersPlaysAsync(AppDbContext db, List<int> movieIds, CancellationToken ct)
+    {
+        var missing = await db.MoviePlaybackApexes
+            .Where(l => movieIds.Contains(l.Apex.MovieId) && l.Apex.GroupLeaderId != null
+                && !db.MoviePlaybackApexes.Any(own => own.PlaybackId == l.PlaybackId && own.ApexId == l.Apex.GroupLeaderId))
+            .Select(l => new { l.PlaybackId, LeaderId = l.Apex.GroupLeaderId!.Value })
+            .Distinct()
+            .ToListAsync(ct);
+        if (missing.Count == 0) return;
+        db.MoviePlaybackApexes.AddRange(missing.Select(m => new Models.MoviePlaybackApex { PlaybackId = m.PlaybackId, ApexId = m.LeaderId }));
+        await db.SaveChangesAsync(ct);
     }
 
     private static bool ApplyAssignments(List<Models.MovieApex> apexes, ApexWindow defaultWindow, double? durationSeconds)

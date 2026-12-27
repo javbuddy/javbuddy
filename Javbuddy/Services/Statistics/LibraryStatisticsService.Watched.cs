@@ -23,13 +23,21 @@ public sealed record WatchedStatistics(
     int Watched,
     MostWatched Most,
     MostPlayedClips Clips,
+    MostWatchedActors Actors,
     IReadOnlyList<WatchedMonth> PerMonth,
     DateTime? Since);
 
 /// <param name="ByTime">In seconds, the time of the movie's clips included.</param>
 public sealed record MostWatched(IReadOnlyList<WatchedMovie> ByPlays, IReadOnlyList<WatchedMovie> ByTime);
 
-public sealed record WatchedMovie(string Code, double Value);
+/// <param name="Deleted">The movie isn't in the library any more.</param>
+public sealed record WatchedMovie(string Code, double Value, bool Deleted = false);
+
+/// <summary>A movie counts in full for each of its actors, a clip only for the ones in it. Deleted movies count for
+/// nobody.</summary>
+/// <param name="ByTime">In seconds.</param>
+/// <param name="ByPlays">Of movies and clips.</param>
+public sealed record MostWatchedActors(IReadOnlyList<ActorStat> ByTime, IReadOnlyList<ActorStat> ByPlays);
 
 public sealed record MostPlayedClips(IReadOnlyList<PlayedClip> Scenes, IReadOnlyList<PlayedClip> Highlights, IReadOnlyList<PlayedClip> Apexes);
 
@@ -49,29 +57,33 @@ public sealed partial class LibraryStatisticsService
         var clipPlays = playbacks.Where(PlaybackRules.IsClipPlay);
         var local = db.Movies.AsNoTracking().Where(m => m.LocalFileSizeBytes != null);
 
-        // Equal values go by id, so the lists are stable.
+        // By code, which deleted movies keep. Equal values go by it too, so the lists are stable.
         var byPlays = await plays
-            .GroupBy(p => p.MovieId)
-            .Select(g => new { MovieId = g.Key, Plays = g.Count() })
-            .Join(db.Movies, r => r.MovieId, m => m.Id, (r, m) => new { m.Id, m.Code, r.Plays })
-            .OrderByDescending(r => r.Plays).ThenBy(r => r.Id)
+            .GroupBy(p => p.MovieCode)
+            .Select(g => new { Code = g.Key, Plays = g.Count(), MovieId = g.Max(p => p.MovieId) })
+            .OrderByDescending(r => r.Plays).ThenBy(r => r.Code)
             .Take(TopCount)
             .ToListAsync(ct);
         var byTime = await playbacks
-            .GroupBy(p => p.MovieId)
-            .Select(g => new { MovieId = g.Key, Seconds = g.Sum(p => p.SecondsPlayed) })
-            .Join(db.Movies, r => r.MovieId, m => m.Id, (r, m) => new { m.Id, m.Code, r.Seconds })
-            .OrderByDescending(r => r.Seconds).ThenBy(r => r.Id)
+            .GroupBy(p => p.MovieCode)
+            .Select(g => new { Code = g.Key, Seconds = g.Sum(p => p.SecondsPlayed), MovieId = g.Max(p => p.MovieId) })
+            .OrderByDescending(r => r.Seconds).ThenBy(r => r.Code)
             .Take(TopCount)
             .ToListAsync(ct);
 
-        var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
-        var months = (await playbacks
-                .Where(p => p.StartedAt >= since)
-                .GroupBy(p => new { p.StartedAt.Year, p.StartedAt.Month })
-                .Select(g => new { g.Key.Year, g.Key.Month, Seconds = g.Sum(p => p.SecondsPlayed), ClipSeconds = g.Sum(p => p.Kind == PlaybackKind.Movie ? 0 : p.SecondsPlayed) })
-                .ToListAsync(ct))
-            .ToDictionary(m => new DateTime(m.Year, m.Month, 1), m => new WatchedMonth(new DateTime(m.Year, m.Month, 1), m.Seconds, m.ClipSeconds));
+        // Months are the server's, which SQL can't tell, so each is a query of its own.
+        var since = MonthStat.Since(Local(timeProvider.GetUtcNow().UtcDateTime));
+        var months = new List<WatchedMonth>();
+        for (var month = since; months.Count < MonthStat.Months; month = month.AddMonths(1))
+        {
+            var (from, to) = (Utc(month), Utc(month.AddMonths(1)));
+            var seconds = await playbacks
+                .Where(p => p.StartedAt >= from && p.StartedAt < to)
+                .GroupBy(p => p.Kind)
+                .Select(g => new { Kind = g.Key, Seconds = g.Sum(p => p.SecondsPlayed) })
+                .ToListAsync(ct);
+            months.Add(new WatchedMonth(month, seconds.Sum(s => s.Seconds), seconds.Where(s => s.Kind != PlaybackKind.Movie).Sum(s => s.Seconds)));
+        }
 
         return new WatchedStatistics(
             await playbacks.SumAsync(p => p.SecondsPlayed, ct),
@@ -81,55 +93,139 @@ public sealed partial class LibraryStatisticsService
             await local.CountAsync(ct),
             await local.CountAsync(m => plays.Any(p => p.MovieId == m.Id), ct),
             new MostWatched(
-                [.. byPlays.Select(m => new WatchedMovie(m.Code, m.Plays))],
-                [.. byTime.Select(m => new WatchedMovie(m.Code, m.Seconds))]),
-            await MostPlayedClipsAsync(db, clipPlays, ct),
-            [.. Enumerable.Range(0, MonthStat.Months).Select(i => since.AddMonths(i)).Select(month => months.GetValueOrDefault(month) ?? new WatchedMonth(month, 0, 0))],
+                [.. byPlays.Select(m => new WatchedMovie(m.Code, m.Plays, m.MovieId is null))],
+                [.. byTime.Select(m => new WatchedMovie(m.Code, m.Seconds, m.MovieId is null))]),
+            await MostPlayedClipsAsync(clipPlays, ct),
+            await MostWatchedActorsAsync(db, playbacks, ct),
+            months,
             await playbacks.MinAsync(p => (DateTime?)p.StartedAt, ct));
     }
 
-    private async Task<MostPlayedClips> MostPlayedClipsAsync(AppDbContext db, IQueryable<MoviePlayback> clipPlays, CancellationToken ct)
+    private DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeProvider.LocalTimeZone);
+
+    // Not ConvertTimeToUtc, which throws for a midnight that daylight saving skips.
+    private DateTime Utc(DateTime local) => new DateTimeOffset(local, timeProvider.LocalTimeZone.GetUtcOffset(local)).UtcDateTime;
+
+    private static DateTime MonthOf(DateTime day) => new(day.Year, day.Month, 1);
+
+    private async Task<MostPlayedClips> MostPlayedClipsAsync(IQueryable<MoviePlayback> clipPlays, CancellationToken ct)
     {
-        var scenes = await TopAsync(clipPlays.Where(p => p.SceneId != null).Select(p => new ClipOfMovie { ClipId = p.SceneId!.Value, MovieId = p.MovieId }));
-        var highlights = await TopAsync(clipPlays.Where(p => p.HighlightId != null).Select(p => new ClipOfMovie { ClipId = p.HighlightId!.Value, MovieId = p.MovieId }));
-        var apexes = await TopAsync(clipPlays.SelectMany(p => p.Apexes, (p, link) => new ClipOfMovie { ClipId = link.ApexId, MovieId = p.MovieId }));
+        var scenes = await TopAsync(clipPlays.Where(p => p.SceneId != null && p.MovieId != null).Select(p => new ClipOfMovie { ClipId = p.SceneId!.Value, MovieId = p.MovieId!.Value, Code = p.MovieCode }));
+        var highlights = await TopAsync(clipPlays.Where(p => p.HighlightId != null && p.MovieId != null).Select(p => new ClipOfMovie { ClipId = p.HighlightId!.Value, MovieId = p.MovieId!.Value, Code = p.MovieCode }));
+        // Grouped apexes play as one clip, listed once: as their leader, which has the plays of them all.
+        var apexes = await TopAsync(clipPlays.Where(p => p.MovieId != null).SelectMany(p => p.Apexes.Where(a => a.Apex.GroupLeaderId == null), (p, link) => new ClipOfMovie { ClipId = link.ApexId, MovieId = p.MovieId!.Value, Code = p.MovieCode }));
 
-        var movieIds = scenes.Concat(highlights).Concat(apexes).Select(c => c.MovieId).Distinct().ToList();
-        var codes = await db.Movies.Where(m => movieIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Code, ct);
-
-        return new MostPlayedClips(
-            Named(scenes, await sceneService.GetScenesForMoviesAsync(MoviesOf(scenes), ct), s => s.Id, s => s.DisplayTitle, s => s.StartSeconds),
-            Named(highlights, await highlightService.GetHighlightsForMoviesAsync(MoviesOf(highlights), ct), h => h.Id, h => h.DisplayTitle, h => h.StartSeconds),
-            Named(apexes, await apexService.GetApexesForMoviesAsync(MoviesOf(apexes), ct), a => a.Id, a => a.DisplayLabel, ApexRanges.StartFor));
+        var named = await NameClipsAsync(
+            [.. scenes.Select(c => new ClipKey(PlaybackKind.Scene, c.ClipId, c.MovieId)), .. highlights.Select(c => new ClipKey(PlaybackKind.Highlight, c.ClipId, c.MovieId)), .. apexes.Select(c => new ClipKey(PlaybackKind.Apex, c.ClipId, c.MovieId))],
+            ct);
+        return new MostPlayedClips(Named(PlaybackKind.Scene, scenes), Named(PlaybackKind.Highlight, highlights), Named(PlaybackKind.Apex, apexes));
 
         Task<List<ClipPlays>> TopAsync(IQueryable<ClipOfMovie> played) => played
-            .GroupBy(c => new { c.ClipId, c.MovieId })
-            .Select(g => new ClipPlays { ClipId = g.Key.ClipId, MovieId = g.Key.MovieId, Plays = g.Count() })
+            .GroupBy(c => new { c.ClipId, c.MovieId, c.Code })
+            .Select(g => new ClipPlays { ClipId = g.Key.ClipId, MovieId = g.Key.MovieId, Code = g.Key.Code, Plays = g.Count() })
             .OrderByDescending(c => c.Plays).ThenBy(c => c.ClipId)
             .Take(TopCount)
             .ToListAsync(ct);
 
-        static List<int> MoviesOf(List<ClipPlays> clips) => [.. clips.Select(c => c.MovieId).Distinct()];
-
-        // A clip or movie deleted since it was counted is left out.
-        List<PlayedClip> Named<T>(List<ClipPlays> clips, IReadOnlyDictionary<int, IReadOnlyList<T>> byMovie, Func<T, int> id, Func<T, string> title, Func<T, double> start) where T : class =>
+        // A clip deleted since it was counted is left out.
+        List<PlayedClip> Named(PlaybackKind kind, List<ClipPlays> clips) =>
             [.. from clip in clips
-                let item = byMovie[clip.MovieId].FirstOrDefault(i => id(i) == clip.ClipId)
-                where item is not null && codes.ContainsKey(clip.MovieId)
-                select new PlayedClip(clip.ClipId, codes[clip.MovieId], title(item), start(item), clip.Plays)];
+                let name = named.GetValueOrDefault(new ClipKey(kind, clip.ClipId, clip.MovieId))
+                where name is not null
+                select new PlayedClip(clip.ClipId, clip.Code, name.Title, name.StartSeconds, clip.Plays)];
     }
 
+    /// <summary>What the clips are called and look like, as on their cards; without those that are deleted.</summary>
+    private async Task<Dictionary<ClipKey, ClipName>> NameClipsAsync(IReadOnlyCollection<ClipKey> clips, CancellationToken ct)
+    {
+        var names = new Dictionary<ClipKey, ClipName>();
+        foreach (var (movieId, items) in await sceneService.GetScenesForMoviesAsync(MoviesOf(PlaybackKind.Scene), ct))
+            foreach (var s in items) names[new(PlaybackKind.Scene, s.Id, movieId)] = new(s.DisplayTitle, s.StartSeconds, s.ThumbVersion);
+        foreach (var (movieId, items) in await highlightService.GetHighlightsForMoviesAsync(MoviesOf(PlaybackKind.Highlight), ct))
+            foreach (var h in items) names[new(PlaybackKind.Highlight, h.Id, movieId)] = new(h.DisplayTitle, h.StartSeconds, h.ThumbVersion);
+        foreach (var (movieId, items) in await apexService.GetApexesForMoviesAsync(MoviesOf(PlaybackKind.Apex), ct))
+            foreach (var a in items) names[new(PlaybackKind.Apex, a.Id, movieId)] = new(a.DisplayLabel, ApexRanges.StartFor(a), a.ThumbVersion);
+        return names;
+
+        List<int> MoviesOf(PlaybackKind kind) => [.. clips.Where(c => c.Kind == kind).Select(c => c.MovieId).Distinct()];
+    }
+
+    private static async Task<MostWatchedActors> MostWatchedActorsAsync(AppDbContext db, IQueryable<MoviePlayback> playbacks, CancellationToken ct)
+    {
+        var known = db.Actors.Where(a => a.PlaceholderMovieId == null);
+        var byTime = await Credits(db, playbacks.Where(p => p.Kind == PlaybackKind.Movie), playbacks.Where(p => p.Kind != PlaybackKind.Movie))
+            .GroupBy(c => c.ActorId)
+            .Select(g => new { ActorId = g.Key, Seconds = g.Sum(c => c.Seconds) })
+            .Where(r => known.Any(a => a.Id == r.ActorId))
+            .OrderByDescending(r => r.Seconds).ThenBy(r => r.ActorId)
+            .Take(TopCount)
+            .ToListAsync(ct);
+        var byPlays = await Credits(db, playbacks.Where(PlaybackRules.IsPlay), playbacks.Where(PlaybackRules.IsClipPlay))
+            .GroupBy(c => c.ActorId)
+            .Select(g => new { ActorId = g.Key, Plays = g.Sum(c => c.Plays) })
+            .Where(r => known.Any(a => a.Id == r.ActorId))
+            .OrderByDescending(r => r.Plays).ThenBy(r => r.ActorId)
+            .Take(TopCount)
+            .ToListAsync(ct);
+        var named = await NameActorsAsync(
+            db, [[.. byTime.Select(r => new ActorValue(r.ActorId, r.Seconds))], [.. byPlays.Select(r => new ActorValue(r.ActorId, r.Plays))]], ct);
+        return new MostWatchedActors(named[0], named[1]);
+    }
+
+    /// <summary>What each actor gets: a clip's playbacks for the actors in it, and those of the movie itself and of a clip that
+    /// was deleted for the whole cast. Added up per movie or clip before the actors come in, which is many times faster.</summary>
+    private static IQueryable<ActorCredit> Credits(AppDbContext db, IQueryable<MoviePlayback> ofMovies, IQueryable<MoviePlayback> ofClips)
+    {
+        var movies = WholeCast(ofMovies);
+        var deletedClips = WholeCast(ofClips.Where(p => p.SceneId == null && p.HighlightId == null && !p.Apexes.Any()));
+        var scenes = from total in ofClips.Where(p => p.SceneId != null).GroupBy(p => p.SceneId)
+                         .Select(g => new { Id = g.Key, Seconds = g.Sum(p => p.SecondsPlayed), Plays = g.Count() })
+                     join a in db.SceneEffectiveActors on total.Id equals a.SceneId
+                     select new ActorCredit { ActorId = a.ActorId, Seconds = total.Seconds, Plays = total.Plays };
+        var highlights = from total in ofClips.Where(p => p.HighlightId != null).GroupBy(p => p.HighlightId)
+                             .Select(g => new { Id = g.Key, Seconds = g.Sum(p => p.SecondsPlayed), Plays = g.Count() })
+                         join a in db.HighlightEffectiveActors on total.Id equals a.HighlightId
+                         select new ActorCredit { ActorId = a.ActorId, Seconds = total.Seconds, Plays = total.Plays };
+        // Grouped apexes that share an actor are one playback of them.
+        var apexes = (from p in ofClips
+                      from link in p.Apexes
+                      join a in db.ApexEffectiveActors on link.ApexId equals a.ApexId
+                      select new { p.Id, a.ActorId, p.SecondsPlayed })
+            .Distinct()
+            .Select(x => new ActorCredit { ActorId = x.ActorId, Seconds = x.SecondsPlayed, Plays = 1 });
+        return movies.Concat(deletedClips).Concat(scenes).Concat(highlights).Concat(apexes);
+
+        IQueryable<ActorCredit> WholeCast(IQueryable<MoviePlayback> played) =>
+            from total in played.Where(p => p.MovieId != null).GroupBy(p => p.MovieId)
+                .Select(g => new { Id = g.Key, Seconds = g.Sum(p => p.SecondsPlayed), Plays = g.Count() })
+            join a in db.MovieActors on total.Id equals a.MovieId
+            select new ActorCredit { ActorId = a.ActorId, Seconds = total.Seconds, Plays = total.Plays };
+    }
+
+    private sealed record ClipKey(PlaybackKind Kind, int Id, int MovieId);
+
+    private sealed record ClipName(string Title, double StartSeconds, long? ThumbVersion);
+
     // Properties instead of constructor parameters, which EF Core can't group and sort by.
+    private sealed record ActorCredit
+    {
+        public int ActorId { get; init; }
+        public double Seconds { get; init; }
+        public int Plays { get; init; }
+    }
+
     private sealed record ClipOfMovie
     {
         public int ClipId { get; init; }
         public int MovieId { get; init; }
+        public string Code { get; init; } = string.Empty;
     }
 
     private sealed record ClipPlays
     {
         public int ClipId { get; init; }
         public int MovieId { get; init; }
+        public string Code { get; init; } = string.Empty;
         public int Plays { get; init; }
     }
 }

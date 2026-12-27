@@ -1,19 +1,29 @@
 namespace Javbuddy.Models;
 
-/// <summary>The time one movie, or one of its clips, ran in a player from when it was opened until it was closed. Goes with
+/// <summary>The time one movie, or one of its clips, ran in a player from when it was opened until it was closed. Outlives
 /// its movie. <see cref="Services.Playback.PlaybackRules"/> says when it counts as a play.</summary>
 public sealed class MoviePlayback
 {
     public int Id { get; set; }
 
-    public int MovieId { get; set; }
-    public Movie Movie { get; set; } = null!;
+    /// <summary>Null once the movie is deleted, until one with the same code is added again.</summary>
+    public int? MovieId { get; set; }
+    public Movie? Movie { get; set; }
+
+    /// <summary>The movie's code, which never changes. With <see cref="MovieTitle"/>, what is left of a deleted movie.</summary>
+    public string MovieCode { get; set; } = string.Empty;
+
+    /// <summary>The movie's title when it was played.</summary>
+    public string? MovieTitle { get; set; }
+
+    /// <summary>How long the movie was when it was played; null when that was unknown.</summary>
+    public double? MovieSeconds { get; set; }
 
     public PlaybackSource Source { get; set; }
 
     public PlaybackKind Kind { get; set; }
 
-    /// <summary>The scene played. Null for the other kinds, and once the scene is deleted: the time stays the movie's.</summary>
+    /// <summary>The scene played. Null for the other kinds, and once the scene is deleted: its play and time still count.</summary>
     public int? SceneId { get; set; }
     public Scene? Scene { get; set; }
 

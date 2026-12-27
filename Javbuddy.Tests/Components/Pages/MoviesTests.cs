@@ -7,6 +7,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
@@ -134,7 +135,7 @@ public class MoviesTests : BunitContext
     private static MoviesPersistedState StaleState(bool fromCircuit) => new(
         [new MoviesPersistedState.PersistedMovie(1, "OLD-001", MovieStatus.Missing, null, null, null, null, null, null, null)], WindowStart: 60, FilteredCount: 61,
         TotalCount: 61, MissingCount: 61, GotCount: 0, FilesCount: 0, TotalFileSizeBytes: 0, LibraryNames: [], DownloadingCodes: [], AvailableCodecs: [],
-        ActorAttributeOptions.None, MovieCountOptions.None, new MoviesViewState(SortField: "code", SortDescending: false), RandomSortSeed: 1, MovieRangeOptions.None,
+        ActorAttributeOptions.None, MovieCountOptions.None, new MoviesViewState(SortField: "code", SortDescending: false), RandomSortSeed: 1, MovieRangeOptions.None, WatchedOptions.None,
         FromCircuit: fromCircuit);
 
     [Fact]
