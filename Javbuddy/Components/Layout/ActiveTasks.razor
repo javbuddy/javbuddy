@@ -1,0 +1,201 @@
+@using Javbuddy.Models
+@using Javbuddy.Services.Tasks
+@implements IDisposable
+
+@* The sidebar's running tasks: unfinished scheduled runs (from the database) and user-triggered activities (in memory).
+   A component of its own so that progress, about once a second per task, doesn't re-render the whole menu. *@
+
+@* Only starts and ends are announced: a live region around the rows would read out every progress tick. *@
+<div class="visually-hidden" role="status">@announcement</div>
+
+@if (rows.Count > 0)
+{
+    <div class="active-tasks">
+        <ul class="active-tasks-list" id="active-tasks-list" aria-label="Running tasks">
+            @foreach (var row in VisibleRows)
+            {
+                <li @key="row.Key" class="active-task-status" title="@row.Title">
+                    @Icon(row.State)
+                    <span class="active-task-text">
+                        <span class="active-task-name">@row.Name</span>
+                        @if (!string.IsNullOrWhiteSpace(row.Stage))
+                        {
+                            <span class="active-task-stage">@row.Stage</span>
+                        }
+                        @if (row.Progress.Length > 0)
+                        {
+                            <span class="active-task-progress">@row.Progress</span>
+                        }
+                        @if (row.Message is not null)
+                        {
+                            <span class="active-task-message">@row.Message</span>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+        @if (rows.Count > CollapsedCount)
+        {
+            <button type="button" class="active-tasks-toggle" aria-expanded="@(expanded ? "true" : "false")"
+                    aria-controls="active-tasks-list" @onclick="() => expanded = !expanded">
+                @(expanded ? "Show less" : $"+{rows.Count - CollapsedCount} more")
+            </button>
+        }
+
+        @* Shown instead of the rows while the sidebar is collapsed to its icons. *@
+        <div class="active-tasks-summary" role="img" title="@SummaryTitle" aria-label="@SummaryTitle">
+            @Icon(SummaryState)
+            @if (rows.Count > 1)
+            {
+                <span class="active-tasks-count">@rows.Count</span>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private const int MaxCollapsedRows = 3;
+
+    [Inject] private IScheduledTaskOverviewService TaskOverview { get; set; } = default!;
+    [Inject] private ScheduledTaskChangeNotifier ChangeNotifier { get; set; } = default!;
+    [Inject] private TaskActivityTracker Activities { get; set; } = default!;
+    [Inject] private ILogger<ActiveTasks> Logger { get; set; } = default!;
+
+    private enum RowState { Running, Succeeded, Failed }
+
+    private sealed record Row(
+        string Key, DateTime Since, string Name, string? Stage, string Progress, string? Message, RowState State, string Title);
+
+    private IReadOnlyList<ScheduledTaskRun> runs = [];
+    private List<Row> rows = [];
+    private bool expanded;
+    private bool loaded;
+    private string announcement = "";
+    // Run starts/ends are rare, but several can land together (a task ends and the next queued one starts): one
+    // reload in flight at a time, with at most one more after it.
+    private readonly RefreshCoalescer runsReload = new();
+
+    // Failures come first in the list, and are all shown even when there are more of them than the limit.
+    private int CollapsedCount => Math.Max(MaxCollapsedRows, rows.Count(r => r.State == RowState.Failed));
+
+    private IEnumerable<Row> VisibleRows => expanded ? rows : rows.Take(CollapsedCount);
+
+    private string SummaryTitle => string.Join("\n", rows.Select(r => r.Title));
+
+    private RowState SummaryState =>
+        rows.Any(r => r.State == RowState.Failed) ? RowState.Failed
+        : rows.Any(r => r.State == RowState.Running) ? RowState.Running
+        : RowState.Succeeded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ChangeNotifier.Changed += OnRunsChanged;
+        ChangeNotifier.ProgressChanged += OnRunProgress;
+        ChangeNotifier.ActivityChanged += OnActivityChanged;
+        // Through the coalescer as well: a change during this first query then reloads after it. Loading on its own, a
+        // slow first query could overwrite that reload's newer result.
+        await runsReload.RunAsync(LoadRunsAsync);
+    }
+
+    private async Task LoadRunsAsync()
+    {
+        runs = await TaskOverview.GetActiveRunsAsync();
+        Refresh();
+        loaded = true;
+    }
+
+    // A run row was added, started, ended or cancelled.
+    private void OnRunsChanged() => UiGuard.Dispatch(
+        InvokeAsync, () => runsReload.RunAsync(LoadRunsAsync), Logger, "Refreshing the sidebar's running tasks");
+
+    // About once a second per running task: the run's new progress comes with the event, so no query. Progress of a
+    // run that isn't listed (a hidden task's) changes nothing.
+    private void OnRunProgress(ScheduledTaskProgressUpdate update) => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        if (runs.FirstOrDefault(r => r.Id == update.RunId) is { } run)
+        {
+            run.ProgressCurrent = update.Current;
+            run.ProgressTotal = update.Total;
+            run.ProgressStage = update.Stage;
+            Refresh();
+        }
+        return Task.CompletedTask;
+    }, Logger, "Updating the sidebar's task progress");
+
+    // Activities live in memory (TaskActivityTracker), so a change needs no query either.
+    private void OnActivityChanged() => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        Refresh();
+        return Task.CompletedTask;
+    }, Logger, "Updating the sidebar's task activity");
+
+    private void Refresh()
+    {
+        var previous = rows;
+        rows = BuildRows();
+        // What already runs when the page opens isn't news.
+        if (loaded && Announce(previous, rows) is { Length: > 0 } news) announcement = news;
+        if (rows.Count <= CollapsedCount) expanded = false;
+        StateHasChanged();
+    }
+
+    // Oldest first, so a row keeps its place while others come and go; only a failure moves, to the top.
+    private List<Row> BuildRows() =>
+        [.. runs.Select(ToRow).Concat(Activities.GetAll().Select(ToRow))
+            .OrderByDescending(r => r.State == RowState.Failed)
+            .ThenBy(r => r.Since)];
+
+    private static Row ToRow(ScheduledTaskRun run)
+    {
+        var progress = run.ProgressCurrent is { } current
+            ? run.ProgressTotal is { } total ? $"({current:N0}/{total:N0})" : $"({current:N0})"
+            : "";
+        var title = progress.Length == 0 ? run.TaskName : $"{run.TaskName} {progress}";
+        if (!string.IsNullOrWhiteSpace(run.ProgressStage)) title = $"{run.ProgressStage} — {title}";
+        return new Row($"run-{run.Id}", run.QueuedAt, run.TaskName, run.ProgressStage, progress, null, RowState.Running, title);
+    }
+
+    private static Row ToRow(TrackedTaskActivity tracked)
+    {
+        var activity = tracked.Activity;
+        var state = activity.IsRunning ? RowState.Running : activity.Failed ? RowState.Failed : RowState.Succeeded;
+        return new Row($"activity-{tracked.Id}", tracked.StartedUtc, activity.Name, null, "", activity.Message, state, $"{activity.Name}: {activity.Message}");
+    }
+
+    private static string Announce(List<Row> before, List<Row> after)
+    {
+        var news = new List<string>();
+        foreach (var row in after)
+        {
+            var old = before.FirstOrDefault(r => r.Key == row.Key);
+            if (row.State == RowState.Running)
+            {
+                if (old is null) news.Add($"{row.Name} started.");
+            }
+            else if (old is null or { State: RowState.Running })
+            {
+                news.Add($"{row.Name}: {row.Message}");
+            }
+        }
+        // A scheduled run just disappears when it ends; an activity was announced when it finished, before it expired.
+        news.AddRange(before
+            .Where(old => old.State == RowState.Running && after.All(r => r.Key != old.Key))
+            .Select(old => $"{old.Name} ended."));
+        return string.Join(" ", news);
+    }
+
+    private static RenderFragment Icon(RowState state) => state switch
+    {
+        RowState.Running => @<span class="active-task-spinner" aria-hidden="true"></span>,
+        RowState.Failed => @<span class="active-task-result active-task-result-error" aria-hidden="true">!</span>,
+        _ => @<span class="active-task-result" aria-hidden="true">✓</span>,
+    };
+
+    public void Dispose()
+    {
+        ChangeNotifier.Changed -= OnRunsChanged;
+        ChangeNotifier.ProgressChanged -= OnRunProgress;
+        ChangeNotifier.ActivityChanged -= OnActivityChanged;
+        runsReload.Dispose();
+    }
+}

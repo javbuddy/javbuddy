@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **The sidebar shows every running task, not just one.** (#596) Scheduled tasks and work you started yourself (rescans, repairs, trickplay, imports) are now listed together, each with its own progress. Beyond three, **+N more** expands the rest. The collapsed sidebar shows how many there are, with their names in the tooltip. When work you started yourself fails, that is listed first for the few seconds it shows; until now it went unseen while other such work was running. Screen readers hear tasks start and end, no longer every progress update.
+
 ### Fixed
 
 - **Leaving the Scenes page no longer crashes the page you open.** (#595) Opening another page, such as Review, from the Highlights or Apexes view, or right after opening Scenes, could fail with an error until you reloaded. The wall also no longer switches to the Scenes view on the way out.

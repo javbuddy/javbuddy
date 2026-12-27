@@ -5,17 +5,27 @@ namespace Javbuddy.Services.Monitoring;
 public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifier, TimeProvider timeProvider)
 {
     private readonly Lock gate = new();
-    private readonly Dictionary<long, TaskActivity> activities = [];
+    private readonly Dictionary<long, TrackedTaskActivity> activities = [];
     private long nextId;
 
+    /// <summary>Every running activity, and each finished one until it expires, in the order they started.</summary>
+    public IReadOnlyList<TrackedTaskActivity> GetAll()
+    {
+        lock (gate)
+        {
+            return [.. activities.Values.OrderBy(a => a.Id)];
+        }
+    }
+
+    /// <summary>The newest running activity, or else the newest finished one; null when there is none.</summary>
     public TaskActivity? Current
     {
         get
         {
             lock (gate)
             {
-                return activities.OrderByDescending(a => a.Value.IsRunning)
-                    .ThenByDescending(a => a.Key).Select(a => a.Value).FirstOrDefault();
+                return activities.Values.OrderByDescending(a => a.Activity.IsRunning)
+                    .ThenByDescending(a => a.Id).Select(a => a.Activity).FirstOrDefault();
             }
         }
     }
@@ -26,7 +36,7 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
         lock (gate)
         {
             id = ++nextId;
-            activities[id] = new TaskActivity(name, message, IsRunning: true);
+            activities[id] = new TrackedTaskActivity(id, timeProvider.GetUtcNow().UtcDateTime, new TaskActivity(name, message, IsRunning: true));
         }
         changeNotifier.NotifyActivityChanged();
         return id;
@@ -37,8 +47,8 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
     {
         lock (gate)
         {
-            if (!activities.TryGetValue(id, out var activity) || !activity.IsRunning) return;
-            activities[id] = activity with { Message = message };
+            if (!activities.TryGetValue(id, out var tracked) || !tracked.Activity.IsRunning) return;
+            activities[id] = tracked with { Activity = tracked.Activity with { Message = message } };
         }
         changeNotifier.NotifyActivityChanged();
     }
@@ -47,8 +57,8 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
     {
         lock (gate)
         {
-            if (!activities.TryGetValue(id, out var activity) || !activity.IsRunning) return;
-            activities[id] = activity with { Message = message, IsRunning = false, Failed = failed };
+            if (!activities.TryGetValue(id, out var tracked) || !tracked.Activity.IsRunning) return;
+            activities[id] = tracked with { Activity = tracked.Activity with { Message = message, IsRunning = false, Failed = failed } };
         }
         changeNotifier.NotifyActivityChanged();
         _ = ClearCompletedAsync(id);
@@ -64,5 +74,8 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
         changeNotifier.NotifyActivityChanged();
     }
 }
+
+/// <summary>An activity with what identifies and orders it among the others.</summary>
+public sealed record TrackedTaskActivity(long Id, DateTime StartedUtc, TaskActivity Activity);
 
 public sealed record TaskActivity(string Name, string Message, bool IsRunning, bool Failed = false);

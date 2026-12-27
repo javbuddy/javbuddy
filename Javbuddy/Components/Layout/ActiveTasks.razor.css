@@ -1,0 +1,128 @@
+.active-tasks {
+    color: var(--jb-dark-text-dim);
+    font-size: 0.8rem;
+    background-color: var(--jb-dark-border);
+}
+
+.active-tasks-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.active-task-status {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 1.4rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.active-task-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.active-task-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.active-task-stage,
+.active-task-progress,
+.active-task-message {
+    display: block;
+}
+
+.active-task-stage {
+    overflow-wrap: anywhere;
+}
+
+.active-task-message {
+    font-size: 0.75rem;
+    white-space: normal;
+}
+
+.active-task-progress {
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+.active-task-result {
+    flex-shrink: 0;
+    width: 0.85rem;
+    color: #67cf85;
+    text-align: center;
+}
+
+.active-task-result-error {
+    color: #ff9090;
+}
+
+.active-task-spinner {
+    flex-shrink: 0;
+    width: 0.85rem;
+    height: 0.85rem;
+    border: 2px solid rgba(185, 191, 209, 0.35);
+    border-top-color: var(--jb-info);
+    border-radius: 50%;
+    animation: jb-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .active-task-spinner {
+        animation: none;
+    }
+}
+
+/* Its text lines up with the rows' names: their padding, icon and gap. */
+.active-tasks-toggle {
+    appearance: none;
+    cursor: pointer;
+    display: block;
+    width: 100%;
+    padding: 0.4rem 1.4rem 0.4rem 2.85rem;
+    background: none;
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-size: 0.75rem;
+    text-align: left;
+}
+
+.active-tasks-toggle:hover {
+    background-color: var(--jb-dark-border-strong);
+    color: white;
+}
+
+.active-tasks-summary {
+    display: none;
+}
+
+@media (min-width: 641px) {
+    /* The sidebar's bottom sticks to the window, so a long list would cover the navigation: it scrolls instead. */
+    .active-tasks-list {
+        max-height: 50vh;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+    }
+
+    /* The collapsed, icons-only sidebar: wide layout only, see NavMenu.razor.css. */
+    :root[data-sidebar-collapsed="true"] .active-tasks-list,
+    :root[data-sidebar-collapsed="true"] .active-tasks-toggle {
+        display: none;
+    }
+
+    :root[data-sidebar-collapsed="true"] .active-tasks-summary {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        padding: 0.5rem 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+}

@@ -61,6 +61,23 @@ public class TaskActivityTrackerTests
     }
 
     [Fact]
+    public void GetAll_ReturnsRunningAndFinishedActivities_InTheOrderTheyStarted()
+    {
+        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), new ManualActivityTimeProvider());
+        var first = tracker.Start("First", "Checking");
+        var second = tracker.Start("Second", "Checking");
+        tracker.Complete(first, "Broken", failed: true);
+        tracker.Update(second, "Still checking");
+
+        var all = tracker.GetAll();
+
+        Assert.Equal([first, second], all.Select(a => a.Id));
+        Assert.Equal(
+            [new TaskActivity("First", "Broken", false, true), new TaskActivity("Second", "Still checking", true)],
+            all.Select(a => a.Activity));
+    }
+
+    [Fact]
     public async Task ExpiringOlderCompletion_PreservesNewerRunningActivity()
     {
         var clock = new ManualActivityTimeProvider();

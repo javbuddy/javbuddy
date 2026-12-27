@@ -1,10 +1,11 @@
-@using Javbuddy.Models
 @implements IDisposable
 @rendermode InteractiveServer
 
 <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
 
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+@* A click in the open phone menu closes it, except on the button that expands the task list. Checked here because
+   stopping the event's propagation would keep it from Blazor too. *@
+<div class="nav-scrollable" onclick="if (!event.target.closest('.active-tasks-toggle')) document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
         <div class="nav-item">
             <a class="nav-link @(MoviesSectionActive ? "active" : null)" href="" aria-current="@(MoviesSectionActive ? "page" : null)">
@@ -102,38 +103,7 @@
     </nav>
 
     <div class="sidebar-bottom">
-        @if (manualActivity is not null || activeTask is not null)
-        {
-            <div class="active-task-status" title="@ActiveTaskTitle()" role="status">
-                @if (manualActivity is null || manualActivity.IsRunning)
-                {
-                    <span class="active-task-spinner" aria-hidden="true"></span>
-                }
-                else
-                {
-                    <span class="active-task-result @(manualActivity.Failed ? "active-task-result-error" : "")" aria-hidden="true">@(manualActivity.Failed ? "!" : "✓")</span>
-                }
-                <span class="nav-label active-task-text">
-                    @if (manualActivity is not null)
-                    {
-                        <span class="active-task-name">@manualActivity.Name</span>
-                        <span class="active-task-message">@manualActivity.Message</span>
-                    }
-                    else
-                    {
-                        <span class="active-task-name">@activeTask!.TaskName</span>
-                        @if (!string.IsNullOrWhiteSpace(activeTask!.ProgressStage))
-                        {
-                            <span class="active-task-stage">@activeTask.ProgressStage</span>
-                        }
-                        @if (ActiveTaskProgressText() is { Length: > 0 } progress)
-                        {
-                            <span class="active-task-progress">@progress</span>
-                        }
-                    }
-                </span>
-            </div>
-        }
+        <ActiveTasks />
 
         <button type="button" class="sidebar-collapse-toggle" title="Toggle sidebar" onclick="window.lsSidebar.toggle(); event.stopPropagation();">
             <span class="nav-icon nav-icon-collapse" aria-hidden="true"></span> <span class="nav-label">Collapse sidebar</span>
@@ -144,34 +114,22 @@
 @code {
     [Inject] private NavigationManager Nav { get; set; } = default!;
     [Inject] private ITorrentQueueService TorrentQueue { get; set; } = default!;
-    [Inject] private Javbuddy.Services.Tasks.IScheduledTaskOverviewService TaskOverview { get; set; } = default!;
     [Inject] private TorrentChangeNotifier TorrentChangeNotifier { get; set; } = default!;
-    [Inject] private ScheduledTaskChangeNotifier ScheduledTaskChangeNotifier { get; set; } = default!;
-    [Inject] private TaskActivityTracker TaskActivities { get; set; } = default!;
     [Inject] private Javbuddy.Services.MovieDiscovery.IDiscoverySettingsService DiscoverySettings { get; set; } = default!;
     [Inject] private ILogger<NavMenu> Logger { get; set; } = default!;
 
     private bool discoveryEnabled;
     private int activeTorrentCount;
-    private ScheduledTaskRun? activeTask;
-    private TaskActivity? manualActivity;
-    // Run starts/ends are rare, but several can land together (a task ends and the next queued one starts): one
-    // reload in flight at a time, with at most one more after it.
-    private readonly RefreshCoalescer activeTaskReload = new();
 
     protected override async Task OnInitializedAsync()
     {
         TorrentChangeNotifier.Changed += OnTorrentsChangedElsewhere;
-        ScheduledTaskChangeNotifier.Changed += OnScheduledTasksChangedElsewhere;
-        ScheduledTaskChangeNotifier.ProgressChanged += OnScheduledTaskProgress;
-        ScheduledTaskChangeNotifier.ActivityChanged += OnTaskActivityChanged;
         // NavMenu now persists across enhanced navigations as one interactive circuit component
         // instead of being freshly re-rendered per request, so the section-active/sub-items
         // computed properties below (which read Nav.Uri) go stale after a navigation unless we
         // explicitly re-render on LocationChanged.
         Nav.LocationChanged += OnLocationChanged;
         await LoadActiveTorrentCountAsync();
-        await LoadActiveTaskAsync();
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
     }
 
@@ -216,84 +174,10 @@
         });
     }
 
-    // A run row was added, started, ended or cancelled: the active run may be a different one now.
-    private void OnScheduledTasksChangedElsewhere()
-    {
-        _ = InvokeAsync(async () =>
-        {
-            try
-            {
-                await activeTaskReload.RunAsync(async () =>
-                {
-                    await LoadActiveTaskAsync();
-                    StateHasChanged();
-                });
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Failed to refresh the sidebar active-task indicator after a change notification.");
-            }
-        });
-    }
-
-    // About once a second per running task: the shown run's new progress comes with the event, so no query. Progress
-    // of another run (a hidden task, or one started before the shown one) doesn't change what's shown.
-    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => UiGuard.Dispatch(InvokeAsync, () =>
-    {
-        if (activeTask is { } run && run.Id == update.RunId)
-        {
-            run.ProgressCurrent = update.Current;
-            run.ProgressTotal = update.Total;
-            run.ProgressStage = update.Stage;
-            StateHasChanged();
-        }
-        return Task.CompletedTask;
-    }, Logger, "Updating the sidebar's task progress");
-
-    // Short-lived activities live in memory (TaskActivityTracker), so a change needs no query either.
-    private void OnTaskActivityChanged() => UiGuard.Dispatch(InvokeAsync, () =>
-    {
-        manualActivity = TaskActivities.Current;
-        StateHasChanged();
-        return Task.CompletedTask;
-    }, Logger, "Updating the sidebar's task activity");
-
-    private async Task LoadActiveTaskAsync()
-    {
-        activeTask = await TaskOverview.GetActiveRunAsync();
-        manualActivity = TaskActivities.Current;
-    }
-
-    private string ActiveTaskText()
-    {
-        var run = activeTask!;
-        var progress = ActiveTaskProgressText();
-        return progress.Length == 0 ? run.TaskName : $"{run.TaskName} {progress}";
-    }
-
-    private string ActiveTaskProgressText()
-    {
-        var run = activeTask!;
-        return run.ProgressCurrent is { } current
-            ? run.ProgressTotal is { } total ? $"({current:N0}/{total:N0})" : $"({current:N0})"
-            : "";
-    }
-
-    private string ActiveTaskTitle()
-    {
-        if (manualActivity is not null) return $"{manualActivity.Name}: {manualActivity.Message}";
-        var run = activeTask!;
-        return string.IsNullOrWhiteSpace(run.ProgressStage) ? ActiveTaskText() : $"{run.ProgressStage} — {ActiveTaskText()}";
-    }
-
     public void Dispose()
     {
         TorrentChangeNotifier.Changed -= OnTorrentsChangedElsewhere;
-        ScheduledTaskChangeNotifier.Changed -= OnScheduledTasksChangedElsewhere;
-        ScheduledTaskChangeNotifier.ProgressChanged -= OnScheduledTaskProgress;
-        ScheduledTaskChangeNotifier.ActivityChanged -= OnTaskActivityChanged;
         Nav.LocationChanged -= OnLocationChanged;
-        activeTaskReload.Dispose();
     }
 
     // The address's path without its query, so a section matches whole segments only ("actors", not "actorsx").
