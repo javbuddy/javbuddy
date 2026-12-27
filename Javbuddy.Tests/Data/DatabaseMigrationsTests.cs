@@ -56,7 +56,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
         {
             all = [.. db.Database.GetMigrations()];
             Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
-            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, TimeProvider.System, NoBackupExpected));
         }
 
         Assert.Equal(all, await AppliedAsync());
@@ -72,7 +72,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
 
         await using (var db = await factory.CreateDbContextAsync())
         {
-            Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, async _ =>
+            Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, TimeProvider.System, async _ =>
             {
                 backedUp++;
                 Assert.DoesNotContain(pending, await AppliedAsync());
@@ -90,7 +90,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
         await RecordHistoryAsync(leaveLastPending: true, FutureMigration);
 
         await using var db = await factory.CreateDbContextAsync();
-        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
+        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, TimeProvider.System, NoBackupExpected));
     }
 
     private static Task NoBackupExpected(CancellationToken ct) =>
@@ -104,7 +104,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
         await using (var db = await factory.CreateDbContextAsync())
         {
             Assert.Equal([FutureMigration], await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
-            Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance));
+            Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, TimeProvider.System));
         }
 
         var applied = await AppliedAsync();
@@ -126,7 +126,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
             await using var db = OpenEmpty(postgres, sqlite);
             Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
             // A fresh install has nothing to back up.
-            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, TimeProvider.System, NoBackupExpected));
             Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
         }
         finally
@@ -148,7 +148,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
         {
             await using var db = OpenEmpty(connectionString, sqlite: null);
             Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
-            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, TimeProvider.System, NoBackupExpected));
             Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
         }
         finally

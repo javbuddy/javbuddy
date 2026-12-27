@@ -32,9 +32,9 @@ public static class DatabaseMigrations
     /// false, with the cause logged, when a migration fails. On SQLite, a lock that an interrupted upgrade left behind is
     /// cleared first (<see cref="SqliteMigrationLock"/>).</summary>
     public static async Task<bool> MigrateAtStartupAsync(
-        DatabaseFacade database, ILogger logger, Func<CancellationToken, Task>? backupBeforeMigrating = null, CancellationToken ct = default)
+        DatabaseFacade database, ILogger logger, TimeProvider time, Func<CancellationToken, Task>? backupBeforeMigrating = null, CancellationToken ct = default)
     {
-        using var migrationLock = await SqliteMigrationLock.AcquireAsync(database, logger, ct);
+        using var migrationLock = await SqliteMigrationLock.AcquireAsync(database, logger, time, ct);
         // Checked before clearing the lock, to leave a newer build's database alone, and again after, since that may have
         // waited for a newer build to finish migrating.
         if (await RefuseNewerDatabaseAsync(database, logger, ct)

@@ -38,7 +38,8 @@ public sealed class BackupTestEnvironment : IDisposable
         }
         SqlitePragmaInterceptor.EnableWal(db.Database, NullLogger.Instance);
 
-        Time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero));
+        // A start that finds a migration lock looks at it once a second.
+        Time = new SkippingTimeProvider(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero), TimeSpan.FromSeconds(1));
         Settings = new BackupSettingsService(Factory, Configuration);
         Service = TestServices.BackupService(Location, Settings, Time, NullLogger<BackupService>.Instance);
     }

@@ -38,6 +38,7 @@ public sealed class TorrentSortServiceTests : IDisposable
         IJavinizerLayoutProfileService? layoutProfile = null,
         IJavinizerDestinationAccessService? destinationAccess = null,
         ISortActorConflictService? actorConflicts = null,
+        TimeProvider? timeProvider = null,
         params (string Key, string Value)[] pathMapping) =>
         new(
             javinizerClient,
@@ -57,7 +58,8 @@ public sealed class TorrentSortServiceTests : IDisposable
             movieChangeNotifier ?? TestServices.MovieChangeNotifier(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
             NullLogger<TorrentSortService>.Instance,
-            TimeProvider.System);
+            // Skips the 2 seconds between the checks on an organize, and the second before reading the library again.
+            timeProvider ?? new SkippingTimeProvider(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(2)));
 
     private static (IJavinizerClient JavinizerClient, ITestLocalLibrary LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
     {
@@ -320,6 +322,29 @@ public sealed class TorrentSortServiceTests : IDisposable
         Assert.Null((await ReadStateAsync(factory, torrentId)).SortedAt);
     }
 
+    [Fact]
+    public async Task OrganizeAsync_JobNeverFinishes_TimesOutAfter45Minutes()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        javinizerClient.GetBatchJobAsync("job-1", false, Arg.Any<CancellationToken>()).Returns(Job(JavinizerJobStatus.Running));
+        var time = new SignalingFakeTimeProvider();
+
+        var organizing = CreateService(factory, javinizerClient, localLibraryClient, timeProvider: time).OrganizeAsync(torrentId, "/media/dest");
+        // The timeout and the poll interval.
+        await time.WaitForTimerAsync();
+        await time.WaitForTimerAsync();
+        time.Advance(TimeSpan.FromMinutes(45) - TimeSpan.FromSeconds(1));
+        Assert.False(organizing.IsCompleted);
+        time.Advance(TimeSpan.FromSeconds(1));
+        var result = await organizing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.False(result.Success);
+        Assert.Contains("Timed out", result.ErrorMessage);
+        Assert.Null((await ReadStateAsync(factory, torrentId)).SortedAt);
+    }
+
     [Theory]
     [InlineData(JavinizerJobStatus.Organized)]
     [InlineData(JavinizerJobStatus.Running)]
@@ -432,10 +457,19 @@ public sealed class TorrentSortServiceTests : IDisposable
         var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
         var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
         javinizerClient.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(Job(JavinizerJobStatus.Organized));
-        // Long enough for the two waits of OrganizeAsync (their first check comes after 2 seconds) to run into it.
+        // The last thing each of the four asks before it marks the download.
+        var asked = 0;
+        var operations = await javinizerClient.GetJobOperationsAsync("job-1");
+        javinizerClient.GetJobOperationsAsync("job-1", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref asked);
+            return operations;
+        });
+        // Held until all of them have, and a moment longer for the others to run into the one that is marking it.
         localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns(async _ =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(3));
+            await Poll.UntilAsync(() => Volatile.Read(ref asked) >= 4);
+            await Task.Delay(100);
             return new OperationResult(true, null);
         });
         var movieChangeNotifier = TestServices.MovieChangeNotifier();

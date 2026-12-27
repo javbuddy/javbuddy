@@ -20,6 +20,9 @@ public sealed class SqliteMigrationLockTests : IDisposable
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-migration-lock-");
     private readonly ListLogger<SqliteMigrationLockTests> logger = new();
 
+    /// <summary>Only the second between two probes is faked: the locks they look at are the real ones.</summary>
+    private readonly SignalingFakeTimeProvider time = new();
+
     private string DatabasePath => Path.Combine(root.FullName, "Javbuddy.db");
 
     [Theory(Timeout = TimeoutMs)]
@@ -31,7 +34,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
         await TakeLockAsync();
 
         await using var db = OpenContext();
-        Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger));
+        Assert.True(await FinishAsync(DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time)));
 
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.Equal(0, await LockCountAsync());
@@ -49,7 +52,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
         await ExecuteAsync("INSERT INTO __EFMigrationsHistory VALUES ('29991231235959_FromANewerBuild', '11.0.0');");
 
         await using var db = OpenContext();
-        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger));
+        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time));
 
         Assert.Equal(1, await LockCountAsync());
     }
@@ -62,18 +65,18 @@ public sealed class SqliteMigrationLockTests : IDisposable
         await CreateDatabaseAsync();
         await TakeLockAsync();
         await using var other = OpenContext();
-        var held = await SqliteMigrationLock.AcquireAsync(other.Database, logger);
+        var held = await SqliteMigrationLock.AcquireAsync(other.Database, logger, time);
 
         await using var db = OpenContext();
-        var starting = DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger);
-        await WaitForLogAsync("Another Javbuddy process is preparing or upgrading this database");
-        // Longer than an abandoned lock takes to be cleared.
-        await Task.Delay(TimeSpan.FromSeconds(7));
+        var starting = DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time);
+        await time.WaitForTimerAsync();
+        AssertLogged("Another Javbuddy process is preparing or upgrading this database");
+        await ProbeAgainAsync(MoreProbesThanClearingTakes);
         Assert.False(starting.IsCompleted);
         Assert.Equal(1, await LockCountAsync());
 
         held.Dispose();
-        Assert.True(await starting);
+        Assert.True(await FinishAsync(starting));
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -88,14 +91,16 @@ public sealed class SqliteMigrationLockTests : IDisposable
         var migration = older.BeginTransaction();
 
         await using var db = OpenContext();
-        using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger);
+        using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger, time);
         // Off this thread: SQLite waits for a busy database without yielding.
         var clearing = Task.Run(() => migrationLock.ClearLeftoverAsync(logger));
-        await WaitForLogAsync("another process has it open");
-        // Its next migration, after an instant in which nothing was locked.
+        await time.WaitForTimerAsync();
+        AssertLogged("another process has it open");
+        // Its next migration, after an instant in which nothing was locked, and which a probe falls into.
         await migration.CommitAsync();
+        await ProbeAgainAsync(1);
         migration = older.BeginTransaction();
-        await Task.Delay(TimeSpan.FromSeconds(7));
+        await ProbeAgainAsync(MoreProbesThanClearingTakes);
         Assert.False(clearing.IsCompleted);
         Assert.Equal(1, await LockCountAsync());
 
@@ -106,7 +111,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
             await release.ExecuteNonQueryAsync();
         }
         await migration.CommitAsync();
-        Assert.True(await clearing);
+        Assert.True(await FinishAsync(clearing));
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("the lock was cleared", StringComparison.Ordinal));
     }
 
@@ -126,16 +131,16 @@ public sealed class SqliteMigrationLockTests : IDisposable
         }
 
         await using var db = OpenContext();
-        using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger);
+        using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger, time);
         var clearing = Task.Run(() => migrationLock.ClearLeftoverAsync(logger));
-        await WaitForLogAsync("another process has it open");
-        // Longer than an abandoned lock takes to be cleared.
-        await Task.Delay(TimeSpan.FromSeconds(10));
+        await time.WaitForTimerAsync();
+        AssertLogged("another process has it open");
+        await ProbeAgainAsync(MoreProbesThanClearingTakes);
         Assert.False(clearing.IsCompleted);
         Assert.Equal(1, await LockCountAsync());
 
         await older.DisposeAsync();
-        Assert.True(await clearing);
+        Assert.True(await FinishAsync(clearing));
         Assert.Equal(0, await LockCountAsync());
     }
 
@@ -150,12 +155,12 @@ public sealed class SqliteMigrationLockTests : IDisposable
         Directory.CreateDirectory(DatabasePath + SqliteMigrationLock.FileSuffix);
 
         await using var db = OpenContext();
-        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger));
+        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time));
         Assert.Equal(1, await LockCountAsync());
         Assert.Contains(logger.Entries, e => e.Level == LogLevel.Critical && e.Message.Contains(TakenAt, StringComparison.Ordinal));
 
         await ExecuteAsync("DELETE FROM __EFMigrationsLock;");
-        Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger));
+        Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time));
     }
 
     /// <summary>A lock taken again since it was looked at belongs to someone else.</summary>
@@ -202,13 +207,33 @@ public sealed class SqliteMigrationLockTests : IDisposable
         .AddInterceptors(new SqlitePragmaInterceptor())
         .Options);
 
-    private async Task WaitForLogAsync(string text)
+    /// <summary>An abandoned lock is cleared at the fifth probe that finds it unused, and each test has seen one before
+    /// these. SQLite takes a second over each probe of a database in use, so no more than needed.</summary>
+    private const int MoreProbesThanClearingTakes = 5;
+
+    /// <summary>Lets code that waits for its next probe do that many more. It is waiting again when this returns.</summary>
+    private async Task ProbeAgainAsync(int times)
     {
-        while (!logger.Entries.Any(e => e.Message.Contains(text, StringComparison.Ordinal)))
+        for (var i = 0; i < times; i++)
         {
-            await Task.Delay(50);
+            time.Advance(TimeSpan.FromSeconds(1));
+            await time.WaitForTimerAsync();
         }
     }
+
+    /// <summary>Lets every wait pass until <paramref name="task"/> is done.</summary>
+    private async Task<bool> FinishAsync(Task<bool> task)
+    {
+        while (!task.IsCompleted)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(task, Task.Delay(10));
+        }
+        return await task;
+    }
+
+    private void AssertLogged(string text) =>
+        Assert.Contains(logger.Entries, e => e.Message.Contains(text, StringComparison.Ordinal));
 
     public void Dispose() => root.Delete(recursive: true);
 }
