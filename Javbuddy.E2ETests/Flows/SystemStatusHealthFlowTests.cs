@@ -71,6 +71,7 @@ public class SystemStatusHealthFlowTests
         var page = await fixture.NewPageAsync(new() { ViewportSize = new() { Width = width, Height = 900 } });
         // The section's height at every change of the page, with whether it was still waiting for its figures.
         // Not before the stylesheets are in: the browser shows nothing until then, but would measure the bare page.
+        // Nor before both headings are: the page is still being parsed, and there is no height to measure yet.
         await page.AddInitScriptAsync("""
             window.diskSpaceHeights = [];
             const record = () => {
@@ -78,7 +79,9 @@ public class SystemStatusHealthFlowTests
                 const table = document.querySelector('.disk-space-table');
                 const headings = [...document.querySelectorAll('main h2')];
                 const top = text => headings.find(h => h.textContent === text)?.getBoundingClientRect().top;
-                if (table) window.diskSpaceHeights.push({ waiting: table.hasAttribute('aria-busy'), height: top('About') - top('Disk Space') });
+                const [start, end] = [top('Disk Space'), top('About')];
+                if (!table || start === undefined || end === undefined) return;
+                window.diskSpaceHeights.push({ waiting: table.hasAttribute('aria-busy'), height: end - start });
             };
             new MutationObserver(record).observe(document, { childList: true, subtree: true, attributes: true });
             """);
