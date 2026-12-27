@@ -187,29 +187,43 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (shouldInitCropper && selectedImageBytes is not null && selectedImageContentType is not null)
+        if (shouldInitCropper && selectedImageBytes is { } bytes && selectedImageContentType is { } contentType)
         {
             shouldInitCropper = false;
+            // Closing the dialog only hides it, and another image can be picked, while this waits for the browser (#598).
+            bool IsGone() => !ReferenceEquals(bytes, selectedImageBytes);
             try
             {
                 await cropper.ImportAsync(JS);
-                await cropper.SetImageAsync(this, viewport!.Image, selectedImageBytes, selectedImageContentType);
+                if (IsGone()) return;
+                await cropper.SetImageAsync(this, viewport!.Image, bytes, contentType);
+                if (IsGone()) return;
                 await cropper.InitAsync(viewport!, previewPosterCanvasRef);
+                if (IsGone()) return;
                 await cropper.BindControlsAsync(toolbar!.ZoomInput, toolbar.ZoomReadout, toolbar.StraightenInput, toolbar.StraightenReadout);
+                if (IsGone()) return;
                 if (straightenDegrees != 0)
                 {
                     await cropper.StartRotationAsync(straightenDegrees);
+                    if (IsGone()) return;
                 }
                 await cropper.StartAspectRatioAsync(currentAspectRatio);
             }
+            catch (JSDisconnectedException)
+            {
+                // The dialog or the circuit is gone.
+            }
             catch (JSException ex)
             {
-                errorMessage = $"Could not initialize cropper: {ex.Message}";
+                if (!IsGone()) errorMessage = $"Could not initialize cropper: {ex.Message}";
             }
             finally
             {
-                preparingImage = false;
-                StateHasChanged();
+                if (!IsGone())
+                {
+                    preparingImage = false;
+                    StateHasChanged();
+                }
             }
         }
     }

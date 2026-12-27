@@ -94,7 +94,6 @@
     private Playlist<PlayerClip>? playlist;
     private ElementReference hostRef;
     private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
-    private IJSObjectReference? hoverPreviews;
 
     private string Title => Kind switch
     {
@@ -143,13 +142,9 @@
         if (!firstRender) return;
         try
         {
-            var clipCard = await clipCardModule.ImportAsync(JS);
-            await clipCard.InvokeVoidAsync("preventPlainCardClicks", hostRef);
-            await clipCard.InvokeVoidAsync("measureTagOverflow", hostRef);
-            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", hostRef);
-        }
-        catch (JSDisconnectedException)
-        {
+            await clipCardModule.InvokeVoidAsync(JS, "preventPlainCardClicks", () => [hostRef]);
+            await clipCardModule.InvokeVoidAsync(JS, "measureTagOverflow", () => [hostRef]);
+            await clipCardModule.BindAsync(JS, "bindHoverPreviews", () => [hostRef]);
         }
         catch (JSException)
         {
@@ -297,17 +292,6 @@
     {
         disposed = true;
         SceneMediaQueue.Generated -= OnMediaGenerated;
-        try
-        {
-            if (hoverPreviews is not null)
-            {
-                await hoverPreviews.InvokeVoidAsync("unbind");
-                await hoverPreviews.DisposeAsync();
-            }
-            await clipCardModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await clipCardModule.DisposeAsync();
     }
 }

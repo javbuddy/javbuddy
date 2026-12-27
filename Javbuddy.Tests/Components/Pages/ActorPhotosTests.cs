@@ -1,10 +1,14 @@
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Shared;
+using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
@@ -730,5 +734,26 @@ public class ActorPhotosTests : BunitContext
 
     private static int GetGridGeneration(IRenderedComponent<ActorPhotos> cut) =>
         int.Parse(cut.Find(".actor-photos-timeline").GetAttribute("data-generation")!, System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact]
+    public async Task LeavingWhileTheHoverScriptLoads_DoesNotCallTheReleasedGridModule()
+    {
+        var js = new HeldJsRuntime("AnimatedPhotoOverlay.razor.js");
+        Services.AddSingleton<IJSRuntime>(js);
+        var still = new GlobalActorPhotoItem(1, 101, "Mikami Yua", null, null, 1.0, DateTime.UtcNow);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns([new ActorWithPhotoCountSummary(101, "Mikami Yua", 1)]);
+        ServePhotos([still]);
+        var cut = Render<ActorPhotos>();
+        cut.WaitForAssertion(() => Assert.Contains("init", js.Calls));
+        ServePhotos([still with { Id = 2, IsFavorite = true, MediaKind = ActorPhotoMediaKind.Video }]);
+        cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal)).Click();
+        cut.FindComponents<DropdownToggleItem>().Single(i => i.Instance.Label == "Favorites only").Find("button").Click();
+        cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith("AnimatedPhotoOverlay.razor.js", StringComparison.Ordinal)));
+
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+    }
 }
 

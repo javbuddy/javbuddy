@@ -327,7 +327,6 @@
     private ClipActorTagsResult actorTags = new(new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>());
     private DetailSection section = null!;
     private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
-    private IJSObjectReference? hoverPreviews;
     private PlayerClip? playingClip;
     private Playlist<PlayerClip>? playlist;
     private bool disposed;
@@ -452,18 +451,8 @@
 
     // A hovered card or apex marker plays its preview in the browser (ClipCard.razor.js), not through a
     // server-side hover state.
-    private async Task BindHoverPreviewsAsync()
-    {
-        try
-        {
-            var clipCard = await clipCardModule.ImportAsync(JS);
-            hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", section.Element,
-                ".movie-scenes-card, .movie-scenes-timeline-apex-host");
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    private Task BindHoverPreviewsAsync() => clipCardModule.BindAsync(JS, "bindHoverPreviews",
+        () => [section.Element, ".movie-scenes-card, .movie-scenes-timeline-apex-host"]);
 
     private Task SyncTimelineAsync()
     {
@@ -639,20 +628,10 @@
         disposed = true;
         SceneMediaQueue.Generated -= OnMediaGenerated;
         TrickplayGeneration.Changed -= OnTrickplayGenerationChanged;
+        // Before the wait below, during which its import could arrive and bind to a section that is gone.
+        await clipCardModule.DisposeAsync();
         // An init still in flight would otherwise bind its listeners after this dispose.
         await timelineInitialising;
-        try
-        {
-            if (hoverPreviews is not null)
-            {
-                await hoverPreviews.InvokeVoidAsync("unbind");
-                await hoverPreviews.DisposeAsync();
-            }
-            await clipCardModule.DisposeAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
         await (timelineInitialisedWith is not null ? module.DisposeAsync("disposeTimeline", timelineKey) : module.DisposeAsync());
         selfRef?.Dispose();
     }

@@ -138,6 +138,10 @@
             cropperStarted = true;
             StateHasChanged();
         }
+        catch (JSDisconnectedException)
+        {
+            // The dialog or the circuit is gone.
+        }
         catch (JSException ex)
         {
             errorMessage = $"Could not start the cropper: {ex.Message}";

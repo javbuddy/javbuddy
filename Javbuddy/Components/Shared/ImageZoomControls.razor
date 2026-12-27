@@ -37,7 +37,6 @@
     private bool hasResetKey;
     private object? previousResetKey;
     private bool resetPending;
-    private bool disposed;
 
     protected override void OnParametersSet()
     {
@@ -57,14 +56,6 @@
             if (firstRender)
             {
                 var module = await jsModule.ImportAsync(JS);
-                // The viewer can close (disposing this) while the import is still in flight, e.g. an
-                // Esc pressed right as it opens.
-                if (disposed)
-                {
-                    await module.DisposeAsync();
-                    return;
-                }
-
                 selfRef = DotNetObjectReference.Create(this);
                 await module.InvokeVoidAsync("init", key, anchorRef, selfRef);
             }
@@ -100,7 +91,6 @@
 
     public async ValueTask DisposeAsync()
     {
-        disposed = true;
         selfRef?.Dispose();
         await jsModule.DisposeAsync("dispose", key);
     }

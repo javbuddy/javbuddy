@@ -18,6 +18,7 @@ Conventions:
 ### Fixed
 
 - **Leaving the Scenes page no longer crashes the page you open.** (#595) Opening another page, such as Review, from the Highlights or Apexes view, or right after opening Scenes, could fail with an error until you reloaded. The wall also no longer switches to the Scenes view on the way out.
+- **Leaving a page or closing a dialog while it is still opening no longer crashes the page.** (#598) This could happen on movie and actor pages, in Actor Photos, the video player, the clip and .nfo editors, the image viewer and the crop dialogs, and needed a reload. The player's Esc, N and P keys also keep working after it is quickly closed and opened again.
 
 ## [0.20.0] - 2026-12-27
 

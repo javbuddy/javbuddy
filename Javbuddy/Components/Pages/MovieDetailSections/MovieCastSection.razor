@@ -207,17 +207,29 @@
         StateHasChanged();
     }
 
+    // A render while the listeners are being bound must not bind them again.
+    private bool bindingDismiss;
+
     // Listens for a click outside the open popover, and Escape, only while one is open.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (disposed) return;
         try
         {
-            if (addingActorId is not null && dismissBinding is null)
+            if (addingActorId is not null && dismissBinding is null && !bindingDismiss)
             {
+                bindingDismiss = true;
                 var module = await jsModule.ImportAsync(JS);
                 selfRef ??= DotNetObjectReference.Create(this);
-                dismissBinding = await module.InvokeAsync<IJSObjectReference>("bindDismiss", selfRef);
+                var binding = await module.InvokeAsync<IJSObjectReference>("bindDismiss", selfRef);
+                if (disposed)
+                {
+                    await binding.InvokeVoidAsync("unbind");
+                    await binding.DisposeAsync();
+                    return;
+                }
+                dismissBinding = binding;
+                bindingDismiss = false;
             }
             else if (addingActorId is null && dismissBinding is not null)
             {

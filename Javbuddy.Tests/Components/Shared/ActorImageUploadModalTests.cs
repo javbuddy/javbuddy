@@ -3,6 +3,7 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
@@ -408,4 +409,26 @@ public class ActorImageUploadModalTests : BunitContext
 
     private static AngleSharp.Dom.IElement SavePhotoButton(IRenderedComponent<ActorImageUploadModal> cut) =>
         cut.FindAll("button").Single(b => b.TextContent.Contains("Save Photo"));
+
+    // Closing only hides the dialog: its script can still be starting when the image is gone (#598).
+    [Theory]
+    [InlineData("ActorImageUploadModal.razor.js")]
+    [InlineData("setImageSource")]
+    [InlineData("initCropper")]
+    [InlineData("bindControls")]
+    public async Task ClosingWhileTheCropperStarts_StopsThere(string held)
+    {
+        var js = new HeldJsRuntime(held);
+        Services.AddSingleton<IJSRuntime>(js);
+        Services.AddSingleton(Substitute.For<IActorImageCacheService>());
+        var cut = Render<ActorImageUploadModal>(p => p.Add(x => x.Show, true).Add(x => x.ActorId, 1).Add(x => x.ActorName, "Yua Mikami")
+            .Add(x => x.InitialImage, new ActorImageUploadModal.InitialImageSource([1, 2], "image/png")));
+        cut.WaitForAssertion(() => Assert.Contains(js.Calls, c => c.EndsWith(held, StringComparison.Ordinal)));
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        await cut.InvokeAsync(js.Answer);
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.DoesNotContain("setAspectRatio", js.Calls);
+    }
 }
