@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Trickplay generation can be stopped.** (#601) Its entry in the sidebar has a cancel button. The first click finishes the current movie and drops the waiting ones; a second click stops the current one too. Movies left out this way don't count as failed: the next Trickplay Backfill, which runs once a day, queues them again.
+
 ### Changed
 
 - **The sidebar shows every running task, not just one.** (#596) Scheduled tasks and work you started yourself (rescans, repairs, trickplay, imports) are now listed together, each with its own progress. Beyond three, **+N more** expands the rest. The collapsed sidebar shows how many there are, with their names in the tooltip. When work you started yourself fails, that is listed first for the few seconds it shows; until now it went unseen while other such work was running. Screen readers hear tasks start and end, no longer every progress update.

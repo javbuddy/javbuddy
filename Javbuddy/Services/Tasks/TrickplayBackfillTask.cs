@@ -47,6 +47,9 @@ public sealed class TrickplayBackfillTask(
 
         var saved = (await store.ListSetsAsync(ct)).ToHashSet();
 
+        // Trickplay cancelled in the sidebar while this still checks movies: queueing the rest would start it again.
+        var cancelCount = queue.CancelCount;
+        int leftOut = 0;
         int queued = 0, current = 0, notProbed = 0, failedBefore = 0, highlightsQueued = 0, checkedCount = 0;
         foreach (var main in mains)
         {
@@ -62,6 +65,10 @@ public sealed class TrickplayBackfillTask(
             else if (queue.HasFailed(main.MovieId, identity))
             {
                 failedBefore++;
+            }
+            else if (queue.CancelCount != cancelCount)
+            {
+                leftOut++;
             }
             else if (queue.Enqueue(main.MovieId, main.Code, identity, main.DurationSeconds))
             {
@@ -80,6 +87,7 @@ public sealed class TrickplayBackfillTask(
         var summary = $"queued {Movies(queued)}, {current} already had trickplay";
         if (notProbed > 0) summary += $", {notProbed} not probed yet";
         if (failedBefore > 0) summary += $", {failedBefore} skipped after failing earlier";
+        if (leftOut > 0) summary += $", {leftOut} not queued because trickplay was stopped";
         if (highlightsQueued > 0) summary += $", queued {(highlightsQueued == 1 ? "1 highlight" : $"{highlightsQueued} highlights")}";
         if (deleted > 0) summary += $", deleted {deleted} unused trickplay {(deleted == 1 ? "set" : "sets")}";
         return summary;

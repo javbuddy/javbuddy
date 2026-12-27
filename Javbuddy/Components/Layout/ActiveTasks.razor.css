@@ -73,6 +73,29 @@
     animation: jb-spin 0.8s linear infinite;
 }
 
+/* Pulled into the row's right padding, so the text keeps its width. */
+.active-task-cancel {
+    appearance: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-right: -0.9rem;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 3px;
+    color: inherit;
+}
+
+.active-task-cancel:hover {
+    background-color: #4a2020;
+    color: #f98080;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .active-task-spinner {
         animation: none;

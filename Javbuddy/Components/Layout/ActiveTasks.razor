@@ -31,6 +31,14 @@
                             <span class="active-task-message">@row.Message</span>
                         }
                     </span>
+                    @if (row.Cancel is { } cancel)
+                    {
+                        <button type="button" class="active-task-cancel" title="@cancel.Label" aria-label="@($"{row.Name}: {cancel.Label}")" @onclick="cancel.Request">
+                            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+                                <path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8 2.146 2.854Z" />
+                            </svg>
+                        </button>
+                    }
                 </li>
             }
         </ul>
@@ -64,7 +72,8 @@
     private enum RowState { Running, Succeeded, Failed }
 
     private sealed record Row(
-        string Key, DateTime Since, string Name, string? Stage, string Progress, string? Message, RowState State, string Title);
+        string Key, DateTime Since, string Name, string? Stage, string Progress, string? Message, RowState State, string Title,
+        TaskActivityCancel? Cancel = null);
 
     private IReadOnlyList<ScheduledTaskRun> runs = [];
     private List<Row> rows = [];
@@ -159,7 +168,7 @@
     {
         var activity = tracked.Activity;
         var state = activity.IsRunning ? RowState.Running : activity.Failed ? RowState.Failed : RowState.Succeeded;
-        return new Row($"activity-{tracked.Id}", tracked.StartedUtc, activity.Name, null, "", activity.Message, state, $"{activity.Name}: {activity.Message}");
+        return new Row($"activity-{tracked.Id}", tracked.StartedUtc, activity.Name, null, "", activity.Message, state, $"{activity.Name}: {activity.Message}", activity.Cancel);
     }
 
     private static string Announce(List<Row> before, List<Row> after)

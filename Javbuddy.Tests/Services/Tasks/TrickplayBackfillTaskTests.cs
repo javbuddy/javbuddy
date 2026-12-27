@@ -91,6 +91,37 @@ public class TrickplayBackfillTaskTests : IDisposable
     }
 
     [Fact]
+    public async Task TrickplayCancelledWhileCheckingMovies_QueuesNoMore()
+    {
+        var generator = Substitute.For<ITrickplayGenerator>();
+        generator.GenerateAsync(default).ReturnsForAnyArgs(call => new TaskCompletionSource<TrickplayGenerateResult>().Task.WaitAsync(call.ArgAt<CancellationToken>(3)));
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        using var running = TestServices.TrickplayQueue(
+            new ServiceCollection().AddSingleton(generator).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            activities, TimeProvider.System, NullLogger<TrickplayQueue>.Instance);
+        await running.StartAsync(CancellationToken.None);
+        var first = await AddMovieAsync("NEW-1", 60);
+        await AddMovieAsync("NEW-2", 60);
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.MovieHighlights.Add(new MovieHighlight { MovieId = first, StartSeconds = 10, EndSeconds = 40 });
+            await db.SaveChangesAsync();
+        }
+        // Between the first movie and the second.
+        highlightTrickplay.EnsureQueuedAsync(first, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await Poll.UntilAsync(() => activities.Current?.Cancel is not null);
+            activities.Current!.Cancel!.Request();
+            return 0;
+        });
+
+        var summary = await new TrickplayBackfillTask(dbFactory, store, running, highlightTrickplay).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Equal("queued 1 movie, 0 already had trickplay, 1 not queued because trickplay was stopped", summary);
+        await running.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QueuesHighlightSets_ForProbedMoviesWithHighlights()
     {
         // Highlights made before trickplay existed, or never viewed since, get theirs here.

@@ -190,4 +190,27 @@ public class ActiveTasksTests : BunitContext
         await cut.InvokeAsync(notifier.NotifyChanged);
         cut.WaitForAssertion(() => Assert.Equal("Image Cache ended.", Announcement(cut)));
     }
+
+    [Fact]
+    public async Task OnlyAnActivityThatCanBeCancelled_HasAButton_WhichFollowsItsState()
+    {
+        SetRuns(Run(1, "Image Cache"));
+        tracker.Start("Rescan", "Rescanning…");
+        var id = tracker.Start("Trickplay", "Movie 1 of 3");
+        var clicks = 0;
+        tracker.SetCancel(id, new TaskActivityCancel("Stop after the current movie", () =>
+        {
+            clicks++;
+            tracker.SetCancel(id, new TaskActivityCancel("Stop the current movie too", () => clicks++));
+        }));
+        var cut = Render<ActiveTasks>();
+        Assert.Equal("Trickplay: Stop after the current movie", Assert.Single(cut.FindAll(".active-task-cancel")).GetAttribute("aria-label"));
+
+        await cut.Find(".active-task-cancel").ClickAsync(new());
+        Assert.Equal(1, clicks);
+        cut.WaitForAssertion(() => Assert.Equal("Stop the current movie too", cut.Find(".active-task-cancel").GetAttribute("title")));
+
+        await cut.InvokeAsync(() => tracker.Complete(id, "Stopped."));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".active-task-cancel")));
+    }
 }

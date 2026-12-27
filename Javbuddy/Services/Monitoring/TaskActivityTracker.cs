@@ -53,12 +53,23 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
         changeNotifier.NotifyActivityChanged();
     }
 
+    /// <summary>Sets what the sidebar's cancel button does for a still-running activity; null takes the button away.</summary>
+    public void SetCancel(long id, TaskActivityCancel? cancel)
+    {
+        lock (gate)
+        {
+            if (!activities.TryGetValue(id, out var tracked) || !tracked.Activity.IsRunning) return;
+            activities[id] = tracked with { Activity = tracked.Activity with { Cancel = cancel } };
+        }
+        changeNotifier.NotifyActivityChanged();
+    }
+
     public void Complete(long id, string message, bool failed = false)
     {
         lock (gate)
         {
             if (!activities.TryGetValue(id, out var tracked) || !tracked.Activity.IsRunning) return;
-            activities[id] = tracked with { Activity = tracked.Activity with { Message = message, IsRunning = false, Failed = failed } };
+            activities[id] = tracked with { Activity = tracked.Activity with { Message = message, IsRunning = false, Failed = failed, Cancel = null } };
         }
         changeNotifier.NotifyActivityChanged();
         _ = ClearCompletedAsync(id);
@@ -78,4 +89,7 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
 /// <summary>An activity with what identifies and orders it among the others.</summary>
 public sealed record TrackedTaskActivity(long Id, DateTime StartedUtc, TaskActivity Activity);
 
-public sealed record TaskActivity(string Name, string Message, bool IsRunning, bool Failed = false);
+public sealed record TaskActivity(string Name, string Message, bool IsRunning, bool Failed = false, TaskActivityCancel? Cancel = null);
+
+/// <summary>An activity's cancel button: its label, and what a click does.</summary>
+public sealed record TaskActivityCancel(string Label, Action Request);
