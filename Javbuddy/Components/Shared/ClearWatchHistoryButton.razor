@@ -3,7 +3,7 @@
 @inject ILogger<ClearWatchHistoryButton> Logger
 
 @* Forgets everything that was watched, once confirmed. *@
-<button type="button" class="btn btn-outline-danger btn-sm" disabled="@Disabled" @onclick="() => confirming = true">Clear watch history</button>
+<button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => confirming = true">Clear watch history</button>
 
 @if (confirming)
 {
@@ -13,8 +13,6 @@
 }
 
 @code {
-    [Parameter] public bool Disabled { get; set; }
-
     [Parameter] public EventCallback OnCleared { get; set; }
 
     private bool confirming;

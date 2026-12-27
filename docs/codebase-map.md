@@ -42,7 +42,7 @@ One row per product area.
 | `BirthdayIndicator.razor` | `BirthdayIndicatorTests.cs` |
 | `CastSearchAdd.razor` | `CastSearchAddTests.cs` |
 | `ChipMultiSelectGroup.razor` | `ChipMultiSelectGroupTests.cs` |
-| `ClearWatchHistoryButton.razor` | via `SettingsUiTests.cs` and `SystemStatisticsTests.cs` |
+| `ClearWatchHistoryButton.razor` | via `SettingsUiTests.cs` |
 | `ClipActorChips.razor` | via `ClipEditorHighlightTests.cs` |
 | `ClipActorNames.razor` | via `ClipRowActorNamesTests.cs` |
 | `ClipApexForm.razor` | via `ClipEditorApexTests.cs` |

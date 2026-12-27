@@ -52,8 +52,12 @@ public class WatchHistoryFlowTests
             await page.GotoInteractiveAsync("/system/statistics?view=watched");
             var tab = page.Locator("#stats-panel-watched");
             await Expect(tab.GetByRole(AriaRole.Link, new() { Name = movie.Code })).ToBeVisibleAsync();
-            await tab.GetByRole(AriaRole.Button, new() { Name = "Clear watch history" }).ClickAsync();
+
+            await page.GotoInteractiveAsync("/settings/ui");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Clear watch history" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Clear", Exact = true }).ClickAsync();
+            await Expect(page.GetByText("Cleared.")).ToBeVisibleAsync();
+            await page.GotoInteractiveAsync("/system/statistics?view=watched");
 
             await Expect(tab).ToContainTextAsync(new Regex("Nothing recorded yet"));
             Assert.False(await playbacks.AnyAsync());

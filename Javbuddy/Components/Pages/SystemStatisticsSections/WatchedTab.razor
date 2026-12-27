@@ -4,8 +4,7 @@
 @inject MovieFilterNavigationState FilterNavigationState
 @inject NavigationManager Navigation
 
-@* Keyed, so clearing the history loads the statistics again. *@
-<StatisticsPanel @key="cleared" TStats="WatchedStatistics" Load="StatisticsService.GetWatchedAsync">
+<StatisticsPanel TStats="WatchedStatistics" Load="StatisticsService.GetWatchedAsync">
     <Tiles Context="stats">
         <StatTile Value="@(stats is null ? null : Time(stats.Seconds))">Watched</StatTile>
         <StatTile Value="@(stats is null ? null : Time(stats.ClipSeconds))">In clips</StatTile>
@@ -32,11 +31,8 @@
                          OnOpen="@(kind => Navigation.To(FilterNavigationState, MovieLinks.Watched(kind)))" />
         </StatCard>
         <StatCard Title="Watch history" Wide="true"
-                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. Deleting a movie removes its history; deleting a clip removes its plays, and the time stays with the movie. Settings > UI turns recording off.">
-            <div class="watched-history">
-                <span><StatValue Text="@(stats is null ? null : Recorded(stats.Since))" Width="12rem" /></span>
-                <ClearWatchHistoryButton Disabled="@(stats?.Since is null)" OnCleared="() => cleared++" />
-            </div>
+                  Note="Counts the time movies and their clips ran in Javbuddy's own players. Review, DeoVR and Jellyfin are not recorded. Deleting a movie removes its history; deleting a clip removes its plays, and the time stays with the movie. Settings > UI turns recording off and clears the history.">
+            <StatValue Text="@(stats is null ? null : Recorded(stats.Since))" Width="12rem" />
         </StatCard>
     </Cards>
 </StatisticsPanel>
@@ -49,8 +45,6 @@
     private static readonly string[] ClipOptions = [Scenes, Highlights, "Apexes"];
     private static readonly string PlayNote =
         $"A play is {PlaybackRules.PlayMinutes} minutes of running time without closing the player, or half of the movie if that is less. Time counts everything, clips too.";
-
-    private int cleared;
 
     private static string Time(double seconds) => seconds switch
     {

@@ -50,6 +50,9 @@ public class SettingsUiTests : BunitContext
         });
 
         cut.FindAll("button").Single(b => b.TextContent == "Clear watch history").Click();
+        cut.Find(".delete-confirm-cancel-btn").Click();
+        history.DidNotReceive().ClearAsync(Arg.Any<CancellationToken>());
+        cut.FindAll("button").Single(b => b.TextContent == "Clear watch history").Click();
         cut.Find(".delete-confirm-confirm-btn").Click();
         cut.WaitForAssertion(() => Assert.Equal("Cleared.", cut.Find("[role=status]").TextContent));
         history.Received(1).ClearAsync(Arg.Any<CancellationToken>());
