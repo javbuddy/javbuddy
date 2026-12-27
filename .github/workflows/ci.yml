@@ -100,6 +100,8 @@ jobs:
           global-json-file: global.json
           cache: true
           cache-dependency-path: |
+        # Every database is thrown away, so none has to survive a crash.
+        command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
             Javbuddy/packages.lock.json
             Directory.Packages.props
       - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName!~Javbuddy.Tests.Components" --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit-postgres.trx" --results-directory TestResults/unit-postgres
@@ -294,7 +296,9 @@ jobs:
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+          # Only from main: no other pull request can read what one writes, and it pushes the shared caches out of
+          # the repository's 10 GB.
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope={0}', matrix.platform) || '' }}
       - if: github.event_name != 'pull_request'
         run: |
           mkdir -p "${RUNNER_TEMP}/digests"
