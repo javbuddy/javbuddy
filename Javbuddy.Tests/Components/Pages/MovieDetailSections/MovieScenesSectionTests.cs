@@ -75,6 +75,7 @@ public class MovieScenesSectionTests : BunitContext
         Services.AddSingleton(Substitute.For<IJellyfinClient>());
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Movies.IMovieSubtitleService>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(trickplayService);
         Services.AddSingleton(generation);
         Services.AddSingleton(highlightTrickplay);

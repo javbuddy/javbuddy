@@ -267,6 +267,7 @@ public class MoviesTests : BunitContext
         }
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         var cut = RenderLoaded();

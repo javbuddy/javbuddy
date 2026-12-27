@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226200528_AddMovieFileDeletion";
+    public override string LastMigrationId => "20261227095502_AddMoviePlayback";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1831,6 +1831,34 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MovieHighlights");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<double>("SecondsPlayed")
+                    .HasColumnType("double precision");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.ToTable("MoviePlaybacks");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.Property<int>("MovieId")
@@ -3020,6 +3048,17 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany("Playbacks")
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
@@ -3289,6 +3328,8 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("MovieFiles");
 
                 b.Navigation("MovieTags");
+
+                b.Navigation("Playbacks");
 
                 b.Navigation("Scenes");
             });

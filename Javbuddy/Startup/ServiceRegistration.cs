@@ -22,6 +22,7 @@ using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.MovieDiscovery.Sources;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
@@ -301,6 +302,7 @@ public static class ServiceRegistration
         services.AddScoped<ISystemStatusService, SystemStatusService>();
         services.AddSingleton<LibraryStatisticsCache>();
         services.AddScoped<ILibraryStatisticsService, LibraryStatisticsService>();
+        services.AddScoped<IPlaybackHistoryService, PlaybackHistoryService>();
         services.AddScoped<IMovieDetailQueryService, MovieDetailQueryService>();
         services.AddScoped<ILibraryCodeMatcher, LibraryCodeMatcher>();
         services.AddScoped<ILibraryCodeStatusService, LibraryCodeStatusService>();

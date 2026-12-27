@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226200459_AddMovieFileDeletion";
+    public override string LastMigrationId => "20261227095503_AddMoviePlayback";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1846,6 +1846,33 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MovieHighlights");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double>("SecondsPlayed")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.ToTable("MoviePlaybacks");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.Property<int>("MovieId")
@@ -3038,6 +3065,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MoviePlayback", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany("Playbacks")
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
@@ -3307,6 +3345,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("MovieFiles");
 
                 b.Navigation("MovieTags");
+
+                b.Navigation("Playbacks");
 
                 b.Navigation("Scenes");
             });

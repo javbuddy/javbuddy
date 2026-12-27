@@ -1,9 +1,11 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.Playback
 @using Javbuddy.Services.Trickplay
 @inject IMovieStreamService StreamService
 @inject IMovieSubtitleService SubtitleService
 @inject ITrickplayService TrickplayService
 @inject TrickplayGenerationTracker TrickplayGeneration
+@inject IPlaybackHistoryService PlaybackHistory
 @inject IJSRuntime JS
 @inject ILogger<VideoPlayerShell> Logger
 @implements IAsyncDisposable
@@ -131,6 +133,10 @@
                         </aside>
                     }
                     </div>
+                    @if (streamMovieId is { } playingMovieId && playback is not null)
+                    {
+                        <PlaybackRecorder @key="playingMovieId" MovieId="playingMovieId" VideoSelector="video.video-player-video" Session="playback" />
+                    }
                     @* The scene editor is a working view: its titlebar, scrub bar and cursor stay put. *@
                     @if (SidePanel is null)
                     {
@@ -268,6 +274,8 @@
     private IReadOnlyList<SubtitleTrack> subtitles = [];
     // The movie streamUrl belongs to; behind MovieId while switching to another one.
     private int? streamMovieId;
+    // What was watched since the player opened.
+    private PlaybackSession? playback;
     private TrickplayLayout? trickplay;
     // The stream's movie's trickplay while it's being generated.
     private TrickplayGenerating? generating;
@@ -318,6 +326,7 @@
             focusNeeded = true;
             vrMode = false;
             streamUrl = null;
+            playback = new PlaybackSession(PlaybackHistory);
             await OpenAsync();
         }
         else if (Show && (MovieId != prevMovieId || StartAtSeconds != openedAtSeconds || EndAtSeconds != openedEndAtSeconds))

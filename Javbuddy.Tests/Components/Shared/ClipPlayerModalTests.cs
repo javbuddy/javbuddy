@@ -31,6 +31,7 @@ public class ClipPlayerModalTests : BunitContext
         Services.AddSingleton(jellyfinClient);
         Services.AddSingleton(streamService);
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(trickplayService);
         Services.AddSingleton(tracker);
         Services.AddSingleton(highlightService);

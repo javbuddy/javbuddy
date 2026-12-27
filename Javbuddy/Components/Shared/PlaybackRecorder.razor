@@ -1,0 +1,76 @@
+@using Javbuddy.Services.Playback
+@inject IJSRuntime JS
+@inject ILogger<PlaybackRecorder> Logger
+@implements IAsyncDisposable
+
+@* Records how long a player's video really runs, for the statistics of what was watched. Renders nothing:
+   PlaybackRecorder.razor.js measures in the browser and reports now and then. Key it by movie, so the time still to be
+   reported when another one comes up goes to the movie it was measured on. *@
+
+@code {
+    /// <summary>The movie the video belongs to.</summary>
+    [Parameter, EditorRequired] public int MovieId { get; set; }
+
+    /// <summary>CSS selector of the <c>&lt;video&gt;</c>.</summary>
+    [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
+
+    /// <summary>What the player has recorded since it was opened.</summary>
+    [Parameter, EditorRequired] public PlaybackSession Session { get; set; } = default!;
+
+    private readonly string key = Guid.NewGuid().ToString("N");
+    private readonly JsModule jsModule = new("./Components/Shared/PlaybackRecorder.razor.js");
+    private DotNetObjectReference<PlaybackRecorder>? selfRef;
+    private bool started;
+    private bool disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var module = await jsModule.ImportAsync(JS);
+            // Closed during the import: nothing would stop it again.
+            if (disposed) return;
+            started = true;
+            selfRef = DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("start", key, VideoSelector, selfRef);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        {
+        }
+    }
+
+    [JSInvokable]
+    public async Task RecordAsync(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0) return;
+        try
+        {
+            await Session.AddAsync(MovieId, seconds);
+        }
+        catch (Exception ex)
+        {
+            // Never in the way of the video.
+            Logger.LogWarning(ex, "Recording the playback of movie {MovieId} failed", MovieId);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        if (started)
+        {
+            try
+            {
+                var module = await jsModule.ImportAsync(JS);
+                await RecordAsync(await module.InvokeAsync<double>("stop", key));
+            }
+            // The page is gone, and with it the few seconds since its last report.
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+            {
+            }
+        }
+        selfRef?.Dispose();
+        await jsModule.DisposeAsync();
+    }
+}

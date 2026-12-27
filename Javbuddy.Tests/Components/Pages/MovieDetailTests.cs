@@ -73,6 +73,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(jellyfinClient);
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         var dumpStore = r18DevDumpStore ?? Substitute.For<IR18DevDumpStore>();

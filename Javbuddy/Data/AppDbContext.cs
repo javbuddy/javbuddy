@@ -18,6 +18,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<DeletedMovie> DeletedMovies => Set<DeletedMovie>();
     public DbSet<MovieFileDeletion> MovieFileDeletions => Set<MovieFileDeletion>();
     public DbSet<MovieFile> MovieFiles => Set<MovieFile>();
+    public DbSet<MoviePlayback> MoviePlaybacks => Set<MoviePlayback>();
     public DbSet<Actor> Actors => Set<Actor>();
     public DbSet<ActorAlias> ActorAliases => Set<ActorAlias>();
     public DbSet<ActorCupSizePeriod> ActorCupSizePeriods => Set<ActorCupSizePeriod>();
@@ -360,6 +361,15 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .WithMany()
                 .HasForeignKey(removal => removal.MovieId)
                 .OnDelete(DeleteBehavior.Cascade));
+
+        modelBuilder.Entity<MoviePlayback>(entity =>
+        {
+            entity.Property(playback => playback.Source).HasConversion<string>().HasMaxLength(20);
+            entity.HasOne(playback => playback.Movie)
+                .WithMany(movie => movie.Playbacks)
+                .HasForeignKey(playback => playback.MovieId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<MovieHighlight>(entity =>
         {
