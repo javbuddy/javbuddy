@@ -53,6 +53,26 @@ public sealed class CircuitResumeFlowTests
         await Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
     }
 
+    // The player's script kept the page behind it out of reach, although the player was gone.
+    [Fact]
+    public async Task AMoviePageResumedWithThePlayerOpen_CanBeClicked()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-RESUME-PLAYER", MovieStatus.Got);
+        await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await page.Locator("button.movie-scenes-edit-btn").ClickAsync();
+        await Assertions.Expect(page.Locator("video.video-player-video")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync("() => document.querySelector('[inert]')");
+
+        Assert.True(await page.EvaluateAsync<bool>("async () => await Blazor.pauseCircuit()"));
+        await ResumeAsync(page);
+
+        await Assertions.Expect(page.Locator("video.video-player-video")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edit metadata" }).ClickAsync(new() { Timeout = 10000 });
+        await Assertions.Expect(page.Locator("#metadata-meta-title")).ToBeVisibleAsync();
+    }
+
     [Fact]
     public async Task AResumedActorPage_ShowsTheActorAndPhotosAsTheyAreNow()
     {

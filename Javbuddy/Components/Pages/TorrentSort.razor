@@ -1,7 +1,10 @@
 @page "/activity/sort/{TorrentDownloadId:int}"
 @using Javbuddy.Components.Pages.TorrentSortSections
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
 @implements IAsyncDisposable
 @inject TorrentSortWizardState State
+@inject IServiceProvider ServiceProvider
 @rendermode InteractiveServer
 
 <PageTitle>Sort @(State.Torrent?.MovieCode) · Javbuddy</PageTitle>
@@ -59,6 +62,14 @@ else
         <li class="@State.StepClass(WizardStep.Preview)">6. Preview</li>
         <li class="@State.StepClass(WizardStep.Done)">7. Organize</li>
     </ol>
+
+    @if (editorLost)
+    {
+        <div class="alert alert-warning alert-dismissible" role="alert">
+            The metadata editor couldn't be opened again after the disconnect, so any unsaved changes in it are gone.
+            <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => editorLost = false"></button>
+        </div>
+    }
 
     <div class="sort-panel">
         @switch (State.Step)
@@ -126,6 +137,12 @@ else
     private bool initialized;
     private SortMetadataEditor? metadataEditor;
 
+    // What a circuit resumed after a long disconnect brings back: the result in the metadata editor and its unsaved edits.
+    private ResumedState<EditedResult> editedResult = null!;
+    private UnsavedInput<MovieViewDto> unsavedMetadata = null!;
+    // It couldn't be: the job didn't load, is no longer under review, or doesn't have the result any more.
+    private bool editorLost;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (State.Step == WizardStep.Done && !State.Cleanup.EligibilityChecked)
@@ -137,8 +154,28 @@ else
     protected override async Task OnInitializedAsync()
     {
         State.OnChange += OnStateChanged;
+        // Until it has loaded, a page disconnected again passes on what it got.
+        editedResult = new(ServiceProvider, "torrent-sort-editing", () => initialized ? State.EditModal.Edited : editedResult.Value);
+        unsavedMetadata = new(ServiceProvider, "torrent-sort-metadata", () => State.EditModal.EditingMovie);
+        State.EditModal.LoadBuffer = unsavedMetadata.Load;
         await State.InitializeAsync(TorrentDownloadId);
+        if (editedResult.Value is { } edited) ReopenEditor(edited);
+        // Edits that weren't put back must not turn up in the next result.
+        unsavedMetadata.Drop();
         initialized = true;
+    }
+
+    private void ReopenEditor(EditedResult edited)
+    {
+        if (State.Step == WizardStep.Review
+            && State.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == edited.ResultId)?.Movie is { } movie)
+        {
+            State.EditModal.ReopenEditModal(edited, movie);
+        }
+        else
+        {
+            editorLost = true;
+        }
     }
 
     private void OnStateChanged() => InvokeAsync(StateHasChanged);
@@ -146,6 +183,8 @@ else
     public async ValueTask DisposeAsync()
     {
         State.OnChange -= OnStateChanged;
+        editedResult.Dispose();
+        unsavedMetadata.Dispose();
         await State.CloseAsync();
     }
 }

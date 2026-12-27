@@ -1,7 +1,9 @@
 using System.Text.RegularExpressions;
 using Javbuddy.E2ETests.Fixtures;
+using Javbuddy.E2ETests.Fixtures.FakeServices;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
+using Javbuddy.Services.Javinizer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -166,6 +168,78 @@ public sealed class UnsavedInputResumeFlowTests
         await ResumeAsync(page);
 
         await Expect(page.Locator("#backup-retention")).ToHaveValueAsync("77");
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Theory]
+    [InlineData("/add/new", "Code, e.g. VLVO-135", "NEW-590")]
+    [InlineData("/actors/add/new", "First name, e.g. Sora", "Typed")]
+    public async Task AddPages_KeepWhatWasTyped(string path, string placeholder, string typed)
+    {
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync(path);
+        await FillAsync(page.GetByPlaceholder(placeholder), typed);
+
+        await PauseAsync(page);
+        await ResumeAsync(page);
+
+        await Expect(page.GetByPlaceholder(placeholder)).ToHaveValueAsync(typed);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task MovieMetadata_ReopensTheEditor_AndStillRefusesToSaveOverANewerValue()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-RESUME-META", MovieStatus.Got);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edit metadata" }).ClickAsync();
+        await FillAsync(page.Locator("#metadata-meta-title"), "My title");
+
+        await PauseAsync(page);
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            await db.Movies.Where(m => m.Id == movie.Id).ExecuteUpdateAsync(m => m
+                .SetProperty(x => x.MetaTitle, "Title elsewhere").SetProperty(x => x.MetaStudio, "Studio elsewhere"));
+        }
+        await ResumeAsync(page);
+
+        await Expect(page.Locator("#metadata-meta-title")).ToHaveValueAsync("My title");
+        await Expect(page.Locator("#metadata-studio")).ToHaveValueAsync("Studio elsewhere");
+        await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Alert)).ToContainTextAsync("Display Title is now “Title elsewhere”");
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task TorrentSort_ReopensTheMetadataEditor_WithTheEdits()
+    {
+        const string code = "E2E-RESUME-SORT";
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code);
+        var download = await DbSeeding.SeedTorrentDownloadAsync(fixture.DbFactory, movie);
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            await db.TorrentDownloads.Where(t => t.Id == download.Id).ExecuteUpdateAsync(t => t.SetProperty(x => x.JavinizerBatchJobId, code));
+        }
+        var metadata = FakeJavinizerServer.BuildDefaultMovie(code);
+        fixture.FakeJavinizer.BatchResponses[code] = new BatchJobResponseDto
+        {
+            Id = code,
+            Status = JavinizerJobStatus.Completed,
+            Destination = "/synthetic-library",
+            Results = new() { [code] = new() { ResultId = code, FilePath = $"/synthetic/{code}.mp4", Status = JavinizerJobStatus.Completed, Movie = metadata } },
+        };
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/activity/sort/{download.Id}");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Edit Metadata" }).ClickAsync();
+        await FillAsync(page.Locator("#sme-title"), "My title");
+
+        await PauseAsync(page);
+        metadata.Maker = "Maker elsewhere";
+        await ResumeAsync(page);
+
+        await Expect(page.Locator("#sme-title")).ToHaveValueAsync("My title");
+        await Expect(page.Locator("#sme-maker")).ToHaveValueAsync("Maker elsewhere");
         await page.AssertNoBlazorErrorAsync();
     }
 

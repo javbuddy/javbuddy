@@ -69,7 +69,7 @@ public sealed class ScrapeStep(
         session.Step = poll.Data.Status switch
         {
             JavinizerJobStatus.Organized => WizardStep.Done,
-            JavinizerJobStatus.Completed or JavinizerJobStatus.Failed => WizardStep.Review,
+            JavinizerJobStatus.Completed or JavinizerJobStatus.Failed or JavinizerJobStatus.Cancelled => WizardStep.Review,
             _ => WizardStep.Scraping
         };
 

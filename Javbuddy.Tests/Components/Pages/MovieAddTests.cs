@@ -2,6 +2,8 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -154,5 +156,24 @@ public class MovieAddTests : BunitContext
         await cut.Find("input.form-control").InputAsync("bad");
         Assert.Equal("Could not look up suggestions: database is locked", cut.Find(".add-suggestions-error").TextContent);
         Assert.Contains("Movie added, but no metadata found", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ACircuitResumedWhileTyping_BringsTheCodeBack_OverTheOneInTheAddress()
+    {
+        CircuitSnapshot snapshot;
+        await using (var before = new BunitContext())
+        {
+            before.Services.AddSingleton(addService);
+            before.Services.AddSingleton(catalog);
+            var pause = new CircuitSnapshot().Start(before, resumed: false);
+            // Typed, but the box was never left.
+            before.Render<MovieAdd>().Find("input.form-control").Input("typed-1");
+            snapshot = await pause();
+        }
+        snapshot.Start(this);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/add/new?code=LINK-1");
+
+        Assert.Equal("typed-1", Render<MovieAdd>().Find("input.form-control").GetAttribute("value"));
     }
 }

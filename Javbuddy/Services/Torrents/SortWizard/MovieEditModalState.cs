@@ -5,6 +5,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
 
+/// <summary>The result open in the metadata editor and the versions a save of it is based on (null when javinizer-go sent
+/// none), for telling after a long disconnect whether it was changed meanwhile.</summary>
+public sealed record EditedResult(string ResultId, IReadOnlyDictionary<string, ulong>? Revisions, string? CastVersion)
+{
+    public bool HasSameVersions(EditedResult other) =>
+        CastVersion == other.CastVersion
+        && (Revisions is null || other.Revisions is null
+            ? Revisions is null && other.Revisions is null
+            : Revisions.Count == other.Revisions.Count
+                && Revisions.All(r => other.Revisions.TryGetValue(r.Key, out var revision) && revision == r.Value));
+}
+
 /// <summary>The Review step's metadata editor drawer. Edits a clone of the
 /// result's structured MovieViewDto in place — the cast and genre chips add or remove whole
 /// ActressViewDto/GenreViewDto entries, so nothing is flattened to text and re-parsed. After a
@@ -18,6 +30,21 @@ public sealed class MovieEditModalState(
     TimeProvider time,
     Func<CancellationToken, Task> refreshJobData)
 {
+    /// <summary>Set by the page to put unsaved edits it kept through a long disconnect over the opened result: takes the
+    /// result's values and returns what to edit, the same instance when there are no edits.</summary>
+    public Func<MovieViewDto, MovieViewDto>? LoadBuffer { get; set; }
+
+    /// <summary>What the page keeps of the open editor through a long disconnect, for <see cref="ReopenEditModal"/>.</summary>
+    public EditedResult? Edited => outdated
+        ?? (EditingResultId is { } id && EditingMovie is { } movie ? Versions(id, movie) : null);
+
+    // Set when the result was changed during a long disconnect: the versions its unsaved edits are based on.
+    private EditedResult? outdated;
+
+    private const string OutdatedError =
+        "This result was changed elsewhere while you were disconnected, so your edits can't be saved over it. " +
+        "Note down what you want to keep, then close the editor and open it again.";
+
     public string? EditingResultId { get; private set; }
     public MovieViewDto? EditingMovie { get; private set; }
     public bool SavingMovie { get; private set; }
@@ -87,10 +114,12 @@ public sealed class MovieEditModalState(
     {
         if (movie is null) return;
         editGeneration++;
+        outdated = null;
         EditingResultId = resultId;
-        EditingMovie = TorrentSortEditingHelper.Clone(movie);
+        var buffer = TorrentSortEditingHelper.Clone(movie);
+        EditingMovie = LoadBuffer?.Invoke(buffer) ?? buffer;
         EditModalError = null;
-        IsDirty = false;
+        IsDirty = !ReferenceEquals(EditingMovie, buffer);
         ConfirmingDiscard = false;
         ResetPreview();
         fieldSources = new(StringComparer.OrdinalIgnoreCase);
@@ -104,6 +133,24 @@ public sealed class MovieEditModalState(
         session.ReviewError = null;
         session.NotifyStateChanged();
     }
+
+    /// <summary>Opens the editor again after a long disconnect. The job was loaded anew, so a save would be based on its
+    /// current versions and go through; when they aren't those the unsaved edits were based on, saving is refused here, as
+    /// javinizer-go would have without the disconnect.</summary>
+    public void ReopenEditModal(EditedResult edited, MovieViewDto movie)
+    {
+        OpenEditModal(edited.ResultId, movie);
+        if (!IsDirty || edited.HasSameVersions(Versions(edited.ResultId, movie))) return;
+        outdated = edited;
+        EditModalError = OutdatedError;
+        session.NotifyStateChanged();
+    }
+
+    private EditedResult Versions(string resultId, MovieViewDto movie) =>
+        new(resultId, TorrentSortEditingHelper.MovieRevisions(session.JobData, LiveResult(resultId)), movie.CastVersion);
+
+    private BatchFileResultDto? LiveResult(string resultId) =>
+        session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
 
     /// <summary>Esc / the drawer's close button: closes at once when there's nothing to lose,
     /// otherwise asks first; asking again (a second Esc) discards.</summary>
@@ -128,6 +175,7 @@ public sealed class MovieEditModalState(
     public void CloseEditModal()
     {
         editGeneration++;
+        outdated = null;
         EditingResultId = null;
         EditingMovie = null;
         EditModalError = null;
@@ -258,7 +306,7 @@ public sealed class MovieEditModalState(
             await refreshJobData(ct);
             // The drawer was closed or moved to another result meanwhile: don't reopen it.
             if (generation != editGeneration || EditingMovie is null) return false;
-            var fresh = session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
+            var fresh = LiveResult(resultId);
             OpenEditModal(resultId, fresh?.Movie ?? EditingMovie);
             generation = editGeneration;
             await LoadSourcesAsync(fresh, ct);
@@ -343,6 +391,8 @@ public sealed class MovieEditModalState(
     {
         // An override or re-scrape in flight could be reverted by this PATCH racing it.
         if (EditingResultId is null || EditingMovie is null || SavingMovie || SourcesBusy) return;
+        // EditModalError already says why.
+        if (outdated is not null) return;
         var generation = editGeneration;
         SavingMovie = true;
         EditModalError = null;
@@ -367,7 +417,7 @@ public sealed class MovieEditModalState(
             // Media actions in the drawer already went to javinizer-go; take those fields (and the
             // CAS revisions they bumped) from the live result rather than the buffer cloned at open.
             var resultId = EditingResultId;
-            var live = session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
+            var live = LiveResult(resultId);
             if (live?.Movie is { } liveMovie)
             {
                 TorrentSortEditingHelper.CopyMediaFields(liveMovie, toSave);

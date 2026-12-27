@@ -495,4 +495,53 @@ public class MetadataEditorModalTests : BunitContext
         await cut.InvokeAsync(() => cancel.Click());
         Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
     }
+
+    [Fact]
+    public async Task AResumedCircuit_KeepsOnlyTheEdits_AndSavesThemAgainstWhatTheyWereEditedFrom()
+    {
+        static MovieFile File(int id, MovieContentType type) => new() { Id = id, FileName = $"{id}.mp4", IsPrimary = id == 1, ContentType = type };
+        CircuitSnapshot snapshot;
+        await using (var before = new BunitContext())
+        {
+            before.JSInterop.AllowModalShell();
+            before.Services.AddSingleton(Substitute.For<IMovieService>());
+            var pause = new CircuitSnapshot().Start(before, resumed: false);
+            var opened = new Movie { Id = 5, Code = "ABC-123", MetaTitle = "Opened", MetaStudio = "Opened", MovieFiles = { File(1, MovieContentType.Censored), File(2, MovieContentType.Censored), File(3, MovieContentType.Censored) } };
+            var editor = before.Render<MetadataEditorModal>(p => p.Add(x => x.Movie, opened).Add(x => x.Show, true));
+            editor.Find("#metadata-meta-title").Change("Mine");
+            editor.Find("#metadata-content-type-2").Change(nameof(MovieContentType.Decensored));
+            editor.Find("#metadata-content-type-3").Change(nameof(MovieContentType.Decensored));
+            snapshot = await pause();
+        }
+        snapshot.Start(this);
+        var movieService = SetUpMovieService();
+        movieService.UpdateMetadataAsync(default, default!).ReturnsForAnyArgs(OperationResult.Ok());
+
+        // Meanwhile the title, the studio and the first version changed, and the third version went.
+        var now = new Movie { Id = 5, Code = "ABC-123", MetaTitle = "Newer", MetaStudio = "Newer", MovieFiles = { File(1, MovieContentType.Uncensored), File(2, MovieContentType.Censored) } };
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, now).Add(x => x.Show, true));
+
+        Assert.Equal("Mine", cut.Find("#metadata-meta-title").GetAttribute("value"));
+        Assert.Equal("Newer", cut.Find("#metadata-studio").GetAttribute("value"));
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+        var call = movieService.ReceivedCalls().Single(c => c.GetMethodInfo().Name == nameof(IMovieService.UpdateMetadataAsync)).GetArguments();
+        var (update, loaded) = ((MovieMetadataUpdate)call[1]!, (MovieMetadataUpdate)call[3]!);
+        Assert.Equal(("Mine", "Newer"), (update.MetaTitle, update.MetaStudio));
+        Assert.Equal(("Opened", "Newer"), (loaded.MetaTitle, loaded.MetaStudio));
+        Assert.Equal([(1, MovieContentType.Uncensored), (2, MovieContentType.Decensored)], update.Versions!.Select(v => (v.FileId, v.ContentType)));
+        Assert.Equal([(1, MovieContentType.Uncensored), (2, MovieContentType.Censored)], loaded.Versions!.Select(v => (v.FileId, v.ContentType)));
+    }
+
+    [Fact]
+    public void AResumedCircuit_OnAnotherMovie_DoesNotGetTheEdits()
+    {
+        SetUpMovieService();
+        CircuitSnapshot.Of(
+            ("movie-metadata", new { metaTitle = "Mine" }),
+            ("movie-metadata-from", new { movieId = 4, values = new { metaTitle = "Opened" } })).Start(this);
+
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, new Movie { Id = 5, Code = "ABC-123", MetaTitle = "Other" }).Add(x => x.Show, true));
+
+        Assert.Equal("Other", cut.Find("#metadata-meta-title").GetAttribute("value"));
+    }
 }

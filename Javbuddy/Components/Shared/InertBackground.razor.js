@@ -26,6 +26,11 @@ export function init(key, root) {
             if (sibling !== keep) makeInert(sibling);
         }
         const observer = new MutationObserver((records) => {
+            // Gone without a dispose: its circuit was lost, and a resumed one has put a new page in place.
+            if (!root.isConnected) {
+                dispose(key);
+                return;
+            }
             for (const record of records) {
                 for (const added of record.addedNodes) {
                     if (added !== keep) makeInert(added);
