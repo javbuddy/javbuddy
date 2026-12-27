@@ -9,6 +9,7 @@ namespace Javbuddy.Tests.Data;
 
 /// <summary>The AddMovieVersion migration keeps the movies already there, and they can be edited afterwards.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class MovieVersionMigrationTests
 {
     [Fact]

@@ -17,6 +17,7 @@ namespace Javbuddy.Tests.Data;
 /// key, and nothing else: every download stays, on both providers, and an older backup that still has the links
 /// restores without them.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
 {
     private const string Link = "http://prowlarr.test/1/download?apikey=prowlarr-secret&link=abc";

@@ -11,6 +11,7 @@ namespace Javbuddy.Tests.Startup;
 /// already listening by then. Isolated because another test's JavbuddyMetrics, disposed mid-test, would deactivate this
 /// app's metric streams (see <see cref="JavbuddyMeterIsolatedCollection"/>).</summary>
 [Collection(JavbuddyMeterIsolatedCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class TaskRunStartupMetricTests
 {
     [Fact]

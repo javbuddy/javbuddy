@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Javbuddy.Tests.Data;
 
 [Collection(Javbuddy.Tests.TestSupport.SqlitePoolIsolatedCollection.Name)]
+[Trait(Javbuddy.Tests.TestSupport.SerialTests.Trait, Javbuddy.Tests.TestSupport.SerialTests.Value)]
 public sealed class SqlitePragmaInterceptorTests : IDisposable
 {
     private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("javbuddy-pragma-");

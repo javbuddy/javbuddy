@@ -14,6 +14,7 @@ namespace Javbuddy.Tests.Services.Scenes;
 /// interleavings that deadlocked: a third connection holds a movie, the refresh and a write queue up behind it in a known
 /// order, and then it lets go.</summary>
 [Collection(TagCatalogIsolatedCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class ClipActorRefreshDeadlockTests : IDisposable
 {
     private readonly DeadlockCounter deadlocks = new();

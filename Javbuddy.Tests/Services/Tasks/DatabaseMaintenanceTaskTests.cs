@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Javbuddy.Tests.Services.Tasks;
 
 [Collection(Javbuddy.Tests.TestSupport.SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class DatabaseMaintenanceTaskTests : IDisposable
 {
     private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("javbuddy-dbmaint-");

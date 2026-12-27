@@ -18,6 +18,7 @@ namespace Javbuddy.Tests.Services.Tasks;
 /// <summary>Versions up to 0.16.1 could link a movie to a Jellyfin item with a similar code. After the real upgrade (or a
 /// restore of an older backup) the first link sync clears those links once and looks the movies up again.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class JellyfinLinkUpgradeTests : IDisposable
 {
     private static readonly string[] LinkFields =

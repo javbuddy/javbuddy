@@ -11,6 +11,7 @@ namespace Javbuddy.Tests.Data;
 /// <summary>A lock left in <c>__EFMigrationsLock</c> by a killed upgrade is cleared, and one whose holder is still migrating
 /// isn't. A start that hung on it would fail these through their timeout.</summary>
 [Collection(SqlitePoolCollection.Name)]
+[Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class SqliteMigrationLockTests : IDisposable
 {
     private const int TimeoutMs = 60_000;
