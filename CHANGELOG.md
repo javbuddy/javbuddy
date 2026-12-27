@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-28
+
+**Updating from 0.20.0** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first.
+
 ### Added
 
 - **Trickplay generation can be stopped.** (#601) Its entry in the sidebar has a cancel button. The first click finishes the current movie and drops the waiting ones; a second click, once the button has changed, stops the current one too. Movies left out this way don't count as failed: the next Trickplay Backfill, which runs once a day, queues them again.
@@ -1326,7 +1330,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...v0.20.0
 [0.19.3]: https://github.com/javbuddy/javbuddy/compare/v0.19.2...v0.19.3
 [0.19.2]: https://github.com/javbuddy/javbuddy/compare/v0.19.1...v0.19.2
