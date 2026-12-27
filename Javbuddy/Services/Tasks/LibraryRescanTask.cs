@@ -4,6 +4,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
 
@@ -404,6 +405,7 @@ public sealed class LibraryRescanTask(
             db.Movies.Add(movie);
             await DeletedMovieHistory.ClearAsync(db, code, ct);
             await db.SaveChangesAsync(ct);
+            await PlaybackHistoryService.ReconnectAsync(db, movie, ct);
         }
 
         var local = await localLibraryClient.TryGetMetadataAsync(code, ct);

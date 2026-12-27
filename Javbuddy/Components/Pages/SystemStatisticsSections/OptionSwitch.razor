@@ -1,0 +1,18 @@
+@* Buttons to pick one of a few versions of what is shown under them. *@
+<div class="option-switch" role="group" aria-label="@Label">
+    @foreach (var option in Options)
+    {
+        <button type="button" aria-pressed="@(option == Selected ? "true" : "false")" @onclick="() => OnSelect.InvokeAsync(option)">@option</button>
+    }
+</div>
+
+@code {
+    /// <summary>What it switches, for a screen reader.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public IReadOnlyList<string> Options { get; set; } = [];
+
+    [Parameter, EditorRequired] public string Selected { get; set; } = string.Empty;
+
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+}

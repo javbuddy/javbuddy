@@ -21,6 +21,10 @@ public interface ILibraryStatisticsService
     Task<SceneStatistics> GetScenesAsync(CancellationToken ct = default);
 
     Task<WatchedStatistics> GetWatchedAsync(CancellationToken ct = default);
+
+    /// <summary>What was watched in the month <paramref name="month"/> is in, in the server's time zone like
+    /// <see cref="WatchedStatistics.PerMonth"/>. Not cached.</summary>
+    Task<WatchedMonthDetails> GetWatchedMonthAsync(DateTime month, CancellationToken ct = default);
 }
 
 /// <summary>The numbers on the Statistics page, computed in SQL. Each tab has its own statistics, computed and cached

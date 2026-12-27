@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Playback;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
 
@@ -107,6 +108,7 @@ public sealed class MovieAddService(
             db.Movies.Add(movie);
             await DeletedMovieHistory.ClearAsync(db, code, ct);
             await db.SaveChangesAsync(ct);
+            await PlaybackHistoryService.ReconnectAsync(db, movie, ct);
         }
         movieChangeNotifier.NotifyChanged();
         return movie;

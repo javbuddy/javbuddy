@@ -49,7 +49,7 @@ public sealed class PlaybackHistoryServiceTests : IDisposable
         await new PlaybackSession(service).AddAsync(new(first), 1);
 
         var stored = await StoredAsync();
-        Assert.Equal([(first, 17.5), (second, 4), (first, 1)], stored.Select(p => (p.MovieId, p.SecondsPlayed)));
+        Assert.Equal([(first, 17.5), (second, 4), (first, 1)], stored.Select(p => (p.MovieId!.Value, p.SecondsPlayed)));
         Assert.Equal(time.GetUtcNow().UtcDateTime.AddSeconds(-15), stored[0].StartedAt);
         Assert.Equal(PlaybackSource.Browser, stored[0].Source);
     }
@@ -61,7 +61,7 @@ public sealed class PlaybackHistoryServiceTests : IDisposable
         var session = new PlaybackSession(service);
         await session.AddAsync(new(movie), 400);
         Task<WatchedStatistics> Cached(double seconds) =>
-            cache.Watched.GetOrComputeAsync(() => Task.FromResult(new WatchedStatistics(seconds, 0, 0, 0, 0, 0, new([], []), new([], [], []), [], null)), CancellationToken.None);
+            cache.Watched.GetOrComputeAsync(() => Task.FromResult(new WatchedStatistics(seconds, 0, 0, 0, 0, 0, new([], []), new([], [], []), new([], []), [], null)), CancellationToken.None);
         await Cached(400);
 
         await service.ClearAsync();
@@ -73,16 +73,53 @@ public sealed class PlaybackHistoryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ADeletedMovie_TakesItsHistoryWithIt_AndRecordsNothingMore()
+    public async Task ADeletedMovie_LeavesItsHistory_UntilItIsAddedAgain()
     {
-        var movie = await AddMovieAsync("AAA-001");
+        var movie = new Movie { Code = "AAA-001", Title = "Title", MetaTitle = "Fetched title", MediaDurationSeconds = 100 };
+        await factory.AddAsync(movie);
+        var other = await AddMovieAsync("AAA-002");
         var session = new PlaybackSession(service);
-        await session.AddAsync(new(movie), 15);
-        await using (var db = await factory.CreateDbContextAsync()) await db.Movies.Where(m => m.Id == movie).ExecuteDeleteAsync();
+        await session.AddAsync(new(movie.Id), 60);
+        await session.AddAsync(new(other), 7);
+        await using var db = await factory.CreateDbContextAsync();
+        await db.Movies.Where(m => m.Code != "AAA-003").ExecuteDeleteAsync();
 
-        await session.AddAsync(new(movie), 15);
+        await session.AddAsync(new(movie.Id), 15);
 
-        Assert.Empty(await StoredAsync());
+        var kept = await StoredAsync();
+        Assert.Equal(
+            [(null, "AAA-001", "Fetched title", 100, 60), (null, "AAA-002", null, null, 7)],
+            kept.Select(p => (p.MovieId, p.MovieCode, p.MovieTitle, p.MovieSeconds, p.SecondsPlayed)));
+
+        var added = new Movie { Code = "aaa-001" };
+        await factory.AddAsync(added);
+        Assert.Null(await service.GetMovieAsync(added.Id));
+        await PlaybackHistoryService.ReconnectAsync(db, added);
+
+        Assert.Equal([added.Id, null], (await StoredAsync()).Select(p => p.MovieId));
+        Assert.Equal(1, (await service.GetMovieAsync(added.Id))!.Plays);
+    }
+
+    [Fact]
+    public async Task GetMovie_CountsItsPlays_AddsItsClipsTime_AndIsNullUnlessPlayed()
+    {
+        var movie = new Movie { Code = "AAA-001", MediaDurationSeconds = 7200 };
+        movie.Scenes.Add(new Scene { StartSeconds = 0, EndSeconds = 60 });
+        await factory.AddAsync(movie);
+        await new PlaybackSession(service).AddAsync(new(movie.Id, PlaybackKind.Scene, movie.Scenes.Single().Id, 60), 60);
+        Assert.Null(await service.GetMovieAsync(movie.Id));
+
+        await new PlaybackSession(service).AddAsync(new(movie.Id), 300);
+        var last = time.GetUtcNow().UtcDateTime.AddDays(1).AddSeconds(-400);
+        time.Advance(TimeSpan.FromDays(1));
+        await new PlaybackSession(service).AddAsync(new(movie.Id), 400);
+        // Too short for a play.
+        time.Advance(TimeSpan.FromDays(1));
+        await new PlaybackSession(service).AddAsync(new(movie.Id), 5);
+
+        Assert.Equal(new MovieWatched(2, 765, last), await service.GetMovieAsync(movie.Id));
+        await settings.SaveAsync(false);
+        Assert.Null(await service.GetMovieAsync(movie.Id));
     }
 
     [Fact]

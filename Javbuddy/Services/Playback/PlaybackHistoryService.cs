@@ -13,9 +13,16 @@ public interface IPlaybackHistoryService
     /// <returns>The playback to add the next seconds to; null when there is none.</returns>
     Task<int?> RecordAsync(int? playbackId, PlaybackTarget target, double seconds, CancellationToken ct = default);
 
+    /// <summary>What was watched of a movie; null when it was never played, and while the watch history is off.</summary>
+    Task<MovieWatched?> GetMovieAsync(int movieId, CancellationToken ct = default);
+
     /// <summary>Forgets everything that was watched.</summary>
     Task ClearAsync(CancellationToken ct = default);
 }
+
+/// <param name="Seconds">The time of the movie's clips included.</param>
+/// <param name="LastPlayedAt">When its latest play started.</param>
+public sealed record MovieWatched(int Plays, double Seconds, DateTime LastPlayedAt);
 
 public sealed class PlaybackHistoryService(
     IDbContextFactory<AppDbContext> dbFactory,
@@ -35,10 +42,17 @@ public sealed class PlaybackHistoryService(
             return id;
         }
 
-        if (!await db.Movies.AnyAsync(m => m.Id == target.MovieId, ct)) return null;
+        var movie = await db.Movies
+            .Where(m => m.Id == target.MovieId)
+            .Select(m => new { m.Code, Title = m.MetaTitle ?? m.Title, m.MediaDurationSeconds })
+            .FirstOrDefaultAsync(ct);
+        if (movie is null) return null;
         var playback = new MoviePlayback
         {
             MovieId = target.MovieId,
+            MovieCode = movie.Code,
+            MovieTitle = movie.Title,
+            MovieSeconds = movie.MediaDurationSeconds,
             Source = PlaybackSource.Browser,
             Kind = target.Kind,
             ClipSeconds = target.ClipSeconds,
@@ -71,6 +85,22 @@ public sealed class PlaybackHistoryService(
                 break;
         }
     }
+
+    public async Task<MovieWatched?> GetMovieAsync(int movieId, CancellationToken ct = default)
+    {
+        if (!await settings.IsEnabledAsync(ct)) return null;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var playbacks = db.MoviePlaybacks.Where(p => p.MovieId == movieId);
+        var played = await playbacks.Where(PlaybackRules.IsPlay).Select(p => p.StartedAt).ToListAsync(ct);
+        return played.Count == 0 ? null : new MovieWatched(played.Count, await playbacks.SumAsync(p => p.SecondsPlayed, ct), played.Max());
+    }
+
+    /// <summary>Gives a movie just added the playbacks of the deleted one with its code.</summary>
+    public static Task ReconnectAsync(AppDbContext db, Movie added, CancellationToken ct = default) =>
+        db.MoviePlaybacks
+            .Where(p => p.MovieId == null && p.MovieCode == added.Code)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.MovieId, added.Id), ct);
 
     public async Task ClearAsync(CancellationToken ct = default)
     {

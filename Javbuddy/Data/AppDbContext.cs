@@ -370,7 +370,8 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             entity.HasOne(playback => playback.Movie)
                 .WithMany(movie => movie.Playbacks)
                 .HasForeignKey(playback => playback.MovieId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.SetNull);
+            CaseInsensitive(entity.Property(playback => playback.MovieCode));
             entity.Property(playback => playback.Kind).HasConversion<string>().HasMaxLength(20);
             entity.HasOne(playback => playback.Scene)
                 .WithMany()

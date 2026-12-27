@@ -25,7 +25,7 @@ else
                 @Bar(point.Value)
             </div>
         }
-        <ChartHits Label="@Label" Tips="tips" OnOpen="@(i => Points[i].Value > 0 ? Points[i].OnOpen : null)" />
+        <ChartHits Label="@Label" Tips="tips" OnOpen="@(i => Total(i) > 0 ? Points[i].OnOpen : null)" />
     </div>
     <div class="column-chart-axis" aria-hidden="true">
         @for (var i = 0; i < Points.Count; i++)
@@ -73,12 +73,14 @@ else
     protected override void OnParametersSet()
     {
         if (Points is null) return;
-        max = Points.Select((p, i) => p.Value + (SecondPoints?[i].Value ?? 0)).DefaultIfEmpty().Max();
+        max = Points.Select((_, i) => Total(i)).DefaultIfEmpty().Max();
         highest = Points.Select(p => p.Value).ToList().IndexOf(max);
         tips = [.. Points.Select((p, i) => SecondPoints is null
             ? $"{p.Label}: {p.Text}"
             : $"{p.Label}\n{Name}: {p.Text}\n{SecondName}: {SecondPoints[i].Text}")];
     }
+
+    private double Total(int column) => Points![column].Value + (SecondPoints?[column].Value ?? 0);
 
     private RenderFragment Bar(double value, string? cssClass = null) => __builder =>
     {

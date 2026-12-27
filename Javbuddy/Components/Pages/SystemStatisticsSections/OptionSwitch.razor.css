@@ -1,0 +1,33 @@
+.option-switch {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--stats-border);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.option-switch button {
+    padding: 0.2rem 0.55rem;
+    border: 0;
+    background: none;
+    color: var(--stats-muted);
+    font-size: 0.75rem;
+}
+
+.option-switch button[aria-pressed="true"] {
+    background: var(--jb-accent);
+    color: #fff;
+}
+
+:root[data-theme="dark"] .option-switch button[aria-pressed="true"] {
+    color: var(--jb-dark-deep);
+}
+
+.option-switch button:focus-visible {
+    outline: 2px solid var(--jb-accent);
+    outline-offset: -2px;
+}
+
+.option-switch button[aria-pressed="true"]:focus-visible {
+    outline-color: currentColor;
+}

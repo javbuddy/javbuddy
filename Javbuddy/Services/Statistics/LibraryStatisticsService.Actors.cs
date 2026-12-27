@@ -106,7 +106,14 @@ public sealed partial class LibraryStatisticsService
     private static async Task<TopActors> LoadTopActorsAsync(
         AppDbContext db, List<ActorValue> movies, List<ActorValue> runtime, List<ActorValue> size, List<ActorValue> apexes, List<ActorValue> highlights, CancellationToken ct)
     {
-        var ids = new[] { movies, runtime, size, apexes, highlights }.SelectMany(list => list).Select(a => a.ActorId).Distinct().ToList();
+        var named = await NameActorsAsync(db, [movies, runtime, size, apexes, highlights], ct);
+        return new TopActors(named[0], named[1], named[2], named[3], named[4]);
+    }
+
+    /// <summary>The lists with each actor's name and photo.</summary>
+    private static async Task<List<IReadOnlyList<ActorStat>>> NameActorsAsync(AppDbContext db, IReadOnlyList<List<ActorValue>> lists, CancellationToken ct)
+    {
+        var ids = lists.SelectMany(list => list).Select(a => a.ActorId).Distinct().ToList();
         var actors = await db.Actors.AsNoTracking()
             .Where(a => ids.Contains(a.Id))
             .Select(a => new
@@ -118,10 +125,10 @@ public sealed partial class LibraryStatisticsService
             })
             .ToDictionaryAsync(a => a.Id, ct);
 
-        return new TopActors(Named(movies), Named(runtime), Named(size), Named(apexes), Named(highlights));
+        return [.. lists.Select(Named)];
 
         // An actor deleted between the queries is left out.
-        List<ActorStat> Named(List<ActorValue> list) =>
+        IReadOnlyList<ActorStat> Named(List<ActorValue> list) =>
             [.. list.Where(a => actors.ContainsKey(a.ActorId)).Select(a =>
             {
                 var actor = actors[a.ActorId];

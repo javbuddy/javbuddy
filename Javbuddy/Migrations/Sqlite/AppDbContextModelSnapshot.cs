@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227104904_AddMoviePlayback";
+    public override string LastMigrationId => "20261227124211_KeepPlaybacksOfDeletedMovies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1863,8 +1863,19 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("TEXT");
 
-                b.Property<int>("MovieId")
+                b.Property<string>("MovieCode")
+                    .IsRequired()
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.Property<int?>("MovieId")
                     .HasColumnType("INTEGER");
+
+                b.Property<double?>("MovieSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<string>("MovieTitle")
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("SceneId")
                     .HasColumnType("INTEGER");
@@ -3122,8 +3133,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
                     .WithMany("Playbacks")
                     .HasForeignKey("MovieId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.HasOne("Javbuddy.Models.Scene", "Scene")
                     .WithMany()

@@ -59,8 +59,9 @@ public class SystemStatisticsTests : BunitContext
 
     private static readonly WatchedStatistics Watched = new(
         Seconds: 46800, ClipSeconds: 7200, Plays: 3, ClipPlays: 6, LocalMovies: 5, Watched: 2,
-        new MostWatched([new WatchedMovie("WAT-001", 2)], [new WatchedMovie("WAT-002", 5400), new WatchedMovie("WAT-003", 20)]),
+        new MostWatched([new WatchedMovie("WAT-001", 2)], [new WatchedMovie("WAT-002", 5400), new WatchedMovie("WAT-003", 20, Deleted: true)]),
         new MostPlayedClips([new PlayedClip(7, "WAT-001", "Scene 2", 600, 3)], [new PlayedClip(8, "WAT-001", "Best", 700, 2)], [new PlayedClip(9, "WAT-002", "Apex", 715.5, 1)]),
+        new MostWatchedActors([new ActorStat(2, "Sample Actor2", 77, 9000)], [new ActorStat(1, "Sample Actor1", null, 6)]),
         [new WatchedMonth(new DateTime(2026, 11, 1), 0, 0), new WatchedMonth(new DateTime(2026, 12, 1), 5400, 1800)],
         Since: new DateTime(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc));
 
@@ -216,7 +217,7 @@ public class SystemStatisticsTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(["4 GB", "2 GB", "0"], cut.FindAll(".line-chart-scale span").Select(s => s.TextContent)));
         Assert.Equal("Nov 2024: 512 MB", cut.Find(".chart-hit").GetAttribute("data-tip"));
 
-        cut.FindAll(".stat-card-switch button")[1].Click();
+        cut.FindAll(".option-switch button")[1].Click();
 
         // A scale to 6, for 5 movies.
         Assert.Equal(["6", "3", "0"], cut.FindAll(".line-chart-scale span").Select(s => s.TextContent));
@@ -274,7 +275,7 @@ public class SystemStatisticsTests : BunitContext
             Card(title).QuerySelector(selector)!.Click();
             return OpenedFilter;
         }
-        void Switch(int option) => Card("Top makers").QuerySelectorAll(".stat-card-switch button")[option].Click();
+        void Switch(int option) => Card("Top makers").QuerySelectorAll(".option-switch button")[option].Click();
 
         Assert.Equal(new(Studio: "Studio North"), Open("Top makers"));
         Switch(1);
@@ -353,7 +354,7 @@ public class SystemStatisticsTests : BunitContext
         IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
 
         Assert.Equal("Dec 2026\nRemoving scenes: 10 GB\nDeleting movies: 30 GB", Card("Space freed per month").QuerySelector(".chart-hit")!.GetAttribute("data-tip"));
-        Card("Biggest savings").QuerySelectorAll(".stat-card-switch button")[1].Click();
+        Card("Biggest savings").QuerySelectorAll(".option-switch button")[1].Click();
 
         Assert.Equal("GONE-001", Card("Biggest savings").QuerySelector("span.bar-list-label")!.TextContent);
         Assert.Null(Card("Biggest savings").QuerySelector("a"));
@@ -364,7 +365,7 @@ public class SystemStatisticsTests : BunitContext
     {
         var cut = RenderAt("/system/statistics?view=storage");
         cut.WaitForElement(".bar-list-label");
-        void Switch(string card, int option) => Card(card).QuerySelectorAll(".stat-card-switch button")[option].Click();
+        void Switch(string card, int option) => Card(card).QuerySelectorAll(".option-switch button")[option].Click();
         IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
         string Bars(string title) => string.Join(",", Card(title).QuerySelectorAll(".bar-list-row").Select(r => $"{r.QuerySelector(".bar-list-label")!.TextContent} {r.QuerySelector(".bar-list-value")!.TextContent}"));
 
@@ -408,7 +409,7 @@ public class SystemStatisticsTests : BunitContext
         var cut = RenderAt("/system/statistics?view=actors");
         cut.WaitForElement(".actor-podium-place a");
 
-        cut.FindAll(".stat-card-switch button")[option].Click();
+        cut.FindAll(".option-switch button")[option].Click();
 
         var place = Assert.Single(cut.FindAll(".actor-podium-place"));
         Assert.EndsWith(name, place.QuerySelector("a")!.TextContent.Trim());
@@ -422,7 +423,7 @@ public class SystemStatisticsTests : BunitContext
         var cut = RenderAt("/system/statistics?view=actors");
         cut.WaitForElement(".actor-podium-place a");
 
-        cut.FindAll(".stat-card-switch button")[3].Click();
+        cut.FindAll(".option-switch button")[3].Click();
 
         Assert.Empty(cut.FindAll(".actor-podium"));
         Assert.Contains("No data.", cut.Find(".stat-card-wide").TextContent);
@@ -491,7 +492,7 @@ public class SystemStatisticsTests : BunitContext
         cut.WaitForElement(".bar-list-label");
         IElement Card(string title) => cut.FindAll(".stat-card").Single(c => c.QuerySelector(".stat-card-title")!.TextContent == title);
         string Row(string title) => $"{Card(title).QuerySelector(".bar-list-label")!.TextContent} {Card(title).QuerySelector(".bar-list-value")!.TextContent}";
-        void Switch(string title, int option) => Card(title).QuerySelectorAll(".stat-card-switch button")[option].Click();
+        void Switch(string title, int option) => Card(title).QuerySelectorAll(".option-switch button")[option].Click();
 
         Assert.Equal("APX-001 14", Row("Movies with the most apexes"));
         Switch("Movies with the most apexes", 1);
@@ -517,14 +518,22 @@ public class SystemStatisticsTests : BunitContext
         Assert.Contains("Recorded since Nov 15 2026.", Card("Watch history").TextContent);
         Assert.Empty(Card("Watch history").QuerySelectorAll("button"));
         Assert.Equal("/movies/WAT-001", Card("Most played movies").QuerySelector("a")!.GetAttribute("href"));
-        Card("Most played movies").QuerySelectorAll(".stat-card-switch button")[1].Click();
+        Card("Most played movies").QuerySelectorAll(".option-switch button")[1].Click();
         Assert.Equal(["1.5\u00a0h", "1\u00a0min"], Card("Most played movies").QuerySelectorAll(".bar-list-value").Select(v => v.TextContent));
+
+        Assert.Equal(["WAT-002", "WAT-003 (deleted)"], Card("Most played movies").QuerySelectorAll(".bar-list-label").Select(l => l.TextContent));
+        Assert.Single(Card("Most played movies").QuerySelectorAll("a"));
+
+        string TopActor() => $"{Card("Most watched actors").QuerySelector(".actor-podium-name")!.TextContent.Trim()} {Card("Most watched actors").QuerySelector(".actor-podium-value")!.TextContent}";
+        Assert.Equal("Sample Actor2 2.5\u00a0h", TopActor());
+        Card("Most watched actors").QuerySelectorAll(".option-switch button")[1].Click();
+        Assert.EndsWith("Sample Actor1 6", TopActor());
 
         Assert.Contains("Movies: 1\u00a0h\nClips: 30\u00a0min", System.Net.WebUtility.HtmlDecode(Card("Watched per month").InnerHtml));
         var clips = new List<(string, string)>();
         foreach (var kind in new[] { 0, 1, 2 })
         {
-            Card("Most played clips").QuerySelectorAll(".stat-card-switch button")[kind].Click();
+            Card("Most played clips").QuerySelectorAll(".option-switch button")[kind].Click();
             var link = Card("Most played clips").QuerySelector("a")!;
             clips.Add((link.TextContent.Trim(), link.GetAttribute("href")!));
         }
@@ -532,6 +541,50 @@ public class SystemStatisticsTests : BunitContext
 
         Assert.Single(Card("Watched or not").QuerySelectorAll("button")).Click();
         Assert.Equal(new(Status: MovieStatus.Got, Feature: MovieFeatureFilterOption.NeverWatched), OpenedFilter);
+    }
+
+    [Fact]
+    public void Watched_AMonthOpensWhatWasWatchedInIt_AndMovesOn()
+    {
+        var scene = new MonthClip(PlaybackKind.Scene, 7, "WAT-001", "Scene 2", 600, 5, 2, 72);
+        WatchedMonthDetails December(params WatchedDay[] days) => new(
+            new DateTime(2026, 12, 1), true, false, 5400, 1, 2,
+            [new MonthMovie("WAT-001", "WAT-001 A title", false, 1, 5400), new MonthMovie("GONE-001", null, true, 0, 20)], [scene], days);
+        service.GetWatchedMonthAsync(new DateTime(2026, 12, 1), Arg.Any<CancellationToken>()).Returns(December(
+            new WatchedDay(new DateTime(2026, 12, 5), 92,
+            [
+                new DayPlayback(new DateTime(2026, 12, 5, 21, 4, 0), 72, PlaybackKind.Scene, "WAT-001", "A title", false, scene),
+                new DayPlayback(new DateTime(2026, 12, 5, 20, 0, 0), 20, PlaybackKind.Highlight, "GONE-001", null, true, null),
+            ])));
+        service.GetWatchedMonthAsync(new DateTime(2026, 11, 1), Arg.Any<CancellationToken>()).Returns(
+            new WatchedMonthDetails(new DateTime(2026, 11, 1), false, true, 0, 0, 0, [], [], []));
+        var cut = RenderAt("/system/statistics?view=watched");
+        cut.WaitForElement(".bar-list-label");
+        string[] Rows() => [.. cut.FindAll(".watched-month-row").Select(r => string.Join(" ", r.GetDescendants().OfType<IText>()
+            .Select(t => t.Data.Replace('\u00a0', ' ').Trim()).Where(t => t.Length > 0)))];
+        void Click(string label) => cut.FindAll(".modal-shell-panel button").Single(b => b.TextContent.Trim() == label).Click();
+
+        // Only December was watched at all.
+        cut.Find("[aria-label^='Watched per month'] button, button[aria-label^='Dec 2026']").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("December 2026", cut.Find(".modal-shell-title").TextContent));
+        Assert.Contains("1.5\u00a0h watched · 1 movie play · 2 clip plays", cut.Find(".watched-month-bar").TextContent);
+        Assert.Equal(["WAT-001 A title 1.5 h 1 play", "GONE-001 (deleted) 1 min 0 plays"], Rows());
+        Assert.Equal("/movies/WAT-001", Assert.Single(cut.FindAll(".watched-month-row a")).GetAttribute("href"));
+        Click("Clips");
+        Assert.Equal(["Scene 2 WAT-001 · Scene 1:12 2 plays"], Rows());
+        Assert.Equal("/scene-image/7/thumb?v=5", cut.Find(".watched-month-row img").GetAttribute("src"));
+        Click("Days");
+        Assert.Equal("Sat 5 Dec · 2\u00a0min", cut.Find(".watched-month-day").TextContent);
+        Assert.Equal(["21:04 WAT-001 · Scene 2 A title 1:12", "20:00 GONE-001 (deleted) · Highlight 0:20"], Rows());
+
+        Assert.True(cut.Find("[aria-label='Next month']").HasAttribute("disabled"));
+        cut.Find("[aria-label='Previous month']").Click();
+        Assert.Equal("November 2026", cut.Find(".modal-shell-title").TextContent);
+        Assert.Contains("Nothing was watched in this month.", cut.Markup);
+        Assert.True(cut.Find("[aria-label='Previous month']").HasAttribute("disabled"));
+        cut.Find(".modal-shell-close-btn").Click();
+        Assert.Empty(cut.FindAll(".modal-shell-panel"));
     }
 
     [Fact]
