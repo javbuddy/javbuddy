@@ -126,7 +126,7 @@ else
                         @for (var i = 0; i < section.Photos.Count; i++)
                         {
                             var current = section.Photos[i];
-                            <div class="actor-photo-tile"
+                            <button type="button" class="actor-photo-tile"
                                  @key="current.Id"
                                  style="--ar: @(current.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
                                  @onclick="() => OpenLightbox(current)">
@@ -135,7 +135,7 @@ else
                                      alt="@current.ActorDisplayName"
                                      decoding="async" />
                                 <AnimatedPhotoOverlay Src="@($"/actor-photo/{current.Id}/original")" Kind="current.MediaKind" />
-                            </div>
+                            </button>
                         }
                     </div>
                 </section>

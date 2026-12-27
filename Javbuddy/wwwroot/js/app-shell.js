@@ -434,6 +434,12 @@
         try { return decodeURIComponent(path); } catch (e) { return path; }
     }
 
+    // A link to a part of the page goes there instead of to the saved position (VirtualizedGrid.razor.js does the same,
+    // and then drops the hash, so going back to the page restores the position as usual).
+    function hasHashTarget() {
+        return location.hash.length > 1 && !!document.getElementById(location.hash.slice(1));
+    }
+
     // A back-navigation: go back to the saved position before the page is painted. data-scroll-restoring (app.css)
     // keeps scroll anchoring from moving the page while the circuit re-renders it; the grid's module clears it.
     function restoreGridScrollEarly() {
@@ -441,7 +447,7 @@
         root.removeAttribute('data-scroll-restoring');
         var leading = document.querySelector('.virtualized-grid-spacer[data-scroll-storage-key]');
         var saved = leading ? sizeGridEarly(leading) : 0;
-        if (!saved) return;
+        if (!saved || hasHashTarget()) return;
         root.setAttribute('data-scroll-restoring', '');
         window.scrollTo({ top: saved, behavior: 'instant' });
     }
@@ -460,7 +466,7 @@
                 var saved = sizeGridEarly(leading);
                 if (!saved) continue;
                 // A page load goes back to the saved position too (the module restores it on every start).
-                if (document.readyState === 'loading') document.documentElement.setAttribute('data-scroll-restoring', '');
+                if (document.readyState === 'loading' && !location.hash) document.documentElement.setAttribute('data-scroll-restoring', '');
                 if (document.documentElement.hasAttribute('data-scroll-restoring')) {
                     window.scrollTo({ top: saved, behavior: 'instant' });
                 }

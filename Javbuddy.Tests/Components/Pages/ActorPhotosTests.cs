@@ -129,6 +129,9 @@ public class ActorPhotosTests : BunitContext
 
         Assert.Contains("--ar: 0.75", tiles[1].GetAttribute("style"));
 
+        // Reachable by keyboard
+        Assert.All(tiles, tile => Assert.Equal("BUTTON", tile.TagName));
+
         // The names are only in the lightbox
         Assert.All(tiles, tile => Assert.Equal("", tile.TextContent.Trim()));
     }

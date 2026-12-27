@@ -66,6 +66,8 @@
     /* Until the server knows the layout; then every tile gets its own (JustifiedGridLayout.TilesOf). */
     flex-basis: calc(var(--ar, 1) * var(--tile-h, 220px));
     max-width: 100%;
+    padding: 0;
+    border: 0;
     border-radius: 2px;
     overflow: hidden;
     background: var(--jb-dark-surface);
