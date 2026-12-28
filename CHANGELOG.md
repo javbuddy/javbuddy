@@ -15,6 +15,10 @@ Conventions:
 
 - **The Prowlarr search shows placeholder rows while it runs.** The results table appears at once with shimmering rows that fade out downwards, instead of the line "Searching…". With reduced motion turned on, the rows stand still.
 
+### Fixed
+
+- **Closing a crop dialog while its image is still loading no longer crashes the page.** Pressing Cancel in **Crop Cover** or **Change Portrait** before a slow image had arrived ended the page's connection, so it had to be reloaded. The late image is now ignored, also when the dialog has been opened again for another movie or actor, or when you have picked another source in the meantime. (#659)
+
 ## [0.21.0] - 2026-12-28
 
 **Updating from 0.20.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Javbuddy then looks up the movies of finished downloads by itself; this moves nothing, and **Get finished downloads ready** under **Settings > Automatic sorting** turns it off.
