@@ -168,4 +168,4 @@ For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security pol
 
 Javbuddy is released under the [MIT License](LICENSE). The Docker image also contains FFmpeg (LGPL-2.1+), BusyBox (GPL-2.0) and other third-party components under their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which is also in the image at `/usr/share/licenses/javbuddy/`.
 
-The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License.
+The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License. [Studio logos](THIRD-PARTY-NOTICES.md#studio-logos) lists where each one comes from and how an owner can have one removed.

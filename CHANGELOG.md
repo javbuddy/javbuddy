@@ -14,6 +14,7 @@ Conventions:
 ### Changed
 
 - **The Prowlarr search shows placeholder rows while it runs.** The results table appears at once with shimmering rows that fade out downwards, instead of the line "Searching…". With reduced motion turned on, the rows stand still.
+- **The studio logos are now clearly excluded from the MIT License.** The README says so, and the [third-party notices](THIRD-PARTY-NOTICES.md#studio-logos) list where each logo comes from and how an owner can have one removed. If you redistribute Javbuddy, the license gives you no rights to the logos. (#649)
 
 ### Fixed
 
