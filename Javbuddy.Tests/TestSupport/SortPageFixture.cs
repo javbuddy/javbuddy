@@ -100,11 +100,13 @@ public sealed class SortPageFixture : IDisposable
     };
 
     /// <summary>What javinizer-go says about the download from now on.</summary>
-    public void SetJob(string status, params BatchFileResultDto[] results)
+    public void SetJob(string status, params BatchFileResultDto[] results) => SetJob("job-123", status, results);
+
+    public void SetJob(string id, string status, params BatchFileResultDto[] results)
     {
-        job = new BatchJobResponseDto { Id = "job-123", Status = status, Results = results.ToDictionary(r => r.FilePath!) };
+        job = new BatchJobResponseDto { Id = id, Status = status, Results = results.ToDictionary(r => r.FilePath!) };
         using var db = Factory.CreateDbContext();
-        db.TorrentDownloads.Single(t => t.Id == TorrentId).JavinizerBatchJobId = "job-123";
+        db.TorrentDownloads.Single(t => t.Id == TorrentId).JavinizerBatchJobId = id;
         db.SaveChanges();
     }
 

@@ -215,6 +215,7 @@ public sealed class TorrentSortService(
             }
         }
 
+        changeNotifier.NotifyChanged();
         return started;
     }
 

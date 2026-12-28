@@ -48,7 +48,7 @@ public sealed class TorrentSortWizardState
         this.readiness = readiness;
 
         Session = new WizardSession(activities);
-        Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration, automaticSort);
+        Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration, automaticSort, RefreshAsync);
         Lookup = new LookupStep(Session, torrentSortService, timeProvider, Result.ReloadAsync);
         Files = new FilesStep(Session, torrentSortService, planService, Lookup.StartPolling);
         Review = new ReviewStep(Session, torrentSortService, Result.ReloadAsync);
@@ -118,7 +118,24 @@ public sealed class TorrentSortWizardState
         await Files.OpenDownloadAsync(lookUpWhenClear: torrent is { CompletedAt: not null, SortedAt: null }, ct);
     }
 
-    /// <summary>The sort ended or was taken out of the queue.</summary>
+    /// <summary>Catches up with what happened to the download elsewhere: the sort queue got on with it, or another tab looked it
+    /// up again.</summary>
+    public async Task RefreshAsync(CancellationToken ct = default)
+    {
+        await Queued.RefreshAsync(ct);
+        // Files that are being chosen replace the job anyway.
+        if (Session is not { Phase: SortPhase.Matched, IsLocked: false, ChoosingFiles: false, JobData.Id: { } shown }) return;
+
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var current = await db.TorrentDownloads.Where(t => t.Id == TorrentDownloadId).Select(t => t.JavinizerBatchJobId).FirstOrDefaultAsync(ct);
+            if (current == shown) return;
+        }
+
+        await ReloadJobAsync(ct);
+    }
+
+    /// <summary>The sort ended or was taken out of the queue, or the download has another job.</summary>
     private async Task ReloadJobAsync(CancellationToken ct)
     {
         Result.OnSortEnded();

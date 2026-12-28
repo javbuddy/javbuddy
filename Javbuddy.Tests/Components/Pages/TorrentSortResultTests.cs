@@ -6,6 +6,7 @@ using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
@@ -114,6 +115,38 @@ public sealed class TorrentSortResultTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Equal("/movies/SMPL-001", cut.Find(".sort-already-sorted a").GetAttribute("href")));
         cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
+    }
+
+    [Fact]
+    public void LookedUpAgainInAnotherTab_ThePageShowsTheNewResult()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
+
+        page.SetJob("job-456", JavinizerJobStatus.Completed, SortPageFixture.Result("b", new MovieViewDto { Id = "WXYZ-001", Code = "wxyz-001", Title = "Another" }));
+        Services.GetRequiredService<TorrentChangeNotifier>().NotifyChanged();
+
+        cut.WaitForAssertion(() => Assert.Contains("WXYZ-001", cut.Find(".sort-movie-card").TextContent));
+    }
+
+    [Fact]
+    public void ARefusedSort_SaysWhy_AndKeepsSayingItAfterTheNewResultIsLoaded()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+        page.SortQueue.AddAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            page.SetJob("job-456", JavinizerJobStatus.Completed, SortPageFixture.Result("b", new MovieViewDto { Id = "WXYZ-001", Code = "wxyz-001", Title = "Another" }));
+            return OperationResult.Fail("Looked up again.");
+        });
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
+
+        Button(cut, "Sort into library").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Looked up again.", cut.Find(".sort-result-body [role=alert]").TextContent));
+        Assert.Contains("WXYZ-001", cut.Find(".sort-movie-card").TextContent);
+        page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.JobId == "job-123"), Arg.Any<CancellationToken>());
     }
 
     [Fact]

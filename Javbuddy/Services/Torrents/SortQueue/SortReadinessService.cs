@@ -228,7 +228,7 @@ public sealed class SortReadinessService(
         }
 
         var delete = await settings.DeletesAfterSortingAsync(download, ct);
-        return await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.Destination, delete, readiness.Merges)
+        return await sortQueue.AddAsync(new SortRequest(torrentDownloadId, readiness.JobId, readiness.Destination, delete, readiness.Merges)
         {
             Movies = readiness.Movies,
             LeftOut = readiness.LeftOut,

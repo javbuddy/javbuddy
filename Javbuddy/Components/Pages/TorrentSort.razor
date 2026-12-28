@@ -191,12 +191,12 @@ else
         editorResumed = true;
     }
 
-    // The sort queue says so when the download gets to its next stage.
+    // The sort queue says so when the download gets to its next stage, and another tab when it looked up the movie again.
     private void OnTorrentsChangedElsewhere() => _ = InvokeAsync(async () =>
     {
         try
         {
-            if (State.Session.Queued is not null) await State.Queued.RefreshAsync(closed.Token);
+            await State.RefreshAsync(closed.Token);
         }
         catch (OperationCanceledException)
         {

@@ -160,6 +160,16 @@ public sealed class SortQueueTests : IDisposable
     }
 
     [Fact]
+    public async Task LookedUpAgainSinceTheReview_IsNotQueued()
+    {
+        var id = await DownloadAsync("ABCD-001", "job-2");
+
+        Assert.False((await queue.AddAsync(Request(id))).Success);
+
+        Assert.Null(await queue.FindAsync(id));
+    }
+
+    [Fact]
     public async Task Merge_RunsFirst_AndIsRecorded()
     {
         var id = await DownloadAsync("ABCD-001");
@@ -340,7 +350,7 @@ public sealed class SortQueueTests : IDisposable
         var id = await DownloadAsync("ABCD-001");
         await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
         var merge = Request(id, merge: true).Merges[0];
-        var request = new SortRequest(id, "/media", false, [])
+        var request = new SortRequest(id, "job-1", "/media", false, [])
         {
             Movies = [new("ABCD-001", ["/dl/a.mp4"])],
             LeftOut = [new(null, ["/dl/ad.mp4"])],
@@ -355,7 +365,7 @@ public sealed class SortQueueTests : IDisposable
         await mergeService.DidNotReceiveWithAnyArgs().MergeAsync(default!, default, default);
 
         var other = await DownloadAsync("ABCD-002");
-        await queue.AddAsync(new SortRequest(other, "/media", false, []) { Movies = [new("ABCD-002", ["/dl/b.mp4"])] });
+        await queue.AddAsync(new SortRequest(other, "job-1", "/media", false, []) { Movies = [new("ABCD-002", ["/dl/b.mp4"])] });
         Assert.True((await queue.RemoveAsync(other)).Success);
         Assert.DoesNotContain(("ABCD-002", false), await MoviesAsync());
     }
@@ -370,10 +380,10 @@ public sealed class SortQueueTests : IDisposable
 
     private SortRequest Request(int id, bool merge = false, bool delete = false)
     {
-        if (!merge) return new SortRequest(id, "/media", delete, []);
+        if (!merge) return new SortRequest(id, "job-1", "/media", delete, []);
         var parts = Enumerable.Range(1, 2).Select(i => Path.Combine(folder, $"p_{i}.mp4")).ToList();
         foreach (var part in parts) File.WriteAllBytes(part, new byte[10]);
-        return new SortRequest(id, "/media", delete, [new SortMergeRequest(MergedPath, "DEMO-1", [.. parts.Select(p => new VrFileEntry(p, Path.GetFileName(p), 10))])]);
+        return new SortRequest(id, "job-1", "/media", delete, [new SortMergeRequest(MergedPath, "DEMO-1", [.. parts.Select(p => new VrFileEntry(p, Path.GetFileName(p), 10))])]);
     }
 
     private async Task<List<TorrentMerge>> MergesAsync()

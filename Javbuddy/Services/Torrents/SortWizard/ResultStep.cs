@@ -40,7 +40,8 @@ public sealed class ResultStep(
     ISortPlanService planService,
     ISortQueueService sortQueue,
     IConfiguration configuration,
-    IAutomaticSortSettingsService automaticSort)
+    IAutomaticSortSettingsService automaticSort,
+    Func<CancellationToken, Task> onRefused)
 {
     private int load;
 
@@ -208,7 +209,7 @@ public sealed class ResultStep(
         {
             var ready = ReadyMatches.ToList();
             var later = session.Matches.Where(m => ready.All(r => r.Id != m.Id));
-            var result = await sortQueue.AddAsync(new SortRequest(session.TorrentDownloadId, session.Destination, DeleteAfterwards, [.. ready.SelectMany(MergeRequests)])
+            var result = await sortQueue.AddAsync(new SortRequest(session.TorrentDownloadId, session.JobData?.Id, session.Destination, DeleteAfterwards, [.. ready.SelectMany(MergeRequests)])
             {
                 Movies = [.. ready.Select(m => m.ToRequest())],
                 KeepSeeding = KeepSeeding,
@@ -216,8 +217,13 @@ public sealed class ResultStep(
                 LeftOut = [.. LeftOut.Select(r => new SortMovieRequest(r.Movie?.Id, MergeFor(r) is { } merge ? [.. merge.Parts.Select(p => p.Path)] : [r.FilePath ?? ""]))],
             }, ct);
             if (result.Success) session.QueuedCodes = [.. ready.Select(m => m.Code).OfType<string>()];
-            else AddError = result.ErrorMessage;
             session.Queued = await sortQueue.FindAsync(session.TorrentDownloadId, ct);
+            if (!result.Success)
+            {
+                // Another tab may have queued it or looked it up again.
+                await onRefused(ct);
+                AddError = result.ErrorMessage;
+            }
         }
         finally
         {

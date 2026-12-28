@@ -14,8 +14,9 @@ public sealed record SortMergeRequest(string OutputPath, string ChapterName, IRe
 /// <param name="Files">As javinizer-go sees them.</param>
 public sealed record SortMovieRequest(string? Code, IReadOnlyList<string> Files);
 
+/// <param name="JobId">The javinizer-go job that was reviewed.</param>
 /// <param name="Merges">The merges the sort starts with.</param>
-public sealed record SortRequest(int TorrentDownloadId, string Destination, bool DeleteAfterwards, IReadOnlyList<SortMergeRequest> Merges)
+public sealed record SortRequest(int TorrentDownloadId, string? JobId, string Destination, bool DeleteAfterwards, IReadOnlyList<SortMergeRequest> Merges)
 {
     /// <summary>The movies to sort. The job's others stay to be sorted later. A movie Javbuddy doesn't have is added.</summary>
     public IReadOnlyList<SortMovieRequest> Movies { get; init; } = [];
@@ -33,7 +34,7 @@ public sealed record SortRequest(int TorrentDownloadId, string Destination, bool
 public interface ISortQueueService
 {
     /// <summary>Queues the download's reviewed javinizer-go job. Replaces a failed or finished sort of the same download, and
-    /// refuses while one is waiting or running.</summary>
+    /// refuses while one is waiting or running, or when the download was looked up again since the review.</summary>
     Task<OperationResult> AddAsync(SortRequest request, CancellationToken ct = default);
 
     Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default);
@@ -79,6 +80,7 @@ public sealed class SortQueueService(
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             var download = await db.TorrentDownloads.FirstOrDefaultAsync(d => d.Id == request.TorrentDownloadId, ct);
             if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return OperationResult.Fail("Look up the movie before sorting this download.");
+            if (request.JobId != jobId) return OperationResult.Fail("This download was looked up again in the meantime. Check the result before you sort it.");
 
             var existing = await db.QueuedSorts.FirstOrDefaultAsync(s => s.TorrentDownloadId == request.TorrentDownloadId, ct);
             if (existing is not null)
