@@ -3,7 +3,7 @@ using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Docs;
 
-/// <summary>Checks that the setup instructions in README.md, docs/ and docker-compose.yml agree with each other.</summary>
+/// <summary>Checks that the setup instructions in README.md, docs/ and docker-compose.yml agree with each other and with the app.</summary>
 public sealed class UserDocsTests
 {
     [Fact]
@@ -45,6 +45,24 @@ public sealed class UserDocsTests
             file => Assert.Contains("services:\n  javbuddy:\n", docs[file]));
         Assert.All(["docs/getting-started.md", "docs/operations.md"],
             file => Assert.Matches(@"docker compose (exec|logs) ([^\n`]* )?javbuddy\b", docs[file]));
+    }
+
+    [Fact]
+    public void LibraryRootsRow_NamesTheSettingsPageThatEditsThem()
+    {
+        // LocalLibrarySection holds the root paths field.
+        var pages = Directory.GetFiles(Path.Combine(RepositoryRoot.Find(), "Javbuddy", "Components", "Pages"), "Settings*.razor")
+            .Select(File.ReadAllText)
+            .Where(page => page.Contains("<LocalLibrarySection", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(pages.Count == 1, $"Expected exactly one Components/Pages/Settings*.razor page to show <LocalLibrarySection>, found {pages.Count}. "
+            + "If the section moved, update this test and the LocalLibrary:RootPaths row in docs/configuration.md.");
+        var title = Regex.Match(pages[0], "<PageTitle>(?<title>.+) · Javbuddy</PageTitle>");
+        Assert.True(title.Success, "The settings page with the library roots has no title.");
+
+        var row = Assert.Single(ReadDocs()["docs/configuration.md"].Split('\n'), line => line.StartsWith("| `LocalLibrary:RootPaths` |", StringComparison.Ordinal));
+        var named = Assert.Single(Regex.Matches(row, @"\*\*Settings > (?<page>[^*]+)\*\*"));
+        Assert.Equal(title.Groups["title"].Value, named.Groups["page"].Value);
     }
 
     /// <summary>The files a user follows to set Javbuddy up, by their path in the repository, with <c>\n</c> line ends.</summary>

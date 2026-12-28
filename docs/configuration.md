@@ -227,7 +227,7 @@ Javbuddy syncs download status from qBittorrent once a minute (this isn't config
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `LocalLibrary:RootPaths` | `LocalLibrary__RootPaths__0`, `__1`, … | `[]` | Filesystem paths containing existing organized JAV movie libraries, one per index. Any entry set replaces the list saved on **Settings > Connections**. |
+| `LocalLibrary:RootPaths` | `LocalLibrary__RootPaths__0`, `__1`, … | `[]` | Filesystem paths containing existing organized JAV movie libraries, one per index. Any entry set replaces the list saved on **Settings > Metadata**. |
 | | `LocalLibrary__RootPaths` | | The same list as one value instead of indexed entries: a JSON list (`["/media","/media2"]`), or paths separated by commas or newlines. Used only when no indexed entry is set. |
 
 ### Trickplay
