@@ -220,13 +220,6 @@ public sealed class ResultStep(
         session.NotifyStateChanged();
     }
 
-    /// <summary>Has the movie added to Javbuddy once it is sorted.</summary>
-    public void AddToJavbuddy(SortMatch match)
-    {
-        if (match.Code is { } code) session.ToAdd.Add(code);
-        session.NotifyStateChanged();
-    }
-
     /// <summary>Adds the movies that are ready to the sort queue, which works it off in the background.</summary>
     public async Task SortAsync(CancellationToken ct = default)
     {

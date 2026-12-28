@@ -28,6 +28,10 @@
             <span class="queue-row-title">@Row.Title</span>
         }
         <div class="text-muted small text-break">@Details</div>
+        @if (PartSorted is { } partSorted)
+        {
+            <div class="small text-break">@partSorted</div>
+        }
     </div>
     <div class="queue-row-status">
         @switch (Group)
@@ -156,6 +160,17 @@
 
     private string Details => string.Join(" · ", new[] { Download.ReleaseTitle, Download.Indexer, Download.Size is long size ? ByteSizeFormatter.Format(size) : null }
         .Where(t => !string.IsNullOrWhiteSpace(t)));
+
+    /// <summary>What is left of a pack whose other movies are sorted. Its row still has the name of the movie it was grabbed for.</summary>
+    private string? PartSorted
+    {
+        get
+        {
+            if (Row.SortedMovies == 0) return null;
+            var left = Readiness?.Movies.Select(m => m.Code).OfType<string>().Distinct().ToList() ?? [];
+            return $"{Row.SortedMovies} movie{(Row.SortedMovies == 1 ? "" : "s")} of this download {(Row.SortedMovies == 1 ? "is" : "are")} sorted.{(left.Count > 0 ? $" Left: {string.Join(", ", left)}" : "")}";
+        }
+    }
 
     private RenderFragment Review => @<a class="btn btn-outline-secondary btn-sm" href="@SortHref" aria-label="Review @Download.MovieCode">Review</a>;
 

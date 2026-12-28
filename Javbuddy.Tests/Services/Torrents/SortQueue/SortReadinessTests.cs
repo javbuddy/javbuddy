@@ -96,6 +96,12 @@ public sealed class SortReadinessTests : IDisposable
 
         page.PlanService.FindTrackedAsync(default!, default).ReturnsForAnyArgs(SortPageFixture.Tracked("ABCD-123"));
         Assert.Equal("Javbuddy doesn't have WXYZ-001 yet.", await QuestionAsync());
+
+        // Answered on the sort page.
+        tracker.SetToAdd(page.TorrentId, "wxyz-001", true);
+        Assert.Equal(SortReadinessState.Ready, (await service.CheckAsync(page.TorrentId)).State);
+        tracker.SetToAdd(page.TorrentId, "WXYZ-001", false);
+        Assert.Equal(SortReadinessState.NeedsYou, (await service.CheckAsync(page.TorrentId)).State);
     }
 
     [Fact]

@@ -13,9 +13,17 @@
 
 @{
     var movieCount = State.Session.MovieCount;
+    // After a part of a pack is sorted, only the rest is left to do.
+    var left = State.Session.IsPartSorted ? State.Session.Matches : null;
+    var subject = left switch
+    {
+        { Count: 1 } => left[0].Code ?? "the last file",
+        { } => $"{left.Count} more movies",
+        null => movieCount > 1 ? $"{movieCount} movies" : State.Torrent?.MovieCode,
+    };
 }
 
-<PageTitle>Sort @(movieCount > 1 ? $"{movieCount} movies" : State.Torrent?.MovieCode) · Javbuddy</PageTitle>
+<PageTitle>Sort @subject · Javbuddy</PageTitle>
 
 <div class="page-toolbar sort-toolbar">
     <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
@@ -37,9 +45,9 @@
 
 @if (State.Torrent is { } torrent)
 {
-    @if (movieCount > 1)
+    @if (left is not null || movieCount > 1)
     {
-        <h1 class="sort-title">Sort @movieCount movies</h1>
+        <h1 class="sort-title">Sort @subject</h1>
     }
     else
     {

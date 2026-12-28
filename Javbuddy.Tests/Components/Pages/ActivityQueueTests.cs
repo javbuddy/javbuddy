@@ -108,6 +108,23 @@ public class ActivityQueueTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void APackSortedInPart_SaysWhatIsLeft()
+    {
+        using var factory = SetUpServices();
+        var pack = SeedTorrent(factory, TorrentDownloadStatus.Completed, jobId: "job-1");
+        using (var db = factory.CreateDbContext())
+        {
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = pack.Id, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+            db.SaveChanges();
+        }
+        Services.GetRequiredService<SortReadinessTracker>().Set(pack.Id, new SortReadiness("job-1", SortReadinessState.Ready, []) { Movies = [new SortMovieRequest("SMPL-002", ["/dl/2.mp4"])] });
+
+        var cut = Render<ActivityQueue>();
+
+        Assert.Contains("1 movie of this download is sorted. Left: SMPL-002", Group(cut, SortQueueGroup.Ready).TextContent);
+    }
+
+    [Fact]
     public void ThePrerender_HandsOverTheRows_WithOnlyWhatThePageAndLivePollUse()
     {
         Interactive = false;

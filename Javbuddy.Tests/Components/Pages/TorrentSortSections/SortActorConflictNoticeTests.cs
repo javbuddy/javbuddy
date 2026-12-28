@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Components.Pages.TorrentSortSections;
 public class SortActorConflictNoticeTests : BunitContext
 {
     private readonly ITorrentSortService service = Substitute.For<ITorrentSortService>();
-    private readonly WizardSession session = new(TestServices.TaskActivityTracker()) { TorrentDownloadId = 7 };
+    private readonly WizardSession session = new(TestServices.TaskActivityTracker(), TestServices.SortReadinessTracker()) { TorrentDownloadId = 7 };
 
     private IRenderedComponent<SortActorConflictNotice> RenderNotice(bool identity, params string[] allowed)
     {

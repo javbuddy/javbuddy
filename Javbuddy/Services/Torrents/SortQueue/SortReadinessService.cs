@@ -115,7 +115,7 @@ public sealed class SortReadinessService(
     }
 
     /// <param name="partSorted">Other movies of the download were sorted before.</param>
-    private static List<string> CheckMatches(TorrentDownload download, IReadOnlyList<SortMatch> matches, IReadOnlyDictionary<string, TrackedMovieRef> tracked, bool partSorted)
+    private List<string> CheckMatches(TorrentDownload download, IReadOnlyList<SortMatch> matches, IReadOnlyDictionary<string, TrackedMovieRef> tracked, bool partSorted)
     {
         if (matches.Count == 0) return ["No file of this download is chosen for sorting."];
 
@@ -134,7 +134,7 @@ public sealed class SortReadinessService(
         {
             questions.Add($"The files belong to {string.Join(", ", codes)}, but {download.MovieCode} was downloaded.");
         }
-        else if (codes.Where(code => !tracked.ContainsKey(code) && CodeNormalization.GetCanonicalKey(code) != grabbed).ToList() is { Count: > 0 } unknown)
+        else if (codes.Where(code => !tracked.ContainsKey(code) && !tracker.IsToAdd(download.Id, code) && CodeNormalization.GetCanonicalKey(code) != grabbed).ToList() is { Count: > 0 } unknown)
         {
             questions.Add($"Javbuddy doesn't have {string.Join(", ", unknown)} yet.");
         }

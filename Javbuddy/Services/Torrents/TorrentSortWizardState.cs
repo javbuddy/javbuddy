@@ -47,7 +47,7 @@ public sealed class TorrentSortWizardState
         this.dbFactory = dbFactory;
         this.readiness = readiness;
 
-        Session = new WizardSession(activities);
+        Session = new WizardSession(activities, readiness);
         Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration, automaticSort, RefreshAsync);
         Lookup = new LookupStep(Session, torrentSortService, timeProvider, Result.ReloadAsync);
         Files = new FilesStep(Session, torrentSortService, planService, Lookup.StartPolling);

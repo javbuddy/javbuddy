@@ -21,7 +21,8 @@ public enum SortQueueGroup
 
 /// <summary>One download on the Queue page.</summary>
 /// <param name="HasMovie">The movie is in the library already, so this is a second copy.</param>
-public sealed record SortQueueRow(TorrentDownload Download, string? Title, string? PosterVersion, QueuedSort? Sort, bool HasMovie = false)
+/// <param name="SortedMovies">How many movies of a pack are sorted already while others are left.</param>
+public sealed record SortQueueRow(TorrentDownload Download, string? Title, string? PosterVersion, QueuedSort? Sort, bool HasMovie = false, int SortedMovies = 0)
 {
     public int Id => Download.Id;
 
@@ -69,6 +70,7 @@ public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbF
             .Select(d => new
             {
                 Download = d,
+                SortedMovies = d.SortedAt == null ? db.TorrentDownloadMovies.Count(m => m.TorrentDownloadId == d.Id && m.SortedAt != null) : 0,
                 Movie = new Movie { Code = d.Movie!.Code, Title = d.Movie.Title, MetaTitle = d.Movie.MetaTitle, MetaCoverUrl = d.Movie.MetaCoverUrl, Status = d.Movie.Status },
             })
             .ToListAsync(ct);
@@ -77,7 +79,7 @@ public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbF
         return
         [
             .. rows.Where(r => r.Download.SortedAt is null || r.Download.SortedAt >= today || sorts.ContainsKey(r.Download.Id) || SeedGoals.IsSeeding(r.Download))
-                .Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got))
+                .Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got, r.SortedMovies))
                 .OrderByDescending(r => r.Sort is { } sort && SortQueueService.RunningStages.Contains(sort.Stage))
                 .ThenBy(r => r.Sort is { Stage: SortStage.Waiting } sort ? sort.Position : int.MaxValue)
                 .ThenByDescending(r => r.Sort?.FinishedAt ?? r.Download.SortedAt ?? r.Download.CompletedAt ?? r.Download.GrabbedAt),

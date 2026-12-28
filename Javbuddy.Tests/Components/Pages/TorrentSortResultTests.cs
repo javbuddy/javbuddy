@@ -94,8 +94,11 @@ public sealed class TorrentSortResultTests : BunitContext
         Assert.Equal(["ABCD-123"], page.State.Session.SortingMatches.Select(m => m.Code));
         page.State.Session.Queued = null;
 
-        Button(cut, "Add and sort").Click();
+        Button(cut, "Add to Javbuddy").Click();
         Assert.Contains("Will be added to Javbuddy once it is sorted.", cut.Markup);
+        Button(cut, "Undo").Click();
+        Assert.Contains("isn't in Javbuddy yet", cut.Markup);
+        Button(cut, "Add to Javbuddy").Click();
         Button(cut, "Sort 2 movies").Click();
         Assert.Equal(["ABCD-123", "WXYZ-001"], request!.Movies.Select(m => m.Code).Order());
     }
@@ -185,6 +188,9 @@ public sealed class TorrentSortResultTests : BunitContext
         var cut = page.Render(this);
 
         cut.WaitForAssertion(() => Assert.Equal("/movies/SMPL-001", cut.Find(".sort-already-sorted a").GetAttribute("href")));
+        cut.WaitForAssertion(() => Assert.Contains("1 of 2 movies is in your library:", cut.Find(".sort-already-sorted").TextContent));
+        Assert.EndsWith("Left: ABCD-123", cut.Find(".sort-already-sorted").TextContent.Trim());
+        Assert.Equal("Sort ABCD-123", cut.Find("h1").TextContent);
         cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
     }
 

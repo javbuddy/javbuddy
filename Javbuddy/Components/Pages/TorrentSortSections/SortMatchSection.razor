@@ -10,7 +10,10 @@
     {
         @if (Session.SortedMovies.Count > 0)
         {
-            <p class="text-muted sort-already-sorted">Already in your library from this download: <SortedMovieLinks Movies="Session.SortedMovies" /></p>
+            <div class="alert alert-success sort-already-sorted">
+                @(Session.IsPartSorted ? $"{Session.SortedMovies.Count} of {Session.MovieCount} movies {(Session.SortedMovies.Count == 1 ? "is" : "are")} in your library:" : "Already in your library from this download:")
+                <SortedMovieLinks Movies="Session.SortedMovies" />@(Session.IsPartSorted && Session.Matches.Select(m => m.Code).OfType<string>().ToList() is { Count: > 0 } left ? $". Left: {string.Join(", ", left)}" : "")
+            </div>
         }
         var matches = Session.Matches;
         var excludedResults = Session.JobData?.Results?.Values.Where(r => Session.IsExcluded(r)).ToList() ?? [];
@@ -95,13 +98,13 @@
                     {
                         <div class="alert alert-warning sort-add-movie">
                             <span><strong>@match.Code</strong> isn't in Javbuddy yet.</span>
-                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => Result.AddToJavbuddy(match)">Add and sort</button>
+                            <button type="button" class="btn btn-sm btn-primary" @onclick="() => Session.SetToAdd(match, true)">Add to Javbuddy</button>
                             <button type="button" class="btn btn-sm btn-outline-dark" @onclick="() => Review.ExcludeAsync(match)" disabled="@Review.Excluding.Contains(match.Id)">Leave out</button>
                         </div>
                     }
-                    else if (Session.ToAdd.Contains(match.Code ?? "") && Session.Tracked?.ContainsKey(match.Code!) == false)
+                    else if (Session.IsToAdd(match))
                     {
-                        <p class="text-muted small px-3 pt-3 mb-0">Will be added to Javbuddy once it is sorted.</p>
+                        <p class="text-muted small px-3 pt-3 mb-0">Will be added to Javbuddy once it is sorted. <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => Session.SetToAdd(match, false)">Undo</button></p>
                     }
                     <div class="sort-movie-body">
                         <div class="sort-movie-poster-col">

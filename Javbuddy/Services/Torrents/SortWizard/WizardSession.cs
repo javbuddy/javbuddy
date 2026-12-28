@@ -55,7 +55,7 @@ public sealed record SortMatch(IReadOnlyList<BatchFileResultDto> Results, bool I
 /// <summary>The data every part of the sort page shares — the torrent being sorted, its javinizer-go job and queue entry, and
 /// the chosen destination — plus the single change notification the page re-renders on. Each part takes this instead of the
 /// whole page state, so a part only sees what it can legitimately read or move.</summary>
-public sealed class WizardSession(TaskActivityTracker activities)
+public sealed class WizardSession(TaskActivityTracker activities, SortReadinessTracker readiness)
 {
     public event Action? Changed;
 
@@ -90,15 +90,21 @@ public sealed class WizardSession(TaskActivityTracker activities)
     /// <summary>The movies of the job that Javbuddy has, by code. Null until they are looked for.</summary>
     public IReadOnlyDictionary<string, TrackedMovieRef>? Tracked { get; set; }
 
-    /// <summary>Codes the user agreed to add to Javbuddy.</summary>
-    public HashSet<string> ToAdd { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The user wants the movie added to Javbuddy, which doesn't have it, once it is sorted.</summary>
+    public bool IsToAdd(SortMatch match) => match.Code is { } code && Tracked?.ContainsKey(code) == false && readiness.IsToAdd(TorrentDownloadId, code);
+
+    public void SetToAdd(SortMatch match, bool add)
+    {
+        if (match.Code is { } code) readiness.SetToAdd(TorrentDownloadId, code, add);
+        NotifyStateChanged();
+    }
 
     /// <summary>The movies of this download that are sorted already.</summary>
     public IReadOnlyList<TorrentDownloadMovie> SortedMovies { get; set; } = [];
 
     /// <summary>Javbuddy doesn't have the movie, and the user hasn't said yet whether to add it. The movie the download was
     /// grabbed for needs no question.</summary>
-    public bool AsksToAdd(SortMatch match) => match.Code is { } code && Tracked?.ContainsKey(code) == false && !ToAdd.Contains(code)
+    public bool AsksToAdd(SortMatch match) => match.Code is { } code && Tracked?.ContainsKey(code) == false && !IsToAdd(match)
         && CodeNormalization.GetCanonicalKey(code) != CodeNormalization.GetCanonicalKey(Torrent?.MovieCode);
 
     public IEnumerable<SortActorConflict> ConflictsOf(SortMatch match) =>
@@ -115,6 +121,9 @@ public sealed class WizardSession(TaskActivityTracker activities)
         .Select(CodeNormalization.GetCanonicalKey)
         .Distinct()
         .Count();
+
+    /// <summary>Some of the download's movies are sorted already and others are left.</summary>
+    public bool IsPartSorted => Phase == SortPhase.Matched && SortedMovies.Count > 0 && Matches.Count > 0;
 
     /// <summary>The codes of the movies the sort queue has for the download.</summary>
     public IReadOnlyCollection<string> QueuedCodes { get; set; } = [];
