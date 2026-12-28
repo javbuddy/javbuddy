@@ -245,7 +245,8 @@ public sealed partial class R18DevDumpStore
             }
         }
 
-        // release_date is ISO "yyyy-MM-dd" text, so whole years are string ranges over the index.
+        // release_date is ISO "yyyy-MM-dd" text, so whole years are string ranges over the index. The
+        // upper end is the year's last day: the first day after 9999 has five digits and would sort before every date.
         if (filter.YearFrom is { } yearFrom)
         {
             conditions.Add("v.release_date >= $yearFrom");
@@ -253,8 +254,8 @@ public sealed partial class R18DevDumpStore
         }
         if (filter.YearTo is { } yearTo)
         {
-            conditions.Add("v.release_date < $yearTo");
-            cmd.Parameters.AddWithValue("$yearTo", $"{yearTo + 1:D4}-01-01");
+            conditions.Add("v.release_date <= $yearTo");
+            cmd.Parameters.AddWithValue("$yearTo", $"{yearTo:D4}-12-31");
         }
 
         AddFlagCondition(conditions, "v.is_vr", filter.Vr);

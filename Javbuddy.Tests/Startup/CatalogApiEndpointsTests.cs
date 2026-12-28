@@ -118,6 +118,18 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         await (await factory.CreateApiClient().GetAsync(url)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("yearFrom", 10000)]
+    [InlineData("yearTo", 10000)]
+    public async Task Releases_YearAbove9999_Is400_NamingTheParameter(string parameter, int year)
+    {
+        var response = await factory.CreateApiClient().GetAsync($"/api/v1/catalog/releases?{parameter}={year}");
+
+        await response.ProblemAsync(HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal($"{parameter} must not be above 9999.", problem.RootElement.GetProperty("errors").GetProperty(parameter)[0].GetString());
+    }
+
     [Fact]
     public async Task Release_GivesTheDumpsEntry_WithTheLibrarysMatch()
     {

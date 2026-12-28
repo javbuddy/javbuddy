@@ -68,6 +68,15 @@ public static class ApiCatalogOperations
         {
             errors["yearTo"] = ["yearTo must not be before yearFrom."];
         }
+        // The dates are compared as text, where a five-digit year sorts before every release.
+        if (query.YearFrom > 9999)
+        {
+            errors["yearFrom"] = ["yearFrom must not be above 9999."];
+        }
+        if (query.YearTo > 9999)
+        {
+            errors["yearTo"] = ["yearTo must not be above 9999."];
+        }
         if (errors.Count > 0)
         {
             return ApiError.Invalid(errors);

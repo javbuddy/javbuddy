@@ -402,6 +402,7 @@ public static class ApiMovieWriteOperations
         }
 
         var errors = new Dictionary<string, string[]>();
+        ApiMovieOperations.CheckFilterRanges(request.Filter, errors);
         await ApiMovieOperations.CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
         if (errors.Count > 0)
         {

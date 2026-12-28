@@ -14,6 +14,13 @@ Conventions:
 ### Changed
 
 - **The Prowlarr search shows placeholder rows while it runs.** The results table appears at once with shimmering rows that fade out downwards, instead of the line "Searching…". With reduced motion turned on, the rows stand still.
+- **Breaking (API): a filter range that makes no sense is refused.** `POST /movies/query` and `POST /nfo/push` answer a 400 naming the field for a negative number, or a `min` above its `max`, in any range under `filter.counts`, `filter.ranges` and `filter.actorAttributes`; a negative `max` and a swapped pair always matched nothing, and a negative `min` did nothing, or only left out movies without a value. Leave out an end you don't want to limit, and swap a `min` and `max` sent the wrong way round. (#623)
+- **Breaking (API, MCP): the catalog refuses a release year above 9999.** Such a `yearFrom` or `yearTo` is a 400 from `GET /catalog/releases` and an error from `browse_catalog`; it used to give wrong results. Leave them out for no limit. (#623)
+
+### Fixed
+
+- **An unusual release year in a movie filter no longer answers a server error.** In `POST /movies/query` and `POST /nfo/push`, a `releaseYear` with a `max` of 9999 now means no upper limit, and a year outside 1 to 9999 is a 400 that names the field. A very large bitrate or file size is compared correctly instead of giving wrong results. (#623)
+- **The r18.dev catalog finds releases when `yearTo` is 9999.** `GET /catalog/releases` and `browse_catalog` answered an empty list. (#623)
 
 ## [0.21.0] - 2026-12-28
 

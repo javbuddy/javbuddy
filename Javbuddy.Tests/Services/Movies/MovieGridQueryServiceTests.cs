@@ -956,6 +956,25 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RangeFilters_AtTheLimitsOfTheirTypes_StillFilterRight()
+    {
+        await factory.AddRangeAsync(
+            new Movie { Code = "LIM-001", MetaReleaseDate = Utc(2020, 6, 1), MediaVideoBitRateKbps = 5500, LocalFileSizeBytes = 100 },
+            new Movie { Code = "LIM-002" });
+
+        Task<List<string>> Matching(MovieRangeSelection ranges) => FilteredCodes(new(Ranges: ranges));
+
+        Assert.Equal(["LIM-001"], await Matching(new() { ReleaseYear = new(1, 9999) }));
+        Assert.Equal(["LIM-001"], await Matching(new() { ReleaseYear = new(null, 9999) }));
+        Assert.Empty(await Matching(new() { ReleaseYear = new(9999, null) }));
+        Assert.Empty(await Matching(new() { ReleaseYear = new(null, 1) }));
+        Assert.Equal(["LIM-001"], await Matching(new() { BitrateMbps = new(0, int.MaxValue) }));
+        Assert.Empty(await Matching(new() { BitrateMbps = new(4294968, null) }));
+        Assert.Equal(["LIM-001"], await Matching(new() { FileSizeGb = new(0, int.MaxValue) }));
+        Assert.Empty(await Matching(new() { FileSizeGb = new(int.MaxValue, null) }));
+    }
+
+    [Fact]
     public async Task Summary_RangeOptions_SpanTheLibrary_AndSkipRangesWithNothingToSlide()
     {
         var movie = new Movie { Code = "OPT-001", MetaReleaseDate = Utc(2018, 6, 1), MetaRuntimeMinutes = 60, MediaVideoBitRateKbps = 1500, LocalFileSizeBytes = MovieRangeOptions.BytesPerGb };

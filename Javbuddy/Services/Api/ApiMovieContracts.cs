@@ -354,14 +354,15 @@ public sealed record MovieQueryFilter(
     RangesFilter? Ranges = null,
     ActorAttributesFilter? ActorAttributes = null);
 
-/// <summary>An inclusive range; either end may be left out.</summary>
+/// <summary>An inclusive range; either end may be left out. Neither may be negative, nor <c>min</c> above
+/// <c>max</c>.</summary>
 public sealed record NumberRange(int? Min = null, int? Max = null);
 
 /// <summary>How many scenes, highlights and apexes a movie has.</summary>
 public sealed record CountsFilter(NumberRange? Scenes = null, NumberRange? Highlights = null, NumberRange? Apexes = null);
 
 /// <summary>Bitrate is in whole Mbps and file size in whole GiB, each value covering its whole unit; cast size counts
-/// linked actors.</summary>
+/// linked actors. A release year is 1–9999.</summary>
 public sealed record RangesFilter(
     NumberRange? ReleaseYear = null,
     NumberRange? RuntimeMinutes = null,

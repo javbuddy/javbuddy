@@ -108,6 +108,62 @@ public static class ApiMovieOperations
     public static string UnknownIds(string kind, IReadOnlyList<int> ids) =>
         $"No {kind} has the {(ids.Count == 1 ? "id" : "ids")} {string.Join(", ", ids)}.";
 
+    /// <summary>The message for a release year outside 1-9999, the years a date can have; null for one inside or left out.
+    /// 9999 is accepted, as it's a natural way to say "no upper limit".</summary>
+    public static string? YearError(string field, int? year) =>
+        year < DateTime.MinValue.Year || year > DateTime.MaxValue.Year
+            ? $"{field} must be between {DateTime.MinValue.Year} and {DateTime.MaxValue.Year}."
+            : null;
+
+    /// <summary>Adds an error for each range of <paramref name="filter"/> no movie could be in: a negative end, a release
+    /// year outside 1-9999, or a min above its max.</summary>
+    public static void CheckFilterRanges(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
+    {
+        if (filter?.Counts is { } counts)
+        {
+            Check("counts.scenes", counts.Scenes, NegativeError);
+            Check("counts.highlights", counts.Highlights, NegativeError);
+            Check("counts.apexes", counts.Apexes, NegativeError);
+        }
+        if (filter?.Ranges is { } ranges)
+        {
+            Check("ranges.releaseYear", ranges.ReleaseYear, YearError);
+            Check("ranges.runtimeMinutes", ranges.RuntimeMinutes, NegativeError);
+            Check("ranges.bitrateMbps", ranges.BitrateMbps, NegativeError);
+            Check("ranges.fileSizeGb", ranges.FileSizeGb, NegativeError);
+            Check("ranges.castSize", ranges.CastSize, NegativeError);
+        }
+        if (filter?.ActorAttributes is { } attributes)
+        {
+            Check("actorAttributes.height", attributes.Height, NegativeError);
+            Check("actorAttributes.bust", attributes.Bust, NegativeError);
+            Check("actorAttributes.waist", attributes.Waist, NegativeError);
+            Check("actorAttributes.hips", attributes.Hips, NegativeError);
+            Check("actorAttributes.age", attributes.Age, NegativeError);
+        }
+
+        static string? NegativeError(string field, int? value) => value < 0 ? $"{field} must be 0 or more." : null;
+
+        void Check(string name, NumberRange? range, Func<string, int?, string?> findError)
+        {
+            var (min, max) = ($"filter.{name}.min", $"filter.{name}.max");
+            var minError = findError(min, range?.Min);
+            var maxError = findError(max, range?.Max);
+            if (minError is null && maxError is null && range?.Min > range?.Max)
+            {
+                maxError = $"{max} must not be below {min}.";
+            }
+            if (minError is not null)
+            {
+                errors[min] = [minError];
+            }
+            if (maxError is not null)
+            {
+                errors[max] = [maxError];
+            }
+        }
+    }
+
     /// <summary>Adds an error for each id list of <paramref name="filter"/> that names an actor or actor tag there
     /// isn't, so a mistyped id isn't answered as "no movies". One query per kind of id sent, none without any.</summary>
     public static async Task CheckFilterIdsAsync(MovieQueryFilter? filter, IActorService actors, ITagService tags, Dictionary<string, string[]> errors, CancellationToken ct)
@@ -225,6 +281,7 @@ public static class ApiMovieOperations
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
         ResolveSort(request.Sort, request.Desc, errors, out var sort, exact: true);
+        CheckFilterRanges(request.Filter, errors);
         await CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
         if (errors.Count > 0)
         {
