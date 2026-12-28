@@ -21,6 +21,7 @@ Conventions:
 - **Finished downloads can be sorted without you.** On the new **Settings > Automatic sorting** page, turn on **Sort them when every check passes**; a download that fails a check waits on the Queue page. It is off by default. By default it only sorts movies you don't have yet, and you can exclude indexers. Torrents you added to qBittorrent yourself are always left to you. (#555)
 - **Torrents can keep seeding after sorting.** Under **Settings > Automatic sorting > Keep seeding**, pick an indexer from Prowlarr or enter a tracker's host, and give it a ratio, a number of days, or both. Its torrents stay as they are and your library gets a copy of the files, so they take up the space twice; merged VR videos are moved as before. **Activity > Queue** shows how far each torrent is, and one that is to be deleted after sorting waits until it has seeded long enough. (#557)
 - **Deleting downloads after sorting can be made the default** on the same page, for every sort you or Javbuddy starts. It is off until you turn it on. (#555)
+- **System → Status shows the database's version and size.** (#617) **Database** in the About section now names the version, e.g. "PostgreSQL 18.6" or "SQLite 3.50.4", and follows a PostgreSQL server that is upgraded while Javbuddy runs. **Database Size** is new.
 
 ### Changed
 
@@ -38,6 +39,7 @@ Conventions:
 - **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor. It also notices a source picked there for another part of the same movie.
 - **Saving in Torrent Sort's Review step works after an actor conflict was decided.** (#606) If you then picked another source or fanart, or removed a screenshot, current javinizer-go versions could refuse the save because they had updated the cast themselves.
 - **Saving in Torrent Sort's Review step works after taking the cast from another source.** (#606) Current javinizer-go versions could refuse that save because the cast had changed.
+- **The first page opened after a normal PostgreSQL restart no longer fails with an error.** (#617) Javbuddy tried to use a connection the restart had closed, so after a restart or an upgrade of the server the first page failed until you reloaded it.
 
 ## [0.20.1] - 2026-12-28
 

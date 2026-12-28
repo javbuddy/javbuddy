@@ -227,7 +227,7 @@ public static class TagNormalization
                 movieIds = skipped;
             }
             // A scene tag or a scene changed or deleted since it was read, or on Postgres a deadlock (which
-            // PostgresDeadlockRetryStrategy doesn't retry inside a transaction). That try is rolled back whole.
+            // PostgresRetryStrategy doesn't retry inside a transaction). That try is rolled back whole.
             catch (DbUpdateException) when (tries < MovieConcurrency.MaxAttempts)
             {
             }

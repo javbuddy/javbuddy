@@ -97,6 +97,17 @@ public sealed class SystemStatusServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetHealthReportAsync_ReportsTheDatabaseVersionAndSize()
+    {
+        var report = await CreateService().GetHealthReportAsync();
+
+        // Just the version, without the build details PostgreSQL's Debian packages append.
+        var engine = factory.Provider == DatabaseProvider.Postgres ? "PostgreSQL" : "SQLite";
+        Assert.Matches($@"^{engine} \d+[\w.]*$", report.Database);
+        Assert.True(report.DatabaseSizeBytes > 0);
+    }
+
+    [Fact]
     public async Task GetHealthReportAsync_ProwlarrWithDisabledIndexers_WarnsPerIndexer()
     {
         await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://p", ApiKey = "k" });
