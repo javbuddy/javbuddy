@@ -48,6 +48,16 @@ Never point it at a database you care about. As a safety net it stops before wri
 
 Every run starts by optimizing (SQLite) or vacuuming and analyzing (Postgres) the database, so the rows an earlier run's writes left dead don't slow the next one down.
 
+That isn't enough to compare several runs on PostgreSQL. The mixed load changes movies hundreds of thousands of times, and a vacuum frees the space of the old rows without shrinking the table: after three runs at 30,000 movies, 81% of the `Movies` table was empty, and scenarios that read the whole table took up to about twice as long as in the first run (sorting the grid by plays, the Statistics overview). Seed a database once, keep it as a template, and give every run a fresh copy:
+
+```sql
+-- once: CREATE DATABASE jb_seed; then run the harness on it with --seed --only '^$' --scenarios-only
+DROP DATABASE IF EXISTS jb_bench;
+CREATE DATABASE jb_bench TEMPLATE jb_seed;
+```
+
+SQLite didn't show this: its times stayed about the same over three runs on one file.
+
 ## The seeded library
 
 The library is made up: every name, code, title and URL is generated, and nothing in it comes from a real library. It is shaped like a library that has grown for a while, because an even spread hides the cases that get slow:
