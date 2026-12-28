@@ -41,6 +41,7 @@ Conventions:
 - **Saving in Torrent Sort's Review step works after an actor conflict was decided.** (#606) If you then picked another source or fanart, or removed a screenshot, current javinizer-go versions could refuse the save because they had updated the cast themselves.
 - **Saving in Torrent Sort's Review step works after taking the cast from another source.** (#606) Current javinizer-go versions could refuse that save because the cast had changed.
 - **The first page opened after a normal PostgreSQL restart no longer fails with an error.** (#617) Javbuddy tried to use a connection the restart had closed, so after a restart or an upgrade of the server the first page failed until you reloaded it.
+- **Activity > Torrents no longer suggests a pack's number range as the movie code.** For "ABCD Pack 701-800" it suggested `701-800`, which added a movie that doesn't exist. It now takes the code of the pack's first video. (#618)
 
 ## [0.20.1] - 2026-12-28
 
