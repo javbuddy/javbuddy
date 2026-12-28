@@ -604,6 +604,14 @@ public sealed class BatchFileResultDto
     [JsonPropertyName("error_code")]
     public string? ErrorCode { get; set; }
 
+    /// <summary>What organizing did with the video. "skipped" (<see cref="IsSkipped"/>): the library already had one, and the
+    /// user chose to keep that. No operation is recorded for it.</summary>
+    [JsonPropertyName("video_outcome")]
+    public string? VideoOutcome { get; set; }
+
+    [JsonIgnore]
+    public bool IsSkipped => VideoOutcome == "skipped";
+
     [JsonPropertyName("field_sources")]
     public JsonElement? FieldSources { get; set; }
 

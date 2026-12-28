@@ -201,7 +201,7 @@ public sealed class TorrentSortResultTests : BunitContext
     {
         using (var db = page.Factory.CreateDbContext())
         {
-            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "SMPL-001", Movie = new Movie { Code = "SMPL-001" }, SortedAt = DateTime.UtcNow });
             db.SaveChanges();
         }
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));

@@ -17,7 +17,14 @@
         @foreach (var movie in movies)
         {
             <li @key="movie.Id">
-                <a href="@MovieHref(movie.MovieCode)">@movie.MovieCode</a>
+                @if (movie.MovieId is null)
+                {
+                    <span>@movie.MovieCode</span>
+                }
+                else
+                {
+                    <a href="@MovieHref(movie.MovieCode)">@movie.MovieCode</a>
+                }
                 @foreach (var path in PathsOf(movie.MovieCode))
                 {
                     <code>@path</code>

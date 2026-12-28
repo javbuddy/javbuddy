@@ -6,6 +6,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -47,6 +48,7 @@ public sealed class TorrentSortServiceTests : IDisposable
             destinationAccess ?? Substitute.For<IJavinizerDestinationAccessService>(),
             actorConflicts ?? Substitute.For<ISortActorConflictService>(),
             movieAdd ?? Substitute.For<IMovieAddService>(),
+            new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, TestServices.MovieChangeNotifier())),
             localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
             localLibraryClient,
             localLibraryClient,
@@ -1931,7 +1933,7 @@ public sealed class TorrentSortServiceTests : IDisposable
     public async Task APartOfAPackOrganizedInJavinizer_LooksUpTheOtherMovies(bool recorded)
     {
         using var factory = new TestDbContextFactory();
-        var (_, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
         var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
         if (recorded) SetUpApplied(client, "ABC-123");
 
@@ -1940,6 +1942,67 @@ public sealed class TorrentSortServiceTests : IDisposable
         await client.Received(recorded ? 1 : 0).BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r => r.Files.SequenceEqual(new[] { "/dl/XYZ-789.mp4" })), Arg.Any<CancellationToken>());
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(recorded, (await db.TorrentDownloads.FindAsync(torrentId))!.SortedAt is null);
+        // The page and the queue tell from this what is sorted and what is left.
+        Assert.Equal(recorded ? [(movieId, "ABC-123", true)] : [], db.TorrentDownloadMovies.AsEnumerable().Select(m => (m.MovieId, m.MovieCode, m.SortedAt is not null)));
+    }
+
+    /// <summary>One Javbuddy doesn't have is only noted, not added.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MoviesOrganizedInJavinizer_AfterAPartWasSorted_AreRecordedToo(bool tracked)
+    {
+        using var factory = new TestDbContextFactory();
+        var other = new Movie { Code = "XYZ-789", Status = MovieStatus.Missing };
+        if (tracked) await factory.AddAsync(other);
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = torrentId, MovieId = movieId, MovieCode = "ABC-123", Files = ["/dl/ABC-123.mp4"], SortedAt = DateTime.UtcNow });
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789");
+        var movieAdd = Substitute.For<IMovieAddService>();
+
+        await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile, movieAdd: movieAdd).MarkOrganizedTorrentsSortedAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal([("ABC-123", (int?)movieId), ("XYZ-789", tracked ? other.Id : null)], db.TorrentDownloadMovies.OrderBy(m => m.Id).AsEnumerable().Select(m => (m.MovieCode, m.MovieId)));
+        Assert.All(db.TorrentDownloadMovies, m => Assert.NotNull(m.SortedAt));
+        if (tracked) Assert.Equal(MovieStatus.Got, (await db.Movies.FindAsync(other.Id))!.Status);
+        await movieAdd.DidNotReceiveWithAnyArgs().AddIfNotTrackedAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task AVideoSkippedInJavinizer_IsNotLookedUpAgain()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123");
+        (await client.GetBatchJobAsync("job-1", true)).Data!.Results!["2"].VideoOutcome = "skipped";
+
+        await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile).MarkOrganizedTorrentsSortedAsync();
+
+        await client.DidNotReceiveWithAnyArgs().BatchScrapeAsync(default!, default);
+        Assert.NotNull((await ReadStateAsync(factory, torrentId)).SortedAt);
+    }
+
+    [Fact]
+    public async Task APackOrganizedInJavinizer_WhenItsOperationsCantBeRead_IsNotCalledSorted()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123");
+        var operations = await client.GetJobOperationsAsync("job-1");
+        // The first answer is for whether the files are still where they were moved to.
+        client.GetJobOperationsAsync("job-1", Arg.Any<CancellationToken>()).Returns(operations, new JavinizerJobOperationsResult(false, null, "down"), operations);
+        var service = CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile);
+
+        await service.MarkOrganizedTorrentsSortedAsync();
+        Assert.Null((await ReadStateAsync(factory, torrentId)).SortedAt);
+        await client.DidNotReceiveWithAnyArgs().BatchScrapeAsync(default!, default);
+
+        await service.MarkOrganizedTorrentsSortedAsync();
+        await client.Received(1).BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r => r.Files.SequenceEqual(new[] { "/dl/XYZ-789.mp4" })), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -316,10 +316,12 @@ public class TorrentSortDoneStepTests : BunitContext
         using var f = page;
         using (var db = page.Factory.CreateDbContext())
         {
-            foreach (var code in new[] { "ABCD-123", "WXYZ-001", "SMPL-001" })
+            foreach (var movie in new[] { db.Movies.Single(), new Movie { Code = "WXYZ-001" }, new Movie { Code = "SMPL-001" } })
             {
-                db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = code, SortedAt = DateTime.UtcNow });
+                db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = movie.Code, Movie = movie, SortedAt = DateTime.UtcNow });
             }
+            // Organized in javinizer-go, and Javbuddy doesn't have it: there is no page to link to.
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "ZZZZ-001", SortedAt = DateTime.UtcNow });
             db.SaveChanges();
         }
         // One of them was sorted before, with an earlier job.
@@ -330,9 +332,10 @@ public class TorrentSortDoneStepTests : BunitContext
         page.State.Result.Previews["b"] = new OrganizePreviewResponseDto { FullPath = "/media/jav/WXYZ-001/WXYZ-001.mp4" };
         cut.Render();
 
-        Assert.Equal("Sort 3 movies", cut.Find("h1").TextContent);
-        Assert.Equal("3 movies sorted into your library.", cut.Find(".alert-success").TextContent);
+        Assert.Equal("Sort 4 movies", cut.Find("h1").TextContent);
+        Assert.Equal("4 movies sorted into your library.", cut.Find(".alert-success").TextContent);
         Assert.Equal(["ABCD-123", "SMPL-001", "WXYZ-001"], cut.FindAll(".sorted-movies a").Select(a => a.TextContent));
+        Assert.Equal("ZZZZ-001", Assert.Single(cut.FindAll(".sorted-movies li:not(:has(a))")).TextContent.Trim());
         Assert.Equal("/media/jav/WXYZ-001/WXYZ-001.mp4", Assert.Single(cut.FindAll(".sorted-movies code")).TextContent);
         Assert.Equal("WXYZ-001", cut.Find(".sorted-movies li:has(code) a").TextContent);
         Assert.Equal(["/movies/ABCD-123", "/movies/SMPL-001", "/movies/WXYZ-001"], cut.FindAll(".sorted-movies a").Select(a => a.GetAttribute("href")));
