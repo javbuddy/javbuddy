@@ -121,4 +121,13 @@ public sealed class SortSelectionTests
         Assert.Equal(["ABCD-123.mp4"], Names(Assert.Single(selection.Movies)));
         Assert.False(selection.IsClear);
     }
+
+    [Fact]
+    public void ALargeVideoWithoutACode_NextToAMovie_IsLeftOutOnlyByTheUser()
+    {
+        Suggest(Video("ABCD-123.mp4", 2_900_000_000), Video("extra.mp4", 2_000_000_000, code: null));
+
+        Assert.Equal(["ABCD-123.mp4"], Names(Assert.Single(selection.Movies)));
+        Assert.False(selection.IsClear);
+    }
 }
