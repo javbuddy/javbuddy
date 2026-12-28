@@ -108,7 +108,8 @@ else
             ? State.GetJavinizerJobUrl(State.JobData.Id)
             : null;
 
-    private bool DeletedByQueue => State.Session.Queued is { DeleteAfterwards: true, KeptReason: null, Stage: SortStage.Sorted };
+    // One that keeps seeding is sorted long before it is deleted.
+    private bool DeletedByQueue => State is { Session.Queued: { DeleteAfterwards: true, KeptReason: null, Stage: SortStage.Sorted }, Torrent.RemovedFromClientAt: not null };
 
     // Tells a download that isn't there apart from one still loading.
     private bool initialized;

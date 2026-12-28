@@ -279,19 +279,6 @@ public class TorrentSortDoneStepTests : BunitContext
     }
 
     [Fact]
-    public void DeletedByTheQueue_OffersNoCleanup()
-    {
-        var (fixture, _, _) = SetUpServices(hash: "abc123", contentPath: "/media/x");
-        using var f = fixture;
-        fixture.SetQueued(SortStage.Sorted, s => s.DeleteAfterwards = true);
-
-        var cut = fixture.Render(this);
-
-        cut.WaitForAssertion(() => Assert.Contains("The download was deleted.", cut.Markup));
-        Assert.DoesNotContain("Delete via qBittorrent", cut.Markup);
-    }
-
-    [Fact]
     public void KeptByTheQueue_SaysWhy_AndOffersTheCleanup()
     {
         var (fixture, _, _) = SetUpServices(hash: "abc123", contentPath: "/media/x");
@@ -302,5 +289,23 @@ public class TorrentSortDoneStepTests : BunitContext
 
         Assert.Contains("The download wasn't deleted: it could be the only copy.", cut.Markup);
         Assert.Contains("Delete via qBittorrent", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AskedToDeleteTheDownload_SaysSoOnlyOnceItIsDeleted(bool deleted, bool offersDelete)
+    {
+        // One that keeps seeding is sorted, and stays in qBittorrent until its goal is reached.
+        page = new SortPageFixture(t => (t.Hash, t.SeedDays, t.DeleteWhenSeeded, t.SortedAt, t.RemovedFromClientAt) =
+            ("abc123", 30, !deleted, DateTime.UtcNow, deleted ? DateTime.UtcNow : null));
+        using var f = page;
+        page.SetJob(JavinizerJobStatus.Organized);
+        page.SetQueued(SortStage.Sorted, s => s.DeleteAfterwards = true);
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Equal(offersDelete, cut.Markup.Contains("Delete via qBittorrent")));
+        Assert.Equal(deleted, cut.Markup.Contains("The download was deleted."));
     }
 }
