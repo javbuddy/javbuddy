@@ -21,7 +21,8 @@ public sealed class AutomaticSortTests : IDisposable
         ["Javinizer:DestinationAliases:1:Path"] = "/media/vr",
     };
 
-    private readonly TestDbContextFactory factory = new();
+    // The worker reads the settings while they are being saved.
+    private readonly TestDbContextFactory factory = TestDbContextFactory.WithConnectionPerContext();
     private readonly SortReadinessTracker tracker = TestServices.SortReadinessTracker();
     private readonly ISortReadinessService readiness = Substitute.For<ISortReadinessService>();
     private readonly AutomaticSortSettingsService settings;
