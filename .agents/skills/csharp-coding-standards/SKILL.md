@@ -35,6 +35,8 @@ Follow the `.editorconfig` options with severity `suggestion` or `silent` too, b
 - **Small values are `readonly record struct`s**, e.g. `TaskProgress` in `Services/Tasks/IScheduledTask.cs`.
 - **A new HTTP integration client extends `ApiClientBase<TSettings>`** (`Services/Infrastructure/ApiClientBase.cs`); see `docs/architecture.md`.
 - **Map between types by hand in a static class**, e.g. `Services/Javinizer/MovieMetadataMapper.cs`. The app uses no mapping library.
+- **Return `IReadOnlyList<T>`, not `List<T>`, when the caller only reads the result**, e.g. `GetAlbumsAsync` in `Services/Actors/ActorPhotoService.cs`.
+- **Use a `FrozenSet` or `FrozenDictionary` for a new fixed lookup table** (`static readonly`, filled once, only read). The existing ones are plain `HashSet`s and `Dictionary`s; don't convert them in an unrelated change.
 
 ## Reading the clock
 
