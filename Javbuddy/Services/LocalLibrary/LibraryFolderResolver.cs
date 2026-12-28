@@ -51,6 +51,10 @@ public interface ILibraryFolderResolver
     /// name (ignoring case) only the first is listed, the one a lookup finds. Used by the Library Rescan task.</summary>
     Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default);
 
+    /// <summary>The paths of the folders <see cref="ListMovieFoldersAsync"/> couldn't look into (a permission problem, usually),
+    /// so whatever they hold isn't in its list. A movie's own folder isn't looked into there, so it's never one.</summary>
+    Task<List<string>> ListUnreadableFoldersAsync(CancellationToken ct = default);
+
     /// <summary>Resolves which configured root path (see GetRootPathsAsync) a code's local folder
     /// lives under — the root half of <see cref="ResolveMovieFolderWithRootAsync"/>, so callers can
     /// show the user which Javbuddy-side root a code
@@ -308,6 +312,17 @@ public sealed class LibraryFolderResolver(
         return folders;
     }
 
+    public async Task<List<string>> ListUnreadableFoldersAsync(CancellationToken ct = default)
+    {
+        var unreadable = new List<string>();
+        foreach (var root in await GetRootPathsAsync(ct))
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            unreadable.AddRange((await GetRootFolderIndexAsync(root, ct)).UnreadableFolders);
+        }
+        return unreadable;
+    }
+
     private static bool IsFolderName(KeyValuePair<string, string> entry) => LibraryFolderIndex.IsFolderName(entry);
 
     public async Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default)
@@ -418,10 +433,11 @@ public sealed class LibraryFolderResolver(
     private static LibraryFolderIndex BuildRootFolderIndex(string root)
     {
         var groupFolders = new List<string>();
-        return new LibraryFolderIndex(ListRootFolders(root, groupFolders), groupFolders);
+        var unreadableFolders = new SortedSet<string>(StringComparer.Ordinal);
+        return new LibraryFolderIndex(ListRootFolders(root, groupFolders, unreadableFolders), groupFolders, unreadableFolders);
     }
 
-    private static Dictionary<string, string> ListRootFolders(string root, List<string> groupFolders)
+    private static Dictionary<string, string> ListRootFolders(string root, List<string> groupFolders, SortedSet<string> unreadableFolders)
     {
         var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(root)) return index;
@@ -429,6 +445,11 @@ public sealed class LibraryFolderResolver(
         var movieFolders = new List<string>();
         var queue = new Queue<(string DirPath, int Depth)>();
         queue.Enqueue((root, 0));
+        // Every ext4 drive has a lost+found that only root can read.
+        void AddUnreadable(string dir)
+        {
+            if (!LibraryFolderRules.IsInSystemFolder(GetRelativeFolder(root, dir))) unreadableFolders.Add(dir);
+        }
 
         while (queue.Count > 0)
         {
@@ -439,14 +460,20 @@ public sealed class LibraryFolderResolver(
             {
                 dirs = Directory.GetDirectories(currentDir);
             }
-            catch (IOException)
+            // Deleted since the folder above it was listed.
+            catch (DirectoryNotFoundException)
             {
                 continue;
             }
-            catch (UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                AddUnreadable(currentDir);
                 continue;
             }
+
+            // Listed but not to be entered (mode r--): its folders have names here, but none can be found by its path. They
+            // stay in the index, so a movie in one isn't taken for deleted.
+            if (dirs.Length > 0 && !dirs.Any(Directory.Exists)) AddUnreadable(currentDir);
 
             // The file system's own order can change between scans, and with it which of two folders a code finds.
             Array.Sort(dirs, StringComparer.Ordinal);
@@ -454,7 +481,7 @@ public sealed class LibraryFolderResolver(
             {
                 var name = Path.GetFileName(dir);
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                switch (LibraryFolderRules.Classify(name, depth, () => HoldsMovieFiles(dir)))
+                switch (LibraryFolderRules.Classify(name, depth, () => HoldsMovieFiles(dir, AddUnreadable)))
                 {
                     case LibraryFolderKind.Movie:
                         index.TryAdd(name, dir);
@@ -480,18 +507,19 @@ public sealed class LibraryFolderResolver(
         return index;
     }
 
-    private static bool HoldsMovieFiles(string folder)
+    private static bool HoldsMovieFiles(string folder, Action<string> addUnreadable)
     {
         try
         {
             return Directory.EnumerateFiles(folder).Any(LibraryFolderRules.IsMovieFile);
         }
-        catch (IOException)
+        catch (DirectoryNotFoundException)
         {
             return false;
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            addUnreadable(folder);
             return false;
         }
     }

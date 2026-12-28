@@ -231,7 +231,7 @@
 
     protected override void OnInitialized()
     {
-        follower = new VideoJobFollower(InvokeAsync);
+        follower = new VideoJobFollower(InvokeAsync, Logger);
         TrickplayGeneration.Changed += OnTrickplayGenerationChanged;
     }
 
@@ -421,11 +421,12 @@
             {
                 // The page may have moved on to another movie by now.
                 if (disposed || job.MovieId != Movie.Id) return;
+                var before = overview.FileSizeBytes;
+                // Also after a failure: the file or the scenes may be other ones than when the dialog opened. The job is only
+                // let go once that is known: this runs again when reading it fails, and the old parts mustn't be offered meanwhile.
+                overview = await SceneRemoval.GetOverviewAsync(Movie.Id);
                 runningJob = null;
                 errorMessage = error;
-                var before = overview.FileSizeBytes;
-                // Also after a failure: the file or the scenes may be other ones than when the dialog opened.
-                overview = await SceneRemoval.GetOverviewAsync(Movie.Id);
                 selected.IntersectWith(overview.Parts);
                 // From the overview before; the selection itself stays.
                 picked.Clear();

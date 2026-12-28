@@ -205,27 +205,32 @@ public sealed class ImageCacheTask(
         folderResolver.ForgetFolderIndexes();
         using var heldIndexes = folderResolver.HoldFolderIndexes();
 
+        // A movie that isn't found may be in one of these.
+        var unreadableFolders = await folderResolver.ListUnreadableFoldersAsync(ct);
+        unreadableFolders.ForEach(folder => LogUnreadable(folder, null));
+
         foreach (var code in codes)
         {
             ct.ThrowIfCancellationRequested();
             scanned++;
             progress.Report(new TaskProgress(scanned, codes.Count, stage));
-            var offline = offlineCodes.Contains(code);
+            // The images this movie has no source for now.
+            var sourceless = new List<string>();
 
             switch (await CacheMovieBothAsync(code, LocalImageCacheService.RolePoster, 0, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
-                case null when !offline: sourcelessRoles.Add((code, LocalImageCacheService.RolePoster)); break;
+                case null: sourceless.Add(LocalImageCacheService.RolePoster); break;
             }
             switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleFanart, 0, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
-                case null when !offline:
-                    sourcelessRoles.Add((code, LocalImageCacheService.RoleFanart));
+                case null:
+                    sourceless.Add(LocalImageCacheService.RoleFanart);
                     // Built from the fanart, so it's as stale as a cached copy of it.
-                    sourcelessRoles.Add((code, DeoVrThumbnailService.CacheRole));
+                    sourceless.Add(DeoVrThumbnailService.CacheRole);
                     break;
             }
             if (deoVrThumbnails is not null)
@@ -243,7 +248,7 @@ public sealed class ImageCacheTask(
                     case true: processed++; break;
                     case false: failed++; break;
                     // The main file's trickplay set is gone (or the file is), so a mosaic cached from an older one is stale.
-                    case null when timelinesCached && !offline: sourcelessRoles.Add((code, DeoVrTimeline.CacheRole)); break;
+                    case null when timelinesCached: sourceless.Add(DeoVrTimeline.CacheRole); break;
                 }
             }
 
@@ -260,6 +265,13 @@ public sealed class ImageCacheTask(
             }
             extraFanartCounts[code] = extraNames.Count;
 
+            // Asked only when something wasn't found, and after looking, so that it covers what was found.
+            if ((sourceless.Count > 0 || extraNames.Count == 0) && !offlineCodes.Contains(code) && await MayHaveUnseenImagesAsync(code, unreadableFolders, ct))
+            {
+                offlineCodes.Add(code);
+            }
+            if (!offlineCodes.Contains(code)) sourcelessRoles.UnionWith(sourceless.Select(role => (code, role)));
+
             var extraFolder = extraNames.Count > 0 ? await folderResolver.ResolveMovieFolderPathAsync(code, ct) : null;
             for (var i = 0; extraFolder is not null && i < extraNames.Count; i++)
             {
@@ -275,6 +287,20 @@ public sealed class ImageCacheTask(
 
         return (codes, processed, failed, sourcelessRoles, offlineCodes, extraFanartCounts);
     }
+
+    /// <summary>Whether finding no image for the movie leaves open that it has some: its folder can't be read, or wasn't found
+    /// while others can't be.</summary>
+    private async Task<bool> MayHaveUnseenImagesAsync(string code, List<string> unreadableFolders, CancellationToken ct)
+    {
+        if (await folderResolver.ResolveMovieFolderPathAsync(code, ct) is not { } folder) return unreadableFolders.Count > 0;
+        if (MovieFolderFiles.FindUnreadable(folder) is not { } unreadable) return false;
+        LogUnreadable(unreadable.Folder, unreadable.Reason);
+        return true;
+    }
+
+    private void LogUnreadable(string folder, Exception? reason) =>
+        logger.LogWarning("Library folder {Folder} couldn't be read{Reason}, so the cached images of movies that may be in it are kept. Check that the user Javbuddy runs as may read it",
+            folder, reason is null ? "" : $" ({reason.Message.TrimEnd('.')})");
 
     private Task<(List<int> Ids, int Processed, int Failed)> CacheActorsAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
         CacheEachAsync("Caching actor images", db => db.Actors.Select(a => a.Id), CacheActorBothAsync, progress, ct);

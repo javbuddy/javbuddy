@@ -18,6 +18,7 @@ public class AppSettingsTests
         "Logging:LogLevel:Default",
         "Logging:LogLevel:Microsoft.AspNetCore",
         "Logging:LogLevel:Microsoft.EntityFrameworkCore",
+        "Logging:LogLevel:System.Net.Http.HttpClient",
         "ReloadStaticAssetsAtRuntime",
         "Database:Provider",
         "ConnectionStrings:Default",

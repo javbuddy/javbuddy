@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -155,6 +156,58 @@ public sealed class DatabaseMigrationsTests : IDisposable
         {
             TestPostgres.Drop(connectionString);
         }
+    }
+
+    /// <summary>INF-9: the reason is said, naming the setting but never its value, instead of an unhandled exception.</summary>
+    [Theory]
+    [InlineData("Host=127.0.0.1;Port=1;Username=javbuddy;Password=hunter2;Database=javbuddy;Timeout=5")]
+    [InlineData("Host=postgres.invalid;Username=javbuddy;Password=hunter2;Database=javbuddy;Timeout=5")]
+    public async Task MigrateAtStartupAsync_PostgresServerUnreachable_RefusesNamingTheSetting(string connectionString)
+    {
+        await using var db = OpenEmpty(connectionString, sqlite: null);
+
+        await AssertRefusedAsCannotOpenAsync(db);
+    }
+
+    [Theory]
+    [InlineData("missing-folder/javbuddy.db")]
+    [InlineData("a-folder")]
+    [InlineData("not-a-database.db")]
+    public async Task MigrateAtStartupAsync_SqliteFileThatCannotBeOpened_RefusesNamingTheSetting(string file)
+    {
+        using var directory = new TempDirectory();
+        directory.AddMovieFolder("a-folder");
+        await File.WriteAllTextAsync(Path.Combine(directory.Path, "not-a-database.db"), new string('x', 4096));
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite($"Data Source={Path.Combine(directory.Path, file)};Pooling=False", JavbuddyDatabase.ConfigureSqlite).Options);
+
+        await AssertRefusedAsCannotOpenAsync(db);
+    }
+
+    [Fact]
+    public async Task MigrateAtStartupAsync_UpToDateSqliteFileIsReadOnly_RefusesNamingTheSetting()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var directory = new TempDirectory();
+        var file = Path.Combine(directory.Path, "javbuddy.db");
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite($"Data Source={file};Pooling=False", JavbuddyDatabase.ConfigureSqlite).Options);
+        await db.Database.MigrateAsync();
+
+        using var readOnly = new RestrictedFolder(file, UnixFileMode.UserRead);
+        await AssertRefusedAsCannotOpenAsync(db);
+    }
+
+    private static async Task AssertRefusedAsCannotOpenAsync(AppDbContext db)
+    {
+        var logger = new ListLogger<DatabaseMigrationsTests>();
+
+        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, TimeProvider.System, NoBackupExpected));
+
+        var refusal = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical);
+        Assert.StartsWith("Refusing to start.", refusal.Message);
+        Assert.Contains("ConnectionStrings__Default", refusal.Message);
+        Assert.DoesNotContain("hunter2", refusal.Message + refusal.Exception);
     }
 
     private static AppDbContext OpenEmpty(string? postgres, SqliteConnection? sqlite)

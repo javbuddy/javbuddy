@@ -538,7 +538,7 @@ The `task` label is the task's fixed slug, the same one the [API](#public-api) u
 
 #### Task run outcomes
 
-A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
+A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. qBittorrent Sync, which keeps no history, is `failed` each minute that qBittorrent is set up but doesn't answer or refuses the API key, and `succeeded` when qBittorrent isn't set up. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
 
 A run is counted when it ends, so like any counter the counts start again from zero when Javbuddy restarts. A run left unfinished by a crash, a kill or a power cut is counted as `interrupted` once, at the next start, and adds nothing to the duration histogram. That count is already there at the first scrape after the start, so `increase()` can miss it; `javbuddy_scheduled_task_runs_total{outcome="interrupted"} > 0` finds it until the next restart. Two kinds of run cut off by a crash aren't counted: one of a task that no longer exists in the version that starts, and one of qBittorrent Sync, which keeps no history. A run cut off by a normal shutdown is counted by the process that is stopping, so a scrape will rarely see it; the task history still lists it. Marking a stuck run as failed on System > Tasks isn't counted.
 

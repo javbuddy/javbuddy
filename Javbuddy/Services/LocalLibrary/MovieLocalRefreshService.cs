@@ -121,6 +121,22 @@ public sealed class MovieLocalRefreshService(
             return new OperationResult(false, "No local folder found for this code.");
         }
 
+        // One listing decides everything below, so an error in it can't pass for files that are gone.
+        string[] files;
+        try
+        {
+            files = MovieFolderFiles.ListFiles(folder);
+        }
+        // The drive went away since the folder was found: that says nothing about the movie's files.
+        catch (DirectoryNotFoundException)
+        {
+            return new OperationResult(false, "No local folder found for this code.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new OperationResult(false, MovieFolderFiles.UnreadableMessage);
+        }
+
         movie.LocalRootPath = root;
         movie.LocalGroupFolder = LibraryFolderResolver.GetGroupFolder(root, folder);
         // Read before any file row is changed.
@@ -128,15 +144,12 @@ public sealed class MovieLocalRefreshService(
 
         // Independent of whether a video file resolves below — sidecar subtitle/trailer file
         // presence is a property of the folder's contents, not coupled to the video probe's own outcome.
-        movie.MediaHasSubtitleFile = MovieFolderFiles.HasSubtitleFile(folder);
-        movie.MediaHasTrailerFile = MovieFolderFiles.HasTrailerFile(folder);
+        movie.MediaHasSubtitleFile = MovieFolderFiles.HasSubtitleFile(files);
+        movie.MediaHasTrailerFile = MovieFolderFiles.HasTrailerFile(files);
 
-        var videoPaths = MovieVersionParser.FindVideoFiles(folder);
+        var videoPaths = MovieVersionParser.SelectVideoFiles(files);
         if (videoPaths.Count == 0)
         {
-            // The drive went away since the folder was found: that says nothing about the movie's files.
-            if (!Directory.Exists(folder)) return new OperationResult(false, "No local folder found for this code.");
-
             // The movie's folder exists but has no video file yet — expected for a "Got" movie
             // whose file hasn't actually been placed, not a transient probe failure. Recording it
             // as a warning (not MediaScanError) settles LibraryRescanTask's retry filter on this
@@ -394,9 +407,9 @@ public sealed class MovieLocalRefreshService(
     private static string FormatResolution(int? width, int? height) =>
         width is not null && height is not null ? $"{width}x{height}" : "unknown resolution";
 
-    private void ApplySubtitleFlag(Movie movie, string folder)
+    private void ApplySubtitleFlag(Movie movie, string[] files)
     {
-        var newValue = MovieFolderFiles.HasSubtitleFile(folder);
+        var newValue = MovieFolderFiles.HasSubtitleFile(files);
         if (movie.MediaHasSubtitleFile != newValue)
         {
             logger.LogDebug(
@@ -407,9 +420,9 @@ public sealed class MovieLocalRefreshService(
         movie.MediaHasSubtitleFile = newValue;
     }
 
-    private void ApplyTrailerFlag(Movie movie, string folder)
+    private void ApplyTrailerFlag(Movie movie, string[] files)
     {
-        var newValue = MovieFolderFiles.HasTrailerFile(folder);
+        var newValue = MovieFolderFiles.HasTrailerFile(files);
         if (movie.MediaHasTrailerFile != newValue)
         {
             logger.LogDebug(
@@ -424,10 +437,10 @@ public sealed class MovieLocalRefreshService(
         MovieConcurrency.RunAsync(() => RefreshFolderStateCoreAsync(movieId, ct));
 
     private Task<OperationResult> RefreshFolderStateCoreAsync(int movieId, CancellationToken ct) =>
-        WithMovieFolderAsync(movieId, async (db, movie, folder) =>
+        WithMovieFolderAsync(movieId, async (db, movie, folder, files) =>
         {
-            ApplySubtitleFlag(movie, folder);
-            ApplyTrailerFlag(movie, folder);
+            ApplySubtitleFlag(movie, files);
+            ApplyTrailerFlag(movie, files);
             // The nfo and image checks below only save when they change something themselves.
             await db.SaveChangesAsync(ct);
             var nfo = await SyncNfoCoreAsync(db, movie, folder, ct);
@@ -435,9 +448,9 @@ public sealed class MovieLocalRefreshService(
             return nfo.Success ? images : nfo;
         }, ct);
 
-    /// <summary>Loads the movie, finds its folder once and runs <paramref name="run"/> with both, or fails when either is
-    /// missing.</summary>
-    private async Task<OperationResult> WithMovieFolderAsync(int movieId, Func<AppDbContext, Movie, string, Task<OperationResult>> run, CancellationToken ct)
+    /// <summary>Loads the movie, finds its folder once and runs <paramref name="run"/> with both and the folder's files,
+    /// or fails when either is missing or the folder can't be read: nothing in it can be taken for gone then.</summary>
+    private async Task<OperationResult> WithMovieFolderAsync(int movieId, Func<AppDbContext, Movie, string, string[], Task<OperationResult>> run, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
@@ -452,7 +465,17 @@ public sealed class MovieLocalRefreshService(
             return new OperationResult(false, "No local folder found for this code.");
         }
 
-        return await run(db, movie, folder);
+        string[] files;
+        try
+        {
+            files = MovieFolderFiles.ListFiles(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new OperationResult(false, MovieFolderFiles.UnreadableMessage);
+        }
+
+        return await run(db, movie, folder, files);
     }
 
     private async Task<OperationResult> SyncNfoCoreAsync(AppDbContext db, Movie movie, string folder, CancellationToken ct)
@@ -534,7 +557,7 @@ public sealed class MovieLocalRefreshService(
     }
 
     public Task<OperationResult> SyncImagesSignatureAsync(int movieId, CancellationToken ct = default) =>
-        WithMovieFolderAsync(movieId, (db, movie, folder) => SyncImagesCoreAsync(db, movie, folder, ct), ct);
+        WithMovieFolderAsync(movieId, (db, movie, folder, _) => SyncImagesCoreAsync(db, movie, folder, ct), ct);
 
     private async Task<OperationResult> SyncImagesCoreAsync(AppDbContext db, Movie movie, string folder, CancellationToken ct)
     {

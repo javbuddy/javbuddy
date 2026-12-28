@@ -44,6 +44,10 @@ public sealed class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory
             {
                 await TickAsync(stoppingToken);
             }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Scheduled task tick failed.");

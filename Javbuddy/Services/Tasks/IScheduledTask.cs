@@ -41,7 +41,8 @@ public interface IScheduledTask
     /// Tasks. Use for a task that runs so often (e.g. QBittorrentSyncTask, effectively every
     /// tick of the shared 1-minute loop) that per-run history would just be noise in both the
     /// database and the application logs. Failures still get an ILogger error log — see
-    /// ScheduledTaskRunner — since those aren't routine noise the same way successful runs are.</summary>
+    /// ScheduledTaskRunner — since those aren't routine noise the same way successful runs are;
+    /// a task that logs its failure itself throws <see cref="ScheduledTaskFailureLoggedException"/>.</summary>
     bool RecordRunHistory => true;
 
     /// <summary>True for a task that must not wait out a full interval when it has never run. By default a never-run

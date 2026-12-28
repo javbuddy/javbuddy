@@ -17,7 +17,7 @@ docker logs javbuddy              # everything so far
 docker logs -f --since 1h javbuddy
 ```
 
-The level is the standard .NET one. The default is `Information` (ASP.NET Core and EF Core at `Warning`). To see more, set it in the environment and restart:
+The level is the standard .NET one. The default is `Information` (ASP.NET Core, EF Core and outgoing HTTP calls at `Warning`). To see more, set it in the environment and restart:
 
 ```yaml
 environment:
@@ -26,7 +26,7 @@ environment:
   Logging__LogLevel__System.Net.Http.HttpClient: Information
 ```
 
-Startup problems (a setting that doesn't parse, a database from a newer version, a failed pre-upgrade backup) are logged as warnings or errors at the start. Docker keeps container logs without a size limit under its default `json-file` driver; set `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}` on the service so they don't fill the disk.
+Startup problems (a setting that doesn't parse, a database that can't be opened or is from a newer version, a failed pre-upgrade backup) are logged as warnings or errors at the start. Docker keeps container logs without a size limit under its default `json-file` driver; set `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}` on the service so they don't fill the disk.
 
 ## Health and metrics
 

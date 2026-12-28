@@ -437,6 +437,9 @@ public static class ServiceRegistration
         services.AddSingleton<TaskActivityTracker>();
         services.AddSingleton<DatabaseMaintenanceGate>();
         services.AddSingleton(TempFolders.FromEnvironment());
+        // One after the other, the web server would stop first, and a video someone is watching keeps it waiting for the whole
+        // shutdown time: background work would only be cancelled once no time is left to save its result.
+        services.Configure<HostOptions>(options => options.ServicesStopConcurrently = true);
         // Application-owned execution for user-triggered jobs that must outlive their page;
         // hosted so shutdown cancels in-flight jobs and waits for them.
         services.AddSingleton<BackgroundJobRunner>();
@@ -452,6 +455,7 @@ public static class ServiceRegistration
 
         services.AddScoped<IScheduledTask, JellyfinLinkSyncTask>();
         services.AddScoped<IScheduledTask, ImageCacheTask>();
+        services.AddSingleton<QBittorrentReachability>();
         services.AddScoped<IScheduledTask, QBittorrentSyncTask>();
         services.AddScoped<IScheduledTask, R18DevImportTask>();
         services.AddScoped<IScheduledTask, LibraryRescanTask>();

@@ -83,7 +83,7 @@ public sealed class LocalVideoFileMetadata
     public MediaProbeResult? MediaProbe { get; set; }
 }
 
-public sealed record LocalLookupResult(bool Found, string? FolderPath, LocalMovieMetadata? Metadata, string? ErrorMessage);
+public sealed record LocalLookupResult(bool Found, string? FolderPath, LocalMovieMetadata? Metadata, string? ErrorMessage, bool FolderUnreadable = false);
 
 public sealed class LocalActorMetadata
 {

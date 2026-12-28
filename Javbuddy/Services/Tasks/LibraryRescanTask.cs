@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
@@ -24,7 +25,8 @@ namespace Javbuddy.Services.Tasks;
 /// 2. Discovers new movies: any movie folder with no matching tracked Movie (zero-padding tolerant,
 ///    so "SAVR-01195" belongs to a tracked "SAVR-1195") is imported as one Got movie (create the row, then
 ///    apply local .nfo/image metadata onto it). A folder whose name holds more than the code ("ABCD-123-F") is
-///    imported as "ABCD-123", unless either of the two is tracked already: then it's that movie's.
+///    imported as "ABCD-123", unless either of the two is tracked already: then it's that movie's. A folder that can't be
+///    read isn't imported: it would be a Got movie without files.
 /// 3. Reverts deleted movies: any Got movie whose folder no longer exists goes back to Missing, with
 ///    its local-file-derived fields cleared via LocalLibraryMetadataMapper.ClearLocalFileData —
 ///    its version rows (MovieFiles) removed, and likewise any such rows an older revert left on a Missing
@@ -47,6 +49,9 @@ namespace Javbuddy.Services.Tasks;
 /// A movie step 2 imports is marked Movie.NewArtworkPending; once the probe has recorded its duration the
 /// NewMovieArtworkWorker (a background queue, so this run never waits on ffmpeg) generates its missing
 /// extrafanart, poster and fanart, per the "New movie artwork" settings.
+///
+/// A folder that can't be read (wrong permissions, mostly) says nothing about what is in it. It is left for the next run in every
+/// step, logged, and counted in the summary (UnreadableFolderLog), and step 3 reverts nothing meanwhile.
 ///
 /// Steps 4 and 5 use a null-stored-value-means-"never observed, establish the baseline, don't log or
 /// re-apply" rule (see each MovieLocalRefreshService method) specifically so rolling this feature out to
@@ -92,8 +97,10 @@ public sealed class LibraryRescanTask(
             // No folder can be resolved, so every per-movie pass would only fail its lookup (one filesystem
             // round trip per movie per pass); there is nothing to detect or probe.
             movieChangeNotifier.NotifyChanged();
-            var offline = DescribeUnreachable(await folderResolver.GetUnreachableFoldersAsync(ct));
-            return $"no configured local library root is currently reachable{(offline is null ? "" : $" ({offline})")} — skipped new/removed movie detection and the per-movie folder checks";
+            var unreadableRoots = await LogUnreadableFoldersAsync(ct);
+            var offline = DescribeUnreachable(await folderResolver.GetUnreachableFoldersAsync(ct), unreadableRoots);
+            return $"no configured local library root is currently reachable{(offline is null ? "" : $" ({offline})")} — skipped new/removed movie detection and the per-movie folder checks"
+                + unreadableRoots.Describe();
         }
 
         // Each stage below reports its own Current/Total range starting back at 0 — a bare
@@ -106,28 +113,29 @@ public sealed class LibraryRescanTask(
         // otherwise read as reachable, and its never-scanned movies would be reverted.
         var unreachablePaths = await folderResolver.GetUnreachableFoldersAsync(ct);
         var unreachableFolders = new UnreachableFolders(unreachablePaths);
-        var unreachable = DescribeUnreachable(unreachablePaths);
 
         progress.Report(new TaskProgress(0, null, "Scanning local library folders"));
         var movieFolders = await folderResolver.ListMovieFoldersAsync(ct);
         var folders = new FolderCodeMatcher(movieFolders.SelectMany(f => f.LookupCodes));
+        var unreadable = await LogUnreadableFoldersAsync(ct);
+        var unreachable = DescribeUnreachable(unreachablePaths, unreadable);
 
         // Before import, so a folder that belongs to a Missing movie is never imported as a second one,
         // and before the per-movie passes below, so they already cover a promoted movie this run.
         progress.Report(new TaskProgress(0, null, "Finding Wanted movies whose files arrived"));
-        var promoted = await PromoteFoundMissingMoviesAsync(folders, progress, ct);
+        var promoted = await PromoteFoundMissingMoviesAsync(folders, unreadable, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Importing new movies"));
-        var imported = await ImportNewMoviesAsync(movieFolders, progress, ct);
+        var imported = await ImportNewMoviesAsync(movieFolders, unreadable, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Reverting deleted movies"));
-        var reverted = await RevertDeletedMoviesAsync(folders, unreachableFolders, ct);
+        var (reverted, notFoundButKept) = await RevertDeletedMoviesAsync(folders, unreachableFolders, unreadable, ct);
 
-        var probed = await ProbeMediaInfoAsync(progress, ct);
+        var probed = await ProbeMediaInfoAsync(unreadable, progress, ct);
         await FillPromotedRuntimesAsync(promoted, ct);
         // MediaInfo has now recorded the durations the artwork frames are taken by (NewMovieArtworkWorker).
         newMovieArtworkSignal.Signal();
-        var folderStateSynced = await SyncFolderStateAsync(progress, ct);
+        var folderStateSynced = await SyncFolderStateAsync(unreadable, progress, ct);
         var (conflictsDetected, unreadableNfos) = await DetectConflictsAsync(progress, ct);
         // A promoted movie kept its metadata even when the file has become readable since.
         unreadableNfos = [.. promoted.Where(p => p.NfoReadError is not null).Select(p => p.Code).Union(unreadableNfos).Order(StringComparer.OrdinalIgnoreCase)];
@@ -136,8 +144,10 @@ public sealed class LibraryRescanTask(
 
         return $"{movieFolders.Count} folders scanned, {promoted.Count} Wanted movie(s) found and marked Got, {imported} new movie(s) imported, "
             + $"{reverted} movie(s) reverted to Wanted (file no longer found), {probed}, {folderStateSynced}"
+            + (notFoundButKept > 0 ? $", {notFoundButKept} movie(s) not found but left as they are, since a folder that couldn't be read may hold them" : "")
             + $", {conflictsDetected}"
             + DescribeUnreadableNfos(unreadableNfos)
+            + unreadable.Describe()
             + (unreachable is not null ? $", movies in an unreachable library folder left as they are ({unreachable})" : "");
     }
 
@@ -151,9 +161,64 @@ public sealed class LibraryRescanTask(
         return $", {codes.Count} .nfo file(s) couldn't be read, so the stored metadata was kept ({string.Join(", ", codes.Take(MaxUnreadableNfosNamed))}{more})";
     }
 
-    /// <summary>Names the unreachable folders and why, in the log too, or null when there are none.</summary>
-    private string? DescribeUnreachable(List<string> folders)
+    /// <summary>The folders one run couldn't read: each is logged once, however many steps come across it, and the summary has
+    /// their number.</summary>
+    private sealed class UnreadableFolderLog(ILogger logger)
     {
+        private readonly ConcurrentDictionary<string, byte> folders = new(StringComparer.Ordinal);
+
+        public void Add(string folder, Exception? reason = null)
+        {
+            if (!folders.TryAdd(folder, 0)) return;
+            logger.LogWarning("Library folder {Folder} couldn't be read{Reason}, so it was skipped. Check that the user Javbuddy runs as may read it",
+                folder, reason is null ? "" : $" ({reason.Message.TrimEnd('.')})");
+        }
+
+        public bool Contains(string folder) => folders.Keys.Any(unreadable => UnreachableFolders.IsSameFolder(unreadable, folder));
+
+        public string Describe() => folders.Count switch
+        {
+            0 => "",
+            1 => ", 1 folder couldn't be read (the log names it)",
+            var count => $", {count} folders couldn't be read (the log names them)",
+        };
+    }
+
+    private async Task<UnreadableFolderLog> LogUnreadableFoldersAsync(CancellationToken ct)
+    {
+        var unreadable = new UnreadableFolderLog(logger);
+        foreach (var folder in await folderResolver.ListUnreadableFoldersAsync(ct)) unreadable.Add(folder);
+        return unreadable;
+    }
+
+    /// <summary>Notes the movie's folder as unreadable if that is why an operation on it failed with
+    /// <paramref name="reason"/>, or without an exception. Never throws for the folder itself.</summary>
+    private async Task NoteIfUnreadableAsync(UnreadableFolderLog unreadable, string code, Exception? reason, CancellationToken ct)
+    {
+        // Something was deleted under the run, which says nothing about the folder.
+        if (reason is FileNotFoundException or DirectoryNotFoundException) reason = null;
+        string? folder = null;
+        try
+        {
+            folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
+            if (reason is null && folder is not null) MovieFolderFiles.EnsureReadable(folder);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Gone meanwhile, which the next run judges.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            reason = ex;
+        }
+        if (reason is not null) unreadable.Add(folder ?? code, reason);
+    }
+
+    /// <summary>Names the unreachable folders and why, in the log too, or null when there are none. One that can't be read is
+    /// left out: it is reported as that, and isn't missing or empty.</summary>
+    private string? DescribeUnreachable(List<string> unreachable, UnreadableFolderLog unreadable)
+    {
+        var folders = unreachable.Where(folder => !unreadable.Contains(folder)).ToList();
         if (folders.Count == 0) return null;
 
         foreach (var folder in folders)
@@ -169,7 +234,7 @@ public sealed class LibraryRescanTask(
     /// pre-filters the candidates, so only a Missing movie that plausibly has a folder costs a lookup —
     /// a miss is the expensive case (see LibraryFolderResolver's root folder index). Media info, the folder
     /// state and LocalRootPath are left to the per-movie passes that follow in the same run.</summary>
-    private async Task<List<PromotedMovie>> PromoteFoundMissingMoviesAsync(FolderCodeMatcher folders, IProgress<TaskProgress> progress, CancellationToken ct)
+    private async Task<List<PromotedMovie>> PromoteFoundMissingMoviesAsync(FolderCodeMatcher folders, UnreadableFolderLog unreadable, IProgress<TaskProgress> progress, CancellationToken ct)
     {
         List<(int Id, string Code)> candidates;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -199,13 +264,16 @@ public sealed class LibraryRescanTask(
                     {
                         found.Add((id, metadata));
                     }
+                    else
+                    {
+                        // An unreadable folder looks like one without a video.
+                        await NoteIfUnreadableAsync(unreadable, code, null, ct);
+                    }
                 }
                 // As in import: one folder's I/O trouble leaves that movie Missing until the next run.
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                }
-                catch (UnauthorizedAccessException)
-                {
+                    await NoteIfUnreadableAsync(unreadable, code, ex, ct);
                 }
                 progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Wanted movies whose files arrived"));
             }
@@ -289,7 +357,7 @@ public sealed class LibraryRescanTask(
     /// both, and those pairs stay as they are. A code that differs from a tracked one only in zero-padding ("SAVR-01195" for
     /// "SAVR-1195") is that movie's, but a longer-named folder with such a code is added under its whole name when the
     /// movie reads another folder: nothing would show its files otherwise.</summary>
-    private async Task<int> ImportNewMoviesAsync(List<LibraryMovieFolder> folders, IProgress<TaskProgress> progress, CancellationToken ct)
+    private async Task<int> ImportNewMoviesAsync(List<LibraryMovieFolder> folders, UnreadableFolderLog unreadable, IProgress<TaskProgress> progress, CancellationToken ct)
     {
         List<string> trackedCodes;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -324,12 +392,9 @@ public sealed class LibraryRescanTask(
                 // One folder's I/O trouble (permission-denied, a corrupt/inaccessible entry — see
                 // ProbeMediaInfoAsync's comment below) must not take out the whole batch via
                 // Task.WhenAll; just leave that code untracked for this run and retry it next time.
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    return null;
-                }
-                catch (UnauthorizedAccessException)
-                {
+                    await NoteIfUnreadableAsync(unreadable, code, ex, ct);
                     return null;
                 }
                 // Added by somebody else since the tracked codes were read: theirs stays.
@@ -396,9 +461,14 @@ public sealed class LibraryRescanTask(
 
     private sealed record ImportedRow(int MovieId, LocalMovieMetadata? Metadata);
 
-    /// <summary>Saves the new Got row for a folder and reads its folder; the metadata is null when it has none.</summary>
-    private async Task<ImportedRow> CreateAndReadAsync(string code, CancellationToken ct)
+    /// <summary>Saves the new Got row for a folder and reads its folder; the metadata is null when it has none. Null, with nothing
+    /// saved, for a folder that is listed but can't be found: deleted meanwhile, or the folder above it may not be entered.
+    /// Throws, before anything is saved, when the folder itself can't be read.</summary>
+    private async Task<ImportedRow?> CreateAndReadAsync(string code, CancellationToken ct)
     {
+        if (await folderResolver.ResolveMovieFolderPathAsync(code, ct) is not { } folder) return null;
+        MovieFolderFiles.EnsureReadable(folder);
+
         var movie = new Movie { Code = code, Status = MovieStatus.Got, ContentType = MovieAddService.ContentTypeFor(code), NewArtworkPending = true };
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -445,8 +515,9 @@ public sealed class LibraryRescanTask(
     /// <summary>Reverts any Got movie whose folder isn't in the current listing back to Missing,
     /// clearing the local-file-derived fields that no longer describe anything real, and logs a
     /// debug message per reverted movie so the revert isn't silent. Movies in an unreachable folder
-    /// are skipped, since the scan never looked inside it.</summary>
-    private async Task<int> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableFolders unreachableFolders, CancellationToken ct)
+    /// are skipped, since the scan never looked inside it. While any folder can't be read no movie is reverted: it may have been
+    /// moved in there. Returns the number of reverted movies and of those left alone for that reason.</summary>
+    private async Task<(int Reverted, int NotFoundButKept)> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableFolders unreachableFolders, UnreadableFolderLog unreadable, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Only what the check needs, untracked: the Got movies are most of the library.
@@ -472,6 +543,8 @@ public sealed class LibraryRescanTask(
         // candidate's folder up afresh: only a folder that is really gone reverts the movie. The
         // listing may also have been a kept one, older than a drive's mount.
         if (candidates.Count > 0) folderResolver.ForgetFolderIndexes();
+        // One walk for the lookups and for what it couldn't read: a later one may be able to read the folder that hid a movie.
+        using var heldIndexes = candidates.Count > 0 ? folderResolver.HoldFolderIndexes() : null;
         var gone = new List<(int Id, MovieLocation Location)>();
         foreach (var candidate in candidates)
         {
@@ -484,12 +557,19 @@ public sealed class LibraryRescanTask(
                 }
             }
             // A folder that can't be read proves nothing either way: leave the movie as it is until the next run.
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                unreadable.Add(candidate.Location.Code, ex);
             }
-            catch (UnauthorizedAccessException)
-            {
-            }
+        }
+
+        var notFoundButKept = 0;
+        // Not the list from the start of the run: the lookups above walked the folders again.
+        if (gone.Count > 0 && await folderResolver.ListUnreadableFoldersAsync(ct) is { Count: > 0 } unreadableNow)
+        {
+            unreadableNow.ForEach(folder => unreadable.Add(folder));
+            notFoundButKept = gone.Count;
+            gone.Clear();
         }
 
         var reverted = 0;
@@ -522,19 +602,21 @@ public sealed class LibraryRescanTask(
 
         // Earlier versions reverted a movie without removing its version rows. A non-Got movie with no
         // recorded root has no files, but only when every folder is reachable could it not be in an offline one.
-        if (!unreachableFolders.MayHide(null, null))
+        // There are hardly ever any, and asking for the unreadable folders can walk every root again, so that comes last.
+        var leftovers = db.MovieFiles.Where(f => f.Movie.Status != MovieStatus.Got && f.Movie.LocalRootPath == null);
+        if (!unreachableFolders.MayHide(null, null)
+            && await leftovers.AnyAsync(ct)
+            && (await folderResolver.ListUnreadableFoldersAsync(ct)).Count == 0)
         {
             // One statement, so a row deleted or a movie promoted meanwhile can't fail the run.
-            await db.MovieFiles
-                .Where(f => f.Movie.Status != MovieStatus.Got && f.Movie.LocalRootPath == null)
-                .ExecuteDeleteAsync(ct);
+            await leftovers.ExecuteDeleteAsync(ct);
         }
 
         if (reverted > 0)
         {
             movieChangeNotifier.NotifyChanged();
         }
-        return reverted;
+        return (reverted, notFoundButKept);
     }
 
     /// <summary>Probes MediaInfo (and, since RefreshMediaInfoOnlyAsync now checks the video file's
@@ -543,12 +625,12 @@ public sealed class LibraryRescanTask(
     /// since that eligibility check now lives inside RefreshMediaInfoOnlyAsync itself (cheap to call
     /// even when it turns out there's nothing to do).
     ///
-    /// A folder that exists but is unreadable (a
+    /// A file that can't be looked at (a
     /// permission-denied entry) throws UnauthorizedAccessException out of RefreshMediaInfoOnlyAsync. Left uncaught,
     /// that exception would fail the shared Task.WhenAll below and abort probing for every other
     /// movie in the batch too — one bad folder is counted as failed instead (see RunPerMovieAsync).</summary>
-    private async Task<string> ProbeMediaInfoAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
-        await RunPerMovieAsync(progress, ct, localRefresh.RefreshMediaInfoOnlyAsync, "Probing MediaInfo", "probed", "MediaInfo for");
+    private async Task<string> ProbeMediaInfoAsync(UnreadableFolderLog unreadable, IProgress<TaskProgress> progress, CancellationToken ct) =>
+        await RunPerMovieAsync(unreadable, progress, ct, localRefresh.RefreshMediaInfoOnlyAsync, "Probing MediaInfo", "probed", "MediaInfo for");
 
     /// <summary>One pass over every Got movie that, with the folder resolved once, recomputes the sidecar
     /// subtitle and trailer flags (every run — a file can appear at any time, independent of
@@ -556,8 +638,8 @@ public sealed class LibraryRescanTask(
     /// checked (see the class doc for the null-baseline guard against a whole-library false-positive
     /// on rollout), and detects a poster/fanart/extrafanart change — actually recaching is left to
     /// ImageCacheTask's own daily freshness check.</summary>
-    private async Task<string> SyncFolderStateAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
-        await RunPerMovieAsync(progress, ct, localRefresh.RefreshFolderStateAsync, "Syncing subtitles, trailers, .nfo files and images", "checked", "folder contents for");
+    private async Task<string> SyncFolderStateAsync(UnreadableFolderLog unreadable, IProgress<TaskProgress> progress, CancellationToken ct) =>
+        await RunPerMovieAsync(unreadable, progress, ct, localRefresh.RefreshFolderStateAsync, "Syncing subtitles, trailers, .nfo files and images", "checked", "folder contents for");
 
     /// <summary>Checks every Got movie's .nfo; returns the summary text and the codes whose .nfo couldn't be read.</summary>
     private async Task<(string Summary, IReadOnlyList<string> UnreadableNfos)> DetectConflictsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
@@ -571,6 +653,7 @@ public sealed class LibraryRescanTask(
     /// resilient to any one movie's I/O trouble (see ProbeMediaInfoAsync's doc) rather than letting
     /// it abort the whole batch via Task.WhenAll.</summary>
     private async Task<string> RunPerMovieAsync(
+        UnreadableFolderLog unreadable,
         IProgress<TaskProgress> progress,
         CancellationToken ct,
         Func<int, CancellationToken, Task<OperationResult>> operation,
@@ -580,42 +663,41 @@ public sealed class LibraryRescanTask(
     {
         progress.Report(new TaskProgress(0, null, stage));
 
-        List<int> movieIds;
+        List<(int Id, string Code)> movies;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            movieIds = await db.Movies
+            movies = (await db.Movies
                 .Where(m => m.Status == MovieStatus.Got)
-                .Select(m => m.Id)
-                .ToListAsync(ct);
+                .Select(m => new { m.Id, m.Code })
+                .ToListAsync(ct)).Select(m => (m.Id, m.Code)).ToList();
         }
 
         var processed = 0;
         var succeeded = 0;
         using var semaphore = new SemaphoreSlim(MaxConcurrency);
 
-        var tasks = movieIds.Select(async id =>
+        var tasks = movies.Select(async movie =>
         {
             await semaphore.WaitAsync(ct);
             try
             {
-                var result = await operation(id, ct);
+                var result = await operation(movie.Id, ct);
                 if (result.Success) Interlocked.Increment(ref succeeded);
+                else await NoteIfUnreadableAsync(unreadable, movie.Code, null, ct);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                await NoteIfUnreadableAsync(unreadable, movie.Code, ex, ct);
             }
             catch (DbUpdateConcurrencyException ex)
             {
                 // The movie (or one of its files) kept being changed elsewhere, or was deleted: the next run catches up.
-                logger.LogDebug(ex, "{Stage}: movie {MovieId} was changed elsewhere meanwhile, skipped", stage, id);
+                logger.LogDebug(ex, "{Stage}: movie {MovieId} was changed elsewhere meanwhile, skipped", stage, movie.Id);
             }
             finally
             {
                 var done = Interlocked.Increment(ref processed);
-                progress.Report(new TaskProgress(done, movieIds.Count, stage));
+                progress.Report(new TaskProgress(done, movies.Count, stage));
                 semaphore.Release();
             }
         });

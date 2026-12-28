@@ -29,9 +29,12 @@ public sealed record QBittorrentFolderResult(bool Success, List<string> FileName
 
 /// <summary>Outcome of listing torrents. <see cref="Success"/> false means qBittorrent couldn't be
 /// queried (not configured, API key rejected, non-2xx, timeout/unreachable) — distinct from a
-/// successful query that returned no torrents, so callers must not treat it as "nothing exists".</summary>
-public sealed record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null)
+/// successful query that returned no torrents, so callers must not treat it as "nothing exists".
+/// <see cref="NotConfigured"/> tells the first of those apart, which is no error.</summary>
+public sealed record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null, bool NotConfigured = false)
 {
+    public static QBittorrentTorrentsResult WithoutSettings() => new(false, [], "qBittorrent is not configured.", NotConfigured: true);
+
     public static QBittorrentTorrentsResult Failure(string message) => new(false, [], message);
 }
 
@@ -239,7 +242,7 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
     public async Task<QBittorrentTorrentsResult> GetTorrentsAsync(CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        if (settings is null) return QBittorrentTorrentsResult.WithoutSettings();
 
         // Scoped to our category (when one is configured) so torrents added outside this app don't
         // show up in the Queue/History pages or get touched by the sync. The parameter is left out
@@ -253,7 +256,7 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
     public async Task<QBittorrentTorrentsResult> GetAllTorrentsAsync(CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        if (settings is null) return QBittorrentTorrentsResult.WithoutSettings();
         return await QueryTorrentsAsync(settings, null, ct);
     }
 
@@ -262,7 +265,7 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
         if (hashes.Count == 0) return new QBittorrentTorrentsResult(true, []);
 
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        if (settings is null) return QBittorrentTorrentsResult.WithoutSettings();
 
         // qBittorrent takes a "|"-separated list and matches it case-insensitively.
         return await QueryTorrentsAsync(settings, $"hashes={Uri.EscapeDataString(string.Join('|', hashes))}", ct);
