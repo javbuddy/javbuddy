@@ -27,7 +27,7 @@ public static partial class ReleaseFileRules
         // Date-coded studio codes need all their numbers: "carib-010120-001" and "carib-010120-002" are two movies.
         if (CodeNormalization.ExtractMovieCode(name) is { } code && CodeNormalization.IsUncensoredStudioCode(code))
         {
-            return code.Replace('_', '-').ToUpperInvariant();
+            return CodeNormalization.GetCanonicalKey(code);
         }
 
         var match = MovieKeyRegex().Match(name);

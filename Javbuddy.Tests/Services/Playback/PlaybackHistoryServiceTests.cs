@@ -101,6 +101,24 @@ public sealed class PlaybackHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Reconnect_LeavesThePlaysOfAnotherReleaseOfTheSameDay()
+    {
+        var session = new PlaybackSession(service);
+        await session.AddAsync(new(await AddMovieAsync("1pondo-010120_001")), 60);
+        await session.AddAsync(new(await AddMovieAsync("1pondo-010120_002")), 60);
+        await using var db = await factory.CreateDbContextAsync();
+        await db.Movies.ExecuteDeleteAsync();
+
+        var added = new Movie { Code = "1pondo-010120-001" };
+        await factory.AddAsync(added);
+        await PlaybackHistoryService.ReconnectAsync(db, added);
+
+        Assert.Equal(
+            [(added.Id, "1pondo-010120-001"), (null, "1pondo-010120_002")],
+            (await StoredAsync()).Select(p => (p.MovieId, p.MovieCode)));
+    }
+
+    [Fact]
     public async Task GetMovie_CountsItsPlays_AddsItsClipsTime_AndIsNullUnlessPlayed()
     {
         var movie = new Movie { Code = "AAA-001", MediaDurationSeconds = 7200 };

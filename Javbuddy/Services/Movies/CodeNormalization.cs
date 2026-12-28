@@ -78,12 +78,20 @@ public static partial class CodeNormalization
     /// - Redundant zero-padding: "ARMD-000710" vs "ARMD-710", "MDS-000280" vs "MDS-280", "ATKD-00318" vs "ATKD-318"
     /// - Alphanumeric maker codes: "T28-585" vs "T28585"
     /// - Unhyphenated codes: "DSTH7014" vs "DSTH-7014", "REBD173" vs "REBD-173", "OFJE600" vs "OFJE-600"
+    /// A code that needs more than its first number to name one movie ("carib-010120-001", "heydouga-4017-123") keeps all
+    /// its parts, see <see cref="GetWholeCodeKey"/>.
+    /// The key is stored in <see cref="Models.DeletedMovie.CanonicalKey"/>; every start brings the stored ones up to date
+    /// with this method (<see cref="DeletedMovieHistory.UpdateCanonicalKeysAsync"/>). An imported r18.dev dump stores it
+    /// too and isn't brought up to date: a change that affects DMM codes must also raise
+    /// <see cref="R18Dev.R18DevCatalogFacets.CurrentVersion"/>, which asks for a new import.
     /// </summary>
     public static string GetCanonicalKey(string? code)
     {
         if (string.IsNullOrWhiteSpace(code)) return string.Empty;
 
         var clean = code.Trim().ToUpperInvariant();
+
+        if (NamedDateCodeRegex().IsMatch(clean)) return clean.Replace('_', '-');
 
         // 1. Strip trailing retailer / delivery / format suffixes (BOD, DOD, VOD, SO, DL, EC, TK, -F, etc.)
         var matchSuffix = TrailingDistributorSuffixRegex().Match(clean);
@@ -99,6 +107,8 @@ public static partial class CodeNormalization
                 clean = clean[..matchSuffix.Index];
             }
         }
+
+        if (GetWholeCodeKey(clean) is { } wholeCode) return wholeCode;
 
         // 2. Strip leading distributor prefixes (e.g. "h_068", "h_237", "9", "4", "118", "104", "PB", "RS", "TK")
         var stripped = LeadingDistributorPrefixRegex().Replace(clean, "");
@@ -162,6 +172,53 @@ public static partial class CodeNormalization
 
         return Normalize(clean);
     }
+
+    /// <summary>The key of an uncensored code whose studio, date and number all count: cutting any of them off gives
+    /// different movies the same key. What follows the number ("-1080P", "-CD1", "-2") is no part of it. Null for every
+    /// other code.</summary>
+    /// <param name="code">Upper case, without a retailer's suffix.</param>
+    private static string? GetWholeCodeKey(string code)
+    {
+        var studio = UncensoredStudioCodeRegex().Match(code);
+        if (studio is { Success: true, Index: 0 })
+        {
+            // "HEYDOUGA-4017-PPV123" is also written "HEYDOUGA-4017-123".
+            return HeydougaPpvRegex().Replace(studio.Value.Replace('_', '-'), "$1");
+        }
+
+        // Without a studio's name the separator is all that tells two studios apart: Caribbeancom writes "010120-001",
+        // 1pondo "010120_001".
+        if (BareDateCodeRegex().Match(code) is { Success: true } bare) return bare.Groups[1].Value;
+
+        if (StudioCodeRegex().Match(code) is { Success: true } other) return other.Value.Replace('_', '-');
+
+        var numbered = NumberedStudioCodeRegex().Match(code);
+        return numbered.Success ? $"{numbered.Groups[1].Value}-{numbered.Groups[2].Value}{numbered.Groups[3].Value}" : null;
+    }
+
+    [GeneratedRegex(@"^(HEYDOUGA-[0-9]{4}-)PPV-?")]
+    private static partial Regex HeydougaPpvRegex();
+
+    /// <summary>Only what can't be a studio's name may follow, see <see cref="StudioCodeRegex"/>.</summary>
+    [GeneratedRegex(@"^([0-9]{6}[-_][0-9]{2,3})(?:[-_](?:[0-9]{1,4}P?|[FU]HD|(?:CD|PART)[0-9]{1,2}))*$")]
+    private static partial Regex BareDateCodeRegex();
+
+    /// <summary>Codes <see cref="UncensoredStudioCodeRegex"/> doesn't list: other names and forms of its studios
+    /// ("CARIBBEANCOMPR-010120_001", "10MUSUME-010120_01"), the studio behind the number ("010120-001-CARIB"),
+    /// "MESUBUTA-200101_123_01" and "TH101-000-123456". Any other name in front is left alone: "OFJE-010120-01" is a padded
+    /// number with a disc.</summary>
+    [GeneratedRegex(@"^(?:(?:CARIBBEANCOMPR|CARIB(?:BEAN(?:COM)?)?[-_]PR|1PON|10MU(?:SUME)?)[-_][0-9]{6}[-_][0-9]{2,3}|[0-9]{6}[-_][0-9]{2,3}[-_][A-Z0-9]*[A-Z][A-Z0-9]*|MESUBUTA[-_][0-9]{6}[-_][0-9]{3,4}(?:[-_][0-9]{2})?|TH101[-_][0-9]{3}[-_][0-9]{6})(?![A-Z0-9])")]
+    private static partial Regex StudioCodeRegex();
+
+    /// <summary>A date and a name ("1000GIRI-130101-ABC"). The name can look like a retailer's suffix, so this is checked
+    /// before one is stripped.</summary>
+    [GeneratedRegex(@"^1000GIRI[-_][0-9]{6}[-_][A-Z0-9]")]
+    private static partial Regex NamedDateCodeRegex();
+
+    /// <summary>Studios named by a letter and digits, which would pass for a distributor's prefix, with series they share:
+    /// "H4610-ORI1234" and "H0930-ORI1234" are two movies.</summary>
+    [GeneratedRegex(@"^(H4610|H0930|C0930)[-_]?([A-Z]+)[-_]?([0-9]+)(?![A-Z0-9])")]
+    private static partial Regex NumberedStudioCodeRegex();
 
     private static string NormalizeDmmPrefix(string prefix) => prefix switch
     {

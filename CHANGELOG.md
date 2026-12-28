@@ -15,6 +15,10 @@ Conventions:
 
 - **The Prowlarr search shows placeholder rows while it runs.** The results table appears at once with shimmering rows that fade out downwards, instead of the line "Searching…". With reduced motion turned on, the rows stand still.
 
+### Fixed
+
+- **Different uncensored releases are no longer taken for the same movie.** Javbuddy ignored the last part of codes like `1pondo-010120_001` and `1pondo-010120_002`, the numbers after `heydouga-4017`, and the letter in `tokyo-hot-n1234`. With one of them in your library, adding another was refused as already there, and a torrent pack could record the wrong movie. Adding one could also give it the plays of another one you had deleted, and remove that one from the delete history. Codes like `010120-001-CARIB` matched every other date, and `010120-001` and `010120_001` (two studios) matched each other, as did `H4610-ORI1234` and `H0930-ORI1234`. The delete history is corrected at the first start, and no record is removed. Plays and pack entries already given to the wrong movie stay as they are. (#630)
+
 ## [0.21.0] - 2026-12-28
 
 **Updating from 0.20.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Javbuddy then looks up the movies of finished downloads by itself; this moves nothing, and **Get finished downloads ready** under **Settings > Automatic sorting** turns it off.
