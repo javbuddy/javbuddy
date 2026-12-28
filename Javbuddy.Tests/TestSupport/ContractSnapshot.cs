@@ -1,7 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Javbuddy.Tests.Startup;
 
 namespace Javbuddy.Tests.TestSupport;
 
@@ -35,7 +34,7 @@ internal static class ContractSnapshot
     public static void Verify(string fileName, JsonNode current)
     {
         current = Normalize(current)!;
-        var path = Path.Combine(ServiceRegistrationTests.RepositoryRoot(), "Javbuddy.Tests", "Snapshots", fileName);
+        var path = Path.Combine(RepositoryRoot.Find(), "Javbuddy.Tests", "Snapshots", fileName);
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
         {
             Assert.True(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")), $"{UpdateVariable} is set in CI, where snapshots are only compared.");

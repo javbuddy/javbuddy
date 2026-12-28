@@ -132,7 +132,7 @@ public sealed class ServiceRegistrationTests : IDisposable
         var (app, _) = Build();
         await using var __ = app;
         await using var scope = app.Services.CreateAsyncScope();
-        var webRoot = Path.Combine(RepositoryRoot(), "Javbuddy", "wwwroot");
+        var webRoot = Path.Combine(RepositoryRoot.Find(), "Javbuddy", "wwwroot");
 
         foreach (var source in scope.ServiceProvider.GetServices<IStudioDiscoverySource>())
         {
@@ -148,13 +148,6 @@ public sealed class ServiceRegistrationTests : IDisposable
                 (source.SourceName, logo.Width, logo.Height),
                 (source.SourceName, BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20))));
         }
-    }
-
-    internal static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Javbuddy.slnx"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException("Javbuddy.slnx not found above the test output.");
     }
 
     /// <summary>Task slugs are addresses scripts and assistant setups save, so they're pinned: every registered task,
