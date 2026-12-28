@@ -146,9 +146,10 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/{id:int}/metadata/javinizer/fetch", FetchJavinizerAsync)
             .WithSummary("Scrape the movie with javinizer-go and compare it field by field. Changes nothing")
-            .WithDescription("The scrape is held for 30 minutes under fetchId, for /metadata/javinizer/apply on this movie.")
+            .WithDescription("The scrape is held for 30 minutes under fetchId, for /metadata/javinizer/apply on this movie. 404 means no movie has the id; a release javinizer-go doesn't know is a 422, and a javinizer-go that can't be reached or fails is a 502.")
             .Produces<JavinizerFetch>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 

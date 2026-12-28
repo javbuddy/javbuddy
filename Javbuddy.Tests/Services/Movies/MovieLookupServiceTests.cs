@@ -84,18 +84,22 @@ public class MovieLookupServiceTests
 
         Assert.Null(outcome.Result);
         Assert.Null(outcome.JavinizerError);
+        Assert.Equal(JavinizerScrapeFailure.NotConfigured, outcome.Failure);
         await javinizer.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task LookupAsync_NeitherSourceKnowsIt_ReportsJavinizersAnswer()
+    [Theory]
+    [InlineData(JavinizerScrapeFailure.NotFound)]
+    [InlineData(JavinizerScrapeFailure.Failed)]
+    public async Task LookupAsync_NoMetadata_ReportsJavinizersAnswer_AndWhy(JavinizerScrapeFailure failure)
     {
-        javinizer.ScrapeAsync("ABP-123", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(false, null, "javinizer-go returned 404: not found"));
+        javinizer.ScrapeAsync("ABP-123", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(false, null, "what it said", failure));
 
         var outcome = await Service().LookupAsync("ABP-123");
 
         Assert.Null(outcome.Result);
-        Assert.Equal("javinizer-go returned 404: not found", outcome.JavinizerError);
+        Assert.Equal("what it said", outcome.JavinizerError);
+        Assert.Equal(failure, outcome.Failure);
     }
 
     [Fact]

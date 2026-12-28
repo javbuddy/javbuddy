@@ -553,4 +553,48 @@ public class JavinizerClientTests
         Assert.False(result.Success);
         Assert.Equal(notFound, result.NotFound);
     }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, """{"error":"Movie not found"}""", JavinizerScrapeFailure.NotFound)]
+    [InlineData(HttpStatusCode.NotFound, """{"error":"Not Found","message":"The requested resource does not exist","path":"/api/v1/api/v1/scrape","method":"POST"}""", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.NotFound, "404 page not found", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.NotFound, """{"detail":"Not Found"}""", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.Unauthorized, """{"error":"unauthorized"}""", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.InternalServerError, """{"error":"workflow not available"}""", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.GatewayTimeout, """{"error":"scrape timed out"}""", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.OK, "<html>login</html>", JavinizerScrapeFailure.Failed)]
+    [InlineData(HttpStatusCode.OK, "{}", JavinizerScrapeFailure.Failed)]
+    public async Task ScrapeAsync_OnlyJavinizersOwn404_MeansNoSuchRelease(HttpStatusCode status, string body, JavinizerScrapeFailure expected)
+    {
+        var result = await ScrapeAsync(FakeHttpMessageHandler.ReturningStatus(status, body));
+
+        Assert.False(result.Success);
+        Assert.Equal(expected, result.Failure);
+    }
+
+    [Fact]
+    public async Task ScrapeAsync_TimeoutOrUnreachable_IsAFailure()
+    {
+        var timedOut = await ScrapeAsync(FakeHttpMessageHandler.Throwing(new TaskCanceledException()));
+        var unreachable = await ScrapeAsync(FakeHttpMessageHandler.Throwing(new HttpRequestException("Connection refused")));
+
+        Assert.Equal((false, JavinizerScrapeFailure.Failed), (timedOut.Success, timedOut.Failure));
+        Assert.Equal((false, JavinizerScrapeFailure.Failed), (unreachable.Success, unreachable.Failure));
+    }
+
+    [Fact]
+    public async Task ScrapeAsync_NoSettings_IsNotConfigured()
+    {
+        using var factory = new TestDbContextFactory();
+        var client = new JavinizerClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, TestConfig.Empty);
+
+        Assert.Equal(JavinizerScrapeFailure.NotConfigured, (await client.ScrapeAsync("ABC-123")).Failure);
+    }
+
+    private static async Task<JavinizerScrapeResult> ScrapeAsync(FakeHttpMessageHandler handler)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
+        return await new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty).ScrapeAsync("ABC-123");
+    }
 }

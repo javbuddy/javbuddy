@@ -9,7 +9,24 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Javinizer;
 
-public sealed record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage);
+/// <summary>Why a scrape gave no metadata.</summary>
+public enum JavinizerScrapeFailure
+{
+    /// <summary>javinizer-go couldn't be reached, answered an error or timed out: this says nothing about the code. Also
+    /// what a failure counts as when nothing says otherwise, so an outage never passes for an unknown release.</summary>
+    Failed,
+
+    /// <summary>javinizer-go answered 404: it found no such release. Not proof that there is none: it answers the same
+    /// when its sources blocked or rate-limited it, or are turned off. Only sources that were all unreachable can give a
+    /// 504 instead, and not in 1.7.0.</summary>
+    NotFound,
+
+    /// <summary>javinizer-go has no base URL and token, so it wasn't asked.</summary>
+    NotConfigured,
+}
+
+/// <summary><paramref name="Failure"/> only means something when <paramref name="Success"/> is false.</summary>
+public sealed record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, string? ErrorMessage, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed);
 
 public sealed record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerBrowseResult(bool Success, BrowseResponseDto? Data, string? ErrorMessage);
@@ -123,7 +140,7 @@ public sealed class JavinizerClient(IHttpClientFactory httpClientFactory, IDbCon
         var settings = await GetSettingsAsync(ct);
         if (settings is null)
         {
-            return new JavinizerScrapeResult(false, null, "javinizer-go is not configured. Set a base URL and API token in Settings.");
+            return new JavinizerScrapeResult(false, null, "javinizer-go is not configured. Set a base URL and API token in Settings.", JavinizerScrapeFailure.NotConfigured);
         }
 
         return await ExecuteAsync(RequestTimeout, ct,
@@ -139,8 +156,15 @@ public sealed class JavinizerClient(IHttpClientFactory httpClientFactory, IDbCon
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    var errorMessage = await ReadErrorAsync(response, token);
-                    return new JavinizerScrapeResult(false, null, $"javinizer-go returned {(int)response.StatusCode}: {errorMessage}");
+                    // Only the scrape route's own 404 is about the code. One without an error message comes from
+                    // something else (a reverse proxy whose backend is down); one with a path is javinizer-go's answer
+                    // to an address it doesn't have (a base URL ending in /api/v1).
+                    ErrorResponseDto? error = null;
+                    var errorMessage = await ReadJsonErrorAsync<ErrorResponseDto>(response, e => (error = e).Describe(), token);
+                    var failure = response.StatusCode == HttpStatusCode.NotFound && error is { Path: null } && error.Describe() is not null
+                        ? JavinizerScrapeFailure.NotFound
+                        : JavinizerScrapeFailure.Failed;
+                    return new JavinizerScrapeResult(false, null, $"javinizer-go returned {(int)response.StatusCode}: {errorMessage}", failure);
                 }
 
                 var body = await response.Content.ReadFromJsonAsync<ScrapeResponseDto>(cancellationToken: token);

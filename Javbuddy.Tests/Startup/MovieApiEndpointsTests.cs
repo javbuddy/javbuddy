@@ -365,11 +365,11 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task Lookup_UnknownToEverySource_Is404_AndWritesNothing()
+    public async Task Lookup_UnknownToR18Dev_WithoutJavinizer_Is503_AndWritesNothing()
     {
         var before = await MovieCountAsync();
 
-        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-123")).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-123")).ProblemAsync(HttpStatusCode.ServiceUnavailable);
 
         Assert.Equal(before, await MovieCountAsync());
     }

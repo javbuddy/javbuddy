@@ -654,6 +654,17 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task LookupMovie_JavinizerNotConfigured_IsNotAvailable()
+    {
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "lookup_movie", new() { ["code"] = "MCPLOOK-9" });
+
+        Assert.True(result.IsError);
+        Assert.StartsWith("Not available:", Text(result));
+    }
+
+    [Fact]
     public async Task RunTask_UnknownSlug_IsNotFound()
     {
         await using var client = await ConnectAsync(factory);

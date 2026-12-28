@@ -1368,7 +1368,7 @@ public class MovieServiceTests
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
-        Assert.True(result.NotConfigured);
+        Assert.Equal(JavinizerScrapeFailure.NotConfigured, result.Failure);
         Assert.Null(result.Scraped);
     }
 
@@ -1383,7 +1383,7 @@ public class MovieServiceTests
         var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
-        Assert.True(result.NotConfigured);
+        Assert.Equal(JavinizerScrapeFailure.NotConfigured, result.Failure);
         await javinizerClient.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -1451,13 +1451,14 @@ public class MovieServiceTests
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerScrapeResult(false, null, "code not found"));
+            .Returns(new JavinizerScrapeResult(false, null, "code not found", JavinizerScrapeFailure.NotFound));
 
         var service = TestServices.MovieService(factory, javinizerClient: javinizerClient);
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
         Assert.Equal("code not found", result.ErrorMessage);
+        Assert.Equal(JavinizerScrapeFailure.NotFound, result.Failure);
     }
 
     [Fact]

@@ -310,7 +310,8 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>Scrapes the movie with javinizer-go and compares it field by field, holding the scrape in
-    /// <paramref name="handoffs"/> under the returned <c>fetchId</c>. Changes nothing.</summary>
+    /// <paramref name="handoffs"/> under the returned <c>fetchId</c>. Changes nothing. A release javinizer-go
+    /// doesn't know is <see cref="ApiErrorKind.Unprocessable"/>: a 404 would read as an unknown movie id.</summary>
     public static async Task<ApiOutcome<JavinizerFetch>> FetchJavinizerAsync(int id, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct)
     {
         if (await details.GetByIdAsync(id, ct) is not { } movie)
@@ -319,13 +320,14 @@ public static class ApiMovieWriteOperations
         }
 
         var fetched = await movies.FetchJavinizerMetadataAsync(id, ct);
-        if (fetched.NotConfigured)
-        {
-            return ApiError.Unavailable("javinizer-go isn't configured.");
-        }
         if (!fetched.Success || fetched.Scraped is not { } scraped)
         {
-            return ApiError.BadGateway(ApiMappers.RedactPaths(fetched.ErrorMessage) ?? "javinizer-go returned no metadata.");
+            return fetched.Failure switch
+            {
+                JavinizerScrapeFailure.NotConfigured => ApiError.Unavailable("javinizer-go isn't configured."),
+                JavinizerScrapeFailure.NotFound => ApiError.Unprocessable(fetched.ErrorMessage),
+                _ => ApiError.BadGateway(ApiMappers.RedactPaths(fetched.ErrorMessage) ?? "javinizer-go returned no metadata."),
+            };
         }
 
         var handoff = handoffs.Add(id, fetched);

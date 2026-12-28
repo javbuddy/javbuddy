@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
@@ -231,7 +232,9 @@ public static class ApiMovieOperations
         return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 
-    /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go.</summary>
+    /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go. Only a
+    /// javinizer-go that knows no such release is a <see cref="ApiErrorKind.NotFound"/>; one that failed or isn't
+    /// configured says nothing about the code.</summary>
     public static async Task<ApiOutcome<MovieLookup>> LookupAsync(string? code, IMovieLookupService lookup, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(code))
@@ -244,9 +247,14 @@ public static class ApiMovieOperations
         {
             return ApiOutcome.Ok(ApiMappers.ToMovieLookup(result));
         }
-        return ApiError.NotFound(outcome.JavinizerError is { } error
-            ? $"r18.dev doesn't know {code.Trim()}, and javinizer-go found nothing: {ApiMappers.RedactPaths(error)}"
-            : $"r18.dev doesn't know {code.Trim()}, and javinizer-go isn't configured.");
+        var unknown = $"r18.dev doesn't know {code.Trim()}, and javinizer-go";
+        var reason = ApiMappers.RedactPaths(outcome.JavinizerError);
+        return outcome.Failure switch
+        {
+            JavinizerScrapeFailure.NotFound => ApiError.NotFound($"{unknown} found nothing: {reason}"),
+            JavinizerScrapeFailure.NotConfigured => ApiError.Unavailable($"{unknown} isn't configured."),
+            _ => ApiError.BadGateway($"{unknown} failed: {reason}"),
+        };
     }
 
     /// <summary>The movie as the API answers it: with its cast and Jellyfin link, and the code a fuzzy match resolved

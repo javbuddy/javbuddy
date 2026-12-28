@@ -34,9 +34,10 @@ public sealed record MovieLookupResult(
     public bool Tracked => MovieId is not null;
 }
 
-/// <summary><see cref="Result"/> is null when no source knows the code; <see cref="JavinizerError"/> is then what
-/// javinizer-go answered, or null when it isn't configured (so it wasn't asked).</summary>
-public sealed record MovieLookupOutcome(MovieLookupResult? Result, string? JavinizerError = null);
+/// <summary><see cref="Result"/> is null when r18.dev doesn't know the code and javinizer-go gave nothing;
+/// <see cref="Failure"/> then says whether it knows no such release, failed or isn't configured, and
+/// <see cref="JavinizerError"/> what it answered (null when it isn't configured).</summary>
+public sealed record MovieLookupOutcome(MovieLookupResult? Result, string? JavinizerError = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed);
 
 public interface IMovieLookupService
 {
@@ -66,13 +67,13 @@ public sealed class MovieLookupService(
 
         if (await javinizer.GetBaseUrlAsync(ct) is null)
         {
-            return new MovieLookupOutcome(null);
+            return new MovieLookupOutcome(null, Failure: JavinizerScrapeFailure.NotConfigured);
         }
 
         var scrape = await javinizer.ScrapeAsync(code, ct);
         return scrape is { Success: true, Movie: { } scraped }
             ? new MovieLookupOutcome(FromJavinizer(code, scraped, movieId, matchedCode))
-            : new MovieLookupOutcome(null, scrape.ErrorMessage ?? "javinizer-go returned no metadata for this code.");
+            : new MovieLookupOutcome(null, scrape.ErrorMessage ?? "javinizer-go returned no metadata for this code.", scrape.Failure);
     }
 
     public static MovieLookupResult FromR18Dev(R18DevMovieDetail detail, int? movieId, string? matchedCode) => new(
