@@ -131,4 +131,34 @@ public class SearchAddBoxTests : BunitContext
         await cut.Find("input").InputAsync("");
         Assert.Empty(cut.FindAll(".search-add-error"));
     }
+
+    // Keys can't reach a div, and one inside a form mustn't submit it.
+    [Fact]
+    public void ResultsAreButtons_AndTheInputHasAName()
+    {
+        var cut = RenderBox((_, _) => Results("a", "b"));
+        cut.Find("input").Input("x");
+        cut.WaitForElements(".thing-search-candidate");
+
+        Assert.Equal("Find…", cut.Find("input").GetAttribute("aria-label"));
+        Assert.Equal(2, cut.FindAll("button[type=button].thing-search-candidate").Count);
+    }
+
+    // The pressed button goes away with the results; without this the focus would fall out of a dialog around the box. After
+    // a mouse click not into the input, which would swallow the shortcuts of the page around it.
+    [Theory]
+    [InlineData(0, "input")]
+    [InlineData(1, ".search-add")]
+    public void AddingAResult_FocusesTheInputAfterAKey_AndTheBoxAfterAClick(long detail, string focused)
+    {
+        var added = new List<string>();
+        var cut = RenderBox((_, _) => Results("a"), added.Add);
+        // Read now: bUnit's markup drops the reference when it renders again.
+        var expected = cut.Find(focused).GetAttribute("blazor:elementReference");
+        cut.Find("input").Input("x");
+        cut.WaitForElement(".thing-search-candidate").Click(new MouseEventArgs { Detail = detail });
+
+        cut.WaitForAssertion(() => Assert.Equal(["a"], added));
+        Assert.Equal(expected, Assert.IsType<ElementReference>(JSInterop.VerifyFocusAsyncInvoke().Arguments[0]).Id);
+    }
 }

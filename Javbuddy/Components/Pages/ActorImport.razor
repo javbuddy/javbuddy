@@ -207,6 +207,7 @@
                             <td>
                                 <input type="checkbox"
                                        class="form-check-input candidate-checkbox"
+                                       aria-label="Select @candidate.DisplayName"
                                        checked="@isSelected"
                                        @onchange="() => ToggleSelect(candidate.Key)"
                                        disabled="@Launcher.IsRunning" />

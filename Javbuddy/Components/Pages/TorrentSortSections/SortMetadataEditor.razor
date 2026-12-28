@@ -142,9 +142,9 @@
         @if (showUntracked)
         {
             <form class="sme-untracked-form" @onsubmit="AddUntrackedAsync" @onsubmit:preventDefault="true">
-                <input class="form-control form-control-sm" placeholder="First name" @bind="untrackedFirst" />
-                <input class="form-control form-control-sm" placeholder="Last name" @bind="untrackedLast" />
-                <input class="form-control form-control-sm" placeholder="Japanese name (optional)" @bind="untrackedJapanese" />
+                <input class="form-control form-control-sm" placeholder="First name" aria-label="First name" @bind="untrackedFirst" />
+                <input class="form-control form-control-sm" placeholder="Last name" aria-label="Last name" @bind="untrackedLast" />
+                <input class="form-control form-control-sm" placeholder="Japanese name (optional)" aria-label="Japanese name" @bind="untrackedJapanese" />
                 <button type="submit" class="btn btn-sm btn-outline-primary">Add</button>
             </form>
         }

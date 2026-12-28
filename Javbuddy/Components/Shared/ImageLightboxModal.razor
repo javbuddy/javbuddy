@@ -22,11 +22,13 @@
                     <div class="btn-group btn-group-sm" role="group" aria-label="Image variant">
                         <button type="button"
                                 class="btn @(showAlternate ? "btn-light" : "btn-outline-light")"
+                                aria-pressed="@(showAlternate ? "true" : "false")"
                                 @onclick="() => showAlternate = true">
                             @AlternateLabelText
                         </button>
                         <button type="button"
                                 class="btn @(!showAlternate ? "btn-light" : "btn-outline-light")"
+                                aria-pressed="@(!showAlternate ? "true" : "false")"
                                 @onclick="() => showAlternate = false">
                             @PrimaryLabelText
                         </button>

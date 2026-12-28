@@ -46,7 +46,7 @@
                 }
             </select>
             <div class="actor-photo-upload-divider"><span>or create an album</span></div>
-            <input class="form-control" @bind="newAlbumName" placeholder="Album name" maxlength="100" />
+            <input class="form-control" @bind="newAlbumName" placeholder="Album name" aria-label="New album name" maxlength="100" />
         </ChildContent>
         <FooterContent>
             <button type="button" class="btn btn-outline-secondary" @onclick="CloseAsync" disabled="@uploading">@(uploadedCount > 0 ? "Done" : "Cancel")</button>

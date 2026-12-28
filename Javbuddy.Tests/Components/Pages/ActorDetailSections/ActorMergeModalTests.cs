@@ -90,8 +90,9 @@ public class ActorMergeModalTests : BunitContext
             .Add(x => x.SourceActor, source));
 
         // Click second candidate
-        var items = cut.FindAll(".candidate-item");
+        var items = cut.FindAll("button[type=button].candidate-item");
         await cut.InvokeAsync(() => items[1].Click());
+        Assert.Equal(["false", "true"], cut.FindAll(".candidate-item").Select(c => c.GetAttribute("aria-pressed")));
 
         // Target card now shows Target Two
         var targetCard = cut.Find(".target-card");

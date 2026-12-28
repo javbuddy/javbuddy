@@ -17,8 +17,8 @@ public class ActorAddTests : BunitContext
         Services.AddSingleton(actors);
         var cut = Render<ActorAdd>();
 
-        cut.FindAll("input")[0].Change("Yua");
-        cut.FindAll("input")[1].Change("Mikami");
+        cut.Find("input[aria-label='First name']").Change("Yua");
+        cut.Find("input[aria-label='Last name']").Change("Mikami");
         cut.Find("form").Submit();
 
         cut.WaitForAssertion(() => Assert.Contains("Could not add the actor: Database maintenance is running", cut.Find(".alert").TextContent));

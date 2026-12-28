@@ -40,4 +40,17 @@ public class StatusFilterButtonGroupTests : BunitContext
 
         Assert.True(clicked);
     }
+
+    [Fact]
+    public void TheActiveOptionIsThePressedOne_AndNoButtonSubmitsAForm()
+    {
+        var cut = Render<StatusFilterButtonGroup>(p => p.Add(x => x.Options, new[]
+        {
+            new FilterButtonOption("All", true, EventCallback.Empty),
+            new FilterButtonOption("Got", false, EventCallback.Empty),
+        }));
+
+        Assert.Equal(["true", "false"], cut.FindAll("button").Select(b => b.GetAttribute("aria-pressed")));
+        Assert.All(cut.FindAll("button"), b => Assert.Equal("button", b.GetAttribute("type")));
+    }
 }

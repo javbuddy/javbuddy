@@ -34,10 +34,25 @@
     flex-grow: calc(var(--ar, 1) * 100);
     flex-basis: calc(var(--ar, 1) * 220px);
     max-width: 100%;
+    padding: 0;
+    border: 0;
     border-radius: 2px;
     overflow: hidden;
     background: var(--jb-dark-surface);
     cursor: pointer;
+}
+
+/* Inside the tile: the collapsed grid clips what sticks out of it. Over the photo, which would cover an outline. */
+.actor-photo-tile:focus-visible {
+    outline: none;
+}
+
+.actor-photo-tile:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--jb-accent);
+    pointer-events: none;
 }
 
 .actor-photo-tile img {

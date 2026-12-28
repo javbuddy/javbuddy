@@ -160,4 +160,14 @@ public class ActorDetailHeroTests : BunitContext
         Assert.NotNull(cut.Find("p.actor-hero-meta .skeleton"));
         Assert.Empty(cut.Find("p.actor-hero-meta").TextContent.Trim());
     }
+
+    [Theory]
+    [InlineData(true, "View large photo")]
+    [InlineData(false, "Upload photo")]
+    public void TheAvatarIsAButtonNamedAfterWhatItDoes(bool hasImage, string name)
+    {
+        var cut = RenderHero(MikamiYua(), p => p.Add(c => c.HasImage, hasImage));
+
+        Assert.Equal(name, cut.Find("button[type=button].actor-hero-avatar").GetAttribute("aria-label"));
+    }
 }

@@ -196,4 +196,19 @@ public class ImageLightboxModalTests : BunitContext
         _ = module.DidNotReceive().InvokeAsync<IJSVoidResult>("init", Arg.Any<object?[]?>());
 #pragma warning restore BL0016
     }
+
+    [Fact]
+    public void TheShownVariantIsThePressedButton()
+    {
+        var cut = Render<ImageLightboxModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Title, "Yua Mikami")
+            .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
+            .Add(x => x.AlternateImageUrl, "/actor-image/42/source?v=12345"));
+        Assert.Equal(["true", "false"], cut.FindAll("[aria-label='Image variant'] button").Select(b => b.GetAttribute("aria-pressed")));
+
+        cut.FindAll("[aria-label='Image variant'] button")[1].Click();
+
+        Assert.Equal(["false", "true"], cut.FindAll("[aria-label='Image variant'] button").Select(b => b.GetAttribute("aria-pressed")));
+    }
 }

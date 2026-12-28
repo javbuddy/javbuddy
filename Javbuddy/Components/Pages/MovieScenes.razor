@@ -53,6 +53,7 @@
             <input type="search"
                    class="form-control form-control-sm w-auto scene-wall-search"
                    placeholder="@(CurrentView switch { WallView.Highlights => "Filter by highlight, code or title…", WallView.Apexes => "Filter by code or title…", _ => "Filter by scene, code or title…" })"
+                   aria-label="@(CurrentView switch { WallView.Highlights => "Filter highlights", WallView.Apexes => "Filter apexes", _ => "Filter scenes" })"
                    value="@textFilter"
                    @oninput="HandleTextInput" />
 

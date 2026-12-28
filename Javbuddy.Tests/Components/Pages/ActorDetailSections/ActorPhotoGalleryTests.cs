@@ -120,6 +120,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
+        Assert.Contains("Events", Assert.Single(cut.FindAll(".actor-photo-album-pill[aria-pressed=true]")).TextContent);
         Assert.Contains("/actor-photo/11/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
     }
 
@@ -292,7 +293,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".gallery-lightbox"));
 
         // Click first photo tile to open lightbox
-        cut.FindAll(".actor-photo-tile")[0].Click();
+        cut.FindAll("button[type=button].actor-photo-tile")[0].Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".gallery-lightbox")));
         Assert.Contains("/actor-photo/101/full", cut.Find(".gallery-image").GetAttribute("src"));

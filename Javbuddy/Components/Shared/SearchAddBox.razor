@@ -1,5 +1,5 @@
 @* A debounced search box with a results dropdown: typing looks matches up (a lookup doesn't run per
-   keystroke), clicking one raises OnAdd with it and the box resets. CastSearchAdd and TagSearchAdd are
+   keystroke), picking one (a button, so Tab and Enter work too) raises OnAdd with it and the box resets. CastSearchAdd and TagSearchAdd are
    thin wrappers that supply the lookup and how a result looks. The class names derive from
    ClassPrefix ("cast-search" gives cast-search, -input, -results and -candidate) so tests and hosts
    keep selecting by them. Colors come from --search-add-* custom properties, so a host restyles it
@@ -8,8 +8,8 @@
 @implements IDisposable
 @inject ILogger<SearchAddBox<TItem>> Logger
 
-<div class="search-add @(Compact ? "search-add-compact" : null) @ClassPrefix">
-    <input type="text" class="search-add-input @(ClassPrefix)-input" placeholder="@Placeholder" value="@query" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" />
+<div class="search-add @(Compact ? "search-add-compact" : null) @ClassPrefix" tabindex="-1" @ref="root">
+    <input type="text" class="search-add-input @(ClassPrefix)-input" placeholder="@Placeholder" aria-label="@Placeholder" value="@query" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" @ref="input" />
     @if (error is not null)
     {
         <div class="search-add-error" role="alert">@error</div>
@@ -19,9 +19,9 @@
         <div class="search-add-results @(ClassPrefix)-results">
             @foreach (var candidate in results)
             {
-                <div class="search-add-candidate @(ClassPrefix)-candidate" @onclick="() => AddAsync(candidate)">
+                <button type="button" class="search-add-candidate @(ClassPrefix)-candidate" @onclick="e => AddAsync(candidate, e.Detail == 0)">
                     @ItemTemplate(candidate)
-                </div>
+                </button>
             }
         </div>
     }
@@ -31,7 +31,7 @@
     /// <summary>Looks the term up. Returns what may be offered (the caller filters out what's already added).</summary>
     [Parameter, EditorRequired] public Func<string, CancellationToken, Task<IReadOnlyList<TItem>>> Search { get; set; } = default!;
 
-    /// <summary>How one result looks inside its row.</summary>
+    /// <summary>How one result looks inside its row, which is a button: no block elements.</summary>
     [Parameter, EditorRequired] public RenderFragment<TItem> ItemTemplate { get; set; } = default!;
 
     /// <summary>Raised with the chosen result; the box resets itself afterwards.</summary>
@@ -51,6 +51,8 @@
     private string query = "";
     private IReadOnlyList<TItem> results = [];
     private string? error;
+    private ElementReference root;
+    private ElementReference input;
 
     private readonly Debouncer debouncer = new();
 
@@ -88,10 +90,27 @@
         await OnAddFreeText.InvokeAsync(text);
     }
 
-    private async Task AddAsync(TItem candidate)
+    private async Task AddAsync(TItem candidate, bool withKeyboard)
     {
         Reset();
+        // Asked for before the render that removes the pressed button: with it gone the focus would fall to the page, where
+        // a dialog or player around this box no longer hears its keys. Back to the input only for the keyboard: while a
+        // field has the focus, the shortcuts of Review and the players (N, P, Space, …) are typed into it instead.
+        // Not awaited first, so the add doesn't wait for the browser.
+        var focusing = FocusAsync(withKeyboard ? input : root);
         await OnAdd.InvokeAsync(candidate);
+        await focusing;
+    }
+
+    private static async Task FocusAsync(ElementReference element)
+    {
+        try
+        {
+            await element.FocusAsync(preventScroll: true);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
     }
 
     private void Reset()

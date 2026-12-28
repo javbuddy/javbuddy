@@ -1,6 +1,6 @@
-<button type="button" class="sort-dropdown-item @(Active ? "active" : "")" @onclick="OnToggle">
+<button type="button" class="sort-dropdown-item @(Active ? "active" : "")" aria-expanded="@(Expanded ? "true" : "false")" @onclick="OnToggle">
     <span>@Text</span>
-    <span class="sort-dropdown-arrow">@(Expanded ? "▲" : "▼")</span>
+    <span class="sort-dropdown-arrow" aria-hidden="true">@(Expanded ? "▲" : "▼")</span>
 </button>
 
 @code {
