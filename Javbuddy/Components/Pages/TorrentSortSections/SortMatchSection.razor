@@ -325,6 +325,10 @@
                 <span class="text-muted"> and @(matches.Count - 3) more</span>
             }
         }
+        else if (Session.IsNothingLeft)
+        {
+            <span class="text-muted">The other movies were left out</span>
+        }
         else
         {
             <span class="text-muted">Starts once the files are chosen</span>

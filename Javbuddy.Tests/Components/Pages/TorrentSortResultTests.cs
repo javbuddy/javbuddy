@@ -228,6 +228,7 @@ public sealed class TorrentSortResultTests : BunitContext
         Button(cut, "Mark as sorted").Click();
 
         cut.WaitForAssertion(() => Assert.Contains("Sorted into your library.", cut.Markup));
+        Assert.Contains("The other movies were left out", cut.Markup);
         page.SortQueue.Received(1).FinishAsync(Arg.Is<SortRequest>(r => r.Movies.Count == 0 && r.LeftOut.Single().Files.Single() == left.FilePath), Arg.Any<CancellationToken>());
     }
 
