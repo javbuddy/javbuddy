@@ -18,6 +18,7 @@ Conventions:
 ### Fixed
 
 - **Closing a crop dialog while its image is still loading no longer crashes the page.** Pressing Cancel in **Crop Cover** or **Change Portrait** before a slow image had arrived ended the page's connection, so it had to be reloaded. The late image is now ignored, also when the dialog has been opened again for another movie or actor, or when you have picked another source in the meantime. (#659)
+- **The settings of each integration can be opened with the keyboard.** The tiles on **Settings > Connections** and **Settings > Metadata** only reacted to the mouse. Now Tab reaches them, Enter or Space opens them, and a screen reader announces them as buttons. (#660)
 
 ## [0.21.0] - 2026-12-28
 
