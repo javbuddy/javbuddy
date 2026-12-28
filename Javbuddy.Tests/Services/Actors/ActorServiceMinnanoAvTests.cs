@@ -279,6 +279,23 @@ public class ActorServiceMinnanoAvTests
         Assert.Equal(["Yuachan"], await verifyDb.ActorAliases.Select(a => a.Name).ToListAsync());
     }
 
+    // The import finds a tracked actor by an alias spelled the same; this one is spaced differently, which movie linking ignores.
+    [Fact]
+    public async Task ImportOrEnrichFromMinnanoAvAsync_RefusesANewActor_NamedLikeAnothersAlias()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var holder = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "TohnoMiho" } } };
+        await dbFactory.AddAsync(holder);
+
+        var result = await TestServices.ActorImportService(dbFactory).ImportOrEnrichFromMinnanoAvAsync(
+            new MinnanoAvPerformerDetail { Name = "通野未帆", Romaji = "Tohno Miho" });
+
+        Assert.False(result.Success);
+        Assert.Equal(holder.Id, result.DuplicateOfId);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Actors.CountAsync());
+    }
+
     [Fact]
     public async Task ImportOrEnrichFromMinnanoAvAsync_DoesNotWarn_AboutNamesTheActorAlreadyHas()
     {

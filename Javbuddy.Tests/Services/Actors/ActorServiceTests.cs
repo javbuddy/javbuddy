@@ -409,6 +409,129 @@ public class ActorServiceTests
         Assert.Equal("Mikami", found.LastName);
     }
 
+    // Stored before a new name was checked against aliases (#632). The alias's owner has the lower id.
+    [Theory]
+    [InlineData("Ichii", "Yūka", "Ichii Yūka", "ichii yūka")]
+    [InlineData(null, "Yuka", "YUKA", "yuka")]
+    public async Task GetByRouteNameAsync_PrefersAnActorsOwnName_OverAnothersAlias(string? lastName, string firstName, string alias, string route)
+    {
+        using var factory = new TestDbContextFactory();
+        var renamed = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = alias } } };
+        await factory.AddAsync(renamed);
+        var named = new Actor
+        {
+            FirstName = firstName,
+            LastName = lastName,
+            Aliases = { new ActorAlias { Name = "Other Name" } },
+            CupSizePeriods = { new ActorCupSizePeriod { EffectiveFrom = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), CupSize = "C" } }
+        };
+        await factory.AddAsync(named);
+        var service = TestServices.ActorService(factory);
+
+        var found = await service.GetByRouteNameAsync(route);
+
+        Assert.Equal(named.Id, found?.Id);
+        Assert.Equal("Other Name", Assert.Single(found!.Aliases).Name);
+        Assert.Single(found.CupSizePeriods);
+        Assert.Equal(renamed.Id, (await service.GetByRouteNameAsync("Mikami Yua"))?.Id);
+    }
+
+    [Theory]
+    [InlineData("Sora", "Aoi")]
+    [InlineData("SORA", "aoi")]
+    [InlineData("Aoi", "Sora")] // the alias is the reversed name
+    [InlineData("Aoi Sora", null)]
+    public async Task CreateAsync_RefusesAnotherActorsAlias(string firstName, string? lastName)
+    {
+        using var factory = new TestDbContextFactory();
+        var holder = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Aoi Sora" } } };
+        await factory.AddAsync(holder);
+
+        var result = await TestServices.ActorService(factory).CreateAsync(firstName, lastName);
+
+        Assert.False(result.Success);
+        Assert.Equal(holder.Id, result.DuplicateOfId);
+        Assert.Contains("already an alias of actor \"Mikami Yua\"", result.ErrorMessage);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Actors.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateAsync_RefusesTheNameARenamedActorKept()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Sora", LastName = "Aoi" };
+        await factory.AddAsync(actor);
+        var service = TestServices.ActorService(factory);
+        var model = ActorUpdateModel.From((await service.GetByIdAsync(actor.Id))!);
+        (model.FirstName, model.LastName) = ("Yua", "Mikami");
+        Assert.True((await service.UpdateAsync(model)).Success);
+
+        Assert.Equal(actor.Id, (await service.CreateAsync("Sora", "Aoi")).DuplicateOfId);
+
+        // Once the alias is gone, the name is free for someone else.
+        var alias = (await service.GetByIdAsync(actor.Id))!.Aliases.Single(a => a.Name == "Aoi Sora");
+        var reversed = (await service.GetByIdAsync(actor.Id))!.Aliases.Single(a => a.Name == "Sora Aoi");
+        Assert.True((await service.RemoveAliasAsync(actor.Id, alias.Id)).Success);
+        Assert.True((await service.RemoveAliasAsync(actor.Id, reversed.Id)).Success);
+        Assert.True((await service.CreateAsync("Sora", "Aoi")).Success);
+    }
+
+    // Movie linking keeps these two apart, so they aren't the same name.
+    [Fact]
+    public async Task CreateAsync_AllowsANameThatDiffersFromAnotherOnlyInItsSpaces()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new Actor { FirstName = "Na", LastName = "Mi" });
+
+        Assert.True((await TestServices.ActorService(factory).CreateAsync("Mina", null)).Success);
+    }
+
+    [Theory]
+    [InlineData("Sora", "Aoi")]
+    [InlineData("Aoi", "Sora")]
+    public async Task UpdateAsync_RefusesRenamingToAnotherActorsAlias(string firstName, string lastName)
+    {
+        using var factory = new TestDbContextFactory();
+        var holder = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Aoi Sora" } } };
+        var actor = new Actor { FirstName = "Eimi", LastName = "Fukada" };
+        await factory.AddRangeAsync(holder, actor);
+        var service = TestServices.ActorService(factory);
+        var model = ActorUpdateModel.From((await service.GetByIdAsync(actor.Id))!);
+        (model.FirstName, model.LastName) = (firstName, lastName);
+
+        var result = await service.UpdateAsync(model);
+
+        Assert.False(result.Success);
+        Assert.Equal(holder.Id, result.DuplicateOfId);
+        Assert.Contains("Mikami Yua", result.ErrorMessage);
+        var unchanged = (await service.GetByIdAsync(actor.Id))!;
+        Assert.Equal("Fukada Eimi", unchanged.DisplayName);
+        Assert.Empty(unchanged.Aliases);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StillEditsAnActorWhoseNameIsAlreadyAnothersAlias()
+    {
+        using var factory = new TestDbContextFactory();
+        var holder = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Aoi Sora" } } };
+        var actor = new Actor { FirstName = "sora", LastName = "aoi" };
+        await factory.AddRangeAsync(holder, actor);
+        var service = TestServices.ActorService(factory);
+        var model = ActorUpdateModel.From((await service.GetByIdAsync(actor.Id))!);
+        // Fixing the case of the name doesn't make it a new one.
+        (model.FirstName, model.LastName, model.HeightCm) = ("Sora", "Aoi", 160);
+
+        Assert.True((await service.UpdateAsync(model)).Success);
+
+        var saved = (await service.GetByIdAsync(actor.Id))!;
+        Assert.Equal(("Aoi Sora", 160), (saved.DisplayName, saved.HeightCm));
+
+        // So does a rename to a free name.
+        model.FirstName = "Sola";
+        Assert.True((await service.UpdateAsync(model)).Success);
+    }
+
     [Fact]
     public async Task GetMergeCandidatesAsync_ExcludesSource_AndRanksSuggestedFirst()
     {

@@ -44,8 +44,8 @@ public static class McpResolvers
     }
 
     /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>. A name is the actor's display name
-    /// or an alias (any ASCII case); failing that, a name search with exactly one hit. Several hits are an error
-    /// listing them, so the caller can pick an id.</summary>
+    /// or, when nobody has it as that, an alias (any ASCII case); failing that, a name
+    /// search with exactly one hit. Several hits are an error listing them, so the caller can pick an id.</summary>
     public static async Task<ApiOutcome<Actor>> ResolveActorAsync(int? id, string? name, IActorService actors, CancellationToken ct)
     {
         var hasName = !string.IsNullOrWhiteSpace(name);
