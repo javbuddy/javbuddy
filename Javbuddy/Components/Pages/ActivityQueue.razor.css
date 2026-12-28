@@ -38,7 +38,7 @@
 }
 
 .queue-group-sorting .queue-group-count {
-    background-color: var(--jb-info);
+    background-color: var(--jb-info-strong);
 }
 
 .queue-group-needsyou .queue-group-count {
@@ -48,7 +48,7 @@
 
 .queue-group-ready .queue-group-count,
 .queue-group-sortedtoday .queue-group-count {
-    background-color: var(--jb-status-got);
+    background-color: var(--jb-ok-strong);
 }
 
 .queue-loading-row {

@@ -54,14 +54,14 @@
                         "Sort them when every check passes",
                         "VR parts are merged first. A download that fails a check waits on the Queue page.")
 
-                    @Toggle("automatic-delete", nameof(AutomaticSortSettings.DeleteAfterSorting), s => s.DeleteAfterSorting, v => settings.DeleteAfterSorting = v,
-                        "Delete downloads after sorting",
-                        "Removes the torrent and its files from qBittorrent. Applies to every sort, also the ones you start yourself, and you can change it for each one. A download is kept if one of its videos isn't in your library.")
-
                     @if (Shown(nameof(AutomaticSortSettings.SortWhenReady), s => s.SortWhenReady) && !Shown(nameof(AutomaticSortSettings.PrepareFinished), s => s.PrepareFinished))
                     {
                         <div class="alert alert-info py-2 automatic-only-looked-up">Only downloads you look up yourself are sorted, because <strong>Get finished downloads ready</strong> is off.</div>
                     }
+
+                    @Toggle("automatic-delete", nameof(AutomaticSortSettings.DeleteAfterSorting), s => s.DeleteAfterSorting, v => settings.DeleteAfterSorting = v,
+                        "Delete downloads after sorting",
+                        "Removes the torrent and its files from qBittorrent. Applies to every sort, also the ones you start yourself, and you can change it for each one. A download is kept if one of its videos isn't in your library.")
 
                     <div>
                         <label class="form-label" for="automatic-destination">Sort into</label>

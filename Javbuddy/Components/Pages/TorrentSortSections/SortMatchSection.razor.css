@@ -38,6 +38,11 @@
     gap: 0.4rem;
 }
 
+/* White, since the header's grey takes the outline buttons' text just below a contrast of 4.5:1. */
+:root:not([data-theme="dark"]) .sort-movie-header-actions .btn {
+    --bs-btn-bg: #ffffff;
+}
+
 .sort-fix {
     display: flex;
     align-items: center;
