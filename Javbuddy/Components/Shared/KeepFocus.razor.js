@@ -15,10 +15,10 @@ export function keepFocus(host) {
         }
     };
 
-    // The user clicked beside it. A blur because the element is going away or the window lost the focus is not that.
-    const onFocusOut = e => queueMicrotask(() => {
-        if (e.target === last && usable(last) && document.activeElement !== last) last = null;
-    });
+    // The user clicked beside it. A lost focus alone doesn't tell: moving the element takes it away too.
+    const onPointerDown = e => {
+        if (last && !last.contains(e.target)) last = null;
+    };
 
     const restore = () => {
         if (!last || !focusIsLost()) return;
@@ -38,12 +38,12 @@ export function keepFocus(host) {
     const observer = new MutationObserver(restore);
     observer.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
     document.addEventListener('focusin', onFocusIn);
-    document.addEventListener('focusout', onFocusOut);
+    document.addEventListener('pointerdown', onPointerDown, true);
     return {
         unbind() {
             observer.disconnect();
             document.removeEventListener('focusin', onFocusIn);
-            document.removeEventListener('focusout', onFocusOut);
+            document.removeEventListener('pointerdown', onPointerDown, true);
         },
     };
 }
