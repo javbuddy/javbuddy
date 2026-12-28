@@ -27,6 +27,26 @@ public sealed class UserDocsTests
         Assert.True(wrong.Count == 0, $"The javinizer service listens on port {port}, but the docs also say:\n{string.Join('\n', wrong)}");
     }
 
+    [Fact]
+    public void DockerCommands_NameAContainerTheComposeExamplesCreate()
+    {
+        var docs = ReadDocs();
+        // Plain "docker" takes the container's name, which Compose makes up: <folder>-javbuddy-1, not javbuddy.
+        var wrong = docs
+            .SelectMany(doc => Regex.Matches(doc.Value,
+                    @"docker (container )?(exec|logs|inspect|stop|start|restart|kill|rm|cp|top|stats|port|update)\b[^\n`|&;(]*?[ ""']javbuddy(?![\w./-])")
+                .Select(match => $"{doc.Key}: {match.Value}"))
+            .ToList();
+        Assert.True(wrong.Count == 0,
+            $"Compose doesn't name the container javbuddy, so these commands fail; use docker compose with the service's name:\n{string.Join('\n', wrong)}");
+
+        // "docker compose" takes the service's name, which the examples do set.
+        Assert.All(["README.md", "docker-compose.yml", "docs/getting-started.md"],
+            file => Assert.Contains("services:\n  javbuddy:\n", docs[file]));
+        Assert.All(["docs/getting-started.md", "docs/operations.md"],
+            file => Assert.Matches(@"docker compose (exec|logs) ([^\n`]* )?javbuddy\b", docs[file]));
+    }
+
     /// <summary>The files a user follows to set Javbuddy up, by their path in the repository, with <c>\n</c> line ends.</summary>
     private static Dictionary<string, string> ReadDocs()
     {

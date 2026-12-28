@@ -18,6 +18,7 @@ Conventions:
 ### Fixed
 
 - **The configuration guide gives the right port for javinizer-go.** (#653) The example for `Javinizer__BaseUrl` said `http://javinizer:8080`; it is now `http://javinizer:8765`, as in the compose examples.
+- **The troubleshooting commands in the guides work with the compose examples.** (#654) They used a container named `javbuddy`, which none of the examples creates, and failed with "No such container". They now go through `docker compose`, which finds the container by its service name.
 
 ## [0.21.0] - 2026-12-28
 

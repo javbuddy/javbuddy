@@ -162,9 +162,11 @@ If Docker creates a missing bind-mount folder for you, it is owned by root and t
 
 ### Check who the container runs as
 
+Run the `docker compose` commands in this guide from the folder of your compose file.
+
 ```bash
-docker exec javbuddy id          # uid=1000 gid=1000 ... (your PUID:PGID; 1654 without user:)
-docker inspect javbuddy --format '{{.Config.User}}'
+docker compose exec javbuddy id          # uid=1000 gid=1000 ... (your PUID:PGID; 1654 without user:)
+docker inspect "$(docker compose ps -aq javbuddy)" --format '{{.Config.User}}'
 ```
 
 ### Check the host folder and the mount
@@ -172,8 +174,8 @@ docker inspect javbuddy --format '{{.Config.User}}'
 ```bash
 ls -ldn /srv/jav/library                  # numeric owner, group and mode of the folder
 ls -ln /srv/jav/library | head            # and of what's inside it
-docker exec javbuddy ls -ld /media        # the same folder as the container sees it
-docker exec javbuddy touch /media/.write-test && docker exec javbuddy rm /media/.write-test
+docker compose exec javbuddy ls -ld /media        # the same folder as the container sees it
+docker compose exec javbuddy touch /media/.write-test && docker compose exec javbuddy rm /media/.write-test
 ```
 
 If `/media` is empty or missing inside the container, the mount itself is wrong (check the `volumes:` line and the host path). If it is there but the `touch` fails, it is a permission problem.
@@ -228,7 +230,7 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
 | `SQLite Error 14: 'unable to open database file'` or `attempt to write a readonly database` at startup | `/data` isn't writable by the container user (often a root-owned bind mount). |
 | The app can't write `dataprotection-keys`, or forms on pages left open are refused after every restart | The same: `/data` is not writable. |
 | `Javbuddy can't store its files in its own program folder '/app'` at startup | A storage path is relative, empty or under `/app`. The message names the setting: remove it, or set an absolute path on a mounted volume. |
-| It worked as root or in a test, but not in the container | The path is accessible to you but not to the container's user (`PUID:PGID`, or UID `1654` without `user:`). Compare `ls -ldn` on the host with `docker exec ... id`. |
+| It worked as root or in a test, but not in the container | The path is accessible to you but not to the container's user (`PUID:PGID`, or UID `1654` without `user:`). Compare `ls -ldn` on the host with `docker compose exec javbuddy id`. |
 
 ## 3. First run in Javbuddy
 
