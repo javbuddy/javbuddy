@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Npgsql;
 
 namespace Javbuddy.Data;
 
@@ -21,13 +22,15 @@ public static class PostgresMaintenance
         await database.SqlQueryRaw<long>("SELECT pg_database_size(current_database()) AS \"Value\"").SingleAsync(ct);
 
     /// <summary>The connected server's version, e.g. <c>18.6</c>, without the build details some packages append
-    /// (<c>18.6 (Debian 18.6-1.pgdg13+1)</c>). The server reports it on connecting, so this runs no query.</summary>
+    /// (<c>18.6 (Debian 18.6-1.pgdg13+1)</c>). The server reports it on every new
+    /// connection, so this runs no query and follows a server upgraded while the app runs. Npgsql's own
+    /// <c>ServerVersion</c> doesn't: it is read once per process.</summary>
     public static async Task<string> GetServerVersionAsync(DatabaseFacade database, CancellationToken ct)
     {
         await database.OpenConnectionAsync(ct);
         try
         {
-            return database.GetDbConnection().ServerVersion.Split(' ')[0];
+            return ((NpgsqlConnection)database.GetDbConnection()).PostgresParameters["server_version"].Split(' ')[0];
         }
         finally
         {
