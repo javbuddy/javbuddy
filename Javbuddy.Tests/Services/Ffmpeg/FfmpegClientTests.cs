@@ -313,6 +313,19 @@ public class FfmpegClientTests
     }
 
     [Fact]
+    public async Task ConcatWithChaptersAsync_WhenFfmpegNotAvailable_SaysHowToProvideIt()
+    {
+        var binaryResolver = Substitute.For<IFfmpegBinaryResolver>();
+        binaryResolver.FfmpegPath.Returns((string?)null);
+
+        var result = await TestServices.FfmpegClient(binaryResolver).ConcatWithChaptersAsync(new FfmpegConcatRequest([], "output.mp4"), progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains("Ffmpeg__Path", result.ErrorMessage);
+        Assert.DoesNotContain("Path Mappings", result.ErrorMessage);
+    }
+
+    [Fact]
     public void BuildTrickplayArguments_DecodesTheWholeVideo_IntoTiledWebpSheets()
     {
         var request = new FfmpegTrickplayRequest(10, 320, 180, 10, 10, LeftEyeOnly: false, KeyframeOnly: false);

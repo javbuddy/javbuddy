@@ -20,6 +20,10 @@ Conventions:
 - **The configuration guide gives the right port for javinizer-go.** (#653) The example for `Javinizer__BaseUrl` said `http://javinizer:8080`; it is now `http://javinizer:8765`, as in the compose examples.
 - **The troubleshooting commands in the guides work with the compose examples.** (#654) They used a container named `javbuddy`, which none of the examples creates, and failed with "No such container". They now go through `docker compose`, which finds the container by its service name.
 - **The configuration guide names the right settings page for the library folders.** (#655) The entry for `LocalLibrary__RootPaths__0` sent you to **Settings > Connections**; the list is on **Settings > Metadata**.
+- **The error page says what to do.** (#656) It showed developer advice about a "Development Mode". It now gives the request ID, says where the log is and links home, and it also appears when the database can't be read, where the browser could get an empty page before. The Not Found page has a link home too.
+- **Page texts match what Javbuddy does.** (#656) **Library Import** describes group folders, and when a rescan marks a movie Got or Wanted. The **Settings** overview lists what each page holds, and **Activity > History** says where deleted movies are marked.
+- **The message about a missing ffmpeg says how to fix it.** (#656) When a queued sort came to merging its VR parts and ffmpeg was no longer there, the error pointed to a settings section that has nothing about ffmpeg. It now names `Ffmpeg__Path`.
+- **The docs cover a few things that were missing or wrong.** (#656) The README links to the troubleshooting sections, and the configuration guide says how to move from PostgreSQL back to SQLite. The local library format guide now says when writing metadata to an `.nfo` renames an actor entry that matches no name or alias: when the movie has one linked actor and the file one entry. The entry for 0.14.2 below notes that it has no GitHub release or `:0.14.2` Docker image.
 
 ## [0.21.0] - 2026-12-28
 
@@ -618,6 +622,8 @@ Search this section for "Breaking" for the exact changes.
 - **The local-photo upload instructions for assistants are more reliable.** `add_actor_photo`'s description now names the `X-Api-Key` header and points to the server's `ImageUpload__MaxBatchFiles` limit instead of a fixed 500, and the example command in the configuration reference stops with a message when no images match and no longer fails under `set -e` when no album is given.
 
 ## [0.14.2] - 2026-12-19
+
+This version was only tagged: it has no GitHub release and no `:0.14.2` Docker image. Its change is included in 0.14.3.
 
 ### Added
 

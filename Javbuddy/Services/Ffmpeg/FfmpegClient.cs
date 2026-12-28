@@ -266,7 +266,7 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
     {
         if (binaryResolver.FfmpegPath is not { } ffmpegPath)
         {
-            return FfmpegRunResult.Failed("ffmpeg is not available (see Settings → Connections → Path Mappings for how Javbuddy locates it).");
+            return FfmpegRunResult.Failed("ffmpeg is not available. Install it on the PATH or set Ffmpeg__Path to the executable, then restart Javbuddy.");
         }
 
         var totalDuration = TimeSpan.FromMicroseconds(request.Parts.Sum(p => p.DurationMicroseconds));

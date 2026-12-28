@@ -1,31 +1,25 @@
 @page "/Error"
+@layout ErrorLayout
 @rendermode InteractiveServer
 @using System.Diagnostics
 @inject PersistentComponentState ApplicationState
 @implements IDisposable
 
+@* Shown by UseExceptionHandler outside Development. Reads nothing from the app's own services, so it still works when the
+   database or another service is what failed. Interactive because the interactive HeadOutlet drops a static page's title. *@
 <PageTitle>Error · Javbuddy</PageTitle>
 
-<h1 class="text-danger">Error.</h1>
-<h2 class="text-danger">An error occurred while processing your request.</h2>
-
+<h1 class="h3">Something went wrong</h1>
+<p>Javbuddy couldn't finish this request because of an unexpected error. Trying again may help.</p>
+<p>
+    The details are in Javbuddy's log, which goes to its standard output. With Docker Compose, read it with
+    <code>docker compose logs javbuddy</code>.
+</p>
 @if (ShowRequestId)
 {
-    <p>
-        <strong>Request ID:</strong> <code>@RequestId</code>
-    </p>
+    <p class="text-break"><strong>Request ID:</strong> <code>@RequestId</code></p>
 }
-
-<h3>Development Mode</h3>
-<p>
-    Swapping to <strong>Development</strong> environment will display more detailed information about the error that occurred.
-</p>
-<p>
-    <strong>The Development environment shouldn't be enabled for deployed applications.</strong>
-    It can result in displaying sensitive information from exceptions to end users.
-    For local debugging, enable the <strong>Development</strong> environment by setting the <strong>ASPNETCORE_ENVIRONMENT</strong> environment variable to <strong>Development</strong>
-    and restarting the app.
-</p>
+<a class="btn btn-primary" href="" data-enhance-nav="false">Go to the home page</a>
 
 @code{
     [CascadingParameter]

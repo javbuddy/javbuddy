@@ -154,6 +154,15 @@ Javbuddy also has an MCP server at `/mcp`, so an AI assistant such as Claude Cod
 - [Credits & inspirations](docs/credits.md) — the projects and data sources Javbuddy builds on
 - [Third-party notices](THIRD-PARTY-NOTICES.md) — licenses and source locations for FFmpeg, BusyBox and the other components in the Docker image
 
+If something doesn't work:
+
+- [Common errors](docs/getting-started.md#common-errors) — access denied, a read-only database, folders that aren't found
+- [Folder permissions](docs/getting-started.md#folder-permissions) — check which user the container runs as, and fix the folders
+- [When the services see different paths](docs/library-guide.md#when-the-services-see-different-paths) — Torrent sort finds no files
+- [Reverse proxy troubleshooting](docs/reverse-proxy.md#troubleshooting) — "Attempting to reconnect", refused uploads, videos that stop
+- [Restoring by hand when Javbuddy won't start](docs/getting-started.md#restoring-by-hand-when-javbuddy-wont-start) — after a failed upgrade or restore
+- [Logs](docs/operations.md#logs) — where they are and how to see more
+
 For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security policy](SECURITY.md)):
 
 - [Architecture](docs/architecture.md) — layering rules and why
