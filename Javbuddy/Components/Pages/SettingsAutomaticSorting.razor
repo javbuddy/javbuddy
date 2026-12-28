@@ -5,6 +5,8 @@
 @inject IAutomaticSortSettingsService SettingsService
 @inject IConfiguration Configuration
 @inject ILogger<SettingsAutomaticSorting> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
 @rendermode InteractiveServer
 
 @* Settings > Automatic sorting: what Javbuddy does with finished downloads by itself. A field set by its
@@ -161,9 +163,12 @@ else
     private bool saved;
     private string? error;
 
+    // What a circuit resumed after a long disconnect brings back.
+    private UnsavedInput<AutomaticSortSettings> unsaved = null!;
+
     /// <summary>The settings, handed from the prerender to the interactive render, so an in-app navigation keeps them
     /// instead of blanking while it loads them again.</summary>
-    [PersistentState(AllowUpdates = true)]
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public AutomaticSortingScreen? PrerenderedScreen { get; set; }
 
     public sealed record AutomaticSortingScreen(AutomaticSortSettings Stored, AutomaticSortSettings Effective, List<string> Indexers);
@@ -172,6 +177,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        unsaved = new(ServiceProvider, "automatic-sorting-settings", () => screen is null ? null : Input(),
+            [.. Fields.Where(f => !SettingsService.IsSetByEnvironment(f))]);
         destinations = JavinizerEnvConfig.GetDestinationAliases(Configuration);
         if (PrerenderedScreen is { } prerendered)
         {
@@ -192,10 +199,31 @@ else
         public int? Days { get; set; }
     }
 
+    private static readonly string[] Fields =
+    [
+        nameof(AutomaticSortSettings.PrepareFinished), nameof(AutomaticSortSettings.SortWhenReady), nameof(AutomaticSortSettings.Destination),
+        nameof(AutomaticSortSettings.OnlyMissingMovies), nameof(AutomaticSortSettings.DeleteAfterSorting), nameof(AutomaticSortSettings.ExcludedIndexers),
+        nameof(AutomaticSortSettings.SeedRules),
+    ];
+
+    /// <summary>What the form holds now, with the rules as they are typed.</summary>
+    private AutomaticSortSettings Input() => new()
+    {
+        PrepareFinished = screen!.Stored.PrepareFinished,
+        SortWhenReady = screen.Stored.SortWhenReady,
+        Destination = screen.Stored.Destination,
+        OnlyMissingMovies = screen.Stored.OnlyMissingMovies,
+        DeleteAfterSorting = screen.Stored.DeleteAfterSorting,
+        ExcludedIndexers = screen.Stored.ExcludedIndexers,
+        SeedRules = [.. seedRules.Select(r => new SeedRule { Tracker = r.Tracker ?? "", Ratio = r.Ratio, Days = r.Days })],
+    };
+
+    public void Dispose() => unsaved.Dispose();
+
     private void Show(AutomaticSortingScreen loaded)
     {
-        screen = loaded;
-        seedRules = [.. loaded.Stored.SeedRules.Select(r => new SeedRuleForm { Tracker = r.Tracker, Ratio = r.Ratio, Days = r.Days })];
+        screen = loaded with { Stored = unsaved.Load(loaded.Stored) };
+        seedRules = [.. screen.Stored.SeedRules.Select(r => new SeedRuleForm { Tracker = r.Tracker, Ratio = r.Ratio, Days = r.Days })];
     }
 
     private async Task<AutomaticSortingScreen> LoadAsync() =>

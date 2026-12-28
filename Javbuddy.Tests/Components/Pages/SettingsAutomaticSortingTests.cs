@@ -110,4 +110,22 @@ public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
         Assert.Empty((await service.GetStoredAsync()).SeedRules);
     }
+
+    [Fact]
+    public async Task AResumedCircuit_BringsBackTheUnsavedInput()
+    {
+        var service = UseSettings([.. TwoDestinations, ("AutomaticSorting:DeleteAfterSorting", "false")]);
+        await service.SaveAsync(new AutomaticSortSettings { PrepareFinished = false });
+        CircuitSnapshot.Of(("automatic-sorting-settings", new { sortWhenReady = true, deleteAfterSorting = true, seedRules = new[] { new { tracker = "Indexer A", days = 7 } } })).Start(this);
+
+        var cut = Render<SettingsAutomaticSorting>();
+
+        Assert.True(IsChecked(cut, "automatic-sort"));
+        Assert.False(IsChecked(cut, "automatic-prepare"));
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        var saved = await service.GetStoredAsync();
+        Assert.Equal((true, false, false), (saved.SortWhenReady, saved.PrepareFinished, saved.DeleteAfterSorting));
+        Assert.Equal([new SeedRule { Tracker = "Indexer A", Days = 7 }], saved.SeedRules);
+    }
 }
