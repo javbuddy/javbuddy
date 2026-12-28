@@ -523,7 +523,6 @@ public sealed class TorrentSortService(
         var inJob = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => !job.IsExcluded(r)).Select(r => r.FilePath).ToHashSet();
         if (files.Any(f => !inJob.Contains(f))) return new OperationResult(false, ChangedMeanwhileMessage);
 
-
         // javinizer-go saves an edit for every part of a movie at once, so each movie is edited once.
         // Grouped by the scraped id: movie_id is the file name's, which a fixed match doesn't change.
         var movies = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
@@ -646,7 +645,7 @@ public sealed class TorrentSortService(
 
                 if (organized == true)
                 {
-                    await MarkSortedAsync(torrentDownloadId, jobId, ct);
+                    await MarkSortedAsync(torrentDownloadId, jobId, ct, wholeJob: files.Count == 0);
                     return new OperationResult(true, null);
                 }
 
@@ -1115,7 +1114,8 @@ public sealed class TorrentSortService(
 
     /// <summary>Marks the movies the sort queue had for the download as sorted, and the download with them unless movies are
     /// left in the job.</summary>
-    private async Task MarkSortedAsync(int torrentDownloadId, string jobId, CancellationToken ct)
+    /// <param name="wholeJob">Javbuddy had all of the job organized, so no movie is left.</param>
+    private async Task MarkSortedAsync(int torrentDownloadId, string jobId, CancellationToken ct, bool wholeJob = false)
     {
         await MarkingSorted.WaitAsync(ct);
         try
@@ -1176,7 +1176,7 @@ public sealed class TorrentSortService(
                 });
             }
 
-            var (rest, codes, destination) = movies.Count == 0 && !partSorted ? ([], [], "") : await FindRestAsync(jobId, movies, ct);
+            var (rest, codes, destination) = wholeJob && !partSorted ? ([], [], "") : await FindRestAsync(jobId, movies, organizedElsewhere: movies.Count == 0 && !partSorted, ct);
             if (failure is not null && rest.Count > 0)
             {
                 // A new job for the rest would leave nobody to try the failed ones again.
@@ -1197,16 +1197,21 @@ public sealed class TorrentSortService(
     }
 
     /// <summary>The job's files that are neither sorted nor left out, with the codes the user settled on.</summary>
-    private async Task<(List<string> Files, Dictionary<string, string> Codes, string Destination)> FindRestAsync(string jobId, List<TorrentDownloadMovie> sorted, CancellationToken ct)
+    /// <param name="organizedElsewhere">The job was organized in javinizer-go, so only its operations tell which files were. It
+    /// doesn't always record them.</param>
+    private async Task<(List<string> Files, Dictionary<string, string> Codes, string Destination)> FindRestAsync(string jobId, List<TorrentDownloadMovie> sorted, bool organizedElsewhere, CancellationToken ct)
     {
         var job = await javinizerClient.GetBatchJobAsync(jobId, includeData: true, ct);
         // Guessing that nothing is left would allow deleting files that aren't sorted. Trying again comes back here.
         if (job.Data is null) throw new InvalidOperationException($"The files were moved, but javinizer-go didn't say whether movies are left to sort. {job.ErrorMessage}".TrimEnd());
 
         var done = OrganizedFiles((await javinizerClient.GetJobOperationsAsync(jobId, ct)).Data);
+        if (organizedElsewhere && done.Count == 0) return ([], [], "");
         done.UnionWith(sorted.SelectMany(m => m.Files));
         var rest = (job.Data.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
             .Where(r => r.FilePath is { Length: > 0 } path && !done.Contains(path) && !job.Data.IsExcluded(r))
+            // Nobody has said anything about a file without a movie there; it was left in the download.
+            .Where(r => !organizedElsewhere || r.Movie is not null)
             .ToList();
         return ([.. rest.Select(r => r.FilePath!)],
             rest.Where(r => !string.IsNullOrWhiteSpace(r.Movie?.Id)).ToDictionary(r => r.FilePath!, r => r.Movie!.Id!),

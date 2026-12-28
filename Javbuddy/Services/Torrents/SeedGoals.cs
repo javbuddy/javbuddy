@@ -14,6 +14,11 @@ public static class SeedGoals
                 || r.Tracker.Equals(trackerHost, StringComparison.OrdinalIgnoreCase)
                 || trackerHost?.EndsWith("." + r.Tracker, StringComparison.OrdinalIgnoreCase) == true));
 
+    /// <summary>The rules by tracker that may be meant for a download whose tracker qBittorrent doesn't report.</summary>
+    public static IReadOnlyList<SeedRule> FindUnclear(IReadOnlyList<SeedRule> rules, string? indexer, string? trackerHost) =>
+        trackerHost is not null || Find(rules, indexer, null) is not null ? []
+        : [.. rules.Where(r => r.Tracker.Contains('.') && !r.Tracker.Contains(' '))];
+
     /// <summary>Only the host: the rest of a private tracker's address identifies the user.</summary>
     public static string? HostOf(string? trackerUrl) =>
         Uri.TryCreate(trackerUrl, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri.Host : null;

@@ -108,6 +108,15 @@ public sealed class SortReadinessTests : IDisposable
     }
 
     [Fact]
+    public async Task ASeedingGoalForATracker_AndNoTrackerReported_NeedsYou()
+    {
+        await page.Factory.AddAsync(new AutomaticSortSettings { SeedRules = [new SeedRule { Tracker = "tracker.example", Days = 30 }] });
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+
+        Assert.StartsWith("qBittorrent doesn't say which tracker this torrent uses.", await QuestionAsync());
+    }
+
+    [Fact]
     public async Task AFileWithoutAMovie_NeedsYou()
     {
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()), SortPageFixture.Result("extra", null));

@@ -117,6 +117,29 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void WhenTheTrackerIsUnknown_AsksWhetherASeedingGoalApplies()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.AutomaticSortSettings.Add(new AutomaticSortSettings { SeedRules = [new SeedRule { Tracker = "tracker.example", Days = 30 }] });
+            db.SaveChanges();
+        }
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.Contains("1 thing to settle", cut.Find(".sort-open-questions").TextContent));
+        Assert.True(Button(cut, "Sort into library").HasAttribute("disabled"));
+
+        cut.Find(".sort-seed-choice select").Change("0");
+        Assert.Contains("Keeps seeding for 30 days", cut.Find(".sort-keep-seeding").TextContent);
+        Assert.False(Button(cut, "Sort into library").HasAttribute("disabled"));
+
+        cut.Find(".sort-seed-choice select").Change("none");
+        Assert.Empty(cut.FindAll(".sort-keep-seeding"));
+        Assert.False(Button(cut, "Sort into library").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void WithoutASeedingGoal_SaysThatTheVideoIsMoved()
     {
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));

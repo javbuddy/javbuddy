@@ -22,6 +22,18 @@ public sealed class SeedGoalsTests
     }
 
     [Theory]
+    [InlineData(null, null, "tracker.example")]
+    [InlineData("Other", null, "tracker.example")]
+    [InlineData("Indexer A", null, null)]
+    [InlineData("Other", "elsewhere.example", null)]
+    public void FindUnclear_NamesTheTrackerRules_OnlyWhileTheTrackerIsUnknown(string? indexer, string? host, string? expected)
+    {
+        SeedRule[] rules = [new() { Tracker = "Indexer A", Ratio = 5 }, new() { Tracker = "tracker.example", Days = 30 }];
+
+        Assert.Equal(expected, SeedGoals.FindUnclear(rules, indexer, host).SingleOrDefault()?.Tracker);
+    }
+
+    [Theory]
     [InlineData(null, null, 0.0, 0L, true)]
     [InlineData(5.0, 30, 4.99, 29 * Day, false)]
     [InlineData(5.0, 30, 5.0, 0L, true)]

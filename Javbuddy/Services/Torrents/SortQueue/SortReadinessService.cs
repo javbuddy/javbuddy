@@ -186,6 +186,11 @@ public sealed class SortReadinessService(
         // Merged videos are moved, unless other files of the download are copied with them.
         var copies = files.Count > merges.Count && await settings.FindSeedRuleAsync(download, ct) is not null;
         if (files.Count > 0 && await planService.CheckDestinationSpaceAsync(files[0], destination, size, copies, ct) is { } full) questions.Add(full);
+        if (files.Count > merges.Count && (await settings.FindUnclearSeedRulesAsync(download, ct)).Count > 0)
+        {
+            questions.Add("qBittorrent doesn't say which tracker this torrent uses. Choose on its page whether it has to keep seeding.");
+        }
+
         return questions;
     }
 

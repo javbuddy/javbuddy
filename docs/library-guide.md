@@ -86,6 +86,7 @@ The `Path` is the folder **as javinizer-go sees it**, and it should be one of th
 - Javbuddy can read the planned folder
 - VR parts have a clear order and the same codec and resolution
 - there is enough disk space
+- if you have a seeding goal for a tracker, qBittorrent says which tracker the torrent uses
 
 A download that passes is listed under **Ready to sort**. **Quick sort** adds it to the sort queue with the destination it was looked up for; **Sort selected** adds every ticked one that is ready. Anything else is under **Needs you** with the reason. If the only question is whether two names are the same actor, **Same person** answers it there; for the rest press **Review**.
 

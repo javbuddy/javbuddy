@@ -63,6 +63,18 @@ public sealed class ResultStep(
 
     /// <summary>How long the download keeps seeding after it is sorted; null when it doesn't have to.</summary>
     public SeedRule? KeepSeeding { get; private set; }
+
+    /// <summary>The seeding goals to choose from, when the torrent's tracker isn't known.</summary>
+    public IReadOnlyList<SeedRule> SeedRuleChoices { get; private set; } = [];
+
+    private bool seedingChosen;
+
+    /// <summary>The user still has to say whether the torrent has to keep seeding.</summary>
+    public bool AsksToKeepSeeding => SeedRuleChoices.Count > 0 && !seedingChosen && MovedFiles > 0;
+
+    /// <summary>How many of the download's own files are sorted. A merged video is an extra one, so the torrent keeps its
+    /// parts.</summary>
+    public int MovedFiles => session.Matches.Where(m => m.IsMatched).SelectMany(m => m.Results).Count(r => MergeFor(r) is null);
     public bool Adding { get; private set; }
     public string? AddError { get; private set; }
 
@@ -71,10 +83,11 @@ public sealed class ResultStep(
         + session.Matches.Count(session.AsksToAdd)
         + session.ActorConflicts.Select(c => c.ScrapedName).Distinct().Count()
         + ActiveMerges.Count(m => string.IsNullOrWhiteSpace(m.ChapterName))
-        + session.Matches.Count(m => NameClashOf(m) is not null);
+        + session.Matches.Count(m => NameClashOf(m) is not null)
+        + (AsksToKeepSeeding ? 1 : 0);
 
     public bool CanSort => session is { Phase: SortPhase.Matched, IsLocked: false } && !Loading && !FixingLayout && !Adding
-        && PreviewError is null && ReadyMatches.Any();
+        && PreviewError is null && !AsksToKeepSeeding && ReadyMatches.Any();
 
     /// <summary>The movies with nothing left to settle. They can be sorted while others wait.</summary>
     public IEnumerable<SortMatch> ReadyMatches => session.Matches.Where(m => CanBePreviewed(m) && !session.AsksToAdd(m)
@@ -106,6 +119,15 @@ public sealed class ResultStep(
         if (string.IsNullOrWhiteSpace(session.Destination)) session.Destination = await automaticSort.GetDestinationAsync(ct);
         DeleteAfterwards = await automaticSort.DeletesAfterSortingAsync(torrent, ct);
         KeepSeeding = await automaticSort.FindSeedRuleAsync(torrent, ct);
+        SeedRuleChoices = await automaticSort.FindUnclearSeedRulesAsync(torrent, ct);
+    }
+
+    /// <summary>Answers <see cref="AsksToKeepSeeding"/>.</summary>
+    /// <param name="rule">Null when the torrent doesn't have to keep seeding.</param>
+    public void ChooseSeeding(SeedRule? rule)
+    {
+        (KeepSeeding, seedingChosen) = (rule, true);
+        session.NotifyStateChanged();
     }
 
     public async Task SelectDestinationAsync(string path, CancellationToken ct = default)

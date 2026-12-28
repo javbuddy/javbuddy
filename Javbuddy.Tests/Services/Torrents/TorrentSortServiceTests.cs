@@ -1924,6 +1924,24 @@ public sealed class TorrentSortServiceTests : IDisposable
             Operations = [.. codes.Select((code, i) => new JobOperationDto { Id = i + 1, OriginalPath = $"/dl/{code}.mp4", RevertStatus = "applied" })]
         }, null));
 
+    [Theory]
+    [InlineData(true)]
+    // javinizer-go doesn't always record what it moved, and then nothing says that a movie is left.
+    [InlineData(false)]
+    public async Task APartOfAPackOrganizedInJavinizer_LooksUpTheOtherMovies(bool recorded)
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        if (recorded) SetUpApplied(client, "ABC-123");
+
+        await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile).MarkOrganizedTorrentsSortedAsync();
+
+        await client.Received(recorded ? 1 : 0).BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r => r.Files.SequenceEqual(new[] { "/dl/XYZ-789.mp4" })), Arg.Any<CancellationToken>());
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(recorded, (await db.TorrentDownloads.FindAsync(torrentId))!.SortedAt is null);
+    }
+
     [Fact]
     public async Task OrganizeAsync_AQueuedMovieWasLeftOutMeanwhile_MovesNothing()
     {
