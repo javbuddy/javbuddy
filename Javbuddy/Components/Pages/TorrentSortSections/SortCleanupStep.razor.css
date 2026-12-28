@@ -10,3 +10,31 @@
 .cleanup-warning-files span {
     white-space: nowrap;
 }
+
+.sorted-movies {
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+}
+
+.sorted-movies li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--jb-border);
+}
+
+.sorted-movies li:last-child {
+    border-bottom: 0;
+}
+
+.sorted-movies a {
+    min-width: 7rem;
+}
+
+.sorted-movies code {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}

@@ -109,6 +109,13 @@ public sealed class WizardSession(TaskActivityTracker activities)
     /// <summary>The job's movies and files without a match.</summary>
     public IReadOnlyList<SortMatch> Matches => SortMatch.Of(JobData, Queued?.Stage == SortStage.Failed);
 
+    /// <summary>How many movies the download has, as far as they are known: those sorted already and those in the job.</summary>
+    public int MovieCount => SortedMovies.Select(m => m.MovieCode).Concat(Matches.Select(m => m.Code ?? ""))
+        .Where(code => code.Length > 0)
+        .Select(CodeNormalization.GetCanonicalKey)
+        .Distinct()
+        .Count();
+
     /// <summary>The codes of the movies the sort queue has for the download.</summary>
     public IReadOnlyCollection<string> QueuedCodes { get; set; } = [];
 

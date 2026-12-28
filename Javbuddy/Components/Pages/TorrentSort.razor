@@ -11,7 +11,11 @@
 @inject ILogger<TorrentSort> Logger
 @rendermode InteractiveServer
 
-<PageTitle>Sort @(State.Torrent?.MovieCode) · Javbuddy</PageTitle>
+@{
+    var movieCount = State.Session.MovieCount;
+}
+
+<PageTitle>Sort @(movieCount > 1 ? $"{movieCount} movies" : State.Torrent?.MovieCode) · Javbuddy</PageTitle>
 
 <div class="page-toolbar sort-toolbar">
     <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
@@ -33,7 +37,14 @@
 
 @if (State.Torrent is { } torrent)
 {
-    <h1 class="sort-title">Sort <a href="@($"/movies/{Uri.EscapeDataString(torrent.MovieCode)}")">@torrent.MovieCode</a></h1>
+    @if (movieCount > 1)
+    {
+        <h1 class="sort-title">Sort @movieCount movies</h1>
+    }
+    else
+    {
+        <h1 class="sort-title">Sort <a href="@($"/movies/{Uri.EscapeDataString(torrent.MovieCode)}")">@torrent.MovieCode</a></h1>
+    }
     <p class="text-muted">@torrent.ReleaseTitle</p>
 
     @if (State.Result.Destinations.Count == 0)
@@ -53,7 +64,7 @@
         <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
         <SortMatchSection Review="State.Review" Session="State.Session" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
         <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
-            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Previews="State.Result.Previews.Values" SortedMovies="State.Session.SortedMovies"
+            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Session="State.Session" Previews="State.Result.Previews"
                              KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
                              BackHref="@BackHref" BackLabel="@BackLabel" />
         </SortResultSection>

@@ -6,14 +6,32 @@
 
 @* The movie is in the library; offers to delete the torrent and its files. *@
 
-<div class="alert alert-success">Sorted into your library.</div>
-@foreach (var preview in Previews)
-{
-    <p class="text-muted"><code>@preview.FullPath</code></p>
+@{
+    var movies = Session.SortedMovies.Where(m => m.MovieCode.Length > 0).ToList();
+    var isPack = movies.Count > 1;
 }
-@if (SortedMovies.Count > 1)
+<div class="alert alert-success">@(isPack ? $"{movies.Count} movies sorted into your library." : "Sorted into your library.")</div>
+@if (isPack)
 {
-    <p class="text-muted">Movies of this download: <SortedMovieLinks Movies="SortedMovies" /></p>
+    <ul class="sorted-movies">
+        @foreach (var movie in movies)
+        {
+            <li @key="movie.Id">
+                <a href="@MovieHref(movie.MovieCode)">@movie.MovieCode</a>
+                @foreach (var path in PathsOf(movie.MovieCode))
+                {
+                    <code>@path</code>
+                }
+            </li>
+        }
+    </ul>
+}
+else
+{
+    @foreach (var path in Previews.Values.Select(p => p.FullPath).Distinct())
+    {
+        <p class="text-muted"><code>@path</code></p>
+    }
 }
 
 @if (SeedGoals.IsSeeding(Torrent) && !Step.CleanupSucceeded)
@@ -163,7 +181,10 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
 }
 
 <div class="d-flex gap-2 mt-3">
-    <a class="btn btn-primary" href="@($"/movies/{Uri.EscapeDataString(Torrent.MovieCode)}")">Go to Movie</a>
+    @if (!isPack)
+    {
+        <a class="btn btn-primary" href="@MovieHref(movies.Count == 1 ? movies[0].MovieCode : Torrent.MovieCode)">Go to Movie</a>
+    }
     <a class="btn btn-outline-secondary" href="@BackHref">@BackLabel</a>
 </div>
 
@@ -172,10 +193,10 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
 
     [Parameter, EditorRequired] public TorrentDownload Torrent { get; set; } = null!;
 
-    /// <summary>What was organized.</summary>
-    [Parameter, EditorRequired] public IReadOnlyCollection<OrganizePreviewResponseDto> Previews { get; set; } = [];
+    [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
 
-    [Parameter] public IReadOnlyList<TorrentDownloadMovie> SortedMovies { get; set; } = [];
+    /// <summary>Where the files went, by result. Only known when the page was open before they were sorted.</summary>
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, OrganizePreviewResponseDto> Previews { get; set; } = null!;
 
     /// <summary>Why the sort queue left the download although it was asked to delete it.</summary>
     [Parameter] public string? KeptReason { get; set; }
@@ -186,6 +207,15 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
     [Parameter, EditorRequired] public string BackHref { get; set; } = "";
 
     [Parameter, EditorRequired] public string BackLabel { get; set; } = "";
+
+    private static string MovieHref(string code) => $"/movies/{Uri.EscapeDataString(code)}";
+
+    private IEnumerable<string> PathsOf(string code) => Session.Matches
+        .Where(m => CodeNormalization.GetCanonicalKey(m.Code) == CodeNormalization.GetCanonicalKey(code))
+        .SelectMany(m => m.Results)
+        .Select(r => Previews.GetValueOrDefault(r.ResultId)?.FullPath)
+        .OfType<string>()
+        .Distinct();
 
     private static string FileCount(int count) => $"{count} file{(count == 1 ? "" : "s")}";
 }

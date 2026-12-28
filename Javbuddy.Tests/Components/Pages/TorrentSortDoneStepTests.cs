@@ -308,4 +308,46 @@ public class TorrentSortDoneStepTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(offersDelete, cut.Markup.Contains("Delete via qBittorrent")));
         Assert.Equal(deleted, cut.Markup.Contains("The download was deleted."));
     }
+
+    [Fact]
+    public void ASortedPack_IsNamedByItsNumberOfMovies_AndLinksEachOne()
+    {
+        page = new SortPageFixture();
+        using var f = page;
+        using (var db = page.Factory.CreateDbContext())
+        {
+            foreach (var code in new[] { "ABCD-123", "WXYZ-001", "SMPL-001" })
+            {
+                db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = code, SortedAt = DateTime.UtcNow });
+            }
+            db.SaveChanges();
+        }
+        // One of them was sorted before, with an earlier job.
+        page.SetJob(JavinizerJobStatus.Organized,
+            SortPageFixture.Result("a", new MovieViewDto { Id = "ABCD-123", Code = "abcd-123" }), SortPageFixture.Result("b", new MovieViewDto { Id = "WXYZ-001", Code = "wxyz-001" }));
+
+        var cut = RenderWhenSorted();
+        page.State.Result.Previews["b"] = new OrganizePreviewResponseDto { FullPath = "/media/jav/WXYZ-001/WXYZ-001.mp4" };
+        cut.Render();
+
+        Assert.Equal("Sort 3 movies", cut.Find("h1").TextContent);
+        Assert.Equal("3 movies sorted into your library.", cut.Find(".alert-success").TextContent);
+        Assert.Equal(["ABCD-123", "SMPL-001", "WXYZ-001"], cut.FindAll(".sorted-movies a").Select(a => a.TextContent));
+        Assert.Equal("/media/jav/WXYZ-001/WXYZ-001.mp4", Assert.Single(cut.FindAll(".sorted-movies code")).TextContent);
+        Assert.Equal("WXYZ-001", cut.Find(".sorted-movies li:has(code) a").TextContent);
+        Assert.Equal(["/movies/ABCD-123", "/movies/SMPL-001", "/movies/WXYZ-001"], cut.FindAll(".sorted-movies a").Select(a => a.GetAttribute("href")));
+        Assert.DoesNotContain("Go to Movie", cut.Markup);
+    }
+
+    [Fact]
+    public void ASingleMovie_KeepsItsCodeInTheHeading()
+    {
+        var (fixture, _, _) = SetUpServices(hash: "abc123", contentPath: "/media/x");
+        using var f = fixture;
+
+        var cut = RenderWhenSorted();
+
+        Assert.Equal("Sort ABCD-123", cut.Find("h1").TextContent);
+        Assert.Equal("/movies/ABCD-123", cut.Find("a:contains('Go to Movie')").GetAttribute("href"));
+    }
 }
