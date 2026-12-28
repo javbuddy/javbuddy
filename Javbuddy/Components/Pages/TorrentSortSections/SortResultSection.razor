@@ -151,7 +151,11 @@
                 }
                 @foreach (var match in Session.Matches)
                 {
-                    var previews = match.Results.Select(r => Result.Previews.GetValueOrDefault(r.ResultId)).OfType<OrganizePreviewResponseDto>().ToList();
+                    var previews = Result.PreviewsOf(match);
+                    @if (Result.NameClashOf(match) is { } clash)
+                    {
+                        <div class="alert alert-warning py-2 mb-2">@clash</div>
+                    }
                     @if (previews.Count > 0)
                     {
                         <div class="sort-preview-tree small mb-3 @(Result.Loading ? "sort-preview-stale" : null)" @key="match.Id">

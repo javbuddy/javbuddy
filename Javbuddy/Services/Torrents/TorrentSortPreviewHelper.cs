@@ -49,6 +49,20 @@ public static class TorrentSortPreviewHelper
         return entries;
     }
 
+    /// <summary>Says that several files of one movie would get the same name, which javinizer-go refuses to organize; null when
+    /// none do.</summary>
+    /// <param name="previews">Those of each of the movie's files. javinizer-go lists the videos of the whole movie in each one,
+    /// or only the file's own.</param>
+    public static string? DescribeNameClash(IReadOnlyList<OrganizePreviewResponseDto> previews)
+    {
+        if (previews.Count < 2) return null;
+
+        var videos = previews[0].VideoFiles is { Count: > 1 } all ? all : previews.SelectMany(p => p.VideoFiles ?? []);
+        return videos.GroupBy(v => v, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } clash
+            ? $"{clash.Count()} files would {(clash.Count() == 2 ? "both" : "all")} be named {GetFileName(clash.Key)}. Press Change under Files to leave one out or merge them."
+            : null;
+    }
+
     public static string GetFileName(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return "Unknown file";

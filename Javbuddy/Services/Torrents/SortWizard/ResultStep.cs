@@ -70,14 +70,22 @@ public sealed class ResultStep(
     public int OpenQuestions => session.Matches.Count(m => !m.IsMatched)
         + session.Matches.Count(session.AsksToAdd)
         + session.ActorConflicts.Select(c => c.ScrapedName).Distinct().Count()
-        + ActiveMerges.Count(m => string.IsNullOrWhiteSpace(m.ChapterName));
+        + ActiveMerges.Count(m => string.IsNullOrWhiteSpace(m.ChapterName))
+        + session.Matches.Count(m => NameClashOf(m) is not null);
 
     public bool CanSort => session is { Phase: SortPhase.Matched, IsLocked: false } && !Loading && !FixingLayout && !Adding
         && PreviewError is null && ReadyMatches.Any();
 
     /// <summary>The movies with nothing left to settle. They can be sorted while others wait.</summary>
     public IEnumerable<SortMatch> ReadyMatches => session.Matches.Where(m => CanBePreviewed(m) && !session.AsksToAdd(m)
-        && m.Results.All(r => Previews.ContainsKey(r.ResultId)) && MergesOf(m).All(merge => !string.IsNullOrWhiteSpace(merge.ChapterName)));
+        && m.Results.All(r => Previews.ContainsKey(r.ResultId)) && NameClashOf(m) is null
+        && MergesOf(m).All(merge => !string.IsNullOrWhiteSpace(merge.ChapterName)));
+
+    public IReadOnlyList<OrganizePreviewResponseDto> PreviewsOf(SortMatch match) =>
+        [.. match.Results.Select(r => Previews.GetValueOrDefault(r.ResultId)).OfType<OrganizePreviewResponseDto>()];
+
+    /// <summary>Why the movie's files can't all be moved: some would get the same name. Null when they can.</summary>
+    public string? NameClashOf(SortMatch match) => TorrentSortPreviewHelper.DescribeNameClash(PreviewsOf(match));
 
     /// <summary>javinizer-go doesn't say where a movie goes while its cast is open.</summary>
     private bool CanBePreviewed(SortMatch match) => match.IsMatched && !session.ConflictsOf(match).Any();

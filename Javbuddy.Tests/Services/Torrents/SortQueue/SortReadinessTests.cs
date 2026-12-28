@@ -99,6 +99,15 @@ public sealed class SortReadinessTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoFilesWithTheSameNewName_NeedYou()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie()), SortPageFixture.Result("b", Movie()));
+        SetPreview(new OrganizePreviewResponseDto { FolderName = "ABCD-123", VideoFiles = ["/media/jav/ABCD-123/ABCD-123.mp4"] });
+
+        Assert.StartsWith("2 files would both be named ABCD-123.mp4.", await QuestionAsync());
+    }
+
+    [Fact]
     public async Task AFileWithoutAMovie_NeedsYou()
     {
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()), SortPageFixture.Result("extra", null));

@@ -145,18 +145,26 @@ public sealed class SortReadinessService(
     private async Task<List<string>> CheckLayoutAsync(int id, IReadOnlyList<SortMatch> matches, string destination, CancellationToken ct)
     {
         List<(OrganizePreviewResponseDto, string?)> previews = [];
-        foreach (var result in matches.SelectMany(m => m.Results))
+        List<string> clashes = [];
+        foreach (var match in matches)
         {
-            var preview = await torrentSortService.PreviewAsync(id, result.ResultId, destination, ct);
-            if (!preview.Success || preview.Data is null)
+            List<OrganizePreviewResponseDto> ofMovie = [];
+            foreach (var result in match.Results)
             {
-                return [preview.ErrorMessage ?? $"javinizer-go couldn't tell where {TorrentSortPreviewHelper.GetFileName(result.FilePath)} goes."];
+                var preview = await torrentSortService.PreviewAsync(id, result.ResultId, destination, ct);
+                if (!preview.Success || preview.Data is null)
+                {
+                    return [preview.ErrorMessage ?? $"javinizer-go couldn't tell where {TorrentSortPreviewHelper.GetFileName(result.FilePath)} goes."];
+                }
+
+                previews.Add((preview.Data, result.Movie?.Id));
+                ofMovie.Add(preview.Data);
             }
 
-            previews.Add((preview.Data, result.Movie?.Id));
+            if (TorrentSortPreviewHelper.DescribeNameClash(ofMovie) is { } clash) clashes.Add(clash);
         }
 
-        return [.. SortLayoutCheck.Check(previews).Select(p => $"{p.Planned} {p.Effect}")];
+        return [.. clashes, .. SortLayoutCheck.Check(previews).Select(p => $"{p.Planned} {p.Effect}")];
     }
 
     /// <summary>Checks the planned merges and the space, and fills <paramref name="merges"/>.</summary>

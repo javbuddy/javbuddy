@@ -60,6 +60,21 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void TwoFilesWithTheSameNewName_CannotBeSorted()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", Movie));
+        var preview = new OrganizePreviewResponseDto { FolderName = "ABCD-123", VideoFiles = ["/media/jav/ABCD-123/ABCD-123.mp4"] };
+        SetPreview("a", preview);
+        SetPreview("b", preview);
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Contains("2 files would both be named ABCD-123.mp4.", cut.Markup));
+        Assert.Contains("1 thing to settle", cut.Find(".sort-open-questions").TextContent);
+        Assert.True(Button(cut, "Sort into library").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void APack_AsksForMoviesJavbuddyDoesntHave_AndSortsTheReadyOnesFirst()
     {
         var other = new MovieViewDto { Id = "WXYZ-001", Code = "wxyz-001", Title = "Another" };
