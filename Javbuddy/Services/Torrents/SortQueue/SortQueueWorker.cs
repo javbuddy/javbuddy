@@ -99,7 +99,7 @@ public sealed class SortQueueWorker(
         {
             if (download.JavinizerBatchJobId != sort.JavinizerJobId)
             {
-                return "The movie was looked up again after this sort was queued. Check the result and add it to the queue again.";
+                return TorrentSortService.LookedUpAgainMessage;
             }
 
             if (sort.Stage != SortStage.Organizing)
@@ -208,12 +208,24 @@ public sealed class SortQueueWorker(
         var service = scope.ServiceProvider.GetRequiredService<ITorrentSortService>();
         var activity = activities.Start($"Sorting · {download.MovieCode}", "Organizing files…");
         var error = "File organization was interrupted.";
+        var done = "Files organized.";
         try
         {
-            error = await WaitForJavinizerAsync(service, sort.TorrentDownloadId, ct);
+            error = await WaitForJavinizerAsync(service, sort, ct);
             if (error is not null) return error;
 
-            var result = await service.OrganizeAsync(sort.TorrentDownloadId, sort.Destination, ct);
+            // Looking at the job can mark this sort's movies as sorted, which takes it out of the queue and gives the movies that
+            // are left a new job. Nobody has reviewed that one.
+            var result = await IsQueuedAsync(sort, ct)
+                ? await service.OrganizeAsync(sort.TorrentDownloadId, sort.Destination, sort.JavinizerJobId, ct)
+                : null;
+            // Still in the queue with another job: somebody looked the movie up again, and nothing was sorted.
+            if (result is null || (result.IsConflict && !await IsQueuedAsync(sort, ct)))
+            {
+                done = "Nothing left to organize.";
+                return error = null;
+            }
+
             return error = result.Success ? null : result.ErrorMessage ?? "Organizing the files failed.";
         }
         catch (Exception ex)
@@ -223,17 +235,24 @@ public sealed class SortQueueWorker(
         }
         finally
         {
-            activities.Complete(activity, error ?? "Files organized.", failed: error is not null && !ct.IsCancellationRequested);
+            activities.Complete(activity, error ?? done, failed: error is not null && !ct.IsCancellationRequested);
         }
     }
 
-    private async Task<string?> WaitForJavinizerAsync(ITorrentSortService service, int torrentDownloadId, CancellationToken ct)
+    private async Task<bool> IsQueuedAsync(QueuedSort sort, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.QueuedSorts.AnyAsync(s => s.Id == sort.Id, ct);
+    }
+
+    /// <summary>Null when javinizer-go answers, or when the sort left the queue meanwhile; otherwise why it can't go on.</summary>
+    private async Task<string?> WaitForJavinizerAsync(ITorrentSortService service, QueuedSort sort, CancellationToken ct)
     {
         var started = timeProvider.GetTimestamp();
         while (true)
         {
-            var job = await service.PollJobAsync(torrentDownloadId, includeData: false, ct);
-            if (job.Success) return null;
+            var job = await service.PollJobAsync(sort.TorrentDownloadId, includeData: false, ct);
+            if (job.Success || !await IsQueuedAsync(sort, ct)) return null;
             if (job.NotFound) return "javinizer-go no longer has this sorting job. Look up the movie again.";
             if (timeProvider.GetElapsedTime(started) >= JavinizerTimeout) return job.ErrorMessage ?? "javinizer-go can't be reached.";
             await Task.Delay(JavinizerRetryDelay, timeProvider, ct);
