@@ -45,9 +45,10 @@ public static class BackupDatabase
 
     /// <summary>Copies every row of the database <paramref name="openSource"/> opens, out of one repeatable-read
     /// transaction, into a new SQLite file at <paramref name="destinationPath"/> migrated to the current schema. When the
-    /// source is at an older migration, both sides leave out the tables and columns it doesn't have yet
-    /// (<see cref="OlderSchema"/>): those stay as the current schema's migrations left them (empty tables, column
-    /// defaults), which is what restoring an older SQLite backup gives too, except for any data fix-up a migration does.
+    /// source is at an older migration, the copy leaves out the tables and columns it doesn't have yet
+    /// (<see cref="OlderSchema"/>): the tables stay as the current schema's migrations left them, and the columns get the
+    /// value their migration gives existing rows (<see cref="OlderSchema.ForWritingInto"/>). Restoring an older SQLite backup
+    /// gives the same, except for any data fix-up a migration does.
     /// <paramref name="openSource"/> gets <see cref="OlderSchema.Current"/> first, to find the source's schema.</summary>
     public static async Task CopyIntoSnapshotAsync(Func<OlderSchema, AppDbContext> openSource, string destinationPath, CancellationToken ct)
     {
@@ -58,16 +59,19 @@ public static class BackupDatabase
         }
 
         // Migrated through the full model: a trimmed one differs from the migrations' on purpose, which EF refuses.
+        OlderSchema targetSchema;
+        IReadOnlyDictionary<(Type Entity, string Property), object> missingValues;
         await using (var migrate = OpenContext(destinationPath))
         {
             await migrate.Database.MigrateAsync(ct);
+            (targetSchema, missingValues) = schema.ForWritingInto(migrate);
         }
-        await using var target = schema.OpenSqlite(Standalone(destinationPath));
+        await using var target = targetSchema.OpenSqlite(Standalone(destinationPath));
         await using var source = openSource(schema);
         await using var read = await source.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         await using (var write = await target.Database.BeginTransactionAsync(ct))
         {
-            await DatabaseCopier.CopyAllAsync(source, target, ct);
+            await DatabaseCopier.CopyAllAsync(source, target, ct, missingValues);
             // The rows alone would forget the keys of deleted ones, and a restore would give those out again.
             var lastKeys = source.Database.IsSqlite()
                 ? await SqliteMaintenance.GetLastKeysAsync(source.Database, ct)

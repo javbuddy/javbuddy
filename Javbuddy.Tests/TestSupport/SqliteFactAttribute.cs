@@ -13,3 +13,15 @@ public sealed class SqliteFactAttribute : FactAttribute
         }
     }
 }
+
+/// <summary>A theory about SQLite databases alone, so a run on PostgreSQL would only repeat it.</summary>
+public sealed class SqliteTheoryAttribute : TheoryAttribute
+{
+    public SqliteTheoryAttribute()
+    {
+        if (TestPostgres.Enabled)
+        {
+            Skip = "Only uses SQLite, so the SQLite run covers it.";
+        }
+    }
+}

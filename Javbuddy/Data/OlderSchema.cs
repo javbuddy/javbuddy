@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace Javbuddy.Data;
 
@@ -10,7 +11,8 @@ namespace Javbuddy.Data;
 /// does have. Read from the metadata of the database's own last applied migration (its target model), never from the
 /// database, so it needs no SQL. A context built with <see cref="OpenSqlite"/> or <see cref="OpenPostgres"/> leaves those
 /// tables and columns out of its model, so it can read such a database through EF Core (a query names only columns the
-/// older schema has) and write the same rows into a newer one (an insert leaves the missing columns to their defaults).
+/// older schema has) and write the same rows into a newer one (<see cref="ForWritingInto"/> says what goes into the columns
+/// the rows lack).
 /// It backs the pre-upgrade backup on Postgres, which is read before the migrations run. A column or table the newer
 /// build dropped or renamed isn't in this build's model at all, so it can't be read; a type this build reads differently
 /// fails the read, loudly.
@@ -83,6 +85,68 @@ public sealed class OlderSchema
             }
         }
         return new OlderSchema(tables, columns);
+    }
+
+    /// <summary>What a copy of rows at this schema writes into <paramref name="current"/>, a database with every migration
+    /// applied: the schema to open it with (<see cref="OpenSqlite"/>), and the value of each column that has and this schema
+    /// lacks: the default its migration gave the rows it found. Throws for a NOT NULL column without one. The column's
+    /// default in the database can't be relied on: SQLite rebuilds a table from the model, which declares no defaults, so any
+    /// later rebuild drops it and an insert that leaves the column out fails.</summary>
+    public (OlderSchema Schema, IReadOnlyDictionary<(Type Entity, string Property), object> Values) ForWritingInto(AppDbContext current)
+    {
+        var values = new Dictionary<(Type, string), object>();
+        if (missingColumns.Count == 0)
+        {
+            return (this, values);
+        }
+
+        var defaults = MigrationDefaults(current);
+        foreach (var (entity, name) in missingColumns)
+        {
+            var entityType = current.Model.FindEntityType(entity)!;
+            var property = entityType.FindProperty(name)!;
+            var table = StoreObjectIdentifier.Table(entityType.GetTableName()!, entityType.GetSchema());
+            if (property.GetBeforeSaveBehavior() == PropertySaveBehavior.Ignore)
+            {
+                // Computed by the database.
+                continue;
+            }
+            var stored = defaults.GetValueOrDefault((table.Name, property.GetColumnName(table)!));
+            var value = stored is not null && property.GetTypeMapping().Converter is { } converter ? converter.ConvertFromProvider(stored) : stored;
+            if (value is not null)
+            {
+                values[(entity, name)] = value;
+            }
+            else if (!property.IsColumnNullable(table))
+            {
+                throw new NotSupportedException(
+                    $"The migration that added the NOT NULL column {table.Name}.{property.GetColumnName(table)} gives it no defaultValue, so rows from before it can't be copied.");
+            }
+        }
+        return (new OlderSchema(missingTables, [.. missingColumns.Where(column => !values.ContainsKey(column))]), values);
+    }
+
+    /// <summary>The default each column was added with, or if that had none, the one a later migration gave its
+    /// NULLs when it made the column NOT NULL, by table and column name.</summary>
+    private static Dictionary<(string Table, string Column), object?> MigrationDefaults(AppDbContext db)
+    {
+        var defaults = new Dictionary<(string, string), object?>();
+        var migrations = db.GetService<IMigrationsAssembly>();
+        foreach (var migrationType in migrations.Migrations.Values)
+        {
+            foreach (var operation in migrations.CreateMigration(migrationType, db.Database.ProviderName!).UpOperations)
+            {
+                if (operation is AddColumnOperation added)
+                {
+                    defaults[(added.Table, added.Name)] = added.DefaultValue;
+                }
+                else if (operation is AlterColumnOperation { DefaultValue: not null, IsNullable: false } altered && defaults.GetValueOrDefault((altered.Table, altered.Name)) is null)
+                {
+                    defaults[(altered.Table, altered.Name)] = altered.DefaultValue;
+                }
+            }
+        }
+        return defaults;
     }
 
     /// <summary>A SQLite context whose model has only what this schema has. Not for migrating: its model differs from the
