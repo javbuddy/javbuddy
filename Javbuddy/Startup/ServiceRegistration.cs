@@ -116,6 +116,9 @@ public static class ServiceRegistration
                 .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
         }
 
+        // Answers only to local or configured host names (AllowedHosts), before anything else sees the request.
+        HostNameFilter.Register(builder.Services);
+
         // Believes X-Forwarded-Proto/Host/For only from a trusted reverse proxy (see ForwardedHeadersSetup).
         if (ForwardedHeadersSetup.IsEnabled(builder.Configuration))
         {

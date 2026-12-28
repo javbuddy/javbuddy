@@ -14,7 +14,7 @@ This guide takes you from nothing to a working Javbuddy with metadata, downloads
 
 For the minimum and tested version of each service, see [Supported versions](configuration.md#supported-versions).
 
-Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy (see [Reverse proxy](reverse-proxy.md); it must be served at the root of a host, not a sub-path). For logs, health checks, resources and where the data lives, see [Operations](operations.md).
+Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy (see [Reverse proxy](reverse-proxy.md); it must be served at the root of a host, not a sub-path). To open it under a name of your own, such as `jav.example.com`, list that name in [`AllowedHosts`](configuration.md#host-names); IP addresses, `localhost` and names without a dot work without it. For logs, health checks, resources and where the data lives, see [Operations](operations.md).
 
 You also need a folder for your library (even an empty one) and, if you download, a folder for finished downloads.
 
@@ -123,7 +123,7 @@ Open its web UI, add your indexers (**Indexers → Add Indexer**), and copy the 
 
 ## Health check and read-only root filesystem
 
-The image has a health check that probes `/healthz/live`, so `docker ps` shows `healthy` or `unhealthy` and other services can wait with `depends_on: condition: service_healthy`. It allows a five-minute start period for a long startup restore or migration. The probe asks `http://127.0.0.1:8080` from inside the container, so if you change the listening port (`ASPNETCORE_HTTP_PORTS` or `ASPNETCORE_URLS`) or restrict `AllowedHosts`, override `healthcheck:` in your compose file to match.
+The image has a health check that probes `/healthz/live`, so `docker ps` shows `healthy` or `unhealthy` and other services can wait with `depends_on: condition: service_healthy`. It allows a five-minute start period for a long startup restore or migration. The probe asks `http://127.0.0.1:8080` from inside the container, so if you change the listening port (`ASPNETCORE_HTTP_PORTS` or `ASPNETCORE_URLS`), override `healthcheck:` in your compose file to match.
 
 To harden the container further, run it with a read-only root filesystem. Javbuddy's three folders are volumes, and its scratch space needs a writable `/tmp` (uploads, trickplay and still frames, ffmpeg temp files), which a `tmpfs` provides. Give it an explicit size; it lives in RAM:
 

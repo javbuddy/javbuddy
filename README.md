@@ -10,7 +10,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 
 - **AI disclosure.** This project was created 100% with AI.
 - **Adult content.** Javbuddy manages collections of adult videos and pulls metadata and cover images from adult-content sources. It is for adults only and ships no media. You are responsible for what you add to your library and for following the law where you live. Download only what you are allowed to.
-- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`).
+- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`). To open it under a name of your own, such as `jav.example.com`, list the name in [`AllowedHosts`](docs/configuration.md#host-names).
 - **Docker only.** Docker is the only supported way to run it. Anything else, including native hosting on Windows or macOS, is best effort.
 - **Browser support.** It has been tested only on Chromium on desktop.
 

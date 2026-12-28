@@ -34,7 +34,7 @@ Startup problems (a setting that doesn't parse, a database from a newer version,
 - `/healthz/ready`: 200 only when the database answers; 503 otherwise, including when it takes longer than 3 seconds.
 - `/metrics`: Prometheus metrics, including Javbuddy's own series (see [Metrics](configuration.md#metrics-prometheus)).
 
-None of the three needs a login, so don't publish them beyond where you trust (see [Reverse proxy](reverse-proxy.md#behind-an-authenticating-proxy)). Point your orchestrator or uptime monitor at `/healthz/ready`.
+None of the three needs a login, so don't publish them beyond where you trust (see [Reverse proxy](reverse-proxy.md#behind-an-authenticating-proxy)). Point your orchestrator or uptime monitor at `/healthz/ready`. Like every address of Javbuddy, they answer a 400 to a host name it doesn't know: an IP address, a name without a dot (`javbuddy:8080`) and a full Kubernetes name (`javbuddy.<namespace>.svc.cluster.local`) work, while `javbuddy.<namespace>`, `javbuddy.<namespace>.svc` or a domain of your own goes in [`AllowedHosts`](configuration.md#host-names).
 
 ## Database maintenance
 
