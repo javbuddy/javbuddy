@@ -97,19 +97,24 @@ public class TorrentSortWizardStateTests
         Assert.False(state.Files.PathMapped);
     }
 
-    [Fact]
-    public async Task Start_WithAJobJavinizerNoLongerHas_StartsOver()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Start_WithAJobJavinizerNoLongerHas_OrMovedBack_StartsOver(bool movedBack)
     {
         using var factory = new TestDbContextFactory();
         var id = await AddDownloadAsync(factory, jobId: "job-1");
         var (state, sortService) = CreateState(factory);
-        sortService.PollJobAsync(id, true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(false, null, "404", NotFound: true));
+        sortService.PollJobAsync(id, true, Arg.Any<CancellationToken>()).Returns(movedBack
+            ? new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-1", Status = JavinizerJobStatus.Reverted }, null)
+            : new JavinizerBatchJobResult(false, null, "404", NotFound: true));
 
         await state.InitializeAsync(id);
         await state.StartAsync();
 
         Assert.True(state.Session.ChoosingFiles);
         Assert.Equal(SortPhase.Files, state.Session.Phase);
+        Assert.Null(state.JobData);
     }
 
     [Fact]

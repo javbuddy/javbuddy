@@ -217,11 +217,14 @@ public sealed class SortWizardStepTests
     [Fact]
     public async Task Lookup_JavinizerUnreachable_KeepsTheJob_AndCanBeTriedAgain()
     {
-        sortService.PollJobAsync(7, true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(false, null, "unreachable"), Job(JavinizerJobStatus.Organized));
+        sortService.PollJobAsync(7, true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(false, null, "unreachable"), Job(JavinizerJobStatus.Reverted), Job(JavinizerJobStatus.Organized));
         await using var lookup = new LookupStep(session, sortService, new FakeTimeProvider(), _ => Task.CompletedTask);
 
         Assert.True(await lookup.ResumeAsync());
         Assert.Equal(("unreachable", SortPhase.LookingUp), (lookup.Error, session.Phase));
+
+        await lookup.RetryAsync();
+        Assert.Contains("moved back", lookup.Error);
 
         await lookup.RetryAsync();
         Assert.Equal((null, SortPhase.Organized), (lookup.Error, session.Phase));

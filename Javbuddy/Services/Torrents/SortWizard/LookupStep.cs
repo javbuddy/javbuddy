@@ -14,7 +14,8 @@ public sealed class LookupStep(
 
     public string? Error { get; private set; }
 
-    /// <summary>Picks up the job of an earlier visit. False when there is none to go on with.</summary>
+    /// <summary>Picks up the job of an earlier visit. False when there is none to go on with, also after its files were moved back in
+    /// javinizer-go, which doesn't organize such a job again.</summary>
     public async Task<bool> ResumeAsync(CancellationToken ct = default)
     {
         var poll = await torrentSortService.PollJobAsync(session.TorrentDownloadId, includeData: true, ct);
@@ -27,6 +28,8 @@ public sealed class LookupStep(
             session.NotifyStateChanged();
             return true;
         }
+
+        if (poll.Data.Status == JavinizerJobStatus.Reverted) return false;
 
         session.JobData = poll.Data;
         session.JobDataOutdated = false;
@@ -55,7 +58,9 @@ public sealed class LookupStep(
     {
         Error = null;
         session.NotifyStateChanged();
-        await ResumeAsync(ct);
+        if (await ResumeAsync(ct)) return;
+        Error = "javinizer-go no longer has this lookup, or its files were moved back. Reload the page to choose the files again.";
+        session.NotifyStateChanged();
     }
 
     public void StartPolling()
