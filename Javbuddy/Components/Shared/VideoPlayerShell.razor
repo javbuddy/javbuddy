@@ -409,11 +409,11 @@
             var path = fileId is { } id
                 ? await StreamService.GetFilePathAsync(movieId.Value, id)
                 : await StreamService.GetMainFilePathAsync(movieId.Value);
-            url = path is not null ? MovieStreamService.PlayerUrl(movieId.Value, path, fileId) : null;
-            if (url is not null)
+            if (path is not null)
             {
+                url = MovieStreamService.PlayerUrl(movieId.Value, path, fileId);
                 loadedVrType = await StreamService.GetVrTypeAsync(movieId.Value, fileId);
-                loadedSubtitles = await LoadSubtitlesAsync(movieId.Value, fileId);
+                loadedSubtitles = LoadSubtitles(path, movieId.Value, fileId);
             }
             if (ShowVersions)
             {
@@ -553,10 +553,9 @@
         {
             // The viewer is a convenience: without the format the video just plays flat.
         }
-        var versionSubtitles = await LoadSubtitlesAsync(movieId, fileId);
         if (!Show || streamMovieId != movieId) return;
 
-        subtitles = versionSubtitles;
+        subtitles = LoadSubtitles(path, movieId, fileId);
         playingFileId = fileId;
         errorMessage = null;
         UseVrViewerFor(vrType);
@@ -568,11 +567,11 @@
     }
 
     // Subtitles are a convenience: without them the video just plays.
-    private async Task<IReadOnlyList<SubtitleTrack>> LoadSubtitlesAsync(int movieId, int? fileId)
+    private IReadOnlyList<SubtitleTrack> LoadSubtitles(string path, int movieId, int? fileId)
     {
         try
         {
-            return await SubtitleService.GetTracksAsync(movieId, fileId);
+            return SubtitleService.GetTracksBeside(path, movieId, fileId);
         }
         catch (Exception)
         {

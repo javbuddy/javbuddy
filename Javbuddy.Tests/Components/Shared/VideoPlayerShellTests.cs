@@ -17,13 +17,14 @@ namespace Javbuddy.Tests.Components.Shared;
 public class VideoPlayerShellTests : BunitContext
 {
     private readonly IMovieStreamService streamService = Substitute.For<IMovieStreamService>();
+    private readonly IMovieSubtitleService subtitleService = Substitute.For<IMovieSubtitleService>();
     private readonly ITrickplayService trickplayService = Substitute.For<ITrickplayService>();
     private readonly TrickplayGenerationTracker tracker = new();
 
     public VideoPlayerShellTests()
     {
         Services.AddSingleton(streamService);
-        Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
+        Services.AddSingleton(subtitleService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(trickplayService);
         Services.AddSingleton(tracker);
@@ -688,6 +689,26 @@ public class VideoPlayerShellTests : BunitContext
 
         Assert.Equal("/stream/movies/1?fileId=11", cut.Find("video.video-player-video").GetAttribute("src"));
         streamService.DidNotReceive().GetMainFilePathAsync(1);
+    }
+
+    [Fact]
+    public void Subtitles_AreFoundBesideTheResolvedFile_WithoutLookingItUpAgain()
+    {
+        const string versionPath = "/library/ABC-123/ABC-123-RIFE-3.1.mkv";
+        streamService.GetVersionsAsync(1).Returns(TwoVersions);
+        streamService.GetFilePathAsync(1, 11).Returns(versionPath);
+        subtitleService.GetTracksBeside("/library/ABC-123/ABC-123.mp4", 1).Returns([new SubtitleTrack("/main.vtt", "English", "en")]);
+        subtitleService.GetTracksBeside(versionPath, 1, 11).Returns([new SubtitleTrack("/version.vtt", "English", "en")]);
+
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1).Add(x => x.ShowVersions, true));
+        Assert.Equal("/main.vtt", cut.Find("track").GetAttribute("src"));
+
+        cut.Find(".video-player-version-select").Change("11");
+
+        cut.WaitForAssertion(() => Assert.Equal("/version.vtt", cut.Find("track").GetAttribute("src")));
+        streamService.Received(1).GetMainFilePathAsync(1);
+        streamService.Received(1).GetFilePathAsync(1, 11);
+        subtitleService.DidNotReceiveWithAnyArgs().GetTracksAsync(default);
     }
 
     [Fact]

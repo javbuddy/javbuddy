@@ -29,6 +29,7 @@ Conventions:
 - **VR parts are merged after you have checked the movie, not before.** The merge runs in the queue, so you no longer wait for it before the lookup. The order and the merge name can be changed until then. (#553)
 - **Activity > Queue is grouped by what has to happen next:** Sorting, Needs you, Ready to sort, Not ready yet and Sorted today. A download that can't be sorted yet says why, a question about one actor is answered in the list, and the sorts that wait can be reordered, taken out or set to delete their download. **Refresh** is now at the right end of the toolbar. **Remove selected** asks first and says what happens to the torrents and their files. (#554)
 - **Javbuddy looks up the movie of a download as soon as it finishes**, so it is ready when you open the Queue page. Nothing is moved. To look them up yourself as before, turn off **Get finished downloads ready** under **Settings > Automatic sorting**. (#555)
+- **The player opens a video a little faster when the library is on slow storage.** Before playing, it looked for the video file a second time to find its subtitles; it no longer does. This also applies when a playlist goes on to another movie and when you switch versions.
 
 ### Fixed
 

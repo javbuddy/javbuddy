@@ -110,4 +110,19 @@ public sealed class SubtitleFilesTests : IDisposable
         Assert.Equal("/subtitles/movies/1/0?fileId=7", track.Url);
         Assert.NotNull(await service.GetWebVttAsync(1, 7, 0));
     }
+
+    [Theory]
+    [InlineData(null, "/subtitles/movies/1/0")]
+    [InlineData(7, "/subtitles/movies/1/0?fileId=7")]
+    public void Service_BesideAKnownFile_ListsTheSameTracks_WithoutLookingItUp(int? fileId, string url)
+    {
+        var video = Touch("m.mp4");
+        Touch("m.en.srt", "1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+        var streams = Substitute.For<IMovieStreamService>();
+
+        var track = Assert.Single(new MovieSubtitleService(streams).GetTracksBeside(video, 1, fileId));
+
+        Assert.Equal(url, track.Url);
+        Assert.Empty(streams.ReceivedCalls());
+    }
 }
