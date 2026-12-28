@@ -97,19 +97,14 @@ public sealed class SystemStatusServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetHealthReportAsync_ReportsTheServerVersionOnPostgresOnly()
+    public async Task GetHealthReportAsync_ReportsTheDatabaseVersionAndSize()
     {
         var report = await CreateService().GetHealthReportAsync();
 
-        if (factory.Provider == DatabaseProvider.Postgres)
-        {
-            // Just the version, without the build details the Debian packages append.
-            Assert.Matches(@"^\d+[\w.]*$", report.PostgresVersion);
-        }
-        else
-        {
-            Assert.Null(report.PostgresVersion);
-        }
+        // Just the version, without the build details PostgreSQL's Debian packages append.
+        var engine = factory.Provider == DatabaseProvider.Postgres ? "PostgreSQL" : "SQLite";
+        Assert.Matches($@"^{engine} \d+[\w.]*$", report.Database);
+        Assert.True(report.DatabaseSizeBytes > 0);
     }
 
     [Fact]

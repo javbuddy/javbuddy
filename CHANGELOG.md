@@ -13,7 +13,7 @@ Conventions:
 
 ### Added
 
-- **System → Status shows the PostgreSQL version.** When Javbuddy runs on PostgreSQL, **Database** in the About section names the version of the server it is connected to, e.g. "PostgreSQL 18.6".
+- **System → Status shows the database's version and size.** (#617) **Database** in the About section now names the version, e.g. "PostgreSQL 18.6" or "SQLite 3.50.4", and follows a PostgreSQL server that is upgraded while Javbuddy runs. **Database Size** is new.
 
 ### Fixed
 

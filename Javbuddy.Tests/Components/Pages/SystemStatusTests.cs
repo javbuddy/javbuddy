@@ -490,21 +490,20 @@ public class SystemStatusTests : InteractiveBunitContext
         Assert.Equal(3, cut.FindAll(".health-table[aria-busy] .health-row .skeleton").Count);
     }
 
-    [Theory]
-    [InlineData(null, "Sqlite")]
-    [InlineData("18.6", "PostgreSQL 18.6")]
-    public void About_ShowsTheVersionOfAPostgresDatabase(string? postgresVersion, string expected)
+    [Fact]
+    public void About_ShowsTheDatabasesVersionAndSize()
     {
         SetUpServices();
         var status = Substitute.For<ISystemStatusService>();
         status.GetHealthReportAsync(Arg.Any<CancellationToken>())
-            .Returns(new SystemHealthReport("1", [], ConfiguredIntegrations.None, PostgresVersion: postgresVersion));
+            .Returns(new SystemHealthReport("1", [], ConfiguredIntegrations.None, Database: "PostgreSQL 18.6", DatabaseSizeBytes: 24L * 1024 * 1024));
         status.GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>()).Returns([]);
         Services.AddScoped(_ => status);
 
         var cut = Render<SystemStatus>();
 
-        var row = cut.FindAll(".about-row").Single(r => r.Children[0].TextContent == "Database");
-        Assert.Equal(expected, row.Children[1].TextContent);
+        string Value(string label) => cut.FindAll(".about-row").Single(r => r.Children[0].TextContent == label).Children[1].TextContent;
+        Assert.Equal("PostgreSQL 18.6", Value("Database"));
+        Assert.Equal("24 MB", Value("Database Size"));
     }
 }

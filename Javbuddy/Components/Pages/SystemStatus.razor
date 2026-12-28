@@ -248,7 +248,11 @@ else
     </div>
     <div class="about-row">
         <span class="about-label">Database</span>
-        <span>@databaseProvider</span>
+        <span>@database</span>
+    </div>
+    <div class="about-row">
+        <span class="about-label">Database Size</span>
+        <span>@databaseSize</span>
     </div>
     <div class="about-row">
         <span class="about-label">Migration</span>
@@ -275,7 +279,8 @@ else
 @code {
     private List<string>? healthMessages;
     private string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
-    private string databaseProvider = "";
+    private string database = "";
+    private string databaseSize = "";
     private string migrationVersion = "";
     private string dataDirectory = "";
     private DateTime processStartTime;
@@ -313,7 +318,6 @@ else
     protected override async Task OnInitializedAsync()
     {
         processStartTime = Process.GetCurrentProcess().StartTime;
-        databaseProvider = Configuration.GetValue("Database:Provider", "Sqlite") ?? "Sqlite";
         dataDirectory = Javbuddy.Services.Monitoring.DiskSpaceService.ResolveDataDirectory(Configuration, Env.ContentRootPath);
 
         var screen = PrerenderedFirstScreen
@@ -322,10 +326,8 @@ else
         var report = screen.Health;
         diskLocations = screen.DiskLocations;
         migrationVersion = report.MigrationVersion;
-        if (report.PostgresVersion is { } postgresVersion)
-        {
-            databaseProvider = $"PostgreSQL {postgresVersion}";
-        }
+        database = report.Database;
+        databaseSize = ByteSizeFormatter.Format(report.DatabaseSizeBytes);
         configuredFlags = report.Configured;
         healthMessages = report.Messages.ToList();
         initialized = true;
