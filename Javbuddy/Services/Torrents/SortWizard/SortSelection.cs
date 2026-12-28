@@ -69,7 +69,7 @@ public sealed class SortSelection
     public string? CodeOf(FileInfoDto file) =>
         usersCodes.GetValueOrDefault(file.Path!) ?? (file.Matched && !string.IsNullOrWhiteSpace(file.MovieId) ? file.MovieId : null);
 
-    /// <summary>Selects the movies among these videos, or without any video that has a code, every one that isn't an ad.</summary>
+    /// <summary>Selects the movies among these videos, or without any video that has a code, every one that isn't left out as small.</summary>
     public void Suggest(Func<string, bool> isInScope)
     {
         var inScope = videos.Keys.Where(isInScope).ToList();

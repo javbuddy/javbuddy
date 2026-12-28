@@ -159,7 +159,7 @@ public sealed class FilesStep(
         session.NotifyStateChanged();
     }
 
-    /// <summary>Selects a folder's videos, also those further down, except for ads. Deselects them when all are selected.</summary>
+    /// <summary>Selects a folder's videos, also those further down, except for the small ones left out. Deselects them when all are selected.</summary>
     public async Task ToggleFolderAsync(string folder, CancellationToken ct = default)
     {
         if (!await ScanTreeAsync(folder, ct)) return;
@@ -167,19 +167,19 @@ public sealed class FilesStep(
         var select = FolderSelected(folder) != true;
         foreach (var video in Selection.Videos.Where(v => IsIn(v.Path!, folder)).ToList())
         {
-            if (!select || !IsAd(video)) Selection.Set(video.Path!, select);
+            if (!select || !IsLeftOutAsSmall(video)) Selection.Set(video.Path!, select);
         }
 
         session.NotifyStateChanged();
     }
 
-    /// <summary>True when every video in the folder is selected, null when only some are. Ads don't count.</summary>
+    /// <summary>True when every video in the folder is selected, null when only some are. Small ones that were left out don't count.</summary>
     public bool? FolderSelected(string folder)
     {
         var videos = Selection.Videos.Where(v => IsIn(v.Path!, folder)).ToList();
         var selected = videos.Count(v => Selection.IsSelected(v.Path!));
         if (selected == 0) return false;
-        return videos.All(v => IsAd(v) || Selection.IsSelected(v.Path!)) ? true : null;
+        return videos.All(v => IsLeftOutAsSmall(v) || Selection.IsSelected(v.Path!)) ? true : null;
     }
 
     /// <summary>Adds every movie in the current folder and below it.</summary>
@@ -274,7 +274,7 @@ public sealed class FilesStep(
 
     private static bool IsIn(string path, string folder) => PathMappingService.IsUnderPrefix(path, folder.TrimEnd('/', '\\'));
 
-    private bool IsAd(FileInfoDto video) => Selection.VerdictFor(video.Path!)?.Kind == ScanFileKind.LikelyAd;
+    private bool IsLeftOutAsSmall(FileInfoDto video) => Selection.VerdictFor(video.Path!)?.Kind == ScanFileKind.Small;
 
     private async Task<bool> ScanDownloadAsync(CancellationToken ct)
     {

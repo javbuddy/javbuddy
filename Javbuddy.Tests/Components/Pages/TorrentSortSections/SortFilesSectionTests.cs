@@ -69,16 +69,19 @@ public sealed class SortFilesSectionTests : BunitContext
     }
 
     [Fact]
-    public async Task LikelyAdAndUnclearFile_SayWhy_AndCanStillBeSelected()
+    public async Task SmallAndUnclearFile_SayWhy_AndCanStillBeSelected()
     {
         var cut = await RenderAsync(Video("ad.mp4", 1_900_000), Video("ABCD-123.mp4", 2_900_000_000), Video("ABCD-123-bonus.mp4", 90_000_000),
             new FileInfoDto { Name = "read.txt", Path = "/dl/read.txt", Size = 5 });
 
-        Assert.Equal(["Check", "ABCD-123", "Likely an ad"], cut.FindAll(".sort-row .sort-badge").Select(b => b.TextContent));
+        Assert.Equal(["Check", "ABCD-123"], cut.FindAll(".sort-row .sort-badge").Select(b => b.TextContent));
         Assert.Equal(2, cut.FindAll(".sort-row-reason").Count);
         Assert.StartsWith("1 video is marked", cut.Find(".sort-scan-unclear").TextContent.Trim());
         Assert.Equal(("true", "false"), (Check(cut, "Select ABCD-123.mp4"), Check(cut, "Select ad.mp4")));
         Assert.Empty(cut.FindAll("[aria-label='Select read.txt']"));
+
+        cut.Find("[aria-label='Grid view']").Click();
+        Assert.Contains(cut.FindAll(".sort-tile-open"), t => t.GetAttribute("title")!.StartsWith("ad.mp4\nMuch smaller"));
 
         cut.Find("[aria-label='Select ad.mp4']").Click();
         Assert.True(page.State.Files.Selection.IsSelected("/dl/ad.mp4"));

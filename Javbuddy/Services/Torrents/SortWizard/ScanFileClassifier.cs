@@ -15,8 +15,8 @@ public enum ScanFileKind
     /// <summary>Could be the movie or an extra, so the user decides. Not selected.</summary>
     Unclear,
 
-    /// <summary>Most likely an ad or a sample. Not selected.</summary>
-    LikelyAd,
+    /// <summary>Much smaller than the movie, and a sample or without its code. Often an ad, but nothing proves it. Not selected.</summary>
+    Small,
 }
 
 /// <param name="Reason">Why, for a file that needs the user's decision or was left out.</param>
@@ -48,10 +48,10 @@ public static class ScanFileClassifier
         var hasOwnCode = ReleaseFileRules.HasOwnCode(file.Name, file.MovieId);
         if (ReleaseFileRules.IsSmall(file.Size, largest))
         {
-            if (ReleaseFileRules.IsSampleName(file.Name)) return new(ScanFileKind.LikelyAd, "Named as a sample and much smaller than the largest video.");
+            if (ReleaseFileRules.IsSampleName(file.Name)) return new(ScanFileKind.Small, "Named as a sample and much smaller than the largest video.");
             return hasOwnCode
                 ? new(ScanFileKind.Unclear, "Has a movie code in its name but is much smaller than the largest video.")
-                : new(ScanFileKind.LikelyAd, "Much smaller than the largest video and without the movie's code in its name.");
+                : new(ScanFileKind.Small, "Much smaller than the largest video and without the movie's code in its name.");
         }
 
         if (!file.Matched) return new(ScanFileKind.Unmatched);

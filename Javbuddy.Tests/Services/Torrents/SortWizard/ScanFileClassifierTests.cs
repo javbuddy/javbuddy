@@ -11,8 +11,8 @@ public class ScanFileClassifierTests
     [Theory]
     [InlineData("site800.com@ABCD-123.mp4", Large, ScanFileKind.Movie)]
     [InlineData("untitled.mp4", Large, ScanFileKind.Unclear)] // next to the large movie below
-    [InlineData("游戏大全(996gg.cc)-广告.mp4", Small, ScanFileKind.LikelyAd)]
-    [InlineData("ABCD-123-sample.mp4", Small, ScanFileKind.LikelyAd)]
+    [InlineData("游戏大全(996gg.cc)-广告.mp4", Small, ScanFileKind.Small)]
+    [InlineData("ABCD-123-sample.mp4", Small, ScanFileKind.Small)]
     [InlineData("ABCD-123-bonus.mp4", Small, ScanFileKind.Unclear)]
     public void MatchedVideoNextToTheMovie(string name, long size, ScanFileKind expected)
     {
@@ -28,7 +28,7 @@ public class ScanFileClassifierTests
         var verdicts = Classify(Video("untitled.mp4", Large), Video("ad.mp4", Small));
 
         Assert.Equal(ScanFileKind.Movie, verdicts["/dl/untitled.mp4"].Kind);
-        Assert.Equal(ScanFileKind.LikelyAd, verdicts["/dl/ad.mp4"].Kind);
+        Assert.Equal(ScanFileKind.Small, verdicts["/dl/ad.mp4"].Kind);
     }
 
     [Fact]
