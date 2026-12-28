@@ -308,7 +308,8 @@ public sealed class TorrentSortService(
     /// <summary>Whether the files of a job in the state "organized" are still where organizing put them; null when
     /// javinizer-go couldn't say. Being sorted is what allows deleting the torrent's files, so one reverted file is enough
     /// for a no: reverting a single movie, or a revert that failed halfway, leaves the job "organized".</summary>
-    /// <param name="files">Only these files matter; all of them when empty.</param>
+    /// <param name="files">Only these files matter, and javinizer-go must have moved each of them: a job organized for other files
+    /// says nothing about them. All of the job's when empty.</param>
     private async Task<bool?> IsStillOrganizedAsync(string jobId, BatchJobResponseDto job, IReadOnlySet<string> files, CancellationToken ct)
     {
         var result = await javinizerClient.GetJobOperationsAsync(jobId, ct);
@@ -317,10 +318,12 @@ public sealed class TorrentSortService(
 
         // Only each file's latest operation: an attempt to organize that failed is listed as "failed" too, and stays there
         // when a retry succeeded, or when the user excluded the file and organized the rest.
-        return (result.Data.Operations ?? [])
+        var operations = (result.Data.Operations ?? [])
             .Where(o => files.Count == 0 || files.Contains(o.OriginalPath))
             .GroupBy(o => o.OriginalPath, StringComparer.Ordinal)
-            .All(file => file.MaxBy(o => o.Id)!.RevertStatus switch
+            .ToList();
+        return operations.Count >= files.Count
+            && operations.All(file => file.MaxBy(o => o.Id)!.RevertStatus switch
             {
                 JavinizerRevertStatus.Reverted => false,
                 JavinizerRevertStatus.Failed => job.Excluded?.GetValueOrDefault(file.Key) == true,
@@ -621,7 +624,7 @@ public sealed class TorrentSortService(
                 failedChecks = 0;
                 if (organized == false)
                 {
-                    return new OperationResult(false, "Files of this sorting job were moved back in javinizer-go, so the download isn't marked as sorted.");
+                    return new OperationResult(false, "Files of this sorting job were moved back in javinizer-go or never moved, so the download isn't marked as sorted.");
                 }
 
                 if (organized == true)

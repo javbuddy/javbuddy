@@ -1957,6 +1957,24 @@ public sealed class TorrentSortServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AJobOrganizedForOtherFiles_DoesNotMarkTheWaitingMoviesSorted()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"), PackMovie("XYZ-789"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123");
+        var service = CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile);
+
+        await service.PollJobAsync(torrentId);
+        await service.MarkOrganizedTorrentsSortedAsync();
+        Assert.False((await service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30))).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.TorrentDownloads.FindAsync(torrentId))!.SortedAt);
+        Assert.All(db.TorrentDownloadMovies, m => Assert.Null(m.SortedAt));
+    }
+
+    [Fact]
     public async Task OrganizeAsync_WhenItIsUnknownWhatIsLeft_DoesNotCallTheDownloadSorted()
     {
         using var factory = new TestDbContextFactory();
