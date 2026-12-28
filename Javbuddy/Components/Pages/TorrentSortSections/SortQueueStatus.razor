@@ -25,7 +25,7 @@
 
     @if (sort.Stage != SortStage.Deleting)
     {
-        <label class="form-check mt-3 mb-0">
+        <label class="form-check small mt-3 mb-0">
             <input class="form-check-input" type="checkbox" checked="@sort.DeleteAfterwards" @onchange="e => Queued.SetDeleteAfterwardsAsync((bool)e.Value!)" />
             <span class="form-check-label">Delete the download afterwards</span>
         </label>

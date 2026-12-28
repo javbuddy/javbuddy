@@ -176,26 +176,26 @@
                 {
                     <p class="sort-keep-seeding"><strong>Keeps seeding</strong> @SeedGoals.Describe(seeding). The files stay in the download and your library gets a copy@(Result.ActiveMerges.Any() ? "; a merged video is moved" : "").</p>
                 }
-                <label class="form-check mb-0">
+                <label class="form-check small mb-0">
                     <input class="form-check-input" type="checkbox" @bind="Result.DeleteAfterwards" />
                     <span class="form-check-label">
-                        <strong>Delete the download afterwards</strong>
-                        <span class="d-block text-muted small">Removes the torrent and all its files from qBittorrent once the movie is in your library. The download stays if a file could be the only copy.</span>
+                        Delete the download afterwards
+                        <span class="d-block text-muted">Removes the torrent and all its files from qBittorrent once the movie is in your library. The download stays if a file could be the only copy.</span>
                         @if (Result.DeleteAfterwards && Result.KeepSeeding is not null)
                         {
-                            <span class="d-block text-muted small">Waits until it has seeded long enough.</span>
+                            <span class="d-block text-muted">Waits until it has seeded long enough.</span>
                         }
                         @if (Result.DeleteAfterwards && IsPart)
                         {
-                            <span class="d-block text-muted small">Waits until every movie you keep is sorted.</span>
+                            <span class="d-block text-muted">Waits until every movie you keep is sorted.</span>
                         }
                         @if (Result.DeleteAfterwards && Result.LeftOut.Count > 0)
                         {
-                            <span class="d-block text-danger small text-break">Also deletes what you left out: @string.Join(", ", Result.LeftOut.Select(r => TorrentSortPreviewHelper.GetFileName(r.FilePath)))</span>
+                            <span class="d-block text-danger text-break">Also deletes what you left out: @string.Join(", ", Result.LeftOut.Select(r => TorrentSortPreviewHelper.GetFileName(r.FilePath)))</span>
                         }
                         @if (Result.DeleteAfterwards && Session.Torrent?.AddedOutsideJavbuddy == true)
                         {
-                            <span class="d-block text-danger small">This torrent was added to qBittorrent outside Javbuddy. You may still be seeding it.</span>
+                            <span class="d-block text-danger">This torrent was added to qBittorrent outside Javbuddy. You may still be seeding it.</span>
                         }
                     </span>
                 </label>
