@@ -7,8 +7,8 @@ using Npgsql;
 namespace Javbuddy.Data;
 
 /// <summary>Whole-database PostgreSQL upkeep that EF Core has no API for: refreshing planner statistics, reporting the
-/// size and server version, and emptying the tables and resetting their identity sequences around a restore. Table and column names come
-/// from the EF model only, never from input.</summary>
+/// size and server version, and emptying the tables and resetting their identity sequences around a restore. Table and
+/// column names come from the EF model only, never from input.</summary>
 public static class PostgresMaintenance
 {
     /// <summary>Runs <c>VACUUM (ANALYZE)</c> over the database: marks dead rows' space reusable and refreshes the planner's

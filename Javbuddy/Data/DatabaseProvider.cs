@@ -52,8 +52,9 @@ public static class JavbuddyDatabase
                 options.UseNpgsql(connectionString, npgsql => npgsql
                     .SetPostgresVersion(PostgresAppDbContext.MinimumServerVersion, 0)
                     .UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
-                    .ExecutionStrategy(dependencies => new PostgresDeadlockRetryStrategy(dependencies)));
+                    .ExecutionStrategy(dependencies => new PostgresRetryStrategy(dependencies)));
                 // NULL sorts where SQLite puts it, so every sort means the same on both providers.
+                options.AddInterceptors(FailedCommitMarker.Instance);
                 options.ReplaceService<IQuerySqlGeneratorFactory, SqliteNullOrderingQuerySqlGeneratorFactory>();
                 break;
         }
