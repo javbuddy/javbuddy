@@ -2152,4 +2152,48 @@ public class MovieCleanupTests : BunitContext
 
         _ = cleanupService.Received(1).BuildQueueAsync(Arg.Any<CleanupOrder>(), Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public void ReviewMode_TheSecondClickOfADoubleClickOnNext_DoesNotReviewTheNextMovie()
+    {
+        var cleanupService = ReviewQueueService(
+            new Movie { Id = 1, Code = "REV-1", Status = MovieStatus.Got },
+            new Movie { Id = 2, Code = "REV-2", Status = MovieStatus.Got },
+            new Movie { Id = 3, Code = "REV-3", Status = MovieStatus.Got });
+        using var factory = SetUpServices(cleanupService);
+        NavigateTo("/movies/review");
+        var cut = Render<MovieCleanup>();
+
+        cut.Find(".cleanup-next-btn").Click(new MouseEventArgs { Detail = 1 });
+        cut.Find(".cleanup-next-btn").Click(new MouseEventArgs { Detail = 2 });
+
+        Assert.Contains("REV-2", cut.Find(".cleanup-code").TextContent);
+        _ = cleanupService.DidNotReceive().StampReviewedAsync(2, Arg.Any<CancellationToken>());
+
+        // The N key clicks the button from script, which counts no clicks.
+        cut.Find(".cleanup-next-btn").Click(new MouseEventArgs { Detail = 0 });
+        Assert.Contains("REV-3", cut.Find(".cleanup-code").TextContent);
+    }
+
+    [Fact]
+    public void ReviewMode_NextWhileTheFirstNextRuns_AdvancesOnce()
+    {
+        var cleanupService = ReviewQueueService(
+            new Movie { Id = 1, Code = "REV-1", Status = MovieStatus.Got },
+            new Movie { Id = 2, Code = "REV-2", Status = MovieStatus.Got },
+            new Movie { Id = 3, Code = "REV-3", Status = MovieStatus.Got });
+        var pending = new TaskCompletionSource<OperationResult>();
+        cleanupService.StampReviewedAsync(1, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        using var factory = SetUpServices(cleanupService);
+        NavigateTo("/movies/review");
+        var cut = Render<MovieCleanup>();
+
+        cut.Find(".cleanup-next-btn").Click();
+        cut.Find(".cleanup-next-btn").Click();
+        pending.SetResult(OperationResult.Ok());
+
+        cut.WaitForAssertion(() => Assert.Contains("REV-2", cut.Find(".cleanup-code").TextContent));
+        cleanupService.Received(1).AdvanceSession(Arg.Any<Movie>(), Arg.Any<CleanupOutcome>());
+        _ = cleanupService.Received(1).StampReviewedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
 }

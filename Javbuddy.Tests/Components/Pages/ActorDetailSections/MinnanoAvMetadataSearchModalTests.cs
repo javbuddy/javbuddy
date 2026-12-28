@@ -461,4 +461,122 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
         Assert.Empty(cut.FindAll(".performer-detail-card"));
         Assert.Empty(cut.FindAll(".search-result-item.selected"));
     }
+
+    private static readonly MinnanoAvSearchResult CandidateA = new("候補A", "", "Candidate A", "a.html", null, null, false, []);
+    private static readonly MinnanoAvSearchResult CandidateB = new("候補B", "", "Candidate B", "b.html", null, null, false, []);
+
+    // Two candidates, whose details arrive when the test says so.
+    private (IMinnanoAvClient Client, IActorImportService Import, TaskCompletionSource<MinnanoAvPerformerDetail?> A, TaskCompletionSource<MinnanoAvPerformerDetail?> B) SetUpHeldDetails()
+    {
+        var client = Substitute.For<IMinnanoAvClient>();
+        client.SearchPerformersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new List<MinnanoAvSearchResult> { CandidateA, CandidateB });
+        var a = new TaskCompletionSource<MinnanoAvPerformerDetail?>();
+        var b = new TaskCompletionSource<MinnanoAvPerformerDetail?>();
+        client.GetPerformerDetailAsync("a.html", Arg.Any<CancellationToken>()).Returns(a.Task);
+        client.GetPerformerDetailAsync("b.html", Arg.Any<CancellationToken>()).Returns(b.Task);
+        var import = Substitute.For<IActorImportService>();
+        Services.AddSingleton(client);
+        Services.AddSingleton(import);
+        return (client, import, a, b);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PickingASecondPerformer_WhileTheFirstOneLoads_KeepsTheSecond(bool firstFails)
+    {
+        var (_, _, a, b) = SetUpHeldDetails();
+        var cut = Render<MinnanoAvMetadataSearchModal>(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 1, FirstName = "Hana" }));
+        cut.FindAll(".search-result-item")[0].Click();
+        cut.FindAll(".search-result-item")[1].Click();
+
+        // The first answer must neither show nor end the second one's loading state.
+        await cut.InvokeAsync(() =>
+        {
+            if (firstFails) a.SetException(new HttpRequestException("Connection refused"));
+            else a.SetResult(new MinnanoAvPerformerDetail { Name = "候補A", HeightCm = 150 });
+        });
+        cut.Render();
+        Assert.Empty(cut.FindAll(".performer-detail-card"));
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Loading performer details", cut.Markup);
+        Assert.Contains("候補B", cut.Find(".search-result-item.selected").TextContent);
+
+        await cut.InvokeAsync(() => b.SetResult(new MinnanoAvPerformerDetail { Name = "候補B", HeightCm = 160 }));
+        cut.WaitForAssertion(() => Assert.Contains("候補B", cut.Find(".performer-detail-card h6").TextContent));
+        Assert.DoesNotContain("Loading performer details", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ThePerformerPickedFirst_AnsweringLast_DoesNotReplaceTheSecond()
+    {
+        var (_, _, a, b) = SetUpHeldDetails();
+        var cut = Render<MinnanoAvMetadataSearchModal>(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 1, FirstName = "Hana" }));
+        cut.FindAll(".search-result-item")[0].Click();
+        cut.FindAll(".search-result-item")[1].Click();
+
+        await cut.InvokeAsync(() => b.SetResult(new MinnanoAvPerformerDetail { Name = "候補B", HeightCm = 160 }));
+        await cut.InvokeAsync(() => a.SetResult(new MinnanoAvPerformerDetail { Name = "候補A", HeightCm = 150 }));
+        cut.Render();
+
+        Assert.Contains("候補B", cut.Find(".performer-detail-card h6").TextContent);
+        Assert.Contains("候補B", cut.Find(".search-result-item.selected").TextContent);
+    }
+
+    [Fact]
+    public async Task ADetailFromAnEarlierOpening_IsNotShownForTheNextActor()
+    {
+        var (client, _, a, _) = SetUpHeldDetails();
+        var cut = Render<MinnanoAvMetadataSearchModal>(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 1, FirstName = "Hana" }));
+        cut.FindAll(".search-result-item")[0].Click();
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 2, FirstName = "Rin" }));
+
+        await cut.InvokeAsync(() => a.SetResult(new MinnanoAvPerformerDetail { Name = "候補A", HeightCm = 150 }));
+        cut.Render();
+
+        Assert.Empty(cut.FindAll(".performer-detail-card"));
+        Assert.DoesNotContain("Loading performer details", cut.Markup);
+        await client.Received(2).SearchPerformersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ASearchFromAnEarlierOpening_DoesNotReplaceTheNextActorsResults()
+    {
+        var (client, _, _, _) = SetUpHeldDetails();
+        var late = new TaskCompletionSource<IReadOnlyList<MinnanoAvSearchResult>>();
+        client.SearchPerformersAsync("Hana", Arg.Any<CancellationToken>()).Returns(late.Task);
+        client.SearchPerformersAsync("Rin", Arg.Any<CancellationToken>()).Returns(new List<MinnanoAvSearchResult> { CandidateB });
+        var cut = Render<MinnanoAvMetadataSearchModal>(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 1, FirstName = "Hana" }));
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 2, FirstName = "Rin" }));
+
+        await cut.InvokeAsync(() => late.SetResult([CandidateA]));
+        cut.Render();
+
+        Assert.Contains("候補B", Assert.Single(cut.FindAll(".search-result-item")).TextContent);
+    }
+
+    [Fact]
+    public async Task PickingAPerformer_WhileASearchRuns_EndsTheSearchingState()
+    {
+        var (client, _, a, _) = SetUpHeldDetails();
+        var cut = Render<MinnanoAvMetadataSearchModal>(p => p.Add(x => x.Show, true).Add(x => x.Actor, new Actor { Id = 1, FirstName = "Hana" }));
+        var search = new TaskCompletionSource<IReadOnlyList<MinnanoAvSearchResult>>();
+        client.SearchPerformersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(search.Task);
+        cut.Find("button.btn-primary").Click();
+
+        // The click can be on its way before the browser has drawn the spinner over the results. bUnit takes the row away
+        // at once, so its handler is called directly.
+        var select = typeof(MinnanoAvMetadataSearchModal).GetMethod("SelectPerformer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var selecting = cut.InvokeAsync(() => (Task)select.Invoke(cut.Instance, [CandidateA])!);
+        await cut.InvokeAsync(() => search.SetResult([CandidateB]));
+        await cut.InvokeAsync(() => a.SetResult(new MinnanoAvPerformerDetail { Name = "候補A", HeightCm = 150 }));
+        await selecting;
+        cut.Render();
+
+        cut.WaitForAssertion(() => Assert.Contains("候補A", cut.Find(".performer-detail-card h6").TextContent));
+        Assert.DoesNotContain("Searching", cut.Markup);
+        Assert.Contains("候補A", cut.Find(".search-result-item.selected").TextContent);
+    }
 }

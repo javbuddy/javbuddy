@@ -198,4 +198,36 @@ public class ActorMissingTests : InteractiveBunitContext
         HandoverJson.AssertActorSurvived(back.Actor);
         Assert.Equal(header with { Actor = back.Actor }, back);
     }
+
+    [Fact]
+    public async Task SavingTheR18DevName_WhileTheFilmographyLoads_KeepsLoading_InsteadOfAskingForTheDump()
+    {
+        using var factory = SetUpServices();
+        await factory.AddRangeAsync(new Actor { Id = 1, FirstName = "Hana", LastName = "Example" }, new R18DevSettings { Enabled = true });
+        var second = new TaskCompletionSource<ActorFilmographyResult>();
+        var filmography = Substitute.For<IActorFilmographyService>();
+        filmography.SaveR18DevNameAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns("Hana E");
+        filmography.GetFilmographyAsync(1, Arg.Any<string>(), Arg.Is<string?>(n => n == null), Arg.Any<CancellationToken>())
+            .Returns(async ci =>
+            {
+                await Task.Delay(Timeout.Infinite, ci.Arg<CancellationToken>());
+                return new ActorFilmographyResult(false, 0, []);
+            });
+        filmography.GetFilmographyAsync(1, Arg.Any<string>(), Arg.Is<string?>(n => n == "Hana E"), Arg.Any<CancellationToken>()).Returns(second.Task);
+        Services.AddSingleton(filmography);
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Example Hana"));
+        cut.WaitForElement("#r18dev-name-input").Input("Hana E");
+
+        cut.Find(".r18dev-name-override button").Click();
+        cut.WaitForAssertion(() => _ = filmography.Received(1).GetFilmographyAsync(1, Arg.Any<string>(), Arg.Is<string?>(n => n == "Hana E"), Arg.Any<CancellationToken>()));
+        // Lets the first load's cancellation run to its end.
+        await Task.Delay(100);
+        cut.Render();
+
+        Assert.NotEmpty(cut.FindAll(".missing-loading-state"));
+        Assert.DoesNotContain("hasn't been imported yet", cut.Markup);
+
+        await cut.InvokeAsync(() => second.SetResult(new ActorFilmographyResult(false, 0, [])));
+        cut.WaitForAssertion(() => Assert.Contains("hasn't been imported yet", cut.Markup));
+    }
 }

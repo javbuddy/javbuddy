@@ -330,12 +330,13 @@ else
 
         loadCts?.Cancel();
         loadCts?.Dispose();
-        loadCts = new CancellationTokenSource();
-        var ct = loadCts.Token;
+        var cts = loadCts = new CancellationTokenSource();
+        var ct = cts.Token;
 
         try
         {
             var result = await FilmographyService.GetFilmographyAsync(actor.Id, actor.DisplayName, actor.R18DevName, ct);
+            if (ct.IsCancellationRequested) return;
             linkedMovieCount = result.LinkedMovieCount;
             dumpAvailable = result.DumpAvailable;
             if (!dumpAvailable) return;
@@ -364,7 +365,9 @@ else
         }
         finally
         {
-            loadingFilmography = false;
+            // An overtaken load leaves the flag to the one still running: without it the page would say the dump
+            // isn't imported.
+            if (loadCts == cts) loadingFilmography = false;
         }
     }
 

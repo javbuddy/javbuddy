@@ -16,6 +16,7 @@
 @inject ILogger<MovieDetail> Logger
 @inject IServiceProvider ServiceProvider
 @inject Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService ClipMediaQueue
+@inject NavigationManager Nav
 @implements IDisposable
 @rendermode InteractiveServer
 
@@ -297,9 +298,15 @@ else
     // start over with that movie.
     protected override async Task OnParametersSetAsync()
     {
-        if (RouteCode == loadedRouteCode) return;
-        if (loadedRouteCode is not null) ResetForNewMovie();
+        var isNewMovie = RouteCode != loadedRouteCode;
+        if (isNewMovie && loadedRouteCode is not null) ResetForNewMovie();
         loadedRouteCode = RouteCode;
+        NoteDeepLink();
+        if (!isNewMovie)
+        {
+            ApplyDeepLink();
+            return;
+        }
         // The prerender's movie, when it is this one (the instance is reused from one movie to the next).
         if (!handoverTaken && PrerenderedFirstScreen is { } prerendered && prerendered.RouteCode == RouteCode)
         {
@@ -349,6 +356,8 @@ else
         RecountScenes();
         imagesRefresh++;
         loaded = true;
+        screenLoaded = true;
+        ApplyDeepLink();
     }
 
     private const int RelatedReleaseCount = 12;
@@ -362,6 +371,8 @@ else
         actorTagsShownVersion = ++actorTagsVersion;
         pendingParts = MovieParts.Core;
         loaded = false;
+        screenLoaded = false;
+        deepLinkPending = false;
         movie = null;
         preview = null;
         related = R18DevRelatedReleases.None;
@@ -397,7 +408,6 @@ else
         if (firstRender)
         {
             interactive = true;
-            ApplySceneDeepLink();
             StateHasChanged();
         }
     }
@@ -412,17 +422,41 @@ else
 
     /// <summary>Deep link into playback: <c>?scene={sceneId}</c> opens the player at
     /// that scene's start, <c>?t={seconds}</c> at that time, and <c>?highlight={id}</c> plays just that
-    /// highlight's clip. Applied on the first interactive
-    /// render, not during prerendering, so the stream isn't opened twice.</summary>
+    /// highlight's clip. Applied once
+    /// the movie and its clips are loaded, and again when the address changes to another link; never while prerendering,
+    /// so the stream isn't opened twice.</summary>
     [SupplyParameterFromQuery(Name = "scene")] public int? SceneQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "t")] public double? TimeQuery { get; set; }
 
     [SupplyParameterFromQuery(Name = "highlight")] public int? HighlightQuery { get; set; }
 
-    private void ApplySceneDeepLink()
+    private sealed record DeepLink(string Code, int? Scene, double? Time, int? Highlight);
+
+    // The link last taken up, so rendering again with the same address doesn't reopen a player that was closed.
+    private DeepLink? notedDeepLink;
+    // Noted, but the movie's clips aren't loaded yet.
+    private bool deepLinkPending;
+    // The movie and its clips are loaded, or it turned out not to exist. Later than loaded, which only has the movie.
+    private bool screenLoaded;
+
+    // On the way to another movie's page, this one still gets that address's query: such a link isn't for this movie.
+    private void NoteDeepLink()
     {
-        // The dialog a resumed circuit brought back goes first.
+        var path = Uri.UnescapeDataString(Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0]).TrimEnd('/');
+        if (!string.Equals(path, $"movies/{RouteCode}", StringComparison.OrdinalIgnoreCase)) return;
+        var link = new DeepLink(RouteCode, SceneQuery, TimeQuery, HighlightQuery);
+        if (link == notedDeepLink) return;
+        notedDeepLink = link;
+        deepLinkPending = true;
+    }
+
+    private void ApplyDeepLink()
+    {
+        if (!deepLinkPending || !screenLoaded || !RendererInfo.IsInteractive) return;
+        // Used up even if it leads nowhere, so a later reload doesn't open the player out of the blue.
+        deepLinkPending = false;
+        // A dialog that is open goes first, like the one a resumed circuit brought back.
         if (!CanPlay || openDialog != MovieDetailDialog.None) return;
         if (HighlightQuery is { } highlightId && highlights.FirstOrDefault(h => h.Id == highlightId) is { } highlight)
         {
@@ -465,6 +499,8 @@ else
             if (version != loadVersion) return;
             preview = found;
             pendingParts = MovieParts.Core;
+            screenLoaded = true;
+            ApplyDeepLink();
             return;
         }
 
@@ -530,6 +566,8 @@ else
 
         if (parts.HasFlag(MovieParts.Images)) imagesRefresh++;
         pendingParts = MovieParts.Core;
+        screenLoaded = true;
+        ApplyDeepLink();
     }
 
     // A tag was added or removed: the tag chips, the genre text and the NFO drift badge change, nothing else.

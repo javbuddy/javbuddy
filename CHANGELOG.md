@@ -24,6 +24,12 @@ Conventions:
 - **Dialogs, side panels, image viewers and the player keep the keyboard focus and give it back.** Tab used to move on to the page behind an open dialog, where Enter could, for example, open a second settings panel over the first. Now it stays in the dialog, and closing it puts the focus back on the button or picture that opened it, if it is still there. Screen readers announce side panels, image viewers and the player as dialogs. (#662)
 - **Escape closes only the subtitle menu when it is open**, not the whole player. (#662)
 - **Leaving a settings page right after opening a side panel can no longer break the page you go to.** (#662)
+- **A link to a scene, highlight or time always opens the player.** On a movie with many clips, and often with PostgreSQL, the page opened but the player didn't. It also did nothing when that movie's page was already open. (#664)
+- **A double click on Next in Review no longer marks the following movie as reviewed.** The second click counted for the next movie, which you hadn't seen yet. (#664)
+- **The minnano-av.com search shows and imports the performer you picked last.** If you clicked one and then another while the first was still loading, the list could mark the second while the details, and what **Enrich** saved, were the first's. (#664)
+- **The .nfo editor asks before it throws away unsaved edits.** Esc, a click beside the editor and **Close** discarded them at once. (#664)
+- **An actor's Missing page no longer says that the r18.dev dump isn't imported while it is still loading.** This happened when you saved the r18.dev name before the list had loaded. (#664)
+- **Deleting or merging an actor no longer pulls you away from a page you have opened since.** When it finished, Javbuddy went to the list of actors, or to the merged one, even if you had already moved on. (#664)
 
 ## [0.21.0] - 2026-12-28
 

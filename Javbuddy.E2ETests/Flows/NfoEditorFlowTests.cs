@@ -119,6 +119,46 @@ public class NfoEditorFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EscapeOverUnsavedEdits_AsksFirst_AndInTheFindBoxClosesOnlyThat()
+    {
+        var nfoPath = Path.Combine(Directory.CreateDirectory(Path.Combine(scratchRoot, "E2E-NFO-UNSAVED")).FullName, "E2E-NFO-UNSAVED.nfo");
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>E2E Unsaved Movie</title></movie>");
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-NFO-UNSAVED");
+        await DbSeeding.SeedLocalLibraryRootPathAsync(fixture.App.Services, scratchRoot);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await OpenNfoEditorAsync(page);
+        var modal = page.Locator(".nfo-modal-content");
+        var question = page.Locator(".delete-confirm-backdrop");
+        await Expect(modal).ToContainTextAsync("E2E Unsaved Movie");
+        await modal.Locator(".view-lines").ClickAsync();
+        await page.Keyboard.PressAsync("Control+End");
+        await page.Keyboard.TypeAsync("<!-- unsaved-marker -->");
+
+        // Monaco's own Escape: the find box closes, the dialog hears nothing of it.
+        await page.Keyboard.PressAsync("Control+f");
+        await Expect(modal.Locator(".find-widget.visible")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(modal.Locator(".find-widget.visible")).ToHaveCountAsync(0);
+        await page.WaitForTimeoutAsync(500);
+        await Expect(question).ToHaveCountAsync(0);
+
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(question).ToContainTextAsync("Discard your changes?");
+        await question.GetByRole(AriaRole.Button, new() { Name = "Cancel" }).ClickAsync();
+        await Expect(question).ToHaveCountAsync(0);
+        await Expect(modal).ToContainTextAsync("unsaved-marker");
+
+        // The editor has the focus again, so Escape works without a click.
+        await Expect(modal.Locator(".monaco-editor.focused")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await question.GetByRole(AriaRole.Button, new() { Name = "Discard" }).ClickAsync();
+        await Expect(modal).ToHaveCountAsync(0);
+        await page.AssertNoBlazorErrorAsync();
+        Assert.DoesNotContain("unsaved-marker", await File.ReadAllTextAsync(nfoPath));
+    }
+
+    [Fact]
     public async Task InvalidXml_BlocksSaveWithError()
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-NFO-2");
