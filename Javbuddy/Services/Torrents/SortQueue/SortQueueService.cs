@@ -165,11 +165,22 @@ public sealed class SortQueueService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // First, so that it isn't added again unattended in between.
-        await db.TorrentDownloads.Where(d => d.Id == torrentDownloadId).ExecuteUpdateAsync(s => s.SetProperty(d => d.SortByHand, true), ct);
+        var marked = await db.TorrentDownloads
+            .Where(d => d.Id == torrentDownloadId && db.QueuedSorts.Any(s => s.TorrentDownloadId == d.Id && !RunningStages.Contains(s.Stage)))
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.SortByHand, true), ct);
         var removed = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && !RunningStages.Contains(s.Stage))
             .ExecuteDeleteAsync(ct);
-        if (removed > 0) await ForgetWaitingMoviesAsync(db, torrentDownloadId, ct);
+        if (removed > 0)
+        {
+            await ForgetWaitingMoviesAsync(db, torrentDownloadId, ct);
+        }
+        else if (marked > 0)
+        {
+            // The worker started it in between, so it stays in the queue.
+            await db.TorrentDownloads.Where(d => d.Id == torrentDownloadId).ExecuteUpdateAsync(s => s.SetProperty(d => d.SortByHand, false), ct);
+        }
+
         return await ResultAsync(db, torrentDownloadId, removed, "This download is being sorted right now.", ct);
     }
 

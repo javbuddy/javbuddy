@@ -131,6 +131,16 @@ public sealed class SortQueueTests : IDisposable
 
         await queue.AddAsync(Request(id));
         Assert.False(await SortByHandAsync(id));
+
+        // Being sorted, or not in the queue at all: nothing was taken out.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.QueuedSorts.ExecuteUpdateAsync(s => s.SetProperty(q => q.Stage, SortStage.Organizing));
+        }
+        Assert.False((await queue.RemoveAsync(id)).Success);
+        var other = await DownloadAsync("ABCD-002");
+        Assert.False((await queue.RemoveAsync(other)).Success);
+        Assert.False(await SortByHandAsync(id) || await SortByHandAsync(other));
     }
 
     [Fact]
