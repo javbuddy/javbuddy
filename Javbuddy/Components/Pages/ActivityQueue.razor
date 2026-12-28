@@ -25,9 +25,9 @@
         <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M0 3.5A.5.5 0 0 1 .5 3H15a.5.5 0 0 1 0 1H.5a.5.5 0 0 1-.5-.5zM0 8a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9A.5.5 0 0 1 0 8zm0 4.5a.5.5 0 0 1 .5-.5H10a.5.5 0 0 1 0 1H.5a.5.5 0 0 1-.5-.5z" /></svg>
         @(sorting ? "Checking…" : SelectedReady.Count > 0 ? $"Sort {SelectedReady.Count} selected" : "Sort selected")
     </button>
-    <button type="button" class="page-toolbar-btn page-toolbar-btn-danger" @onclick="RemoveSelected" disabled="@(selected.Count == 0 || removing)">
+    <button type="button" class="page-toolbar-btn page-toolbar-btn-danger" @onclick="() => confirmRemove = true" disabled="@(selected.Count == 0 || removing)">
         <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8 2.146 2.854z" /></svg>
-        Remove selected
+        @(selected.Count > 0 ? $"Remove {selected.Count} selected…" : "Remove selected")
     </button>
     @if (!string.IsNullOrWhiteSpace(qbittorrentUrl))
     {
@@ -104,6 +104,12 @@ else
     </div>
 }
 
+@if (confirmRemove && selected.Count > 0)
+{
+    <DeleteConfirmDialog Title="@RemoveTitle" Message="@RemoveMessage" ConfirmText="@(selected.Count == 1 ? "Remove torrent" : $"Remove {selected.Count} torrents")"
+                         Busy="removing" OnConfirm="RemoveSelected" OnCancel="() => confirmRemove = false" />
+}
+
 @code {
     private List<SortQueueRow>? rows;
     private readonly SelectionSet<int> selected = new();
@@ -111,6 +117,7 @@ else
     private bool sorting;
     private bool refreshing;
     private bool removing;
+    private bool confirmRemove;
     private string? error;
     private CancellationTokenSource? liveCts;
     private string? qbittorrentUrl;
@@ -184,6 +191,7 @@ else
             SortedAt = row.Download.SortedAt,
             RemovedFromClientAt = row.Download.RemovedFromClientAt,
             JavinizerBatchJobId = row.Download.JavinizerBatchJobId,
+            AddedOutsideJavbuddy = row.Download.AddedOutsideJavbuddy,
         },
     };
 
@@ -313,7 +321,16 @@ else
             error = refused;
         }
         removing = false;
+        confirmRemove = false;
     }
+
+    private IEnumerable<TorrentDownload> SelectedDownloads => (rows ?? []).Select(r => r.Download).Where(d => selected.Contains(d.Id));
+
+    private string RemoveTitle => selected.Count == 1 ? $"Remove {SelectedDownloads.FirstOrDefault()?.MovieCode} from qBittorrent?" : $"Remove {selected.Count} torrents from qBittorrent?";
+
+    private string RemoveMessage => (selected.Count == 1 ? "It stops seeding and leaves this list. " : "They stop seeding and leave this list. ")
+        + "The downloaded files stay on disk."
+        + (SelectedDownloads.Any(d => d.AddedOutsideJavbuddy) ? " A torrent you added to qBittorrent yourself stays there and only leaves this list." : "");
 
     private async Task SortSelectedAsync()
     {

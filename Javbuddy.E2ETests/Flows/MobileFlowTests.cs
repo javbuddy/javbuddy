@@ -174,7 +174,7 @@ public class MobileFlowTests(E2EFixture fixture)
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Select all: Not ready yet" }).TapAsync();
 
         await Expect(page.Locator(".queue-group-notready .queue-row input[type=checkbox]:not(:checked)")).ToHaveCountAsync(0);
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove selected" })).ToBeEnabledAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { NameRegex = new("Remove .*selected") })).ToBeEnabledAsync();
     }
 
     [Fact]

@@ -26,7 +26,7 @@ Conventions:
 
 - **Torrent Sort is one page instead of seven steps.** It looks up the movie by itself when nothing about the files is unclear, which moves nothing, and shows the files, the match and the resulting folder together. Questions appear where they belong, with a count next to the sort button, and a movie of several files is listed once. (#553)
 - **VR parts are merged after you have checked the movie, not before.** The merge runs in the queue, so you no longer wait for it before the lookup. The order and the merge name can be changed until then. (#553)
-- **Activity > Queue is grouped by what has to happen next:** Sorting, Needs you, Ready to sort, Not ready yet and Sorted today. A download that can't be sorted yet says why, a question about one actor is answered in the list, and the sorts that wait can be reordered, taken out or set to delete their download. **Refresh** is now at the right end of the toolbar. (#554)
+- **Activity > Queue is grouped by what has to happen next:** Sorting, Needs you, Ready to sort, Not ready yet and Sorted today. A download that can't be sorted yet says why, a question about one actor is answered in the list, and the sorts that wait can be reordered, taken out or set to delete their download. **Refresh** is now at the right end of the toolbar. **Remove selected** asks first and says what happens to the torrents and their files. (#554)
 - **Javbuddy looks up the movie of a download as soon as it finishes**, so it is ready when you open the Queue page. Nothing is moved. To look them up yourself as before, turn off **Get finished downloads ready** under **Settings > Automatic sorting**. (#555)
 
 ### Fixed

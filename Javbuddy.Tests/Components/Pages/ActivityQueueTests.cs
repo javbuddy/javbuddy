@@ -31,6 +31,7 @@ public class ActivityQueueTests : InteractiveBunitContext
 
     private TestDbContextFactory SetUpServices(ITorrentQueueService? queue = null)
     {
+        JSInterop.Mode = JSRuntimeMode.Loose;
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(TestServices.TorrentChangeNotifier());
@@ -320,14 +321,18 @@ public class ActivityQueueTests : InteractiveBunitContext
     [Fact]
     public async Task RemoveSelected_ThatThrows_ReleasesTheButton()
     {
-        using var factory = SetUpServices(FailingQueue());
+        var queue = FailingQueue();
+        using var factory = SetUpServices(queue);
         SeedTorrent(factory, TorrentDownloadStatus.Completed, code: "ABCD-001");
         var cut = Render<ActivityQueue>();
         await cut.Find("input[aria-label='Select ABCD-001']").ChangeAsync(new ChangeEventArgs { Value = true });
 
-        await Button(cut, "Remove selected").ClickAsync();
+        await Button(cut, "Remove 1 selected…").ClickAsync();
+        await queue.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+        Assert.Contains("The downloaded files stay on disk.", cut.Find(".delete-confirm-message").TextContent);
+        await Button(cut, "Remove torrent").ClickAsync();
 
-        Assert.False(Button(cut, "Remove selected").HasAttribute("disabled"));
+        Assert.False(Button(cut, "Remove 1 selected…").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -341,7 +346,10 @@ public class ActivityQueueTests : InteractiveBunitContext
         var cut = Render<ActivityQueue>();
         await cut.Find("input[aria-label='Select ABCD-001']").ChangeAsync(new ChangeEventArgs { Value = true });
 
-        await Button(cut, "Remove selected").ClickAsync();
+        await Button(cut, "Remove 1 selected…").ClickAsync();
+        await queue.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+        Assert.Contains("The downloaded files stay on disk.", cut.Find(".delete-confirm-message").TextContent);
+        await Button(cut, "Remove torrent").ClickAsync();
 
         Assert.Contains("didn't remove 1 of 1", cut.Find("div.alert-danger").TextContent);
     }

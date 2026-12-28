@@ -33,7 +33,8 @@ public class ActivityQueueInteractionTests
         await Expect(row).ToBeVisibleAsync();
 
         await row.Locator("input[type=checkbox]").CheckAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Remove selected" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove 1 selected" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove torrent" }).ClickAsync();
 
         await Expect(row).ToBeHiddenAsync();
         Assert.Contains(hash, fixture.FakeQBittorrent.DeletedHashes);
