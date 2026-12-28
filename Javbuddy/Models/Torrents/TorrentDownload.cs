@@ -10,6 +10,7 @@ public sealed class TorrentDownload
 {
     public int Id { get; set; }
 
+    /// <summary>The movie it was grabbed for. A pack can hold more, see <see cref="TorrentDownloadMovie"/>.</summary>
     public int MovieId { get; set; }
     public Movie? Movie { get; set; }
 
@@ -51,7 +52,7 @@ public sealed class TorrentDownload
     [StringLength(100)]
     public string? JavinizerBatchJobId { get; set; }
 
-    /// <summary>Set once the javinizer-go batch job for this torrent reaches status "organized".
+    /// <summary>Set once the javinizer-go batch job for this torrent reaches status "organized" and no movie is left to sort.
     /// Non-null switches the Queue/History "Sort" affordance to a "Sorted" badge, but doesn't hard-block re-running.</summary>
     public DateTime? SortedAt { get; set; }
 
@@ -60,6 +61,33 @@ public sealed class TorrentDownload
     /// Queue's remove only untracks it (the torrent stays in qBittorrent), and the sort wizard's
     /// delete-via-qBittorrent cleanup asks for an extra confirmation.</summary>
     public bool AddedOutsideJavbuddy { get; set; }
+
+    /// <summary>The user took this download out of the sort queue, so it only goes back in when the user adds it.</summary>
+    public bool SortByHand { get; set; }
+
+    /// <summary>What the user chose about deleting the download when they sorted only a part of its movies, for the rest.</summary>
+    public bool? DeleteWhenSorted { get; set; }
+
+    /// <summary>The host of the tracker it uses, from qBittorrent. Never the whole address, which holds a private tracker's
+    /// passkey.</summary>
+    [StringLength(255)]
+    public string? TrackerHost { get; set; }
+
+    /// <summary>The seeding goal it was queued for sorting with (<see cref="SeedRule"/>); its files then stay where they are and
+    /// the library gets copies. Kept here so that changing the rules doesn't get downloads deleted that are already seeding.</summary>
+    public double? SeedRatio { get; set; }
+
+    /// <inheritdoc cref="SeedRatio"/>
+    public int? SeedDays { get; set; }
+
+    /// <summary>Delete the download once it has reached its seeding goal.</summary>
+    public bool DeleteWhenSeeded { get; set; }
+
+    /// <summary>qBittorrent's share ratio; -1 when it is too large to matter.</summary>
+    public double? Ratio { get; set; }
+
+    /// <summary>How long it has been seeding, as qBittorrent counts it.</summary>
+    public long? SeedingSeconds { get; set; }
 
     public TorrentDownloadStatus Status { get; set; } = TorrentDownloadStatus.Queued;
 

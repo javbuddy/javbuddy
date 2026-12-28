@@ -51,15 +51,19 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 
 ## Sorting a finished download
 
-**Torrent sort** turns a finished download into a library folder. Open **Activity**, find the download and press **Sort**. The wizard steps are:
+**Torrent sort** turns a finished download into a library folder. Open **Activity**, find the download and press **Review**, or [sort it from the list](#sorting-from-the-queue-page). Everything is on one page with three sections, and nothing moves until you press the button at the end:
 
-1. **Merge** (VR only): joins multi-part VR videos into one file before sorting.
-2. **Scan**: asks javinizer-go to scan the download folder and identify the movie codes in it. The path is pre-filled from qBittorrent's content path, as *javinizer-go* sees it. Fix it here if the scan comes back empty.
-3. **Destination**: pick one of your destination aliases, i.e. the library folder to move into.
-4. **Scrape**: javinizer-go fetches the metadata for each match.
-5. **Review**: check the matches, posters and screenshots, and fix wrong ones.
-6. **Preview**: shows the final folder and file names before anything moves, and warns when Javbuddy won't be able to read them. **Fix this** corrects the [sorting layout](getting-started.md#javinizer-go-settings) and shows the new names; your edits from Review stay.
-7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. If Javbuddy restarts or loses contact with javinizer-go meanwhile, it catches up within a minute or so once both are running again. You can then remove the download from qBittorrent, together with its files. Javbuddy refuses that when they could be your library's only copy, for example when the torrent downloads straight into a library folder. If no video in the library has the same size as the torrent's files, which is normal after merging VR parts, Javbuddy lists both sides with their sizes and deletes the files only after you confirm that separately. Check first that the video in your library is complete.
+1. **Files**: Javbuddy has javinizer-go scan the download and picks the movies in it. Videos much smaller than the largest one are left out when they are named as a sample or don't have the movie's code in their name; the file browser says why, and you can still tick them. If nothing is unclear, the movie is looked up right away and this section is a single line; **Change** opens the files again. Otherwise tick what you want to sort. The file browser shows folders as *javinizer-go* sees them; ticking a folder selects its videos, and **Auto-select** picks every movie in the open folder. The selected files are listed by movie. For VR parts you can change the order, the merge name (which names the chapters) or keep them separate, and a video without a code in its name can be given one.
+2. **Match**: every movie once, with its metadata, poster and screenshots. **Edit metadata** changes them, **Wrong movie?** looks it up under another code, and **Leave out** keeps its files in the download; **Put back** undoes that. If javinizer-go isn't sure who somebody in the cast is, Javbuddy asks here.
+3. **Result**: the destination, i.e. the library folder to move into, the parts that are merged first, and the final folder and file names. It warns when Javbuddy won't be able to read them; **Fix this** corrects the [sorting layout](getting-started.md#javinizer-go-settings), and your edits stay. What still needs an answer is counted next to the button.
+
+**Sort into library** (or **Merge and sort**) adds the download to the sort queue. The files are moved out of the download, so the torrent can't seed them any more, unless you set up [Keeping torrents seeding](#keeping-torrents-seeding). Downloads are sorted one at a time in the background, so you can leave the page and prepare the next one. A sort that is waiting or merging can still be taken out. The movie becomes **Got** once its files are in the library. If Javbuddy restarts or loses contact with javinizer-go meanwhile, it goes on once both are running again. If a sort fails, its page shows why and offers **Try again**; the other sorts go on.
+
+A download can hold several movies. Each has its own files, merge and questions, and a movie Javbuddy doesn't have yet asks for **Add and sort** (it is added to Javbuddy once sorted) or **Leave out**. When some are ready and others aren't, the button says **Sort 2 of 3**: the ready ones are sorted now, and the page keeps the rest for later, with the metadata you edited. The download only counts as sorted once every movie is sorted or left out.
+
+VR parts are merged with ffmpeg into one video named after the movie, next to the parts in the download's folder, so Javbuddy needs to reach that folder itself (see the App prefix of a [path mapping](#when-the-services-see-different-paths)) and needs free space for the merged video.
+
+**Delete the download afterwards** removes the torrent and its files from qBittorrent once the movie is in your library. You can also do that on the page later. With several movies it waits until every one you keep is in the library, and what you left out under **Match** is deleted too. The download also stays when a video that could be another movie or a part isn't in your library, even a small one; ads and samples don't count. Javbuddy refuses it when the files could be your library's only copy, for example when the torrent downloads straight into a library folder. If you delete it on the page and no video in the library has the same size as the torrent's files, which is normal after merging VR parts, Javbuddy lists both sides with their sizes and deletes the files only after you confirm that separately. Check first that the video in your library is complete.
 
 Destination aliases are set with environment variables on Javbuddy, one `Name`/`Path` pair per destination:
 
@@ -72,6 +76,38 @@ environment:
 ```
 
 The `Path` is the folder **as javinizer-go sees it**, and it should be one of the library roots Javbuddy scans (as *Javbuddy* sees it), so the sorted movie shows up in your library. With the same mount paths in every container, those two are the same string.
+
+### Sorting from the Queue page
+
+**Activity > Queue** sorts downloads without opening each one. Javbuddy looks up the movie of a download as soon as it finishes, which moves nothing; for the others, for example torrents you added to qBittorrent yourself, press **Look up**. It then checks whether anything needs your attention:
+
+- every file has a match, and it is the movie you downloaded; in a pack, Javbuddy has the other movies too
+- no actor is unclear, and the title, date, cast and maker are there
+- Javbuddy can read the planned folder
+- VR parts have a clear order and the same codec and resolution
+- there is enough disk space
+
+A download that passes is listed under **Ready to sort**. **Quick sort** adds it to the sort queue with the destination it was looked up for; **Sort selected** adds every ticked one that is ready. Anything else is under **Needs you** with the reason. If the only question is whether two names are the same actor, **Same person** answers it there; for the rest press **Review**.
+
+### Sorting unattended
+
+**Settings > Automatic sorting** decides what happens without you:
+
+- **Get finished downloads ready** (on by default) looks up each finished download, one at a time.
+- **Sort them when every check passes** (off by default) also adds it to the sort queue. The checks are those of the Queue page, plus that you don't have the movie yet, which can be turned off. A download that fails one waits under **Needs you**. A download you take out of the queue, or whose page you have open, is left to you.
+- **Delete downloads after sorting** (off by default) ticks **Delete the download afterwards** for every sort, also those you start yourself. You can change it for each one.
+- **Sort into** is the destination to use.
+- **Leave these indexers to me** lists the indexers set up in Prowlarr and those of past downloads: downloads from a ticked one are never sorted or deleted unattended. For trackers that only want you to seed for a while, see [Keeping torrents seeding](#keeping-torrents-seeding). Torrents you added to qBittorrent yourself are always left to you.
+
+### Keeping torrents seeding
+
+Some trackers ask you to seed for a while. Under **Settings > Automatic sorting > Keep seeding**, press **Add a tracker** and pick the indexer from the list, which has the ones set up in Prowlarr and those of past downloads, or type the tracker's host such as `tracker.example`, which also covers torrents you added to qBittorrent yourself. Then enter a ratio, a number of days, or both; with both, whichever is reached first counts.
+
+- The torrent's files stay in the download, and your library gets a copy of them. They take up the space twice until the download is deleted. A merged VR video isn't part of the torrent, so it is moved as usual while its parts keep seeding.
+- **Activity > Queue** lists these torrents under **Sorted, still seeding** with their ratio and days from qBittorrent.
+- **Delete the download afterwards** waits until the goal is reached, and you can change your mind on the Queue page until then. Without it, the download stays. The checks before deleting are the same as for any other download; if one fails, the download is kept and its sort page says why.
+
+A rule applies to downloads sorted after you saved it. Changing or removing it doesn't affect those already seeding. If qBittorrent stops a torrent at its own share limit first, the goal isn't reached, so set that limit at least as high.
 
 ## When the services see different paths
 
@@ -93,4 +129,4 @@ A torrent sorted from another qBittorrent category (Activity > Torrents) sits ne
 
 With environment variables you can set a single mapping (`PathMapping__QBittorrentPrefix`, `PathMapping__JavinizerPrefix`, `PathMapping__AppPrefix`). When set, it overrides the ones in the UI.
 
-If Torrent sort's **Scan** step comes back empty, the path is the first thing to check: edit it to the folder as javinizer-go sees it, then add a mapping so future downloads pre-fill correctly.
+If Torrent sort finds no files, the path is the first thing to check: edit it to the folder as javinizer-go sees it, then add a mapping so future downloads pre-fill correctly.

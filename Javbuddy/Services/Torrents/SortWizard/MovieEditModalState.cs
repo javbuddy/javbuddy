@@ -19,10 +19,10 @@ public sealed record EditedResult(string ResultId, IReadOnlyDictionary<string, u
                 && Revisions.All(r => other.Revisions.TryGetValue(r.Key, out var revision) && revision == r.Value));
 }
 
-/// <summary>The Review step's metadata editor drawer. Edits a clone of the
+/// <summary>The sort page's metadata editor drawer. Edits a clone of the
 /// result's structured MovieViewDto in place — the cast and genre chips add or remove whole
 /// ActressViewDto/GenreViewDto entries, so nothing is flattened to text and re-parsed. After a
-/// save it asks the review step (via <paramref name="refreshJobData"/>) to re-pull job data, so it
+/// save it asks the Match section (via <paramref name="refreshJobData"/>) to re-pull job data, so it
 /// doesn't need to know how.</summary>
 public sealed class MovieEditModalState(
     WizardSession session,
@@ -103,7 +103,7 @@ public sealed class MovieEditModalState(
     public IReadOnlyList<ScraperInfoDto> Scrapers { get; private set; } = [];
 
     /// <summary>A failed Media action (poster, fanart, screenshot) in the drawer. Those actions are
-    /// the Review step's and report through its error, which the page shows behind the overlay.</summary>
+    /// the Match section's and report through its error, which the page shows behind the overlay.</summary>
     public string? MediaError => session.ReviewError;
 
     public string? SourcesError { get; private set; }
@@ -380,7 +380,7 @@ public sealed class MovieEditModalState(
         session.NotifyStateChanged();
     }
 
-    /// <summary>Cancels an in-flight live preview when the wizard goes away. The request disposes its own
+    /// <summary>Cancels an in-flight live preview when the page goes away. The request disposes its own
     /// source when it finishes.</summary>
     public void CancelPreview()
     {

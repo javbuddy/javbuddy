@@ -38,6 +38,10 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<ScheduledTaskBaseline> ScheduledTaskBaselines => Set<ScheduledTaskBaseline>();
     public DbSet<QBittorrentSettings> QBittorrentSettings => Set<QBittorrentSettings>();
     public DbSet<TorrentDownload> TorrentDownloads => Set<TorrentDownload>();
+    public DbSet<QueuedSort> QueuedSorts => Set<QueuedSort>();
+    public DbSet<TorrentDownloadMovie> TorrentDownloadMovies => Set<TorrentDownloadMovie>();
+    public DbSet<TorrentMerge> TorrentMerges => Set<TorrentMerge>();
+    public DbSet<TorrentMergePart> TorrentMergeParts => Set<TorrentMergePart>();
     public DbSet<R18DevSettings> R18DevSettings => Set<R18DevSettings>();
     public DbSet<PathMapping> PathMappings => Set<PathMapping>();
     public DbSet<MediaInfoSettings> MediaInfoSettings => Set<MediaInfoSettings>();
@@ -76,6 +80,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<TagSettings> TagSettings => Set<TagSettings>();
     public DbSet<TrickplaySettings> TrickplaySettings => Set<TrickplaySettings>();
     public DbSet<NewMovieArtworkSettings> NewMovieArtworkSettings => Set<NewMovieArtworkSettings>();
+    public DbSet<AutomaticSortSettings> AutomaticSortSettings => Set<AutomaticSortSettings>();
     public DbSet<BackupSettings> BackupSettings => Set<BackupSettings>();
     public DbSet<ApexPlaybackSettings> ApexPlaybackSettings => Set<ApexPlaybackSettings>();
     public DbSet<WatchHistorySettings> WatchHistorySettings => Set<WatchHistorySettings>();
@@ -124,6 +129,11 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var stringListComparer = new ValueComparer<List<string>>(
+            (left, right) => left != null && right != null ? left.SequenceEqual(right) : left == right,
+            list => list.Aggregate(0, (hash, item) => HashCode.Combine(hash, StringComparer.Ordinal.GetHashCode(item))),
+            list => list.ToList());
+
         modelBuilder.Entity<DeletedMovie>(entity =>
         {
             entity.HasIndex(m => m.NormalizedCode).IsUnique();
@@ -177,11 +187,6 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
 
         modelBuilder.Entity<DiscoveredMovieCandidate>(entity =>
         {
-            var stringListComparer = new ValueComparer<List<string>>(
-                (left, right) => left != null && right != null ? left.SequenceEqual(right) : left == right,
-                urls => urls.Aggregate(0, (hash, url) => HashCode.Combine(hash, StringComparer.Ordinal.GetHashCode(url))),
-                urls => urls.ToList());
-
             CaseInsensitive(entity.Property(c => c.Code));
             entity.HasIndex(c => c.Code).IsUnique();
             entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
@@ -198,6 +203,20 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .HasMaxLength(500)
                 .Metadata.SetValueComparer(stringListComparer);
         });
+
+        modelBuilder.Entity<AutomaticSortSettings>().Property(s => s.ExcludedIndexers)
+            .HasConversion(
+                names => JsonSerializer.Serialize(names, (JsonSerializerOptions?)null),
+                json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null) ?? new List<string>())
+            .Metadata.SetValueComparer(stringListComparer);
+        modelBuilder.Entity<AutomaticSortSettings>().Property(s => s.SeedRules)
+            .HasConversion(
+                rules => JsonSerializer.Serialize(rules, (JsonSerializerOptions?)null),
+                json => JsonSerializer.Deserialize<List<SeedRule>>(json, (JsonSerializerOptions?)null) ?? new List<SeedRule>())
+            .Metadata.SetValueComparer(new ValueComparer<List<SeedRule>>(
+                (left, right) => left != null && right != null ? left.SequenceEqual(right) : left == right,
+                rules => rules.Aggregate(0, (hash, rule) => HashCode.Combine(hash, rule)),
+                rules => rules.Select(r => new SeedRule { Tracker = r.Tracker, Ratio = r.Ratio, Days = r.Days }).ToList()));
 
         modelBuilder.Entity<Actor>(entity =>
         {
@@ -310,6 +329,30 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
         {
             CaseInsensitive(entity.Property(t => t.MovieCode));
             entity.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<QueuedSort>(entity =>
+        {
+            entity.HasIndex(s => s.TorrentDownloadId).IsUnique();
+            entity.Property(s => s.Stage).HasConversion<string>().HasMaxLength(20);
+            entity.HasOne(s => s.TorrentDownload).WithMany().HasForeignKey(s => s.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TorrentDownloadMovie>(entity =>
+        {
+            entity.HasOne(m => m.TorrentDownload).WithMany().HasForeignKey(m => m.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(m => m.Movie).WithMany().HasForeignKey(m => m.MovieId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(m => m.Files)
+                .HasConversion(
+                    files => JsonSerializer.Serialize(files, (JsonSerializerOptions?)null),
+                    json => JsonSerializer.Deserialize<List<string>>(json, (JsonSerializerOptions?)null) ?? new List<string>())
+                .Metadata.SetValueComparer(stringListComparer);
+        });
+
+        modelBuilder.Entity<TorrentMerge>(entity =>
+        {
+            entity.HasOne(m => m.TorrentDownload).WithMany().HasForeignKey(m => m.TorrentDownloadId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(m => m.Parts).WithOne(p => p.TorrentMerge).HasForeignKey(p => p.TorrentMergeId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<PathMapping>(entity => entity.HasIndex(p => p.QBittorrentPrefix).IsUnique());

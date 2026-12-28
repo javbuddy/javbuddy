@@ -1,10 +1,12 @@
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
 
-/// <summary>Step 4 of the TorrentSort wizard: reviewing scraped results — fix match, exclude, and
-/// the poster/cover/screenshot actions — plus re-pulling job data from javinizer-go.</summary>
-public sealed class ReviewStep(WizardSession session, ITorrentSortService torrentSortService)
+/// <summary>The Match section of the sort page: correcting a match, leaving a movie out and the poster/cover/screenshot
+/// actions, plus re-pulling job data from javinizer-go.</summary>
+/// <param name="onJobChanged">Works out the result again.</param>
+public sealed class ReviewStep(WizardSession session, ITorrentSortService torrentSortService, Func<CancellationToken, Task> onJobChanged)
 {
     public Dictionary<string, string> FixMatchInputs { get; } = new();
     public HashSet<string> Excluding { get; } = new();
@@ -21,52 +23,38 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
     public void SetFixMatchInput(string resultId, string val) =>
         FixMatchInputs[resultId] = val;
 
-    public bool HasReviewableActiveResults()
+    /// <summary>Has javinizer-go look up the movie under the code entered for it, for every file of it.</summary>
+    public Task FixMatchAsync(SortMatch match, CancellationToken ct = default)
     {
-        if (session.JobData?.Results is null) return false;
-        return session.JobData.Results.Values.Any(r => !session.IsExcluded(r));
+        var code = GetFixMatchInput(match.Id).Trim();
+        return code.Length == 0 ? Task.CompletedTask : ForEachFileAsync(match, Rescraping, "Looking up the movie failed.",
+            resultId => torrentSortService.RescrapeAsync(session.TorrentDownloadId, resultId, code, ct), ct);
     }
 
-    public async Task FixMatchAsync(string resultId, CancellationToken ct = default)
-    {
-        var input = GetFixMatchInput(resultId);
-        if (string.IsNullOrWhiteSpace(input)) return;
+    /// <summary>Leaves the movie out of the sort. Its files stay in the download.</summary>
+    public Task ExcludeAsync(SortMatch match, CancellationToken ct = default) =>
+        ForEachFileAsync(match, Excluding, "Leaving it out failed.",
+            resultId => torrentSortService.ExcludeResultAsync(session.TorrentDownloadId, resultId, ct), ct);
 
-        Rescraping.Add(resultId);
+    private async Task ForEachFileAsync(SortMatch match, HashSet<string> busy, string failure, Func<string, Task<OperationResult>> action, CancellationToken ct)
+    {
+        if (!busy.Add(match.Id)) return;
         session.ReviewError = null;
         session.NotifyStateChanged();
 
-        var result = await torrentSortService.RescrapeAsync(session.TorrentDownloadId, resultId, input.Trim(), ct);
-        if (!result.Success)
+        string? error = null;
+        foreach (var result in match.Results)
         {
-            session.ReviewError = result.ErrorMessage ?? "Rescrape failed.";
-        }
-        else
-        {
-            await RefreshJobDataAsync(ct);
-        }
-
-        Rescraping.Remove(resultId);
-        session.NotifyStateChanged();
-    }
-
-    public async Task ExcludeAsync(string resultId, CancellationToken ct = default)
-    {
-        Excluding.Add(resultId);
-        session.ReviewError = null;
-        session.NotifyStateChanged();
-
-        var result = await torrentSortService.ExcludeResultAsync(session.TorrentDownloadId, resultId, ct);
-        if (!result.Success)
-        {
-            session.ReviewError = result.ErrorMessage ?? "Exclude failed.";
-        }
-        else
-        {
-            await RefreshJobDataAsync(ct);
+            var outcome = await action(result.ResultId);
+            if (outcome.Success) continue;
+            error = outcome.ErrorMessage ?? failure;
+            break;
         }
 
-        Excluding.Remove(resultId);
+        // Also after an error: some of the files may have been changed.
+        await RefreshJobDataAsync(ct);
+        session.ReviewError = error;
+        busy.Remove(match.Id);
         session.NotifyStateChanged();
     }
 
@@ -77,9 +65,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         session.ReviewError = null;
         session.NotifyStateChanged();
 
-        var failedResults = session.JobData.Results.Values
-            .Where(r => !session.IsExcluded(r) && !r.IsMatched)
-            .ToList();
+        var failedResults = session.Matches.Where(m => !m.IsMatched).SelectMany(m => m.Results).ToList();
 
         foreach (var r in failedResults)
         {
@@ -189,11 +175,12 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         {
             session.JobData = poll.Data;
             session.NotifyStateChanged();
+            await onJobChanged(ct);
         }
     }
 
-    /// <summary>Manually re-pulls job data from javinizer-go for the Review step's "Refresh" button,
-    /// so external edits made via "Edit in javinizer-go" show up without restarting the wizard.
+    /// <summary>Manually re-pulls job data from javinizer-go for the page's "Refresh" button,
+    /// so external edits made via "Edit in javinizer-go" show up without starting over.
     /// Unlike RefreshJobDataAsync, this reports failures via ReviewError since it isn't chained after
     /// another action that already surfaces its own error.</summary>
     public async Task RefreshReviewAsync(CancellationToken ct = default)
@@ -209,6 +196,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         {
             session.JobData = poll.Data;
             session.JobDataOutdated = false;
+            await onJobChanged(ct);
         }
         else
         {

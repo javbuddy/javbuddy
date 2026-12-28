@@ -3,7 +3,6 @@ using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Fixtures.FakeServices;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Services.Javinizer;
-using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
 namespace Javbuddy.E2ETests.Flows;
@@ -14,7 +13,7 @@ public class TorrentSortPosterFlowTests(E2EFixture fixture)
     [Theory]
     [InlineData(false, "cover")]
     [InlineData(true, "contain")]
-    public async Task ReviewAndPreview_RespectPosterSelection(bool customPoster, string expectedFit)
+    public async Task Match_RespectsThePosterSelection(bool customPoster, string expectedFit)
     {
         fixture.ResetFakes();
         var code = $"E2E-POSTER-{customPoster}";
@@ -62,14 +61,9 @@ public class TorrentSortPosterFlowTests(E2EFixture fixture)
                 Body = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='300'><rect width='300' height='300' fill='blue'/><rect x='300' width='300' height='300' fill='orange'/></svg>",
             }));
             await page.GotoInteractiveAsync($"/activity/sort/{download.Id}");
-            var reviewPoster = page.Locator(".sort-movie-poster-img");
-            await Expect(reviewPoster).ToHaveCSSAsync("object-fit", expectedFit);
+            var poster = page.Locator(".sort-movie-poster-img");
+            await Expect(poster).ToHaveCSSAsync("object-fit", expectedFit);
             await page.WaitForFunctionAsync("() => document.querySelector('.sort-movie-poster-img')?.naturalWidth === 600");
-
-            await page.GetByRole(AriaRole.Button, new() { Name = "Continue to Preview" }).ClickAsync();
-            var previewPoster = page.Locator(".sort-preview-thumb");
-            await Expect(previewPoster).ToHaveCSSAsync("object-fit", expectedFit);
-            await page.WaitForFunctionAsync("() => document.querySelector('.sort-preview-thumb')?.naturalWidth === 600");
             await page.AssertNoBlazorErrorAsync();
             Assert.Empty(pageErrors);
         }

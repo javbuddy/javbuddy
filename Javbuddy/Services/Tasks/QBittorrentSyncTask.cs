@@ -51,7 +51,9 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         var markSorted = MarkOrganizedTorrentsSortedAsync(ct);
         try
         {
-            return await SyncAsync(ct);
+            var result = await SyncAsync(ct);
+            await DeleteSeededTorrentsAsync(ct);
+            return result;
         }
         finally
         {
@@ -68,6 +70,18 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not check which torrents javinizer-go has organized");
+        }
+    }
+
+    private async Task DeleteSeededTorrentsAsync(CancellationToken ct)
+    {
+        try
+        {
+            await torrentSortService.DeleteSeededTorrentsAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not delete the downloads that have seeded long enough");
         }
     }
 

@@ -1,0 +1,246 @@
+@using System.Globalization
+@using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Models
+@using Javbuddy.Services.Ffmpeg
+@using Javbuddy.Services.Torrents
+@using Javbuddy.Services.Torrents.SortQueue
+
+@* One download on the Queue page: what it is, where it stands and what can be done about it now. *@
+
+<div class="queue-row">
+    <span class="queue-row-lead">
+        @if (Group == SortQueueGroup.Sorting)
+        {
+            <span class="text-muted small">@Place</span>
+        }
+        else if (Group is not (SortQueueGroup.Seeding or SortQueueGroup.SortedToday))
+        {
+            <input type="checkbox" aria-label="Select @Download.MovieCode" checked="@Selected" @onchange="e => SelectedChanged.InvokeAsync((bool)e.Value!)" />
+        }
+    </span>
+    <span class="queue-row-poster">
+        <img src="@MoviePosterText.ThumbUrl(Download.MovieCode, Row.PosterVersion)" alt="" loading="lazy" onerror="this.style.display='none'" />
+    </span>
+    <div class="queue-row-movie">
+        <a class="data-table-link" href="@($"/movies/{Uri.EscapeDataString(Download.MovieCode)}")">@Download.MovieCode</a>
+        @if (Row.Title is not null)
+        {
+            <span class="queue-row-title">@Row.Title</span>
+        }
+        <div class="text-muted small text-break">@Details</div>
+    </div>
+    <div class="queue-row-status">
+        @switch (Group)
+        {
+            case SortQueueGroup.Sorting:
+                @SortingStatus
+                break;
+            case SortQueueGroup.NeedsYou:
+                @Question
+                break;
+            case SortQueueGroup.Ready:
+                <span class="activity-badge activity-badge-completed me-1">Ready</span>
+                @if (Readiness?.Merges.Count > 0)
+                {
+                    <span class="text-muted small">merges @Readiness.Merges.Sum(m => m.Parts.Count) parts</span>
+                }
+                @if (Readiness?.Movies.Count > 1)
+                {
+                    <span class="text-muted small">@Readiness.Movies.Count movies</span>
+                }
+                @if (Row.HasMovie)
+                {
+                    <span class="text-muted small">You already have this movie</span>
+                }
+                break;
+            case SortQueueGroup.Seeding:
+                var seeded = (SeedGoals.Progress(Download) * 100).ToString("0", CultureInfo.InvariantCulture);
+                <span>Seeding: @SeedGoals.DescribeProgress(Download)</span>
+                <div class="queue-progress" role="progressbar" aria-label="Seeding goal of @Download.MovieCode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@seeded"><div style="width: @seeded%"></div></div>
+                <label class="queue-row-delete"><input type="checkbox" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download after that</label>
+                break;
+            case SortQueueGroup.SortedToday:
+                <span class="activity-badge activity-badge-completed me-1">Got</span>
+                <span class="text-muted small">@(Row.Sort?.KeptReason is { } reason ? $"Download kept: {reason}" : Download.RemovedFromClientAt is not null ? "Download deleted" : "Torrent still in qBittorrent")</span>
+                break;
+            default:
+                @NotReadyStatus
+                break;
+        }
+    </div>
+    <div class="queue-row-actions">
+        @switch (Group)
+        {
+            case SortQueueGroup.Sorting when Row.Sort!.Stage == SortStage.Waiting:
+                <button type="button" class="sort-icon-btn" aria-label="Move @Download.MovieCode up" title="Move up" disabled="@(Busy || !CanMoveUp)" @onclick="() => OnAction.InvokeAsync(QueueRowAction.MoveUp)">↑</button>
+                <button type="button" class="sort-icon-btn" aria-label="Move @Download.MovieCode down" title="Move down" disabled="@(Busy || !CanMoveDown)" @onclick="() => OnAction.InvokeAsync(QueueRowAction.MoveDown)">↓</button>
+                @ActionButton(QueueRowAction.TakeOut, "Take out")
+                break;
+            case SortQueueGroup.Sorting when Row.Sort!.Stage == SortStage.Merging:
+                @ActionButton(QueueRowAction.CancelMerge, "Cancel")
+                break;
+            case SortQueueGroup.Sorting:
+                break;
+            case SortQueueGroup.NeedsYou when Row.Sort is not null:
+                @ActionButton(QueueRowAction.Retry, "Try again")
+                @Review
+                break;
+            case SortQueueGroup.NeedsYou when CanBeSamePerson:
+                @ActionButton(QueueRowAction.SamePerson, "Same person")
+                @Review
+                break;
+            case SortQueueGroup.NeedsYou when Download.JavinizerBatchJobId is null:
+                @ActionButton(QueueRowAction.LookUp, "Try again")
+                @Review
+                break;
+            case SortQueueGroup.NeedsYou:
+                @Review
+                break;
+            case SortQueueGroup.Ready:
+                <button type="button" class="btn btn-primary btn-sm" title="@SortEffect" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.Sort)">@(Busy ? "Checking…" : QueueInUse ? "Add to queue" : "Quick sort")</button>
+                @Review
+                break;
+            case SortQueueGroup.Seeding or SortQueueGroup.SortedToday when Download.RemovedFromClientAt is null:
+                <a class="btn btn-outline-secondary btn-sm" href="@SortHref">Delete download…</a>
+                break;
+            case SortQueueGroup.NotReady when Row.IsDownloaded:
+                @if (Readiness?.State == SortReadinessState.NotLookedUp || Download.JavinizerBatchJobId is null)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" title="Finds the movie in javinizer-go. Nothing is moved." disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.LookUp)">@(Busy ? "Looking up…" : "Look up")</button>
+                }
+                @Review
+                break;
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SortQueueRow Row { get; set; } = null!;
+
+    [Parameter, EditorRequired] public SortQueueGroup Group { get; set; }
+
+    [Parameter] public SortReadiness? Readiness { get; set; }
+
+    [Parameter] public FfmpegProgress? MergeProgress { get; set; }
+
+    /// <summary>The place in the sort queue, from 1.</summary>
+    [Parameter] public int Place { get; set; }
+
+    [Parameter] public bool CanMoveUp { get; set; }
+
+    [Parameter] public bool CanMoveDown { get; set; }
+
+    /// <summary>Another download is being sorted, so this one would have to wait.</summary>
+    [Parameter] public bool QueueInUse { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    [Parameter] public bool Selected { get; set; }
+
+    [Parameter] public EventCallback<bool> SelectedChanged { get; set; }
+
+    [Parameter] public EventCallback<QueueRowAction> OnAction { get; set; }
+
+    /// <summary>Raised with the new choice for "Delete download afterwards".</summary>
+    [Parameter] public EventCallback<bool> OnDeleteAfterwardsChanged { get; set; }
+
+    private TorrentDownload Download => Row.Download;
+
+    private string SortEffect => Readiness?.KeepsSeeding == true
+        ? $"Copies the files into {Readiness.Destination}. The torrent keeps seeding."
+        : $"Moves the files into {Readiness?.Destination}.";
+
+    private string SortHref => $"/activity/sort/{Row.Id}";
+
+    private bool CanBeSamePerson => Readiness?.ActorConflict is { IsIdentity: false } conflict && conflict.AllowedResolutions.Contains(Services.Javinizer.JavinizerConflictResolution.AddAlias);
+
+    private string Details => string.Join(" · ", new[] { Download.ReleaseTitle, Download.Indexer, Download.Size is long size ? ByteSizeFormatter.Format(size) : null }
+        .Where(t => !string.IsNullOrWhiteSpace(t)));
+
+    private RenderFragment Review => @<a class="btn btn-outline-secondary btn-sm" href="@SortHref" aria-label="Review @Download.MovieCode">Review</a>;
+
+    private RenderFragment ActionButton(QueueRowAction action, string label) =>
+        @<button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(action)">@label</button>;
+
+    private RenderFragment Working(string text) => @<span><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>@text</span>;
+
+    private RenderFragment SortingStatus => @<text>
+        @if (Row.Sort is { } sort)
+        {
+            @switch (sort.Stage)
+            {
+                case SortStage.Waiting:
+                    <span class="text-muted">@(CanMoveUp ? "Waiting" : "Next")</span>
+                    break;
+                case SortStage.Merging:
+                    var percent = (MergeProgress?.PercentComplete ?? 0).ToString("0", CultureInfo.InvariantCulture);
+                    <span>Merging the parts, @percent%</span>
+                    <div class="queue-progress" role="progressbar" aria-label="Merging @Download.MovieCode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent"><div style="width: @percent%"></div></div>
+                    break;
+                case SortStage.Organizing:
+                    @Working("Moving the files…")
+                    break;
+                default:
+                    @Working("Deleting the download…")
+                    break;
+            }
+            @if (sort.Stage != SortStage.Deleting)
+            {
+                <label class="queue-row-delete"><input type="checkbox" checked="@sort.DeleteAfterwards" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download afterwards</label>
+            }
+        }
+    </text>;
+
+    private RenderFragment Question => @<text>
+        @if (Row.Sort is { } failed)
+        {
+            <span class="text-danger text-break">@(failed.Error ?? "Sorting failed.")</span>
+        }
+        else if (Readiness is { Questions: { Count: > 0 } questions })
+        {
+            <span class="text-break">@questions[0]</span>
+            @if (questions.Count > 1)
+            {
+                <span class="text-muted small ms-1" title="@string.Join("\n", questions.Skip(1))">and @(questions.Count - 1) more</span>
+            }
+        }
+    </text>;
+
+    private RenderFragment NotReadyStatus => @<text>
+        @if (Row.IsDownloaded && Readiness?.State == SortReadinessState.Unavailable)
+        {
+            <span class="text-danger text-break">@Readiness.Questions[0]</span>
+        }
+        else if (Row.IsDownloaded && Download.JavinizerBatchJobId is not null && Readiness?.State != SortReadinessState.NotLookedUp)
+        {
+            @Working(Readiness is null ? "Checking…" : "Looking up the movie…")
+        }
+        else
+        {
+            <span class="activity-badge me-1 activity-badge-@(Download.Status.ToString().ToLowerInvariant())">@Download.Status</span>
+            @if (!Row.IsDownloaded && Download.Progress is double progress)
+            {
+                <span class="small">@DownloadProgress(progress)</span>
+                <div class="queue-progress"><div style="width: @((progress * 100).ToString("0", CultureInfo.InvariantCulture))%"></div></div>
+            }
+        }
+    </text>;
+
+    private string DownloadProgress(double progress)
+    {
+        List<string> parts = [progress.ToString("P0", CultureInfo.CurrentCulture)];
+        if (Download.DownloadSpeedBytesPerSec is long speed and > 0) parts.Add(ByteSizeFormatter.Format(speed) + "/s");
+        if (FormatEta(Download.EtaSeconds) is { } eta) parts.Add($"{eta} left");
+        return string.Join(", ", parts);
+    }
+
+    private static string? FormatEta(long? seconds)
+    {
+        // qBittorrent reports 8640000 ("100 days") as its sentinel for "unknown/infinite".
+        if (seconds is null or <= 0 or >= 8640000) return null;
+        var span = TimeSpan.FromSeconds(seconds.Value);
+        if (span.TotalDays >= 1) return $"{(int)span.TotalDays}d {span.Hours}h";
+        if (span.TotalHours >= 1) return $"{(int)span.TotalHours}h {span.Minutes}m";
+        return $"{(int)span.TotalMinutes}m {span.Seconds}s";
+    }
+}

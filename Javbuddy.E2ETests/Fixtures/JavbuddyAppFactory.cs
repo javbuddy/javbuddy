@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.E2ETests.Fixtures;
@@ -47,6 +48,9 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
+
+        // Again on top of the blanks IsolatedAppSettings puts over array settings.
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(IntegrationSettings.Select(s => KeyValuePair.Create(s.Key, (string?)s.Value))));
     }
 
     protected override void Dispose(bool disposing)

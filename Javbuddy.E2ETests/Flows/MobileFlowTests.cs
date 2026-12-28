@@ -171,10 +171,10 @@ public class MobileFlowTests(E2EFixture fixture)
         var page = await fixture.NewPhonePageAsync();
         await page.GotoInteractiveAsync("/activity/queue");
 
-        await page.GetByText("Select all").TapAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Select all: Not ready yet" }).TapAsync();
 
-        await Expect(page.Locator(".activity-row-queue:not(.activity-header) input[type=checkbox]:not(:checked)")).ToHaveCountAsync(0);
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove Selected" })).ToBeEnabledAsync();
+        await Expect(page.Locator(".queue-group-notready .queue-row input[type=checkbox]:not(:checked)")).ToHaveCountAsync(0);
+        await Expect(page.GetByRole(AriaRole.Button, new() { NameRegex = new("Remove .*selected") })).ToBeEnabledAsync();
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public class MobileFlowTests(E2EFixture fixture)
 
         var page = await fixture.NewPhonePageAsync();
         await page.GotoInteractiveAsync("/activity/queue");
-        var checkbox = (await page.Locator(".activity-row-queue:not(.activity-header) input[type=checkbox]").First.BoundingBoxAsync())!;
+        var checkbox = (await page.Locator(".queue-row input[type=checkbox]").First.BoundingBoxAsync())!;
         Assert.True(checkbox.Width >= 24 && checkbox.Height >= 24, $"The checkbox is {checkbox.Width}x{checkbox.Height}px.");
 
         await page.GotoInteractiveAsync($"/movies/{movie.Code}");

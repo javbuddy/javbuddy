@@ -5,6 +5,27 @@ namespace Javbuddy.Tests.Services.Torrents;
 
 public class TorrentSortPreviewHelperTests
 {
+    [Theory]
+    [InlineData("x/A.mp4,x/a.mp4", "x/A.mp4,x/a.mp4", "2 files would both be named A.mp4.")]
+    [InlineData("x/A.mp4", "x/A.mp4", "2 files would both be named A.mp4.")]
+    [InlineData("x/A-1.mp4,x/A-2.mp4", "x/A-1.mp4,x/A-2.mp4", null)]
+    [InlineData("x/A-1.mp4", "x/A-2.mp4", null)]
+    [InlineData("", "", null)]
+    public void DescribeNameClash_ReadsBothFormsOfVideoFiles(string first, string second, string? expected)
+    {
+        static OrganizePreviewResponseDto Preview(string videos) => new()
+        {
+            FullPath = "x/A.mp4",
+            VideoFiles = [.. videos.Split(',', StringSplitOptions.RemoveEmptyEntries)],
+        };
+
+        var clash = TorrentSortPreviewHelper.DescribeNameClash([Preview(first), Preview(second)]);
+
+        if (expected is null) Assert.Null(clash);
+        else Assert.StartsWith(expected, clash);
+        Assert.Null(TorrentSortPreviewHelper.DescribeNameClash([Preview(first)]));
+    }
+
     [Fact]
     public void BuildFileTree_SingleFileMovie_ListsVideoNfoPosterFanart()
     {

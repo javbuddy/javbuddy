@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227160253_KeepCastOfDeletedMovies";
+    public override string LastMigrationId => "20261228125242_AddSortQueue";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -468,6 +468,41 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TagId", "ApexId");
 
                 b.ToTable("ApexTagExclusions");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.AutomaticSortSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("DeleteAfterSorting")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Destination")
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ExcludedIndexers")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("OnlyMissingMovies")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("PrepareFinished")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SeedRules")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("SortWhenReady")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("AutomaticSortSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.BackupSettings", b =>
@@ -2157,6 +2192,61 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("QBittorrentSettings");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.QueuedSort", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("AddedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("DeleteAfterwards")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Destination")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Error")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("FinishedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("JavinizerJobId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("KeptReason")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Position")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Stage")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("StartedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TorrentDownloadId")
+                    .IsUnique();
+
+                b.ToTable("QueuedSorts");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.R18DevSettings", b =>
             {
                 b.Property<int>("Id")
@@ -2580,6 +2670,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("DeleteWhenSeeded")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool?>("DeleteWhenSorted")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long?>("DownloadSpeedBytesPerSec")
                     .HasColumnType("INTEGER");
 
@@ -2617,6 +2713,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<double?>("Progress")
                     .HasColumnType("REAL");
 
+                b.Property<double?>("Ratio")
+                    .HasColumnType("REAL");
+
                 b.Property<string>("ReleaseTitle")
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
@@ -2628,7 +2727,19 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1000)
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("SeedDays")
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("REAL");
+
+                b.Property<long?>("SeedingSeconds")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long?>("Size")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SortByHand")
                     .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("SortedAt")
@@ -2639,11 +2750,113 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("TEXT");
 
+                b.Property<string>("TrackerHost")
+                    .HasMaxLength(255)
+                    .HasColumnType("TEXT");
+
                 b.HasKey("Id");
 
                 b.HasIndex("MovieId");
 
                 b.ToTable("TorrentDownloads");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("LeftOut")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("MovieCode")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("SortedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentDownloadMovies");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ChapterName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Later")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("MergedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<long?>("MergedSize")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("OutputPath")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentMerges");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMergePart", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Path")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Position")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Size")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("TorrentMergeId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TorrentMergeId");
+
+                b.ToTable("TorrentMergeParts");
             });
 
         modelBuilder.Entity("Javbuddy.Models.TrickplaySet", b =>
@@ -3300,6 +3513,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.QueuedSort", b =>
+            {
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TorrentDownload");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.Scene", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
@@ -3503,6 +3727,46 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+
+                b.Navigation("TorrentDownload");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
+            {
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TorrentDownload");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMergePart", b =>
+            {
+                b.HasOne("Javbuddy.Models.TorrentMerge", "TorrentMerge")
+                    .WithMany("Parts")
+                    .HasForeignKey("TorrentMergeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TorrentMerge");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.Actor", b =>
             {
                 b.Navigation("Aliases");
@@ -3569,6 +3833,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("MovieTags");
 
                 b.Navigation("Subtags");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
+            {
+                b.Navigation("Parts");
             });
 #pragma warning restore 612, 618
     }

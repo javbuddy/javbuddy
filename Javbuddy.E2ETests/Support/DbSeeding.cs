@@ -227,10 +227,13 @@ public static class DbSeeding
         IDbContextFactory<AppDbContext> dbFactory,
         Movie movie,
         TorrentDownloadStatus status = TorrentDownloadStatus.Downloading,
-        string? hash = null)
+        string? hash = null,
+        string? contentPath = null)
     {
         var download = new TorrentDownload
         {
+            ContentPath = contentPath,
+            CompletedAt = status == TorrentDownloadStatus.Completed ? DateTime.UtcNow : null,
             MovieId = movie.Id,
             MovieCode = movie.Code,
             ReleaseTitle = $"{movie.Code} Test Release 1080p",

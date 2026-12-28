@@ -16,7 +16,7 @@ public sealed class VrMergeJob
 }
 
 /// <summary>Tracks the running VR merge job (if any) per TorrentDownload, keyed by TorrentDownloadId (a
-/// finished job is dropped, releasing its cancellation source), so navigating away from the sort wizard and back reattaches to a merge in flight instead of
+/// finished job is dropped, releasing its cancellation source), so navigating away from the sort page and back reattaches to a merge in flight instead of
 /// orphaning it — a ~7 GB stream-copy over a network share is minutes, not seconds. Registered as a
 /// singleton (see Program.cs) since it must outlive any one Blazor circuit.</summary>
 public interface IVrMergeJobTracker
@@ -74,7 +74,7 @@ public sealed class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTrack
                 job.Cts.Token,
                 (services, ct) => RunAndRecordAsync((p, token) => runMerge(services, p, token), progress, movieCode, ct, activityId));
             jobs[torrentDownloadId] = job;
-            // The wizard only reattaches to a running merge and awaits the Task it already holds, so a
+            // A page only reattaches to a running merge and awaits the Task it already holds, so a
             // finished job is retired as soon as it ends instead of being kept for every download ever
             // merged. Scheduled after the entry is added, so a merge that completes synchronously is
             // still removed.

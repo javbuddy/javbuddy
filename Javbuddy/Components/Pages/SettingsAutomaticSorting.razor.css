@@ -1,0 +1,51 @@
+.automatic-card {
+    max-width: 760px;
+}
+
+.automatic-card + .automatic-card {
+    margin-top: 1rem;
+}
+
+.automatic-heading {
+    font-size: 1.1rem;
+    margin: 1.5rem 0 0.5rem;
+}
+
+.automatic-destination {
+    max-width: 300px;
+}
+
+.automatic-checks {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+}
+
+.automatic-checks li {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+}
+
+.automatic-checks svg {
+    flex: none;
+    margin-top: 0.25rem;
+    color: var(--jb-status-got);
+}
+
+.automatic-seed-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.automatic-seed-rule label {
+    width: 6rem;
+    font-size: 0.85rem;
+}
+
+.automatic-seed-rule label:first-child {
+    flex: 1 1 14rem;
+}

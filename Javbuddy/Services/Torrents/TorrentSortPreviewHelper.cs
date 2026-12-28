@@ -2,14 +2,14 @@ using Javbuddy.Services.Javinizer;
 
 namespace Javbuddy.Services.Torrents;
 
-/// <summary>One file the Organize step will create on disk, for the Preview step's file-tree
+/// <summary>One file sorting will create on disk, for the Result section's file-tree
 /// display. RelativePath is just the file's own name (e.g. "START-591.mp4" or, for a nested
 /// entry, "fanart1.jpg") — never an absolute path and never prefixed with its parent folder, so
 /// the UI can render the "extrafanart/" folder line once and list nested entries under it.</summary>
 public sealed record PreviewTreeEntry(string RelativePath, bool IsNested);
 
 /// <summary>Turns javinizer-go's OrganizePreviewResponseDto into a flat list of the files it will
-/// actually write, for TorrentSort.razor's Preview step. Field semantics verified against
+/// actually write, for TorrentSort.razor's Result section. Field semantics verified against
 /// javinizer-go's own source (internal/api/contracts/batch_types.go,
 /// internal/workflow/preview_orchestrator.go, internal/downloader/media_path_resolver.go):
 /// VideoFiles/NFOPaths/PosterPath/FanartPath/TrailerPath are already full target paths sharing the
@@ -47,6 +47,20 @@ public static class TorrentSortPreviewHelper
         }
 
         return entries;
+    }
+
+    /// <summary>Says that several files of one movie would get the same name, which javinizer-go refuses to organize; null when
+    /// none do.</summary>
+    /// <param name="previews">Those of each of the movie's files. javinizer-go lists the videos of the whole movie in each one,
+    /// or only the file's own.</param>
+    public static string? DescribeNameClash(IReadOnlyList<OrganizePreviewResponseDto> previews)
+    {
+        if (previews.Count < 2) return null;
+
+        var videos = previews[0].VideoFiles is { Count: > 1 } all ? all : previews.SelectMany(p => p.VideoFiles ?? []);
+        return videos.GroupBy(v => v, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } clash
+            ? $"{clash.Count()} files would {(clash.Count() == 2 ? "both" : "all")} be named {GetFileName(clash.Key)}. Press Change under Files to leave one out or merge them."
+            : null;
     }
 
     public static string GetFileName(string? path)

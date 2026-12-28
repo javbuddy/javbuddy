@@ -390,7 +390,7 @@ public static class TagNormalization
         }
     }
 
-    /// <summary>Read-only variant for the TorrentSort review step, before a Movie row even
+    /// <summary>Read-only variant for the sort page, before a Movie row even
     /// exists yet: applies ignore/replacement rules to a raw genre-name list and returns the
     /// resolved names, without creating any Tag/MovieTag rows (nothing to link to yet — a
     /// genuinely new value just passes through unchanged and becomes a real Tag later, when the

@@ -5,7 +5,7 @@ namespace Javbuddy.Services.Api;
 // The /api/v1 release and download contracts: Prowlarr searches and grabs, the download queue, its history, the
 // deleted-movie history and qBittorrent's own torrent list (see ApiContracts.cs for the conventions). They never carry
 // a release's or download's URL (a Prowlarr download link holds Prowlarr's API key) or a server path (save or content
-// path): a release is grabbed by its opaque releaseId, and the sort wizard stays in the app.
+// path): a release is grabbed by its opaque releaseId, and sorting stays in the app.
 
 /// <summary>Where a download stands: <c>queued</c> (sent to qBittorrent, not yet seen there), <c>downloading</c>,
 /// <c>seeding</c> (finished and uploading), <c>completed</c> (finished and stopped), <c>error</c>, or <c>removed</c>

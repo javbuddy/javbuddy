@@ -1,0 +1,291 @@
+@page "/settings/automatic-sorting"
+@using Javbuddy.Models
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Prowlarr
+@using Javbuddy.Services.Torrents.SortQueue
+@inject IAutomaticSortSettingsService SettingsService
+@inject IConfiguration Configuration
+@inject IProwlarrClient Prowlarr
+@inject ILogger<SettingsAutomaticSorting> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
+@rendermode InteractiveServer
+
+@* Settings > Automatic sorting: what Javbuddy does with finished downloads by itself. A field set by its
+   AutomaticSorting__<Field> environment variable is shown with that value and can't be changed here. *@
+<PageTitle>Automatic sorting · Javbuddy</PageTitle>
+
+<h1>Automatic sorting</h1>
+
+@if (screen is null)
+{
+    @* Still loading (the prerender handed nothing over): the cards' frames with slots (docs/ui-guidelines.md,
+       "Loading states"). *@
+    @for (var i = 0; i < 3; i++)
+    {
+        <div class="card automatic-card" aria-busy="true">
+            <div class="card-body">
+                <p><Skeleton Width="40%" /><br /><Skeleton Width="80%" /></p>
+                <p class="mb-0"><Skeleton Width="40%" /><br /><Skeleton Width="70%" /></p>
+            </div>
+        </div>
+    }
+}
+else
+{
+    var settings = screen.Stored;
+    <EditForm Model="settings" OnValidSubmit="SaveAsync" FormName="automatic-sorting-settings">
+        <div class="card automatic-card">
+            <div class="card-body">
+                @Toggle("automatic-prepare", nameof(AutomaticSortSettings.PrepareFinished), s => s.PrepareFinished, v => settings.PrepareFinished = v,
+                    "Get finished downloads ready",
+                    "Looks up the movie in javinizer-go as soon as a download finishes. Nothing is moved.")
+
+                @Toggle("automatic-sort", nameof(AutomaticSortSettings.SortWhenReady), s => s.SortWhenReady, v => settings.SortWhenReady = v,
+                    "Sort them when every check passes",
+                    "VR parts are merged first. A download that fails a check waits on the Queue page.")
+
+                @Toggle("automatic-delete", nameof(AutomaticSortSettings.DeleteAfterSorting), s => s.DeleteAfterSorting, v => settings.DeleteAfterSorting = v,
+                    "Delete downloads after sorting",
+                    "Removes the torrent and its files from qBittorrent. Applies to every sort, also the ones you start yourself, and you can change it for each one. A download is kept if one of its videos isn't in your library.")
+
+                <div>
+                    <label class="form-label" for="automatic-destination">Sort into</label>
+                    @if (destinations.Count == 0)
+                    {
+                        <div class="form-text mt-0">Nothing can be sorted unattended yet: set the <code>Javinizer__DestinationAliases</code> environment variables first.</div>
+                    }
+                    else
+                    {
+                        <select class="form-select automatic-destination" id="automatic-destination" value="@Destination" @onchange="e => settings.Destination = e.Value?.ToString()">
+                            @foreach (var destination in destinations)
+                            {
+                                <option value="@destination.Path">@destination.Name</option>
+                            }
+                        </select>
+                        <div class="form-text">Also what the sort page starts with.</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <h2 class="automatic-heading">Checks before sorting unattended</h2>
+        <div class="card automatic-card">
+            <div class="card-body">
+                <ul class="automatic-checks">
+                    @foreach (var (check, detail) in Checks)
+                    {
+                        <li>
+                            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z" /></svg>
+                            <span>@check<span class="form-text d-block mt-0">@detail</span></span>
+                        </li>
+                    }
+                </ul>
+                @Toggle("automatic-only-missing", nameof(AutomaticSortSettings.OnlyMissingMovies), s => s.OnlyMissingMovies, v => settings.OnlyMissingMovies = v,
+                    "You don't have the movie yet",
+                    "Turn this off to sort second copies unattended too.")
+            </div>
+        </div>
+
+        <h2 class="automatic-heading">Keep seeding</h2>
+        <div class="card automatic-card">
+            <div class="card-body">
+                <p class="text-muted">
+                    For trackers that ask you to seed for a while. The files stay in the download and your library gets a copy,
+                    which needs the space twice. If downloads are deleted after sorting, these wait until they reach the ratio or
+                    the days, whichever comes first.
+                </p>
+                <datalist id="automatic-seed-trackers">
+                    @foreach (var indexer in Indexers)
+                    {
+                        <option value="@indexer"></option>
+                    }
+                </datalist>
+                @foreach (var rule in seedRules)
+                {
+                    <div class="automatic-seed-rule" @key="rule">
+                        <label>Tracker<input class="form-control form-control-sm" list="automatic-seed-trackers" placeholder="Indexer or tracker.example" @bind="rule.Tracker" /></label>
+                        <label>Ratio<input class="form-control form-control-sm" type="number" min="0" step="any" @bind="rule.Ratio" /></label>
+                        <label>Days<input class="form-control form-control-sm" type="number" min="0" step="1" @bind="rule.Days" /></label>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Remove @(rule.Tracker is { Length: > 0 } ? rule.Tracker : "this tracker")" @onclick="() => seedRules.Remove(rule)">Remove</button>
+                    </div>
+                }
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => seedRules.Add(new SeedRuleForm())">Add a tracker</button>
+            </div>
+        </div>
+
+        <h2 class="automatic-heading">Leave these indexers to me</h2>
+        <div class="card automatic-card">
+            <div class="card-body">
+                <p class="text-muted">
+                    Downloads from a ticked indexer are never sorted or deleted unattended. The same goes for torrents you added to qBittorrent yourself.
+                </p>
+                @if (Indexers.Count == 0)
+                {
+                    <p class="mb-0">@(prowlarrAsked ? "No indexers found. The ones set up in Prowlarr show up here, and those of your downloads." : "Asking Prowlarr for your indexers…")</p>
+                }
+                @foreach (var (indexer, index) in Indexers.Select((name, i) => (name, i)))
+                {
+                    <div class="form-check" @key="indexer">
+                        <input class="form-check-input" type="checkbox" id="@($"automatic-indexer-{index}")" checked="@IsExcluded(indexer)"
+                               @onchange="e => SetExcluded(indexer, e.Value is true)" />
+                        <label class="form-check-label" for="@($"automatic-indexer-{index}")">@indexer</label>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <button class="btn btn-primary mt-4" type="submit">Save</button>
+        @if (saved)
+        {
+            <div class="alert alert-success automatic-card mt-3 mb-0">Saved.</div>
+        }
+        @if (error is not null)
+        {
+            <div class="alert alert-danger automatic-card mt-3 mb-0" role="alert">@error</div>
+        }
+    </EditForm>
+}
+
+@code {
+    // SortReadinessService.EvaluateAsync, in the user's words.
+    private static readonly (string Check, string Detail)[] Checks =
+    [
+        ("It's clear which files are the movie", "Small videos without the movie's code and samples are left out. If a left-out video isn't small, Javbuddy asks you."),
+        ("The movie is the one you grabbed", "Every chosen file has a match, and no actor is unclear."),
+        ("Title, date, cast and maker are filled in", "A movie without them would get the wrong folder name."),
+        ("Javbuddy can read the new folder's name", "Otherwise it wouldn't find the movie after sorting."),
+        ("VR parts fit together", "Same codec and resolution, and a clear order."),
+        ("There is enough disk space", "For the merged video and for the library."),
+    ];
+
+    private AutomaticSortingScreen? screen;
+    private List<DestinationAlias> destinations = [];
+    private List<SeedRuleForm> seedRules = [];
+    private bool saved;
+    private string? error;
+
+    // What a circuit resumed after a long disconnect brings back.
+    private UnsavedInput<AutomaticSortSettings> unsaved = null!;
+
+    /// <summary>The settings, handed from the prerender to the interactive render, so an in-app navigation keeps them
+    /// instead of blanking while it loads them again.</summary>
+    [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
+    public AutomaticSortingScreen? PrerenderedScreen { get; set; }
+
+    public sealed record AutomaticSortingScreen(AutomaticSortSettings Stored, AutomaticSortSettings Effective, List<string> Indexers);
+
+    private IReadOnlyList<string> prowlarrIndexers = [];
+    private bool prowlarrAsked;
+
+    /// <summary>Those set up in Prowlarr, and those only known from past downloads or an earlier choice.</summary>
+    private List<string> Indexers => [.. screen!.Indexers.Concat(prowlarrIndexers).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+
+    private string Destination => (destinations.FirstOrDefault(d => d.Path == screen!.Stored.Destination) ?? destinations[0]).Path;
+
+    protected override async Task OnInitializedAsync()
+    {
+        unsaved = new(ServiceProvider, "automatic-sorting-settings", () => screen is null ? null : Input(),
+            [.. Fields.Where(f => !SettingsService.IsSetByEnvironment(f))]);
+        destinations = JavinizerEnvConfig.GetDestinationAliases(Configuration);
+        if (PrerenderedScreen is { } prerendered)
+        {
+            PrerenderedScreen = null;
+            Show(prerendered);
+            return;
+        }
+
+        Show(await LoadAsync());
+        if (!RendererInfo.IsInteractive) PrerenderedScreen = screen;
+    }
+
+    // Not with the rest: the page is usable without Prowlarr, which can take a while to answer, or not to.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        prowlarrIndexers = await Prowlarr.GetTorrentIndexersAsync();
+        prowlarrAsked = true;
+        StateHasChanged();
+    }
+
+    /// <summary>A rule being edited. A class, so that two rows with the same content stay apart.</summary>
+    private sealed class SeedRuleForm
+    {
+        public string? Tracker { get; set; } = "";
+        public double? Ratio { get; set; }
+        public int? Days { get; set; }
+    }
+
+    private static readonly string[] Fields =
+    [
+        nameof(AutomaticSortSettings.PrepareFinished), nameof(AutomaticSortSettings.SortWhenReady), nameof(AutomaticSortSettings.Destination),
+        nameof(AutomaticSortSettings.OnlyMissingMovies), nameof(AutomaticSortSettings.DeleteAfterSorting), nameof(AutomaticSortSettings.ExcludedIndexers),
+        nameof(AutomaticSortSettings.SeedRules),
+    ];
+
+    /// <summary>What the form holds now, with the rules as they are typed.</summary>
+    private AutomaticSortSettings Input() => new()
+    {
+        PrepareFinished = screen!.Stored.PrepareFinished,
+        SortWhenReady = screen.Stored.SortWhenReady,
+        Destination = screen.Stored.Destination,
+        OnlyMissingMovies = screen.Stored.OnlyMissingMovies,
+        DeleteAfterSorting = screen.Stored.DeleteAfterSorting,
+        ExcludedIndexers = screen.Stored.ExcludedIndexers,
+        SeedRules = [.. seedRules.Select(r => new SeedRule { Tracker = r.Tracker ?? "", Ratio = r.Ratio, Days = r.Days })],
+    };
+
+    public void Dispose() => unsaved.Dispose();
+
+    private void Show(AutomaticSortingScreen loaded)
+    {
+        screen = loaded with { Stored = unsaved.Load(loaded.Stored) };
+        seedRules = [.. screen.Stored.SeedRules.Select(r => new SeedRuleForm { Tracker = r.Tracker, Ratio = r.Ratio, Days = r.Days })];
+    }
+
+    private async Task<AutomaticSortingScreen> LoadAsync() =>
+        new(await SettingsService.GetStoredAsync(), await SettingsService.GetEffectiveAsync(), await SettingsService.GetKnownIndexersAsync());
+
+    private bool IsExcluded(string indexer) => screen!.Stored.ExcludedIndexers.Contains(indexer, StringComparer.OrdinalIgnoreCase);
+
+    private void SetExcluded(string indexer, bool excluded)
+    {
+        var names = screen!.Stored.ExcludedIndexers;
+        names.RemoveAll(n => n.Equals(indexer, StringComparison.OrdinalIgnoreCase));
+        if (excluded) names.Add(indexer);
+    }
+
+    private RenderFragment Toggle(string id, string field, Func<AutomaticSortSettings, bool> get, Action<bool> set, string label, string help) => @<div class="form-check mb-3">
+        @if (SettingsService.IsSetByEnvironment(field))
+        {
+            <input class="form-check-input" type="checkbox" id="@id" checked="@get(screen!.Effective)" disabled />
+        }
+        else
+        {
+            <input class="form-check-input" type="checkbox" id="@id" checked="@get(screen!.Stored)" @onchange="e => set(e.Value is true)" />
+        }
+        <label class="form-check-label" for="@id">@label</label>
+        <div class="form-text">@help</div>
+        @if (SettingsService.IsSetByEnvironment(field))
+        {
+            <div class="form-text">Set by the <code>AutomaticSorting__@field</code> environment variable.</div>
+        }
+    </div>;
+
+    private async Task SaveAsync()
+    {
+        saved = false;
+        if (seedRules.Any(r => r.Tracker?.Trim().Length > 0 != (r.Ratio > 0 || r.Days > 0)))
+        {
+            error = "Under Keep seeding, each line needs a tracker and a ratio or days.";
+            return;
+        }
+
+        saved = await UiGuard.RunAsync(async () =>
+        {
+            screen!.Stored.SeedRules = [.. seedRules.Select(r => new SeedRule { Tracker = r.Tracker ?? "", Ratio = r.Ratio > 0 ? r.Ratio : null, Days = r.Days > 0 ? r.Days : null })];
+            await SettingsService.SaveAsync(screen.Stored);
+            Show(await LoadAsync());
+        }, Logger, e => error = e, "Could not save the settings");
+    }
+}

@@ -1,0 +1,220 @@
+.sort-browser {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.sort-browser-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.45rem 0.5rem;
+    background-color: #f8f9fa;
+    border-bottom: 1px solid var(--jb-border);
+}
+
+.sort-browser-actions {
+    gap: 0.5rem;
+    background-color: transparent;
+}
+
+.sort-browser-path {
+    flex: 1;
+    min-width: 0;
+    margin: 0 0.25rem;
+}
+
+.sort-browser-path .form-control {
+    font-family: var(--bs-font-monospace);
+    font-size: 0.8rem;
+}
+
+.sort-browser-filter {
+    width: 170px;
+    margin-left: auto;
+}
+
+.sort-browser-list {
+    height: 330px;
+    overflow: auto;
+    padding: 0.25rem;
+}
+
+.sort-browser-empty {
+    padding: 2rem 1rem;
+    text-align: center;
+}
+
+.sort-row {
+    display: grid;
+    grid-template-columns: 1.9rem minmax(0, 1fr) auto 4.75rem;
+    align-items: center;
+    gap: 0 0.5rem;
+    min-height: 2.3rem;
+    border-radius: 4px;
+    font-size: 0.88rem;
+}
+
+.sort-row:hover,
+.sort-tile:hover {
+    background-color: #f1f3f5;
+}
+
+.sort-row.is-selected,
+.sort-tile.is-selected {
+    background-color: color-mix(in srgb, var(--jb-info) 13%, transparent);
+}
+
+.is-dimmed .sort-row-name,
+.is-dimmed .sort-tile-open {
+    opacity: 0.6;
+}
+
+.sort-row-check {
+    display: grid;
+    place-items: center;
+}
+
+.sort-row-name {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+}
+
+.sort-row-name svg {
+    flex: none;
+}
+
+.sort-row-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sort-row-size {
+    grid-column: 4;
+    padding-right: 0.5rem;
+    text-align: right;
+    font-size: 0.8rem;
+}
+
+.sort-row-reason {
+    grid-column: 2 / -1;
+    padding: 0 0.5rem 0.35rem 1.55rem;
+    font-size: 0.78rem;
+}
+
+.sort-browser-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    gap: 0.5rem;
+    padding: 0.35rem;
+}
+
+.sort-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.4rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}
+
+.sort-tile.is-selected {
+    border-color: var(--jb-info);
+}
+
+.sort-tile ::deep .sort-check {
+    position: absolute;
+    left: 0.7rem;
+    top: 0.7rem;
+    z-index: 1;
+}
+
+.sort-tile-open {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 0.8rem;
+}
+
+.sort-tile-icon {
+    display: grid;
+    place-items: center;
+    height: 66px;
+    margin-bottom: 0.3rem;
+    border-radius: 4px;
+    background-color: #e9ecef;
+}
+
+.sort-tile-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sort-badge-check {
+    background-color: #ffc107;
+    color: #212529;
+}
+
+:root[data-theme="dark"] .sort-browser-bar {
+    background-color: var(--jb-dark-raised);
+    border-bottom-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .sort-browser-actions {
+    background-color: transparent;
+}
+
+:root[data-theme="dark"] .sort-row:not(.is-selected):hover,
+:root[data-theme="dark"] .sort-tile:not(.is-selected):hover {
+    background-color: var(--jb-dark-raised);
+}
+
+:root[data-theme="dark"] .sort-tile-icon {
+    background-color: var(--jb-dark-border);
+}
+
+@media (max-width: 640.98px) {
+    .sort-row {
+        grid-template-columns: 1.9rem minmax(0, 1fr) auto;
+        padding: 0.35rem 0;
+    }
+
+    .sort-row-name {
+        grid-column: 2 / -1;
+        min-height: 1.8rem;
+    }
+
+    .sort-row-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .sort-row > .sort-badge {
+        grid-column: 2;
+        justify-self: start;
+    }
+
+    .sort-row-size {
+        grid-column: 3;
+    }
+
+    .sort-row-reason {
+        padding: 0.2rem 0.5rem 0 0;
+    }
+}

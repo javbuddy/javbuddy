@@ -26,6 +26,7 @@ using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Services.VideoRepair;
@@ -745,30 +746,34 @@ public static class TestServices
 
     public static TorrentSortWizardState TorrentSortWizardState(
         ITorrentSortService torrentSortService,
-        IPathMappingService pathMappingService,
-        ILibraryFolderResolver folderResolver,
         IDbContextFactory<AppDbContext> dbFactory,
-        IConfiguration configuration,
-        IVrMergeService vrMergeService,
-        IVrMergeJobTracker vrMergeJobTracker,
-        IFfmpegBinaryResolver ffmpegBinaryResolver,
+        IConfiguration? configuration = null,
+        IPathMappingService? pathMappingService = null,
+        ILibraryFolderResolver? folderResolver = null,
+        ISortPlanService? planService = null,
+        ISortQueueService? sortQueue = null,
+        IVrMergeJobTracker? vrMergeJobTracker = null,
         TaskActivityTracker? activities = null,
         TimeProvider? timeProvider = null,
         ISortEditorLookupService? sortEditorLookup = null,
-        ILogger<OrganizeStep>? organizeLogger = null) =>
+        SortReadinessTracker? readiness = null,
+        IAutomaticSortSettingsService? automaticSort = null) =>
         new(
             torrentSortService,
-            pathMappingService,
-            folderResolver,
+            planService ?? SortPageFixture.CreatePlanService(),
+            sortQueue ?? Substitute.For<ISortQueueService>(),
+            pathMappingService ?? SortPageFixture.CreatePathMapping(),
+            folderResolver ?? Substitute.For<ITestLocalLibrary>(),
             dbFactory,
-            configuration,
-            vrMergeService,
-            vrMergeJobTracker,
-            ffmpegBinaryResolver,
+            configuration ?? TestConfig.Empty,
+            vrMergeJobTracker ?? Substitute.For<IVrMergeJobTracker>(),
             activities ?? TaskActivityTracker(),
             timeProvider ?? TimeProvider.System,
             sortEditorLookup ?? NullSortEditorLookup.Instance,
-            organizeLogger ?? NullLogger<OrganizeStep>.Instance);
+            readiness ?? SortReadinessTracker(),
+            automaticSort ?? new AutomaticSortSettingsService(dbFactory, configuration ?? TestConfig.Empty, TestServices.TorrentChangeNotifier()));
+
+    public static SortReadinessTracker SortReadinessTracker() => new(NullLogger<SortReadinessTracker>.Instance);
 
     public static TrickplayQueue TrickplayQueue(
         IServiceScopeFactory scopeFactory,

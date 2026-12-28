@@ -1,9 +1,16 @@
 @page "/activity/queue"
 @using System.Text.Json
+@using Javbuddy.Components.Pages.ActivityQueueSections
 @using Javbuddy.Models
 @using Javbuddy.Services.QBittorrent
-@using Javbuddy.Services.Torrents
+@using Javbuddy.Services.Torrents.SortQueue
+@using Javbuddy.Services.VrMerge
 @implements IDisposable
+@inject ISortQueueOverviewService Overview
+@inject ISortQueueService SortQueue
+@inject ISortReadinessService Readiness
+@inject SortReadinessTracker ReadinessTracker
+@inject IVrMergeJobTracker MergeJobs
 @inject ITorrentQueueService QueueService
 @inject IQBittorrentClient QBittorrentClient
 @inject TorrentChangeNotifier ChangeNotifier
@@ -13,64 +20,45 @@
 
 <PageTitle>Queue · Javbuddy</PageTitle>
 
-<div class="activity-toolbar">
-    <button class="activity-toolbar-btn" @onclick="Refresh" disabled="@(refreshing || rows is null)">
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z" /><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z" /></svg>
-        @(refreshing ? "Refreshing…" : "Refresh")
+<div class="page-toolbar activity-toolbar">
+    <button type="button" class="page-toolbar-btn" @onclick="SortSelectedAsync" disabled="@(SelectedReady.Count == 0 || sorting)">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M0 3.5A.5.5 0 0 1 .5 3H15a.5.5 0 0 1 0 1H.5a.5.5 0 0 1-.5-.5zM0 8a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9A.5.5 0 0 1 0 8zm0 4.5a.5.5 0 0 1 .5-.5H10a.5.5 0 0 1 0 1H.5a.5.5 0 0 1-.5-.5z" /></svg>
+        @(sorting ? "Checking…" : SelectedReady.Count > 0 ? $"Sort {SelectedReady.Count} selected" : "Sort selected")
     </button>
-    <button class="activity-toolbar-btn activity-toolbar-btn-danger" @onclick="RemoveSelected" disabled="@(selected.Count == 0 || removing)">
+    <button type="button" class="page-toolbar-btn page-toolbar-btn-danger" @onclick="() => confirmRemove = true" disabled="@(selected.Count == 0 || removing)">
         <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8 2.146 2.854z" /></svg>
-        Remove Selected
+        @(selected.Count > 0 ? $"Remove {selected.Count} selected…" : "Remove selected")
     </button>
     @if (!string.IsNullOrWhiteSpace(qbittorrentUrl))
     {
-        <a class="activity-toolbar-btn" href="@qbittorrentUrl" target="_blank" rel="noopener noreferrer">
+        <a class="page-toolbar-btn" href="@qbittorrentUrl" target="_blank" rel="noopener noreferrer">
             <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0v-5z"/></svg>
             Open qBittorrent
         </a>
     }
+    <span class="flex-grow-1"></span>
+    <button type="button" class="page-toolbar-btn" title="Reads the downloads from qBittorrent again" @onclick="Refresh" disabled="@(refreshing || rows is null)">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z" /><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z" /></svg>
+        @(refreshing ? "Refreshing…" : "Refresh")
+    </button>
 </div>
 
 <h1 class="data-page-title activity-title">Queue</h1>
 
-@if (removeError is not null)
-{
-    <div class="alert alert-danger" style="max-width: 640px;" role="alert">@removeError</div>
-}
+<ActionErrorNotice Message="@error" MessageChanged="m => error = m" />
 
 @if (rows is null)
 {
-    @* Still loading (the prerender handed nothing over): the table's frame, its rows as slots
+    @* Still loading (the prerender handed nothing over): the page's frame, its rows as slots
        (docs/ui-guidelines.md, "Loading states"). *@
-    <div class="activity-table" aria-busy="true">
-        <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-queue">
-            <span>
-                <label class="activity-select-all">
-                    <input type="checkbox" aria-label="Select all" disabled />
-                    <span class="activity-select-all-text">Select all</span>
-                </label>
-            </span>
-            <span>Movie</span>
-            <span>Release</span>
-            <span>Indexer</span>
-            <span>Size</span>
-            <span>Status</span>
-            <span>Speed</span>
-            <span>ETA</span>
-            <span></span>
-        </div>
+    <div class="queue-groups" aria-busy="true">
         @for (var i = 0; i < LoadingRowCount; i++)
         {
-            <div class="data-table-row data-table-stack activity-row activity-row-queue">
+            <div class="queue-loading-row">
                 <span></span>
-                <span><Skeleton Width="5rem" /></span>
-                <span><Skeleton Width="90%" /></span>
-                <span><Skeleton Width="5rem" /></span>
-                <span><Skeleton Width="4rem" /></span>
-                <span><Skeleton Width="5rem" /></span>
-                <span><Skeleton Width="3rem" /></span>
-                <span><Skeleton Width="3rem" /></span>
-                <span></span>
+                <Skeleton Block Height="54px" />
+                <span><Skeleton Width="50%" /><br /><Skeleton Width="90%" /></span>
+                <span><Skeleton Width="6rem" /></span>
             </div>
         }
     </div>
@@ -81,76 +69,68 @@ else if (rows.Count == 0)
 }
 else
 {
-    <div class="activity-table">
-        <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-queue">
-            <span>
-                <label class="activity-select-all">
-                    <input type="checkbox" aria-label="Select all" checked="@AllSelected" @onchange="ToggleSelectAll" />
-                    <span class="activity-select-all-text">Select all</span>
-                </label>
-            </span>
-            <span>Movie</span>
-            <span>Release</span>
-            <span>Indexer</span>
-            <span>Size</span>
-            <span>Status</span>
-            <span>Speed</span>
-            <span>ETA</span>
-            <span></span>
-        </div>
-        @foreach (var row in rows)
+    var groups = rows.ToLookup(GroupOf);
+    var queueInUse = groups[SortQueueGroup.Sorting].Any();
+    <div class="queue-groups">
+        @foreach (var group in Enum.GetValues<SortQueueGroup>())
         {
-            <div class="data-table-row data-table-stack activity-row activity-row-queue" @key="row.Id">
-                <span><input type="checkbox" checked="@selected.Contains(row.Id)" @onchange="e => selected.Set(row.Id, (bool)e.Value!)" /></span>
-                <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(row.MovieCode)}")">@row.MovieCode</a>
-                <span class="text-break">@row.ReleaseTitle</span>
-                <span data-label="Indexer">@row.Indexer</span>
-                <span data-label="Size">@(row.Size is long size ? ByteSizeFormatter.Format(size) : "—")</span>
-                <span class="activity-status">
-                    <span class="activity-badge activity-badge-@(row.Status.ToString().ToLowerInvariant())">@row.Status</span>
-                    @if (row.Progress is double p)
+            var members = groups[group].ToList();
+            if (members.Count == 0) continue;
+            <section class="queue-group-@(group.ToString().ToLowerInvariant())" aria-labelledby="queue-group-@group" @key="group">
+                <h2 class="queue-group-head">
+                    @if (CanSelect(group))
                     {
-                        <div class="activity-progress" title="@($"{p:P0}")">
-                            <div class="activity-progress-bar" style="width: @((p * 100).ToString("0"))%"></div>
-                        </div>
+                        <input type="checkbox" aria-label="Select all: @Heading(group)" checked="@selected.AllSelected([.. members.Select(r => r.Id)])"
+                               @onchange="e => selected.SetAll(members.Select(r => r.Id), (bool)e.Value!)" />
                     }
-                </span>
-                <span data-label="Speed">@(row.DownloadSpeedBytesPerSec is long s and > 0 ? ByteSizeFormatter.Format(s) + "/s" : "—")</span>
-                <span data-label="ETA">@FormatEta(row.EtaSeconds)</span>
-                <span>
-                    @if (row.Status is TorrentDownloadStatus.Completed or TorrentDownloadStatus.Seeding)
+                    <span class="queue-group-count">@members.Count</span>
+                    <span id="queue-group-@group">@Heading(group)</span>
+                    @if (group == SortQueueGroup.Sorting)
                     {
-                        <a class="activity-sort-link" href="@($"/activity/sort/{row.Id}")">
-                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M0 3.5A.5.5 0 0 1 .5 3H15a.5.5 0 0 1 0 1H.5a.5.5 0 0 1-.5-.5zM0 8a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9A.5.5 0 0 1 0 8zm0 4.5a.5.5 0 0 1 .5-.5H10a.5.5 0 0 1 0 1H.5a.5.5 0 0 1-.5-.5z" /></svg>
-                            Sort
-                        </a>
+                        <span class="queue-group-note text-muted">You can leave this page</span>
                     }
-                </span>
-            </div>
+                </h2>
+                @foreach (var row in members)
+                {
+                    var place = group == SortQueueGroup.Sorting ? members.IndexOf(row) : 0;
+                    <QueueRow @key="row.Id" Row="row" Group="group" Readiness="ReadinessOf(row)" MergeProgress="MergeJobs.Get(row.Id)?.LatestProgress"
+                              Place="place + 1" CanMoveUp="@(place > 0 && members[place - 1].Sort?.Stage == SortStage.Waiting)" CanMoveDown="@(place < members.Count - 1)"
+                              QueueInUse="queueInUse" Busy="busy.Contains(row.Id)"
+                              Selected="selected.Contains(row.Id)" SelectedChanged="s => selected.Set(row.Id, s)"
+                              OnAction="a => RunAsync(row, a)" OnDeleteAfterwardsChanged="d => SetDeleteAfterwardsAsync(row, d)" />
+                }
+            </section>
         }
     </div>
 }
 
+@if (confirmRemove && selected.Count > 0)
+{
+    <DeleteConfirmDialog Title="@RemoveTitle" Message="@RemoveMessage" ConfirmText="@(selected.Count == 1 ? "Remove torrent" : $"Remove {selected.Count} torrents")"
+                         Busy="removing" OnConfirm="RemoveSelected" OnCancel="() => confirmRemove = false" />
+}
+
 @code {
-    private List<TorrentDownload>? rows;
+    private List<SortQueueRow>? rows;
     private readonly SelectionSet<int> selected = new();
+    private readonly HashSet<int> busy = [];
+    private bool sorting;
     private bool refreshing;
     private bool removing;
-    private string? removeError;
+    private bool confirmRemove;
+    private string? error;
     private CancellationTokenSource? liveCts;
     private string? qbittorrentUrl;
-
-    private bool AllSelected => rows is not null && selected.AllSelected([.. rows.Select(r => r.Id)]);
 
     private const int LoadingRowCount = 3;
 
     /// <summary>The queue, handed from the prerender to the interactive render, so an in-app navigation keeps it instead
-    /// of blanking while it loads it again. The rows carry only what the table and the live poll use, and only when
+    /// of blanking while it loads it again. The rows carry only what the page and the live poll use, and only when
     /// small enough to hand over (a long queue loads again behind the slots instead).</summary>
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public QueueFirstScreen? PrerenderedFirstScreen { get; set; }
 
-    public sealed record QueueFirstScreen(string? QBittorrentUrl, List<TorrentDownload> Rows);
+    public sealed record QueueFirstScreen(string? QBittorrentUrl, List<SortQueueRow> Rows);
 
     // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
     // times its JSON.
@@ -159,42 +139,60 @@ else
     protected override async Task OnInitializedAsync()
     {
         ChangeNotifier.Changed += OnChangedElsewhere;
+        ReadinessTracker.Changed += OnReadinessChanged;
         if (PrerenderedFirstScreen is { } prerendered)
         {
             PrerenderedFirstScreen = null;
             qbittorrentUrl = prerendered.QBittorrentUrl;
             rows = prerendered.Rows;
+        }
+        else
+        {
+            qbittorrentUrl = await QBittorrentClient.GetExternalUrlAsync();
+            await LoadAsync();
+        }
+
+        if (RendererInfo.IsInteractive)
+        {
+            // One that couldn't be checked before gets another try.
+            RequestChecks(r => r?.State is null or SortReadinessState.Unavailable or SortReadinessState.LookingUp);
             return;
         }
 
-        qbittorrentUrl = await QBittorrentClient.GetExternalUrlAsync();
-        await LoadAsync();
-        if (!RendererInfo.IsInteractive)
-        {
-            var screen = new QueueFirstScreen(qbittorrentUrl, [.. rows!.Select(ForTable)]);
-            PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
-                ? screen
-                : null;
-        }
+        var screen = new QueueFirstScreen(qbittorrentUrl, [.. rows!.Select(ForPage)]);
+        PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
+            ? screen
+            : null;
     }
 
-    // A row with only what the table shows and the live poll matches on (hash, status, progress).
-    private static TorrentDownload ForTable(TorrentDownload row) => new()
+    // A row with only what the page shows and the live poll matches on (hash, status, progress).
+    private static SortQueueRow ForPage(SortQueueRow row) => row with
     {
-        Id = row.Id,
-        MovieId = row.MovieId,
-        MovieCode = row.MovieCode,
-        ReleaseTitle = row.ReleaseTitle,
-        Indexer = row.Indexer,
-        Size = row.Size,
-        Hash = row.Hash,
-        Status = row.Status,
-        Progress = row.Progress,
-        DownloadSpeedBytesPerSec = row.DownloadSpeedBytesPerSec,
-        EtaSeconds = row.EtaSeconds,
-        GrabbedAt = row.GrabbedAt,
-        CompletedAt = row.CompletedAt,
-        SortedAt = row.SortedAt,
+        Download = new TorrentDownload
+        {
+            Id = row.Download.Id,
+            MovieId = row.Download.MovieId,
+            MovieCode = row.Download.MovieCode,
+            ReleaseTitle = row.Download.ReleaseTitle,
+            Indexer = row.Download.Indexer,
+            Size = row.Download.Size,
+            Hash = row.Download.Hash,
+            Status = row.Download.Status,
+            Progress = row.Download.Progress,
+            DownloadSpeedBytesPerSec = row.Download.DownloadSpeedBytesPerSec,
+            EtaSeconds = row.Download.EtaSeconds,
+            SeedRatio = row.Download.SeedRatio,
+            SeedDays = row.Download.SeedDays,
+            DeleteWhenSeeded = row.Download.DeleteWhenSeeded,
+            Ratio = row.Download.Ratio,
+            SeedingSeconds = row.Download.SeedingSeconds,
+            GrabbedAt = row.Download.GrabbedAt,
+            CompletedAt = row.Download.CompletedAt,
+            SortedAt = row.Download.SortedAt,
+            RemovedFromClientAt = row.Download.RemovedFromClientAt,
+            JavinizerBatchJobId = row.Download.JavinizerBatchJobId,
+            AddedOutsideJavbuddy = row.Download.AddedOutsideJavbuddy,
+        },
     };
 
     protected override void OnAfterRender(bool firstRender)
@@ -203,20 +201,64 @@ else
         {
             liveCts = new CancellationTokenSource();
             _ = LivePollLoopAsync(liveCts.Token);
+            _ = UiGuard.PollAsync(MergePollInterval, async _ =>
+            {
+                if (rows?.Any(r => r.Sort?.Stage == SortStage.Merging) == true) await InvokeAsync(StateHasChanged);
+                return true;
+            }, Logger, "Showing the merge progress", liveCts.Token, TimeProvider);
         }
     }
 
+    private static string Heading(SortQueueGroup group) => group switch
+    {
+        SortQueueGroup.Sorting => "Sorting, one at a time",
+        SortQueueGroup.NeedsYou => "Needs you",
+        SortQueueGroup.Ready => "Ready to sort",
+        SortQueueGroup.NotReady => "Not ready yet",
+        SortQueueGroup.Seeding => "Sorted, still seeding",
+        _ => "Sorted today",
+    };
+
+    private static bool CanSelect(SortQueueGroup group) => group is not (SortQueueGroup.Sorting or SortQueueGroup.Seeding or SortQueueGroup.SortedToday);
+
+    private SortReadiness? ReadinessOf(SortQueueRow row) => ReadinessTracker.Get(row.Id, row.Download.JavinizerBatchJobId);
+
+    private SortQueueGroup GroupOf(SortQueueRow row) => row.GroupFor(ReadinessOf(row));
+
+    private List<int> SelectedReady => [.. (rows ?? []).Where(r => selected.Contains(r.Id) && GroupOf(r) == SortQueueGroup.Ready).Select(r => r.Id)];
+
     private async Task LoadAsync()
     {
-        rows = await QueueService.GetActiveAsync();
-        selected.RetainOnly(rows.Select(r => r.Id));
+        rows = await Overview.GetAsync();
+        selected.RetainOnly(rows.Where(r => CanSelect(GroupOf(r))).Select(r => r.Id));
+    }
+
+    /// <summary>Has the looked-up downloads checked whose last result calls for it.</summary>
+    private void RequestChecks(Func<SortReadiness?, bool> when)
+    {
+        foreach (var row in rows ?? [])
+        {
+            if (row is { IsDownloaded: true, Sort: null, Download: { SortedAt: null, JavinizerBatchJobId: not null } } && when(ReadinessOf(row)))
+            {
+                ReadinessTracker.Request(row.Id);
+            }
+        }
     }
 
     private void OnChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         await LoadAsync();
+        RequestChecks(r => r is null);
         StateHasChanged();
     }, Logger, "Refreshing the queue");
+
+    private void OnReadinessChanged() => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        StateHasChanged();
+        return Task.CompletedTask;
+    }, Logger, "Showing what is ready to sort");
+
+    private static readonly TimeSpan MergePollInterval = TimeSpan.FromSeconds(1);
 
     private static readonly TimeSpan LivePollInterval = TimeSpan.FromSeconds(4);
 
@@ -242,9 +284,9 @@ else
 
     private async Task RefreshLiveProgressAsync(CancellationToken ct)
     {
-        if (rows is null || !NeedsLivePoll(rows)) return;
-
-        if (!await QueueService.ApplyLiveProgressAsync(rows, ct)) return;
+        if (rows is null) return;
+        List<TorrentDownload> downloads = [.. rows.Select(r => r.Download)];
+        if (!NeedsLivePoll(downloads) || !await QueueService.ApplyLiveProgressAsync(downloads, ct)) return;
 
         await InvokeAsync(StateHasChanged);
     }
@@ -256,14 +298,9 @@ else
         {
             await QueueService.RefreshAsync();
             await LoadAsync();
-        }, Logger, e => removeError = e, "Could not refresh the queue");
+            RequestChecks(_ => true);
+        }, Logger, e => error = e, "Could not refresh the queue");
         refreshing = false;
-    }
-
-    private void ToggleSelectAll(ChangeEventArgs e)
-    {
-        if (rows is null) return;
-        selected.SetAll(rows.Select(r => r.Id), (bool)e.Value!);
     }
 
     private async Task RemoveSelected()
@@ -271,30 +308,94 @@ else
         if (rows is null || selected.Count == 0) return;
 
         removing = true;
-        await UiGuard.RunAsync(async () =>
+        string? refused = null;
+        if (await UiGuard.RunAsync(async () =>
         {
             var result = await QueueService.RemoveAsync(selected.ToList());
-            removeError = result.Success ? null : result.ErrorMessage;
+            refused = result.Success ? null : result.ErrorMessage;
 
             selected.Clear();
             await LoadAsync();
-        }, Logger, e => removeError = e, "Could not remove the torrents");
+        }, Logger, e => error = e, "Could not remove the torrents"))
+        {
+            error = refused;
+        }
         removing = false;
+        confirmRemove = false;
     }
 
-    private static string FormatEta(long? seconds)
+    private IEnumerable<TorrentDownload> SelectedDownloads => (rows ?? []).Select(r => r.Download).Where(d => selected.Contains(d.Id));
+
+    private string RemoveTitle => selected.Count == 1 ? $"Remove {SelectedDownloads.FirstOrDefault()?.MovieCode} from qBittorrent?" : $"Remove {selected.Count} torrents from qBittorrent?";
+
+    private string RemoveMessage => (selected.Count == 1 ? "It stops seeding and leaves this list. " : "They stop seeding and leave this list. ")
+        + "The downloaded files stay on disk."
+        + (SelectedDownloads.Any(d => d.AddedOutsideJavbuddy) ? " A torrent you added to qBittorrent yourself stays there and only leaves this list." : "");
+
+    private async Task SortSelectedAsync()
     {
-        // qBittorrent reports 8640000 ("100 days") as its sentinel for "unknown/infinite".
-        if (seconds is null || seconds <= 0 || seconds >= 8640000) return "—";
-        var span = TimeSpan.FromSeconds(seconds.Value);
-        if (span.TotalDays >= 1) return $"{(int)span.TotalDays}d {span.Hours}h";
-        if (span.TotalHours >= 1) return $"{(int)span.TotalHours}h {span.Minutes}m";
-        return $"{(int)span.TotalMinutes}m {span.Seconds}s";
+        sorting = true;
+        List<string> refused = [];
+        // In the order they are shown, which becomes their order in the queue.
+        foreach (var id in SelectedReady)
+        {
+            var row = rows!.First(r => r.Id == id);
+            if (await ActAsync(row, () => Readiness.SortAsync(id)) is { } reason) refused.Add($"{row.Download.MovieCode}: {reason}");
+            else selected.Set(id, false);
+        }
+
+        if (refused.Count > 0) error = "Not added to the sort queue. " + string.Join(" ", refused);
+        sorting = false;
+    }
+
+    private async Task RunAsync(SortQueueRow row, QueueRowAction action)
+    {
+        var id = row.Id;
+        error = await ActAsync(row, () => action switch
+        {
+            QueueRowAction.Sort => Readiness.SortAsync(id),
+            QueueRowAction.LookUp => LookUpAsync(id),
+            QueueRowAction.SamePerson when ReadinessOf(row)?.ActorConflict is { } conflict => Readiness.ConfirmSamePersonAsync(id, conflict),
+            QueueRowAction.Retry => SortQueue.RetryAsync(id),
+            QueueRowAction.TakeOut => SortQueue.RemoveAsync(id),
+            QueueRowAction.CancelMerge => Task.FromResult(SortQueue.CancelMerge(id)),
+            QueueRowAction.MoveUp => SortQueue.MoveAsync(id, -1),
+            QueueRowAction.MoveDown => SortQueue.MoveAsync(id, 1),
+            _ => Task.FromResult(OperationResult.Ok()),
+        });
+    }
+
+    // Why it couldn't is the row's question from now on.
+    private async Task<OperationResult> LookUpAsync(int id)
+    {
+        await Readiness.PrepareAsync(id);
+        return OperationResult.Ok();
+    }
+
+    private async Task SetDeleteAfterwardsAsync(SortQueueRow row, bool delete) =>
+        error = await ActAsync(row, () => SortQueue.SetDeleteAfterwardsAsync(row.Id, delete));
+
+    /// <summary>Does something with one download, whose row waits meanwhile. Null when it worked, otherwise why not.</summary>
+    private async Task<string?> ActAsync(SortQueueRow row, Func<Task<OperationResult>> action)
+    {
+        if (!busy.Add(row.Id)) return null;
+        StateHasChanged();
+
+        string? reason = null;
+        await UiGuard.RunAsync(async () =>
+        {
+            var result = await action();
+            if (!result.Success) reason = result.ErrorMessage;
+            await LoadAsync();
+        }, Logger, e => reason = e, "That didn't work");
+        busy.Remove(row.Id);
+        return reason;
     }
 
     public void Dispose()
     {
         ChangeNotifier.Changed -= OnChangedElsewhere;
+        ReadinessTracker.Changed -= OnReadinessChanged;
         liveCts?.Cancel();
         liveCts?.Dispose();
     }

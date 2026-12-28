@@ -145,14 +145,14 @@
             <div class="mb-3">
                 <label class="form-label" for="pm-@draft.Key-javinizer">javinizer-go prefix</label>
                 <input id="pm-@draft.Key-javinizer" class="form-control" @bind="draft.JavinizerPrefix" @bind:event="oninput" placeholder="/scratch/torrent/javinizarr" disabled="@envConfigured" />
-                <div class="form-text">The same folder as javinizer-go sees it — used by the torrent sorting wizard.</div>
+                <div class="form-text">The same folder as javinizer-go sees it — used to sort downloads.</div>
             </div>
             <div class="mb-3">
                 <label class="form-label" for="pm-@draft.Key-app">App prefix (optional)</label>
                 <input id="pm-@draft.Key-app" class="form-control" @bind="draft.AppPrefix" @bind:event="oninput" placeholder="D:\scratch\torrent\javbuddy" disabled="@envConfigured" />
                 <div class="form-text">
-                    The same folder as Javbuddy's own process sees it — only needed for the VR
-                    part-merge step.
+                    The same folder as Javbuddy's own process sees it — only needed to
+                    merge VR parts.
                 </div>
             </div>
         </div>;

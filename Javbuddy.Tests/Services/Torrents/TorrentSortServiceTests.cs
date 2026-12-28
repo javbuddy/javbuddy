@@ -39,12 +39,14 @@ public sealed class TorrentSortServiceTests : IDisposable
         IJavinizerDestinationAccessService? destinationAccess = null,
         ISortActorConflictService? actorConflicts = null,
         TimeProvider? timeProvider = null,
+        IMovieAddService? movieAdd = null,
         params (string Key, string Value)[] pathMapping) =>
         new(
             javinizerClient,
             layoutProfile ?? Substitute.For<IJavinizerLayoutProfileService>(),
             destinationAccess ?? Substitute.For<IJavinizerDestinationAccessService>(),
             actorConflicts ?? Substitute.For<ISortActorConflictService>(),
+            movieAdd ?? Substitute.For<IMovieAddService>(),
             localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
             localLibraryClient,
             localLibraryClient,
@@ -112,6 +114,8 @@ public sealed class TorrentSortServiceTests : IDisposable
         Assert.True(result.Success);
         Assert.True(torrentNotified);
         Assert.True(movieNotified);
+        // Otherwise a folder index from just before wouldn't have the movie's new folder.
+        localLibraryClient.Received().ForgetFolderIndexes();
 
         await using var readDb = await factory.CreateDbContextAsync();
         var updatedTorrent = await readDb.TorrentDownloads.FindAsync(torrentId);
@@ -323,7 +327,7 @@ public sealed class TorrentSortServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task OrganizeAsync_JobNeverFinishes_TimesOutAfter45Minutes()
+    public async Task OrganizeAsync_JobNeverFinishes_TimesOutAfter12Hours()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
@@ -335,7 +339,7 @@ public sealed class TorrentSortServiceTests : IDisposable
         // The timeout and the poll interval.
         await time.WaitForTimerAsync();
         await time.WaitForTimerAsync();
-        time.Advance(TimeSpan.FromMinutes(45) - TimeSpan.FromSeconds(1));
+        time.Advance(TimeSpan.FromHours(12) - TimeSpan.FromSeconds(1));
         Assert.False(organizing.IsCompleted);
         time.Advance(TimeSpan.FromSeconds(1));
         var result = await organizing.WaitAsync(TimeSpan.FromSeconds(30));
@@ -1798,6 +1802,25 @@ public sealed class TorrentSortServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartBatchScrapeAsync_TellsJavinizerTheCodesItCantSee()
+    {
+        using var factory = new TestDbContextFactory();
+        var client = Substitute.For<IJavinizerClient>();
+        BatchScrapeRequestDto? request = null;
+        client.BatchScrapeAsync(Arg.Do<BatchScrapeRequestDto>(r => request = r), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerBatchScrapeResult(true, new BatchScrapeResponseDto { JobId = "job-1" }, null));
+        var profile = Substitute.For<IJavinizerLayoutProfileService>();
+        profile.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(false));
+        var service = CreateService(factory, client, layoutProfile: profile);
+
+        await service.StartBatchScrapeAsync(1, ["/dl/a.mp4"], "/media", new Dictionary<string, string> { ["/dl/a.mp4"] = "ABCD-123" });
+        Assert.Equal("ABCD-123", request!.ManualInputs!["/dl/a.mp4"]);
+
+        await service.StartBatchScrapeAsync(1, ["/dl/a.mp4"], "/media", new Dictionary<string, string>());
+        Assert.Null(request.ManualInputs);
+    }
+
+    [Fact]
     public async Task StartBatchScrapeAsync_ProfileCheckFails_DoesNotStart()
     {
         using var factory = new TestDbContextFactory();
@@ -1842,5 +1865,363 @@ public sealed class TorrentSortServiceTests : IDisposable
 
         Assert.False(result.Success);
         await profile.DidNotReceive().FixAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A pack of ABC-123, XYZ-789 (which Javbuddy doesn't have) and a file nobody knows, with these movies in the sort
+    /// queue.</summary>
+    private static async Task<(int MovieId, int TorrentId)> SetUpPackAsync(TestDbContextFactory factory, params TorrentDownloadMovie[] movies)
+    {
+        var ids = await SetUpOrganizedTorrentAsync(factory);
+        foreach (var movie in movies)
+        {
+            movie.TorrentDownloadId = ids.TorrentId;
+            await factory.AddAsync(movie);
+        }
+
+        await factory.AddAsync(new QueuedSort { TorrentDownloadId = ids.TorrentId, Destination = "/media", Stage = SortStage.Organizing, DeleteAfterwards = true });
+        return ids;
+    }
+
+    private static TorrentDownloadMovie PackMovie(string code) => new() { MovieCode = code, Files = [$"/dl/{code}.mp4"] };
+
+    private static (IJavinizerClient Client, IJavinizerLayoutProfileService Profile) SetUpPackJob(string statusAfterwards)
+    {
+        var (client, _) = SetUpOrganizedJob("job-1", 0, localMatchFound: true);
+        static BatchFileResultDto File(string code, bool found = true) => new()
+        {
+            ResultId = code,
+            FilePath = $"/dl/{code}.mp4",
+            Movie = found ? new MovieViewDto { Id = code, Code = code.ToLowerInvariant() } : null,
+            Status = found ? JavinizerJobStatus.Completed : JavinizerJobStatus.Failed
+        };
+        client.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
+        {
+            Status = JavinizerJobStatus.Completed,
+            Destination = "/media",
+            Results = new() { ["1"] = File("ABC-123"), ["2"] = File("XYZ-789"), ["3"] = File("unknown", found: false), ["4"] = File("bonus") },
+            Excluded = new() { ["/dl/bonus.mp4"] = true }
+        }, null));
+        client.GetBatchJobAsync("job-1", false, Arg.Any<CancellationToken>()).Returns(Job(statusAfterwards));
+        client.BatchScrapeAsync(Arg.Any<BatchScrapeRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerBatchScrapeResult(true, new BatchScrapeResponseDto { JobId = "job-2" }, null));
+        SetUpApplied(client);
+        var profile = Substitute.For<IJavinizerLayoutProfileService>();
+        profile.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(false));
+        return (client, profile);
+    }
+
+    private static ITestLocalLibrary RefreshedLibrary()
+    {
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.RefreshLocalMetadataAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        return library;
+    }
+
+    private static void SetUpApplied(IJavinizerClient client, params string[] codes) =>
+        client.GetJobOperationsAsync("job-1", Arg.Any<CancellationToken>()).Returns(new JavinizerJobOperationsResult(true, new JobOperationsResponseDto
+        {
+            JobStatus = JavinizerJobStatus.Completed,
+            Operations = [.. codes.Select((code, i) => new JobOperationDto { Id = i + 1, OriginalPath = $"/dl/{code}.mp4", RevertStatus = "applied" })]
+        }, null));
+
+    [Fact]
+    public async Task OrganizeAsync_AQueuedMovieWasLeftOutMeanwhile_MovesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpPackAsync(factory, PackMovie("bonus"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+
+        var result = await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Contains("nothing was moved", result.ErrorMessage);
+        await client.DidNotReceiveWithAnyArgs().OrganizeAsync(default!, default!, default);
+    }
+
+    [Theory]
+    [InlineData(JavinizerJobStatus.Organized)]
+    // A file of a movie that isn't sorted now failed before, so the job doesn't count as organized.
+    [InlineData(JavinizerJobStatus.Completed)]
+    public async Task OrganizeAsync_SomeMoviesOfAPack_SortsOnlyThose_AndLooksUpTheRestAgain(string statusAfterwards)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"));
+        var (client, profile) = SetUpPackJob(statusAfterwards);
+        client.OrganizeAsync("job-1", Arg.Any<OrganizePreviewRequestDto>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            SetUpApplied(client, "ABC-123");
+            return OperationResult.Ok();
+        });
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+
+        var result = await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        await client.Received(1).OrganizeAsync("job-1", Arg.Is<OrganizePreviewRequestDto>(r => r.RetryFilePaths!.SequenceEqual(new[] { "/dl/ABC-123.mp4" })), Arg.Any<CancellationToken>());
+        await client.Received(1).BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r =>
+            r.Files.SequenceEqual(new[] { "/dl/XYZ-789.mp4", "/dl/unknown.mp4" }) && r.ManualInputs!.Single().Value == "XYZ-789"), Arg.Any<CancellationToken>());
+        await using var db = await factory.CreateDbContextAsync();
+        var download = (await db.TorrentDownloads.FindAsync(torrentId))!;
+        Assert.Equal(("job-2", null, true), (download.JavinizerBatchJobId, download.SortedAt, download.DeleteWhenSorted));
+        Assert.Empty(db.QueuedSorts);
+        var sorted = Assert.Single(db.TorrentDownloadMovies);
+        Assert.Equal(movieId, sorted.MovieId);
+        Assert.NotNull(sorted.SortedAt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    // The rest is only looked up once every movie of this sort is read: with its new job nothing would try them again.
+    [InlineData(true)]
+    public async Task OrganizeAsync_OneMovieOfAPackCantBeRead_FailsUntilTryingAgainReadsIt(bool moreInTheJob)
+    {
+        using var factory = new TestDbContextFactory();
+        var second = new Movie { Code = "XYZ-789", Status = MovieStatus.Missing };
+        await factory.AddAsync(second);
+        var (movieId, torrentId) = await SetUpPackAsync(factory, [PackMovie("ABC-123"), PackMovie("XYZ-789"), .. moreInTheJob ? [] : new[] { PackMovie("unknown") }]);
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, ["ABC-123", "XYZ-789", .. moreInTheJob ? [] : new[] { "unknown" }]);
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+        movieAdd.AddIfNotTrackedAsync("XYZ-789", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, second));
+        var local = RefreshedLibrary();
+        var unreadable = true;
+        local.RefreshLocalMetadataAsync(second.Id, Arg.Any<CancellationToken>()).Returns(_ => unreadable ? throw new IOException("unreadable") : OperationResult.Ok());
+        var service = CreateService(factory, client, local, layoutProfile: profile, movieAdd: movieAdd);
+
+        var error = await Assert.ThrowsAsync<IOException>(() => service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.Equal("unreadable", error.Message);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(["XYZ-789"], db.TorrentDownloadMovies.Where(m => m.SortedAt == null).Select(m => m.MovieCode));
+            var download = (await db.TorrentDownloads.FindAsync(torrentId))!;
+            Assert.Equal(("job-1", moreInTheJob), (download.JavinizerBatchJobId, download.SortedAt is null));
+            Assert.Single(db.QueuedSorts);
+        }
+        await client.DidNotReceiveWithAnyArgs().BatchScrapeAsync(default!, default);
+
+        var organizedJob = (await client.GetBatchJobAsync("job-1", true)).Data!;
+        organizedJob.Status = JavinizerJobStatus.Organized;
+        client.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true,
+            organizedJob, null));
+        unreadable = false;
+        Assert.True((await service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30))).Success);
+
+        await using var read = await factory.CreateDbContextAsync();
+        Assert.All(read.TorrentDownloadMovies, m => Assert.NotNull(m.SortedAt));
+        Assert.Equal(MovieStatus.Got, (await read.Movies.FindAsync(second.Id))!.Status);
+        Assert.Equal(moreInTheJob ? "job-2" : "job-1", (await read.TorrentDownloads.FindAsync(torrentId))!.JavinizerBatchJobId);
+    }
+
+    [Fact]
+    public async Task OneUnreadableMovie_DoesNotKeepOtherDownloadsFromBeingMarked()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _) = await SetUpOrganizedTorrentAsync(factory);
+        var other = new TorrentDownload { Movie = new Movie { Code = "XYZ-9" }, MovieCode = "XYZ-9", JavinizerBatchJobId = "job-1" };
+        await factory.AddAsync(other);
+        var (client, local) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        local.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns<OperationResult>(_ => throw new IOException("unreadable"));
+        local.RefreshLocalMetadataAsync(other.MovieId, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+
+        await CreateService(factory, client, local).MarkOrganizedTorrentsSortedAsync();
+
+        Assert.NotNull((await ReadStateAsync(factory, other.Id)).SortedAt);
+    }
+
+    [Fact]
+    public async Task AJobOrganizedForOtherFiles_DoesNotMarkTheWaitingMoviesSorted()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"), PackMovie("XYZ-789"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123");
+        var service = CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile);
+
+        await service.PollJobAsync(torrentId);
+        await service.MarkOrganizedTorrentsSortedAsync();
+        Assert.False((await service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30))).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.TorrentDownloads.FindAsync(torrentId))!.SortedAt);
+        Assert.All(db.TorrentDownloadMovies, m => Assert.Null(m.SortedAt));
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_WhenItIsUnknownWhatIsLeft_DoesNotCallTheDownloadSorted()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpPackAsync(factory, new TorrentDownloadMovie { MovieCode = "", Files = ["/dl/ABC-123.mp4"] });
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        var job = await client.GetBatchJobAsync("job-1", true);
+        client.ClearReceivedCalls();
+        client.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(job, new JavinizerBatchJobResult(false, null, "down"));
+        SetUpApplied(client, "ABC-123");
+
+        var service = CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile);
+        await Record.ExceptionAsync(() => service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.Null((await ReadStateAsync(factory, torrentId)).SortedAt);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_TheLastMoviesOfAPack_AddsTheUntrackedOne_AndFinishesTheDownload()
+    {
+        using var factory = new TestDbContextFactory();
+        var added = new Movie { Code = "XYZ-789" };
+        await factory.AddAsync(added);
+        var (movieId, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"), PackMovie("XYZ-789"), PackMovie("unknown"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789", "unknown");
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+        movieAdd.AddIfNotTrackedAsync("XYZ-789", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(new MovieAddResult(added, true, null), null));
+
+        var result = await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        await client.DidNotReceiveWithAnyArgs().BatchScrapeAsync(default!, default);
+        await using var db = await factory.CreateDbContextAsync();
+        var download = (await db.TorrentDownloads.FindAsync(torrentId))!;
+        Assert.NotNull(download.SortedAt);
+        Assert.Equal("job-1", download.JavinizerBatchJobId);
+        Assert.All(db.TorrentDownloadMovies, m => Assert.NotNull(m.SortedAt));
+        Assert.Contains(db.TorrentDownloadMovies, m => m.MovieId == added.Id);
+        Assert.Single(db.QueuedSorts);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task CheckCleanupAllowedAsync_ForAPack_NeedsEveryMovieInTheLibrary_ButNotWhatWasLeftOut(bool secondInLibrary, bool allowed)
+    {
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: "/downloads/pack", savePath: "/downloads");
+        var now = DateTime.UtcNow;
+        foreach (var movie in new[] { PackMovie("ABC-123"), PackMovie("XYZ-789") })
+        {
+            movie.TorrentDownloadId = torrentId;
+            movie.SortedAt = now;
+            await factory.AddAsync(movie);
+        }
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = torrentId, Files = ["/downloads/pack/bonus.mp4"], LeftOut = true });
+        var library = LibraryWithVideo(folder: MovieFolderOnDisk());
+        var second = new LocalMovieMetadata();
+        second.VideoFiles.Add(new LocalVideoFileMetadata { FileName = "XYZ-789.mp4", IsPrimary = true, FileSizeBytes = 77 });
+        library.TryGetMetadataAsync("XYZ-789", Arg.Any<CancellationToken>(), Arg.Any<bool>())
+            .Returns(secondInLibrary ? new LocalLookupResult(true, MovieFolderOnDisk(), second, null) : new LocalLookupResult(false, null, null, "No local folder found for this code."));
+        var qBittorrent = QBittorrentWithFiles(new QBittorrentFilesResult(true,
+        [
+            new QBittorrentFileDto { Name = "pack/a.mp4", Size = TorrentVideoSize },
+            new QBittorrentFileDto { Name = "pack/b.mp4", Size = 77 },
+            new QBittorrentFileDto { Name = "pack/bonus.mp4", Size = TorrentVideoSize * 3 }
+        ]));
+
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), library, qBittorrentClient: qBittorrent);
+
+        var check = await service.CheckCleanupAllowedAsync(torrentId);
+        Assert.Equal(allowed, check.Success);
+        if (allowed) Assert.Null((await service.PreviewCleanupAsync(torrentId)).Warning);
+        else Assert.Contains("XYZ-789", check.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    // The torrent doesn't know the merged video, so it is moved as usual.
+    [InlineData(true, true, false)]
+    public async Task OrganizeAsync_CopiesTheFiles_WhenTheDownloadKeepsSeeding(bool keepsSeeding, bool merged, bool copies)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpPackAsync(factory, PackMovie("ABC-123"), PackMovie("XYZ-789"), PackMovie("unknown"));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            if (keepsSeeding) (await db.TorrentDownloads.FindAsync(torrentId))!.SeedDays = 30;
+            await db.SaveChangesAsync();
+        }
+
+        if (merged)
+        {
+            foreach (var code in new[] { "ABC-123", "XYZ-789", "unknown" })
+            {
+                await factory.AddAsync(new TorrentMerge { TorrentDownloadId = torrentId, OutputPath = $"/dl/{code}.mp4", ChapterName = code, MergedAt = DateTime.UtcNow, MergedSize = 5 });
+            }
+        }
+
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789", "unknown");
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+
+        await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        await client.Received(1).OrganizeAsync("job-1", Arg.Is<OrganizePreviewRequestDto>(r => r.CopyOnly == copies && r.LinkMode == "none"), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("copied", true)]
+    [InlineData("not in the library", false)]
+    [InlineData("same folder", false)]
+    public async Task OrganizeAsync_AfterCopying_RemovesAMergedVideoOnlyWhenTheLibraryHasIt(string state, bool removed)
+    {
+        using var factory = new TestDbContextFactory();
+        var download = library.CreateSubdirectory("download").FullName;
+        var output = Path.Combine(download, "ABC-123.mp4");
+        File.WriteAllBytes(output, new byte[50]);
+        var row = PackMovie("ABC-123");
+        var (movieId, torrentId) = await SetUpPackAsync(factory, row, PackMovie("XYZ-789"), PackMovie("unknown"));
+        await factory.AddAsync(new TorrentMerge { TorrentDownloadId = torrentId, OutputPath = output, ChapterName = "ABC-123", MergedAt = DateTime.UtcNow, MergedSize = 50 });
+        var movieFolder = state == "same folder" ? download : library.CreateSubdirectory("ABC-123").FullName;
+        File.WriteAllText(Path.Combine(movieFolder, "ABC-123.nfo"), "x");
+        if (state == "copied") File.Copy(output, Path.Combine(movieFolder, "ABC-123.mp4"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, "ABC-123", "XYZ-789", "unknown");
+        var local = LibraryWithVideo(videoSize: state == "not in the library" ? 49 : 50, folder: movieFolder);
+        local.RefreshLocalMetadataAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        local.TryGetMetadataAsync(Arg.Is<string>(c => c != "ABC-123"), Arg.Any<CancellationToken>(), Arg.Any<bool>()).Returns(new LocalLookupResult(false, null, null, null));
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+
+        await CreateService(factory, client, local, layoutProfile: profile, movieAdd: movieAdd).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(!removed, File.Exists(output));
+    }
+
+    [Fact]
+    public async Task DeleteSeededTorrentsAsync_DeletesOnlyWhatReachedItsGoal_AndGivesUpOnWhatIsntSafe()
+    {
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
+        await factory.AddAsync(new QueuedSort { TorrentDownloadId = torrentId, Destination = "/media", Stage = SortStage.Sorted });
+        var qBittorrent = QBittorrentWithMatchingVideo();
+        qBittorrent.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
+        await SetAsync(d => (d.SeedRatio, d.Ratio, d.DeleteWhenSeeded) = (5, 4.9, true));
+        var folder = MovieFolderOnDisk();
+
+        await RunAsync(LibraryWithVideo(folder: folder));
+        await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+
+        await SetAsync(d => d.Ratio = 5);
+        await RunAsync(LibraryWithVideo(found: false));
+        await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.False(db.TorrentDownloads.Single().DeleteWhenSeeded);
+            Assert.Contains("only copy", db.QueuedSorts.Single().KeptReason);
+        }
+
+        await SetAsync(d => d.DeleteWhenSeeded = true);
+        await RunAsync(LibraryWithVideo(folder: folder));
+        await qBittorrent.Received(1).DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>());
+
+        Task RunAsync(ITestLocalLibrary local) => CreateService(factory, Substitute.For<IJavinizerClient>(), local, qBittorrentClient: qBittorrent).DeleteSeededTorrentsAsync();
+
+        async Task SetAsync(Action<TorrentDownload> change)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            change(db.TorrentDownloads.Single());
+            await db.SaveChangesAsync();
+        }
     }
 }

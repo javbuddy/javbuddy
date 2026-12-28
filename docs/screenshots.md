@@ -124,15 +124,15 @@ Searching for a movie asks your Prowlarr indexers for its code and lists the rel
 
 ## Activity queue
 
-Grabbed releases with their live progress, speed and remaining time from qBittorrent. A finished download gets a Sort button.
+Downloads grouped by what has to happen next. One that passes every check gets a Quick sort button; one that doesn't says why. Those still downloading show their live progress, speed and remaining time from qBittorrent.
 
 ![Activity queue](assets/activity-queue.png)
 
 ## Sorting a download
 
-The sort wizard moves a finished download into your library with the help of javinizer-go. In the Review step you check the match, fix or exclude files and edit the metadata before anything is moved.
+The sort page moves a finished download into your library with the help of javinizer-go. You check the files, the match and the resulting folder before anything is moved.
 
-![Torrent sort wizard, Review step](assets/torrent-sort.png)
+![Torrent sort](assets/torrent-sort.png)
 
 ## Scenes
 

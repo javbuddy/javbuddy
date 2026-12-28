@@ -23,6 +23,7 @@ public static class TorrentLiveProgress
                 row.Progress = liveTorrent.Progress;
                 row.DownloadSpeedBytesPerSec = liveTorrent.DlSpeed;
                 row.EtaSeconds = liveTorrent.Eta;
+                ApplySeeding(row, liveTorrent);
             }
         }
     }
@@ -34,6 +35,7 @@ public static class TorrentLiveProgress
         row.Progress = live.Progress;
         row.DownloadSpeedBytesPerSec = live.DlSpeed;
         row.EtaSeconds = live.Eta;
+        ApplySeeding(row, live);
         var previousStatus = row.Status;
         var previousCompletedAt = row.CompletedAt;
         row.Status = MapStatus(live.State);
@@ -44,6 +46,13 @@ public static class TorrentLiveProgress
             row.CompletedAt = DateTimeOffset.FromUnixTimeSeconds(live.CompletionOn).UtcDateTime;
         }
         return row.Status != previousStatus || row.CompletedAt != previousCompletedAt;
+    }
+
+    private static void ApplySeeding(TorrentDownload row, QBittorrentTorrentDto live)
+    {
+        row.Ratio = live.Ratio ?? row.Ratio;
+        row.SeedingSeconds = live.SeedingTime ?? row.SeedingSeconds;
+        row.TrackerHost = SeedGoals.HostOf(live.Tracker) ?? row.TrackerHost;
     }
 
     // qBittorrent's post-completion states, mapped to two distinct statuses: Seeding while it's

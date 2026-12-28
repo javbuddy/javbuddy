@@ -105,7 +105,7 @@ javinizer-go's default folder and file names don't fit Javbuddy: a movie sorted 
 The profile also sets the names of videos, trailers, screenshots, cast images and `.nfo` files, and turns `.nfo` files on. Those are javinizer-go's defaults, so that changing them there doesn't affect Torrent sort.
 
 - **Torrent sort uses the profile while it exists.** Without it, javinizer-go's own settings apply. Delete the profile in javinizer-go to go back to them.
-- **You can edit the profile** in javinizer-go's settings, for example to group movies by studio. Torrent sort's Preview step warns when a planned sort doesn't fit, and **Fix this** resets only the settings that don't. Without a profile, it creates one with just those settings.
+- **You can edit the profile** in javinizer-go's settings, for example to group movies by studio. Torrent sort warns when a planned sort doesn't fit, and **Fix this** resets only the settings that don't. Without a profile, it creates one with just those settings.
 - **Sorts you start in javinizer-go itself** use the profile only if you pick it there.
 - If you already changed javinizer-go's own settings to fit, you don't need the profile.
 
@@ -251,7 +251,7 @@ Open <http://localhost:8080>.
 
 1. Add a movie by code with **Add New**. Javbuddy fetches its metadata through javinizer-go and tracks it as **Wanted**.
 2. Open it and search Prowlarr from the movie page. Sending a result to qBittorrent marks the movie **Downloading**.
-3. When the download finishes, open it in **Activity** and use **Sort**. This runs the [Torrent sort wizard](library-guide.md#sorting-a-finished-download), which moves the files into your library. The first time, press **Allow and scan again** when javinizer-go isn't allowed to open your downloads folder. The movie becomes **Got**.
+3. When the download finishes, open it in **Activity** and use **Sort**. [Torrent sort](library-guide.md#sorting-a-finished-download) looks the movie up, shows the resulting folder and moves the files into your library. The first time, press **Allow and try again** when javinizer-go isn't allowed to open your downloads folder. The movie becomes **Got**.
 
 ## Upgrading
 

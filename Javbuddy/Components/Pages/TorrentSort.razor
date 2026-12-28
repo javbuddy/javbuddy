@@ -1,67 +1,56 @@
 @page "/activity/sort/{TorrentDownloadId:int}"
 @using Javbuddy.Components.Pages.TorrentSortSections
+@using Javbuddy.Models
 @using Javbuddy.Services.Javinizer
 @using Javbuddy.Services.Torrents.SortWizard
 @implements IAsyncDisposable
 @inject TorrentSortWizardState State
 @inject IServiceProvider ServiceProvider
+@inject TorrentChangeNotifier ChangeNotifier
+@inject TimeProvider TimeProvider
+@inject ILogger<TorrentSort> Logger
 @rendermode InteractiveServer
 
-<PageTitle>Sort @(State.Torrent?.MovieCode) · Javbuddy</PageTitle>
-
-@if (State.Torrent is null && initialized)
-{
-    <div class="page-toolbar sort-toolbar">
-        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
-    </div>
-    <p class="text-muted">Download not found.</p>
+@{
+    var movieCount = State.Session.MovieCount;
 }
-else if (State.Torrent is null)
+
+<PageTitle>Sort @(movieCount > 1 ? $"{movieCount} movies" : State.Torrent?.MovieCode) · Javbuddy</PageTitle>
+
+<div class="page-toolbar sort-toolbar">
+    <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
+    <span class="flex-grow-1"></span>
+    @if (JavinizerJobUrl is not null)
+    {
+        <span class="page-toolbar-group">
+            <a class="page-toolbar-btn" href="@JavinizerJobUrl" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0v-5z"/></svg>
+                Edit in javinizer-go
+            </a>
+            <button type="button" class="page-toolbar-btn" title="Reads the movie from javinizer-go again" @onclick="() => State.Review.RefreshReviewAsync()" disabled="@(State.Review.RefreshingJobData || State.Session is not { Phase: SortPhase.Matched, IsLocked: false })">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/></svg>
+                @(State.Review.RefreshingJobData ? "Refreshing…" : "Refresh")
+            </button>
+        </span>
+    }
+</div>
+
+@if (State.Torrent is { } torrent)
 {
-    @* Still loading: the wizard's frame at once, the download as it arrives (docs/ui-guidelines.md, "Loading states").
-       Its state (a resumed scrape, the merge check) is the wizard's own, so nothing is handed over from the prerender. *@
-    <div class="page-toolbar sort-toolbar">
-        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
-    </div>
+    @if (movieCount > 1)
+    {
+        <h1 class="sort-title">Sort @movieCount movies</h1>
+    }
+    else
+    {
+        <h1 class="sort-title">Sort <a href="@($"/movies/{Uri.EscapeDataString(torrent.MovieCode)}")">@torrent.MovieCode</a></h1>
+    }
+    <p class="text-muted">@torrent.ReleaseTitle</p>
 
-    <div aria-busy="true">
-        <h1 class="sort-title">Sort <Skeleton Width="7rem" /></h1>
-        <p><Skeleton Width="32rem" /></p>
-
-        <ol class="sort-steps">
-            <li>1. Merge</li>
-            <li>2. Scan</li>
-            <li>3. Destination</li>
-            <li>4. Scrape</li>
-            <li>5. Review</li>
-            <li>6. Preview</li>
-            <li>7. Organize</li>
-        </ol>
-
-        <div class="sort-panel">
-            <Skeleton Width="22rem" CssClass="mb-2" />
-            <Skeleton Block="true" Height="2.4rem" />
-        </div>
-    </div>
-}
-else
-{
-    <div class="page-toolbar sort-toolbar">
-        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
-    </div>
-
-    <h1 class="sort-title">Sort <a href="@($"/movies/{Uri.EscapeDataString(State.Torrent.MovieCode)}")">@State.Torrent.MovieCode</a></h1>
-    <p class="text-muted">@State.Torrent.ReleaseTitle</p>
-
-    <ol class="sort-steps">
-        <li class="@State.StepClass(WizardStep.Merge)">1. Merge</li>
-        <li class="@State.StepClass(WizardStep.Scan)">2. Scan</li>
-        <li class="@State.StepClass(WizardStep.Destination)">3. Destination</li>
-        <li class="@State.StepClass(WizardStep.Scraping)">4. Scrape</li>
-        <li class="@State.StepClass(WizardStep.Review)">5. Review</li>
-        <li class="@State.StepClass(WizardStep.Preview)">6. Preview</li>
-        <li class="@State.StepClass(WizardStep.Done)">7. Organize</li>
-    </ol>
+    @if (State.Result.Destinations.Count == 0)
+    {
+        <div class="alert alert-warning sort-no-destination">Javbuddy doesn't know where to sort to. Set the <code>Javinizer__DestinationAliases</code> environment variables first.</div>
+    }
 
     @if (editorLost)
     {
@@ -71,35 +60,32 @@ else
         </div>
     }
 
-    <div class="sort-panel">
-        @switch (State.Step)
-        {
-            case WizardStep.Merge:
-                <SortMergeStep Step="State.Merge" />
-                break;
-            case WizardStep.Scan:
-                <SortScanStep Step="State.Scan" MergedFilePath="@State.Merge.MergedFilePath" OnBack="() => State.Step = WizardStep.Merge" />
-                break;
-            case WizardStep.Destination:
-                <SortDestinationStep Step="State.Scrape" Destination="@State.Destination" LocalRootHint="@State.LocalRootHint"
-                                     OnBack="() => State.Step = WizardStep.Scan" OnStart="() => State.StartBatchScrapeAsync()" />
-                break;
-            case WizardStep.Scraping:
-                <SortScrapeStep Step="State.Scrape" Job="State.JobData" SelectedFileCount="State.Scan.SelectedFilePaths.Count" />
-                break;
-            case WizardStep.Review:
-                <SortReviewStep Step="State.Review" Session="State.Session" Editor="State.EditModal" Preview="State.Preview"
-                                JavinizerJobUrl="@JavinizerJobUrl" OnStartOver="State.RestartScan" />
-                break;
-            case WizardStep.Preview:
-                <SortPreviewStep Step="State.Preview" Organize="State.Organize" Job="State.JobData"
-                                 OnBack="() => State.Step = WizardStep.Review" />
-                break;
-            case WizardStep.Done:
-                <SortCleanupStep Step="State.Cleanup" Torrent="State.Torrent" Previews="State.Preview.Previews.Values"
-                                 BackHref="@BackHref" BackLabel="@BackLabel" />
-                break;
-        }
+    <div class="sort-sections">
+        <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
+        <SortMatchSection Review="State.Review" Session="State.Session" Files="State.Files" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
+        <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
+            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Session="State.Session" Previews="State.Result.Previews"
+                             KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
+                             BackHref="@BackHref" BackLabel="@BackLabel" />
+        </SortResultSection>
+    </div>
+}
+else if (initialized)
+{
+    <p class="text-muted">Download not found.</p>
+}
+else
+{
+    @* Still loading: the page's frame at once, the download as it arrives (docs/ui-guidelines.md, "Loading states"). What
+       javinizer-go says about it follows only on the interactive page, so nothing is handed over from the prerender. *@
+    <div aria-busy="true">
+        <h1 class="sort-title">Sort <Skeleton Width="7rem" /></h1>
+        <p><Skeleton Width="32rem" /></p>
+        <div class="sort-sections">
+            <SortSection Number="1" Title="Files"><Summary><Skeleton Width="14rem" /></Summary></SortSection>
+            <SortSection Number="2" Title="Match"><Summary><Skeleton Width="20rem" /></Summary></SortSection>
+            <SortSection Number="3" Title="Result"><Summary><Skeleton Width="16rem" /></Summary></SortSection>
+        </div>
     </div>
 }
 
@@ -117,12 +103,12 @@ else
 @code {
     [Parameter] public int TorrentDownloadId { get; set; }
 
-    // Where the wizard was opened from, kept in the URL so a reload still knows it.
+    // Where the page was opened from, kept in the URL so a reload still knows it.
     [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
 
     private const string FromTorrents = "torrents";
 
-    /// <summary>The wizard's URL when opened from Activity &gt; Torrents, so it leads back there.</summary>
+    /// <summary>The page's URL when opened from Activity &gt; Torrents, so it leads back there.</summary>
     public static string UrlFromTorrents(int torrentDownloadId) => $"/activity/sort/{torrentDownloadId}?from={FromTorrents}";
 
     private string BackHref => From == FromTorrents ? "/activity/torrents" : "/activity/queue";
@@ -133,48 +119,106 @@ else
             ? State.GetJavinizerJobUrl(State.JobData.Id)
             : null;
 
+    // One that keeps seeding is sorted long before it is deleted.
+    private bool DeletedByQueue => State is { Session.Queued: { DeleteAfterwards: true, KeptReason: null, Stage: SortStage.Sorted }, Torrent.RemovedFromClientAt: not null };
+
     // Tells a download that isn't there apart from one still loading.
     private bool initialized;
     private SortMetadataEditor? metadataEditor;
+    private readonly CancellationTokenSource closed = new();
 
     // What a circuit resumed after a long disconnect brings back: the result in the metadata editor and its unsaved edits.
     private ResumedState<EditedResult> editedResult = null!;
     private UnsavedInput<MovieViewDto> unsavedMetadata = null!;
+    // The job has loaded and the editor was opened again, or couldn't be.
+    private bool editorResumed;
     // It couldn't be: the job didn't load, is no longer under review, or doesn't have the result any more.
     private bool editorLost;
 
+    protected override async Task OnInitializedAsync()
+    {
+        State.OnChange += OnStateChanged;
+        // Until the job has loaded, a page disconnected again passes on what it got.
+        editedResult = new(ServiceProvider, "torrent-sort-editing",
+            () => editorResumed || State.EditModal.EditingResultId is not null ? State.EditModal.Edited : editedResult.Value);
+        unsavedMetadata = new(ServiceProvider, "torrent-sort-metadata", () => State.EditModal.EditingMovie);
+        if (editedResult.Value is null) State.EditModal.LoadBuffer = unsavedMetadata.Load;
+        await State.InitializeAsync(TorrentDownloadId);
+        initialized = true;
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (State.Step == WizardStep.Done && !State.Cleanup.EligibilityChecked)
+        // Not while prerendering, which would look the movie up twice.
+        if (!started && initialized && State.Torrent is not null)
+        {
+            started = true;
+            ChangeNotifier.Changed += OnTorrentsChangedElsewhere;
+            _ = FollowMergeAsync();
+            await State.StartAsync(closed.Token);
+            ResumeEditor();
+        }
+
+        if (State.Session is { Phase: SortPhase.Organized, IsLocked: false } && !DeletedByQueue && !State.Cleanup.EligibilityChecked)
         {
             await State.Cleanup.EnsureEligibilityCheckedAsync();
         }
     }
 
-    protected override async Task OnInitializedAsync()
+    private bool started;
+
+    private void ResumeEditor()
     {
-        State.OnChange += OnStateChanged;
-        // Until it has loaded, a page disconnected again passes on what it got.
-        editedResult = new(ServiceProvider, "torrent-sort-editing", () => initialized ? State.EditModal.Edited : editedResult.Value);
-        unsavedMetadata = new(ServiceProvider, "torrent-sort-metadata", () => State.EditModal.EditingMovie);
+        // With edits to put back only now: an editor opened while the job was loading must not get those of another result.
         State.EditModal.LoadBuffer = unsavedMetadata.Load;
-        await State.InitializeAsync(TorrentDownloadId);
-        if (editedResult.Value is { } edited) ReopenEditor(edited);
+        if (editedResult.Value is { } edited)
+        {
+            if (State is { Session: { Phase: SortPhase.Matched, IsLocked: false }, EditModal.EditingResultId: null }
+                && State.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == edited.ResultId)?.Movie is { } movie)
+            {
+                State.EditModal.ReopenEditModal(edited, movie);
+            }
+            else
+            {
+                editorLost = true;
+            }
+
+            StateHasChanged();
+        }
+
         // Edits that weren't put back must not turn up in the next result.
         unsavedMetadata.Drop();
-        initialized = true;
+        editorResumed = true;
     }
 
-    private void ReopenEditor(EditedResult edited)
+    // The sort queue says so when the download gets to its next stage, and another tab when it looked up the movie again.
+    private void OnTorrentsChangedElsewhere() => _ = InvokeAsync(async () =>
     {
-        if (State.Step == WizardStep.Review
-            && State.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == edited.ResultId)?.Movie is { } movie)
+        try
         {
-            State.EditModal.ReopenEditModal(edited, movie);
+            await State.RefreshAsync(closed.Token);
         }
-        else
+        catch (OperationCanceledException)
         {
-            editorLost = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Reading the sort queue for torrent download {TorrentDownloadId} failed", TorrentDownloadId);
+        }
+    });
+
+    private async Task FollowMergeAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), TimeProvider);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(closed.Token))
+            {
+                if (State.Session.Queued?.Stage == SortStage.Merging) await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
         }
     }
 
@@ -185,6 +229,9 @@ else
         State.OnChange -= OnStateChanged;
         editedResult.Dispose();
         unsavedMetadata.Dispose();
+        ChangeNotifier.Changed -= OnTorrentsChangedElsewhere;
+        await closed.CancelAsync();
+        closed.Dispose();
         await State.CloseAsync();
     }
 }

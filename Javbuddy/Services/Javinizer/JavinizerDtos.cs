@@ -269,7 +269,7 @@ public sealed class ErrorResponseDto
     }
 }
 
-// javinizer-go v1.5.1's batch-job API (torrent sorting wizard).
+// javinizer-go v1.5.1's batch-job API (sorting downloads).
 
 /// <summary>The batch job's real lifecycle states. "completed" means scrape/match finished and
 /// ready to review — it is NOT the same as "organized", the terminal state after a successful
@@ -297,6 +297,26 @@ public sealed class ScanRequestDto
 
     [JsonPropertyName("filter")]
     public string? Filter { get; set; }
+}
+
+public sealed class BrowseRequestDto
+{
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = string.Empty;
+}
+
+/// <summary>What is directly in one folder, also files that aren't videos. Unlike a scan it doesn't tell which movie a file is.</summary>
+public sealed class BrowseResponseDto
+{
+    [JsonPropertyName("current_path")]
+    public string CurrentPath { get; set; } = string.Empty;
+
+    /// <summary>Empty for the root.</summary>
+    [JsonPropertyName("parent_path")]
+    public string? ParentPath { get; set; }
+
+    [JsonPropertyName("items")]
+    public List<FileInfoDto> Items { get; set; } = new();
 }
 
 public sealed class ScanResponseDto

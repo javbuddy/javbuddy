@@ -20,7 +20,7 @@ public sealed record ClientTorrentList(bool Success, string? ErrorMessage, List<
 /// gone from qBittorrent, or not finished downloading yet.</summary>
 public enum TorrentTakeoverFailure { Invalid, Unreachable, NotFound, NotFinished }
 
-/// <summary>Outcome of taking a torrent over; <see cref="TorrentDownloadId"/> is the download to open the sort wizard on.
+/// <summary>Outcome of taking a torrent over; <see cref="TorrentDownloadId"/> is the download to open the sort page on.
 /// <see cref="FailureKind"/> says why a failed one failed.</summary>
 public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, int? TorrentDownloadId, TorrentTakeoverFailure? FailureKind = null)
 {
@@ -34,7 +34,7 @@ public interface ITorrentTakeoverService
     Task<ClientTorrentList> ListAsync(CancellationToken ct = default);
 
     /// <summary>Links a finished torrent to the movie with <paramref name="code"/> (adding the movie first when it isn't
-    /// tracked yet) and records it as a download, so it can go through the sort wizard. A torrent already tracked
+    /// tracked yet) and records it as a download, so it can be sorted. A torrent already tracked
     /// returns its existing download. qBittorrent itself isn't changed: no tag, no category.</summary>
     Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default);
 }

@@ -38,7 +38,7 @@ public class SearchAndGrabFlowTests
         Assert.Contains(fixture.FakeQBittorrent.AddedTorrents, t => t.Urls?.StartsWith("magnet:") == true);
 
         await page.GotoInteractiveAsync("/activity/queue");
-        var row = page.Locator(".activity-row-queue", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = movie.Code }) });
+        var row = page.Locator(".queue-row", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = movie.Code }) });
         await Expect(row).ToContainTextAsync("Test Release 1080p");
     }
 }

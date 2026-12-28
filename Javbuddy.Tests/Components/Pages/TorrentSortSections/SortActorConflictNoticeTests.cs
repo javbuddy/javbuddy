@@ -20,7 +20,7 @@ public class SortActorConflictNoticeTests : BunitContext
         session.ActorConflicts = [conflict];
         service.PollJobAsync(7, true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         service.SettleActorConflictsAsync(7, Arg.Any<CancellationToken>()).Returns([conflict]);
-        return Render<SortActorConflictNotice>(p => p.Add(x => x.Conflict, conflict).Add(x => x.Review, new ReviewStep(session, service)));
+        return Render<SortActorConflictNotice>(p => p.Add(x => x.Conflict, conflict).Add(x => x.Review, new ReviewStep(session, service, _ => Task.CompletedTask)));
     }
 
     [Fact]

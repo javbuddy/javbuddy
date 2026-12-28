@@ -103,7 +103,7 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "take_over_torrent", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueItem))]
-    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue and the sort wizard can pick it up. The code is matched like add_movie's; one the library doesn't track is added as wanted. Only reads qBittorrent. A torrent already followed returns its existing download.")]
+    [Description("Take a finished qBittorrent torrent over for a movie, so it shows in the queue and can be sorted. The code is matched like add_movie's; one the library doesn't track is added as wanted. Only reads qBittorrent. A torrent already followed returns its existing download.")]
     public async Task<CallToolResult> TakeOverTorrent(
         [Description("The torrent's hash, as list_client_torrents shows it.")] string hash,
         [Description("The movie's release code, e.g. VLVO-135 (list_client_torrents' suggestedCode).")] string code,

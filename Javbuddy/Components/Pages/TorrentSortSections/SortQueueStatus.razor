@@ -1,0 +1,64 @@
+@using System.Globalization
+@using Javbuddy.Models
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* A download that waits in the sort queue or is being sorted. *@
+
+@if (Session.Queued is { } sort)
+{
+    <div role="status">
+        <strong>@Title(sort.Stage)</strong>
+        <span class="text-muted small d-block">@Explanation(sort.Stage)</span>
+    </div>
+    @if (sort.Stage == SortStage.Merging)
+    {
+        var percent = (Queued.MergeProgress?.PercentComplete ?? 0).ToString("0", CultureInfo.InvariantCulture);
+        <div class="sort-progress" role="progressbar" aria-label="Merging" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent">
+            <div class="sort-progress-bar" style="width: @percent%"></div>
+        </div>
+        <p class="text-muted small mb-0">@percent%</p>
+    }
+    else if (sort.Stage is SortStage.Organizing or SortStage.Deleting)
+    {
+        <div class="sort-progress"><div class="sort-progress-bar sort-progress-bar-indeterminate"></div></div>
+    }
+
+    @if (sort.Stage != SortStage.Deleting)
+    {
+        <label class="form-check small mt-3 mb-0">
+            <input class="form-check-input" type="checkbox" checked="@sort.DeleteAfterwards" @onchange="e => Queued.SetDeleteAfterwardsAsync((bool)e.Value!)" />
+            <span class="form-check-label">Delete the download afterwards</span>
+        </label>
+    }
+    @if (Queued.Error is not null)
+    {
+        <div class="alert alert-danger mt-3 mb-0" role="alert">@Queued.Error</div>
+    }
+    @if (sort.Stage is SortStage.Waiting or SortStage.Merging)
+    {
+        <button type="button" class="btn btn-outline-secondary btn-sm mt-3" @onclick="() => Queued.TakeOutAsync()">
+            @(sort.Stage == SortStage.Merging ? "Cancel" : "Take out of the queue")
+        </button>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
+
+    [Parameter, EditorRequired] public QueuedSortStep Queued { get; set; } = null!;
+
+    private static string Title(SortStage stage) => stage switch
+    {
+        SortStage.Merging => "Merging the parts…",
+        SortStage.Organizing => "Moving the files into your library…",
+        SortStage.Deleting => "Deleting the download…",
+        _ => "Waiting in the sort queue",
+    };
+
+    private static string Explanation(SortStage stage) => stage switch
+    {
+        SortStage.Waiting => "Downloads are sorted one at a time. You can leave this page.",
+        SortStage.Organizing => "This can take a while and can't be cancelled. You can leave this page.",
+        _ => "You can leave this page.",
+    };
+}

@@ -1,0 +1,403 @@
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
+using Javbuddy.Services.VrMerge;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+
+namespace Javbuddy.Tests.Services.Torrents.SortQueue;
+
+/// <summary>The queue and its worker together, on a real database and real files; only javinizer-go and ffmpeg are fake.</summary>
+public sealed class SortQueueTests : IDisposable
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("javbuddy-sort-queue-").FullName;
+    private readonly TestDbContextFactory factory = new();
+    private readonly ITorrentSortService sortService = Substitute.For<ITorrentSortService>();
+    private readonly IVrMergeService mergeService = Substitute.For<IVrMergeService>();
+    private readonly SortQueueSignal signal = new();
+    private readonly ServiceProvider services;
+    private readonly BackgroundJobRunner jobRunner;
+    private readonly VrMergeJobTracker mergeJobs;
+    private readonly SortQueueService queue;
+    private readonly SortQueueWorker worker;
+    private readonly SortQueueOverviewService overview;
+
+    public SortQueueTests()
+    {
+        services = new ServiceCollection().AddSingleton(sortService).AddSingleton(mergeService).BuildServiceProvider();
+        var gate = new DatabaseMaintenanceGate();
+        jobRunner = new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance, gate);
+        mergeJobs = new VrMergeJobTracker(TestServices.JavbuddyMetrics(), TestServices.TaskActivityTracker(), jobRunner, NullLogger<VrMergeJobTracker>.Instance);
+        queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), TimeProvider.System);
+        overview = new SortQueueOverviewService(factory, TimeProvider.System);
+        worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, TestServices.TaskActivityTracker(),
+            TestServices.TorrentChangeNotifier(), gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
+
+        sortService.PollJobAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
+        sortService.OrganizeAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>()).Returns(new TorrentCleanupResult(true));
+        mergeService.ProbeAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<VrFileEntry>>(), Arg.Any<CancellationToken>())
+            .Returns(call => new VrMergeCandidate { FolderPath = call.ArgAt<string>(0), CodeBase = call.ArgAt<string>(1), Parts = [] });
+        mergeService.MergeAsync(Arg.Any<VrMergeRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var request = call.Arg<VrMergeRequest>();
+                var path = Path.Combine(request.FolderPath, request.OutputFileName!);
+                File.WriteAllBytes(path, new byte[30]);
+                return VrMergeResult.Ok(path);
+            });
+    }
+
+    public void Dispose()
+    {
+        services.Dispose();
+        factory.Dispose();
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [Fact]
+    public async Task RunsWaitingSortsInOrder_AfterMoving()
+    {
+        int[] ids = [await DownloadAsync("ABCD-001"), await DownloadAsync("ABCD-002"), await DownloadAsync("ABCD-003")];
+        foreach (var id in ids) Assert.True((await queue.AddAsync(Request(id))).Success);
+
+        Assert.True((await queue.MoveAsync(ids[2], -2)).Success);
+        Assert.Equal([ids[2], ids[0], ids[1]], (await overview.GetAsync()).Select(r => r.Id));
+
+        var organized = new List<int>();
+        sortService.OrganizeAsync(Arg.Do<int>(organized.Add), "/media", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        while (await worker.RunNextAsync(CancellationToken.None))
+        {
+        }
+
+        Assert.Equal([ids[2], ids[0], ids[1]], organized);
+        Assert.All(await overview.GetAsync(), r => Assert.Equal(SortStage.Sorted, r.Sort!.Stage));
+    }
+
+    [Fact]
+    public async Task FailedSort_IsSetAside_AndTheNextOneRuns_ThenRetryGoesToTheEnd()
+    {
+        int first = await DownloadAsync("ABCD-001"), second = await DownloadAsync("ABCD-002");
+        await queue.AddAsync(Request(first));
+        await queue.AddAsync(Request(second));
+        sortService.OrganizeAsync(first, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("disk full"));
+
+        await worker.RunNextAsync(CancellationToken.None);
+        await worker.RunNextAsync(CancellationToken.None);
+
+        var failed = await queue.FindAsync(first);
+        Assert.Equal((SortStage.Failed, "disk full"), (failed!.Stage, failed.Error));
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(second))!.Stage);
+        Assert.False(await worker.RunNextAsync(CancellationToken.None));
+
+        Assert.True((await queue.RetryAsync(first)).Success);
+        var retried = await queue.FindAsync(first);
+        Assert.Equal((SortStage.Waiting, null), (retried!.Stage, retried.Error));
+        Assert.False((await queue.RetryAsync(second)).Success);
+    }
+
+    [Fact]
+    public async Task Add_RefusesTwice_AndWithoutALookup()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        Assert.True((await queue.AddAsync(Request(id))).Success);
+        Assert.False((await queue.AddAsync(Request(id))).Success);
+        Assert.False((await queue.AddAsync(Request(await DownloadAsync("ABCD-002", jobId: null)))).Success);
+
+        await worker.RunNextAsync(CancellationToken.None);
+        Assert.True((await queue.AddAsync(Request(id))).Success); // sorted before: may be sorted again
+    }
+
+    [Fact]
+    public async Task TakenOutByTheUser_IsLeftToThem_UntilTheyAddItAgain()
+    {
+        async Task<bool> SortByHandAsync(int id)
+        {
+            await using var db = factory.CreateDbContext();
+            return await db.TorrentDownloads.Where(d => d.Id == id).Select(d => d.SortByHand).SingleAsync();
+        }
+
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        Assert.True((await queue.RemoveAsync(id)).Success);
+        Assert.True(await SortByHandAsync(id));
+
+        await queue.AddAsync(Request(id));
+        Assert.False(await SortByHandAsync(id));
+
+        // Being sorted, or not in the queue at all: nothing was taken out.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.QueuedSorts.ExecuteUpdateAsync(s => s.SetProperty(q => q.Stage, SortStage.Organizing));
+        }
+        Assert.False((await queue.RemoveAsync(id)).Success);
+        var other = await DownloadAsync("ABCD-002");
+        Assert.False((await queue.RemoveAsync(other)).Success);
+        Assert.False(await SortByHandAsync(id) || await SortByHandAsync(other));
+    }
+
+    [Fact]
+    public async Task LookedUpAgainWhileWaiting_IsNotSortedUnseen()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.TorrentDownloads.ExecuteUpdateAsync(s => s.SetProperty(d => d.JavinizerBatchJobId, "job-2"));
+        }
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.Equal(SortStage.Failed, (await queue.FindAsync(id))!.Stage);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task LookedUpAgainSinceTheReview_IsNotQueued()
+    {
+        var id = await DownloadAsync("ABCD-001", "job-2");
+
+        Assert.False((await queue.AddAsync(Request(id))).Success);
+
+        Assert.Null(await queue.FindAsync(id));
+    }
+
+    [Fact]
+    public async Task Merge_RunsFirst_AndIsRecorded()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, merge: true));
+        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => File.Exists(MergedPath) ? OperationResult.Ok() : OperationResult.Fail("organized before the merge"));
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(id))!.Stage);
+        var merge = Assert.Single(await MergesAsync());
+        Assert.Equal(30, merge.MergedSize);
+        Assert.NotNull(merge.MergedAt);
+        await mergeService.Received(1).MergeAsync(Arg.Is<VrMergeRequest>(r => r.CodeBase == "DEMO-1" && r.OutputFileName == "ABCD-001.mp4"), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task MergedBeforeAFailedOrganize_IsNotMergedAgain()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, merge: true));
+        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("no"), OperationResult.Ok(), OperationResult.Ok());
+        await worker.RunNextAsync(CancellationToken.None);
+
+        await queue.RetryAsync(id);
+        await worker.RunNextAsync(CancellationToken.None);
+        await queue.AddAsync(Request(id, merge: true));
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(id))!.Stage);
+        await mergeService.ReceivedWithAnyArgs(1).MergeAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task Merge_WhenTheNameIsTaken_OrAPartChanged_Fails()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, merge: true));
+        await File.WriteAllBytesAsync(MergedPath, new byte[5]);
+        await worker.RunNextAsync(CancellationToken.None);
+        Assert.Contains("already exists", (await queue.FindAsync(id))!.Error);
+
+        File.Delete(MergedPath);
+        await File.WriteAllBytesAsync(Path.Combine(folder, "p_1.mp4"), new byte[11]);
+        await queue.RetryAsync(id);
+        await worker.RunNextAsync(CancellationToken.None);
+        Assert.Contains("changed", (await queue.FindAsync(id))!.Error);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task CancelMerge_TakesTheSortOutOfTheQueue()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, merge: true));
+        var merging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mergeService.MergeAsync(Arg.Any<VrMergeRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            merging.SetResult();
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return VrMergeResult.Failed("unreachable");
+        });
+
+        var run = worker.RunNextAsync(CancellationToken.None);
+        await merging.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False((await queue.RemoveAsync(id)).Success);
+        Assert.True(queue.CancelMerge(id).Success);
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Null(await queue.FindAsync(id));
+        // The plan stays, so that the sort can be added again.
+        Assert.Null(Assert.Single(await MergesAsync()).MergedAt);
+        Assert.False(queue.CancelMerge(id).Success);
+    }
+
+    [Fact]
+    public async Task ShutdownDuringAMerge_StartsItOver()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, merge: true));
+        using var stopping = new CancellationTokenSource();
+        var attempts = 0;
+        mergeService.MergeAsync(Arg.Any<VrMergeRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (++attempts > 1)
+            {
+                await File.WriteAllBytesAsync(MergedPath, new byte[30]);
+                return VrMergeResult.Ok(MergedPath);
+            }
+
+            // The job runner is stopped before the worker is.
+            stopping.CancelAfter(200);
+            throw new OperationCanceledException();
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => worker.RunNextAsync(stopping.Token));
+        Assert.Equal(SortStage.Merging, (await queue.FindAsync(id))!.Stage);
+
+        await worker.RunNextAsync(CancellationToken.None);
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(id))!.Stage);
+        Assert.Equal(2, attempts);
+    }
+
+    [Theory]
+    [InlineData(SortStage.Organizing, 1)]
+    [InlineData(SortStage.Deleting, 0)]
+    public async Task InterruptedSort_GoesOnBeforeTheWaitingOnes(SortStage stage, int organizeCalls)
+    {
+        int waiting = await DownloadAsync("ABCD-001"), interrupted = await DownloadAsync("ABCD-002");
+        await queue.AddAsync(Request(waiting));
+        await queue.AddAsync(Request(interrupted, delete: true));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.QueuedSorts.Where(s => s.TorrentDownloadId == interrupted).ExecuteUpdateAsync(s => s.SetProperty(q => q.Stage, stage));
+        }
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(interrupted))!.Stage);
+        Assert.Equal(SortStage.Waiting, (await queue.FindAsync(waiting))!.Stage);
+        await sortService.Received(organizeCalls).OrganizeAsync(interrupted, "/media", Arg.Any<CancellationToken>());
+        await sortService.Received(1).CleanupSourceAsync(interrupted, null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Delete_OnlyWhenChosen_AndSaysWhyItKeptTheDownload()
+    {
+        int kept = await DownloadAsync("ABCD-001"), refused = await DownloadAsync("ABCD-002");
+        await queue.AddAsync(Request(kept, delete: true));
+        await queue.SetDeleteAfterwardsAsync(kept, false);
+        await queue.AddAsync(Request(refused, delete: true));
+        sortService.CleanupSourceAsync(refused, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>()).Returns(new TorrentCleanupResult(false, "may be the only copy"));
+
+        await worker.RunNextAsync(CancellationToken.None);
+        await worker.RunNextAsync(CancellationToken.None);
+
+        await sortService.DidNotReceive().CleanupSourceAsync(kept, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
+        Assert.Null((await queue.FindAsync(kept))!.KeptReason);
+        var sort = await queue.FindAsync(refused);
+        Assert.Equal((SortStage.Sorted, "may be the only copy"), (sort!.Stage, sort.KeptReason));
+    }
+
+    [Fact]
+    public async Task Delete_WaitsForTheSeedingGoal_AndCanBeChangedUntilThen()
+    {
+        int seeding = await DownloadAsync("ABCD-001"), seeded = await DownloadAsync("ABCD-002");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.TorrentDownloads.Where(d => d.Id == seeded).ExecuteUpdateAsync(s => s.SetProperty(d => d.Ratio, 6));
+            // OrganizeAsync does this, which is faked here.
+            await db.TorrentDownloads.ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, DateTime.UtcNow));
+        }
+
+        foreach (var id in new[] { seeding, seeded })
+        {
+            await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = new SeedRule { Tracker = "A", Ratio = 5 } });
+            await worker.RunNextAsync(CancellationToken.None);
+        }
+
+        await sortService.DidNotReceive().CleanupSourceAsync(seeding, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
+        await sortService.Received(1).CleanupSourceAsync(seeded, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(seeding))!.Stage);
+        Assert.Equal((5, true), await GoalAsync());
+        Assert.True((await queue.SetDeleteAfterwardsAsync(seeding, false)).Success);
+        Assert.Equal((5, false), await GoalAsync());
+
+        async Task<(double?, bool)> GoalAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var download = await db.TorrentDownloads.SingleAsync(d => d.Id == seeding);
+            return (download.SeedRatio, download.DeleteWhenSeeded);
+        }
+    }
+
+    [Fact]
+    public async Task Add_KeepsTheMoviesAndTheLaterMerges_AndTakingItOutForgetsTheWaitingOnes()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+        var merge = Request(id, merge: true).Merges[0];
+        var request = new SortRequest(id, "job-1", "/media", false, [])
+        {
+            Movies = [new("ABCD-001", ["/dl/a.mp4"])],
+            LeftOut = [new(null, ["/dl/ad.mp4"])],
+            LaterMerges = [merge]
+        };
+
+        Assert.True((await queue.AddAsync(request)).Success);
+        Assert.Equal([("ABCD-001", false), ("SMPL-001", false), ("", true)], await MoviesAsync());
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.True(Assert.Single(await MergesAsync()).Later);
+        await mergeService.DidNotReceiveWithAnyArgs().MergeAsync(default!, default, default);
+
+        var other = await DownloadAsync("ABCD-002");
+        await queue.AddAsync(new SortRequest(other, "job-1", "/media", false, []) { Movies = [new("ABCD-002", ["/dl/b.mp4"])] });
+        Assert.True((await queue.RemoveAsync(other)).Success);
+        Assert.DoesNotContain(("ABCD-002", false), await MoviesAsync());
+    }
+
+    private async Task<List<(string, bool)>> MoviesAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return [.. (await db.TorrentDownloadMovies.ToListAsync()).OrderBy(m => m.LeftOut).ThenBy(m => m.MovieCode, StringComparer.Ordinal).Select(m => (m.MovieCode, m.LeftOut))];
+    }
+
+    private string MergedPath => Path.Combine(folder, "ABCD-001.mp4");
+
+    private SortRequest Request(int id, bool merge = false, bool delete = false)
+    {
+        if (!merge) return new SortRequest(id, "job-1", "/media", delete, []);
+        var parts = Enumerable.Range(1, 2).Select(i => Path.Combine(folder, $"p_{i}.mp4")).ToList();
+        foreach (var part in parts) File.WriteAllBytes(part, new byte[10]);
+        return new SortRequest(id, "job-1", "/media", delete, [new SortMergeRequest(MergedPath, "DEMO-1", [.. parts.Select(p => new VrFileEntry(p, Path.GetFileName(p), 10))])]);
+    }
+
+    private async Task<List<TorrentMerge>> MergesAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.TorrentMerges.Include(m => m.Parts).ToListAsync();
+    }
+
+    private async Task<int> DownloadAsync(string code, string? jobId = "job-1")
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var download = new TorrentDownload { Movie = new Movie { Code = code }, MovieCode = code, JavinizerBatchJobId = jobId };
+        db.TorrentDownloads.Add(download);
+        await db.SaveChangesAsync();
+        return download.Id;
+    }
+}

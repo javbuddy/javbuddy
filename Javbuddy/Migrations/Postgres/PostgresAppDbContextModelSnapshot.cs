@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227160258_KeepCastOfDeletedMovies";
+    public override string LastMigrationId => "20261228125253_AddSortQueue";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -467,6 +467,42 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TagId", "ApexId");
 
                 b.ToTable("ApexTagExclusions");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.AutomaticSortSettings", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("DeleteAfterSorting")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Destination")
+                    .HasColumnType("text");
+
+                b.Property<string>("ExcludedIndexers")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("OnlyMissingMovies")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("PrepareFinished")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("SeedRules")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("SortWhenReady")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.ToTable("AutomaticSortSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.BackupSettings", b =>
@@ -2141,6 +2177,58 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("QBittorrentSettings");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.QueuedSort", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("AddedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("DeleteAfterwards")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Destination")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Error")
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("FinishedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("JavinizerJobId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("KeptReason")
+                    .HasColumnType("text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Stage")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTime?>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TorrentDownloadId")
+                    .IsUnique();
+
+                b.ToTable("QueuedSorts");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.R18DevSettings", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2566,6 +2654,12 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ContentPath")
                     .HasColumnType("text");
 
+                b.Property<bool>("DeleteWhenSeeded")
+                    .HasColumnType("boolean");
+
+                b.Property<bool?>("DeleteWhenSorted")
+                    .HasColumnType("boolean");
+
                 b.Property<long?>("DownloadSpeedBytesPerSec")
                     .HasColumnType("bigint");
 
@@ -2597,6 +2691,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<double?>("Progress")
                     .HasColumnType("double precision");
 
+                b.Property<double?>("Ratio")
+                    .HasColumnType("double precision");
+
                 b.Property<string>("ReleaseTitle")
                     .HasColumnType("text");
 
@@ -2606,8 +2703,20 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("SavePath")
                     .HasColumnType("text");
 
+                b.Property<int?>("SeedDays")
+                    .HasColumnType("integer");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("double precision");
+
+                b.Property<long?>("SeedingSeconds")
+                    .HasColumnType("bigint");
+
                 b.Property<long?>("Size")
                     .HasColumnType("bigint");
+
+                b.Property<bool>("SortByHand")
+                    .HasColumnType("boolean");
 
                 b.Property<DateTime?>("SortedAt")
                     .HasColumnType("timestamp with time zone");
@@ -2616,11 +2725,114 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<string>("TrackerHost")
+                    .HasColumnType("text");
+
                 b.HasKey("Id");
 
                 b.HasIndex("MovieId");
 
                 b.ToTable("TorrentDownloads");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("LeftOut")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("MovieCode")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("SortedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentDownloadMovies");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("ChapterName")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("Later")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime?>("MergedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long?>("MergedSize")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("OutputPath")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentMerges");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMergePart", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Path")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer");
+
+                b.Property<long>("Size")
+                    .HasColumnType("bigint");
+
+                b.Property<int>("TorrentMergeId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TorrentMergeId");
+
+                b.ToTable("TorrentMergeParts");
             });
 
         modelBuilder.Entity("Javbuddy.Models.TrickplaySet", b =>
@@ -3283,6 +3495,17 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.QueuedSort", b =>
+            {
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TorrentDownload");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.Scene", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
@@ -3486,6 +3709,46 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Movie");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+
+                b.Navigation("TorrentDownload");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
+            {
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TorrentDownload");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMergePart", b =>
+            {
+                b.HasOne("Javbuddy.Models.TorrentMerge", "TorrentMerge")
+                    .WithMany("Parts")
+                    .HasForeignKey("TorrentMergeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TorrentMerge");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.Actor", b =>
             {
                 b.Navigation("Aliases");
@@ -3552,6 +3815,11 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("MovieTags");
 
                 b.Navigation("Subtags");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
+            {
+                b.Navigation("Parts");
             });
 #pragma warning restore 612, 618
     }

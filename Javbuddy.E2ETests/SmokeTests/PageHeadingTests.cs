@@ -29,6 +29,7 @@ public class PageHeadingTests(E2EFixture fixture)
     [InlineData("/settings")]
     [InlineData("/settings/connections")]
     [InlineData("/settings/metadata")]
+    [InlineData("/settings/automatic-sorting")]
     [InlineData("/settings/deovr")]
     [InlineData("/settings/ui")]
     [InlineData("/system/status")]

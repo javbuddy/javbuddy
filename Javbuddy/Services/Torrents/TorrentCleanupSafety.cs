@@ -1,3 +1,5 @@
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.VrMerge;
 
@@ -10,10 +12,10 @@ public sealed record TorrentCleanupFile(string Name, long Size, bool IsLink = fa
 /// <summary>Files that deleting the torrent removes although no library video has their size, so they may be the only copy.
 /// The user has to acknowledge exactly this warning before <see cref="ITorrentSortService.CleanupSourceAsync"/> deletes
 /// them.</summary>
-/// <param name="Code">The movie's code.</param>
+/// <param name="Code">The movie's code, or those of a pack's movies, separated by commas.</param>
 /// <param name="UnmatchedFiles">The torrent's files without a counterpart in the library.</param>
-/// <param name="LibraryFolder">The movie's library folder.</param>
-/// <param name="LibraryVideos">All the videos in that folder.</param>
+/// <param name="LibraryFolder">The movie's library folder, or those of a pack's movies.</param>
+/// <param name="LibraryVideos">All the videos in there.</param>
 /// <param name="MergedVideo">The library video that is about as large as the unmatched files together, when those are parts
 /// of one release: they were probably merged into it. Only the sizes were compared, so this doesn't say that the merge is
 /// complete.</param>
@@ -44,25 +46,25 @@ public sealed record TorrentCleanupWarning(
 /// one, so this is a warning and not a refusal.</summary>
 public static class TorrentCleanupSafety
 {
-    /// <summary>Files smaller than this fraction of the torrent's largest file are treated as extras (samples,
-    /// covers, subtitles, .nfo) that javinizer-go doesn't organize, not as the movie itself.</summary>
-    public const int SignificantFileDivisor = 4;
-
     /// <summary>How far a merged video's size may be from its parts' together. Merging copies the streams, so only the
     /// container's overhead differs.</summary>
     private const double MergedSizeTolerance = 0.02;
 
-    /// <summary>The torrent's significant files (at least 1/<see cref="SignificantFileDivisor"/> of its largest
-    /// file) whose size matches none of <paramref name="libraryVideoSizes"/>, by name. Empty when every one has a
-    /// counterpart, or when the torrent lists no files.</summary>
+    /// <summary>The torrent's significant files whose size matches none of <paramref name="libraryVideoSizes"/>, by name. Empty
+    /// when every one has a counterpart, or when the torrent lists no files. A file that is
+    /// <see cref="ReleaseFileRules.IsSmall"/> next to the largest one counts only when it can be a movie or a part of one.</summary>
     public static List<TorrentCleanupFile> FindFilesMissingFromLibrary(IEnumerable<QBittorrentFileDto> torrentFiles, IEnumerable<long> libraryVideoSizes)
     {
         var files = torrentFiles.Where(f => f.Size > 0 && !string.IsNullOrWhiteSpace(f.Name)).ToList();
         if (files.Count == 0) return [];
 
-        var threshold = files.Max(f => f.Size) / SignificantFileDivisor;
+        var largest = files.Max(f => f.Size);
         var sizes = libraryVideoSizes.ToHashSet();
-        return Sorted(files.Where(f => f.Size >= threshold && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
+        var smallParts = ReleaseFileRules.FindSmallParts([.. files.Where(f => MediaFileTypes.IsReleaseVideo(f.Name)).Select(f => (f.Name!, f.Size))], largest);
+        return Sorted(files.Where(f => (!ReleaseFileRules.IsSmall(f.Size, largest) || CanBeMovie(f.Name!)) && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
+
+        bool CanBeMovie(string path) => MediaFileTypes.IsReleaseVideo(path) && !ReleaseFileRules.IsSampleName(FileName(path))
+            && (smallParts.Contains(path) || ReleaseFileRules.GetMovieKey(FileName(path)) is not null);
     }
 
     /// <summary>Recognizes a merge from the files alone, since Javbuddy keeps no record of one: the parts that the merge
@@ -90,6 +92,25 @@ public static class TorrentCleanupSafety
 
         return null;
     }
+
+    /// <summary>Whether every one of the <paramref name="missing"/> files is a part of a merge Javbuddy made and verified, and
+    /// each merged video is in the library with the size it had then.</summary>
+    public static bool AreAllMerged(IReadOnlyCollection<TorrentCleanupFile> missing, IReadOnlyCollection<TorrentMerge> recorded, IReadOnlyCollection<TorrentCleanupFile> libraryVideos)
+    {
+        var parts = recorded
+            .Where(m => m.MergedSize > 0 && libraryVideos.Any(v => v.Size == m.MergedSize))
+            .SelectMany(m => m.Parts)
+            .Select(p => (FileName(p.Path), p.Size))
+            .ToHashSet();
+        return missing.All(m => parts.Contains((FileName(m.Name), m.Size)));
+    }
+
+    /// <summary>Whether a file of the torrent (its path within it) is one of these, whose paths start wherever the program that
+    /// named them sees the download.</summary>
+    public static bool IsAmong(string torrentFile, IEnumerable<string> paths) =>
+        paths.Any(p => p.Replace('\\', '/').EndsWith("/" + torrentFile, StringComparison.Ordinal));
+
+    private static string FileName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 
     private static List<TorrentCleanupFile> Sorted(IEnumerable<TorrentCleanupFile> files) =>
         files.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();

@@ -309,7 +309,7 @@ public static class ApiDownloadOperations
     }
 
     /// <summary>Takes a finished qBittorrent torrent over for the movie <paramref name="code"/> names (matched as in
-    /// /movies/status; an untracked code is added as wanted, as add_movie does), so the sort wizard can pick it up.
+    /// /movies/status; an untracked code is added as wanted, as add_movie does), so it can be sorted.
     /// qBittorrent is only read. A torrent already followed answers its existing download.</summary>
     public static async Task<ApiOutcome<QueueItem>> TakeOverAsync(
         string? hash,

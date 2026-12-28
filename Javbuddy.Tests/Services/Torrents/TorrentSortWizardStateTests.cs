@@ -1,349 +1,127 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
-using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
-using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Services.Torrents;
 
 public class TorrentSortWizardStateTests
 {
-    private static (TorrentSortWizardState State, ITorrentSortService TorrentSortService, IPathMappingService PathMappingService, ITestLocalLibrary LocalLibraryClient)
-        CreateState(TestDbContextFactory factory, IConfiguration? config = null, TaskActivityTracker? activities = null, ISortEditorLookupService? lookup = null, TimeProvider? timeProvider = null)
+    private static (TorrentSortWizardState State, ITorrentSortService TorrentSortService) CreateState(
+        TestDbContextFactory factory, ISortEditorLookupService? lookup = null, TimeProvider? timeProvider = null)
     {
-        var torrentSortService = Substitute.For<ITorrentSortService>();
-        var pathMappingService = Substitute.For<IPathMappingService>();
-        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
-        var vrMergeService = Substitute.For<IVrMergeService>();
-        var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
-        var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
-        config ??= TestConfig.Empty;
-
-        var state = TestServices.TorrentSortWizardState(torrentSortService, pathMappingService, localLibraryClient, factory, config, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver, activities,
-            timeProvider, lookup ?? Substitute.For<ISortEditorLookupService>());
-        return (state, torrentSortService, pathMappingService, localLibraryClient);
+        var torrentSortService = SortPageFixture.CreateSortService();
+        var state = TestServices.TorrentSortWizardState(torrentSortService, factory, timeProvider: timeProvider,
+            sortEditorLookup: lookup ?? Substitute.For<ISortEditorLookupService>());
+        return (state, torrentSortService);
     }
 
-    private static (TorrentSortWizardState State, IPathMappingService PathMappingService, IVrMergeService VrMergeService, IVrMergeJobTracker VrMergeJobTracker, IFfmpegBinaryResolver FfmpegBinaryResolver)
-        CreateStateForMergeStep(TestDbContextFactory factory)
+    private static async Task<int> AddDownloadAsync(TestDbContextFactory factory, string? jobId = null, string? contentPath = "/downloads/ABCD-123", bool completed = true)
     {
-        var torrentSortService = Substitute.For<ITorrentSortService>();
-        var pathMappingService = Substitute.For<IPathMappingService>();
-        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
-        var vrMergeService = Substitute.For<IVrMergeService>();
-        var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
-        var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
-
-        var state = TestServices.TorrentSortWizardState(
-            torrentSortService, pathMappingService, localLibraryClient, factory,
-            TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
-        return (state, pathMappingService, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
-    }
-
-    [Fact]
-    public async Task InitializeAsync_LoadsTorrentAndTranslatesPath()
-    {
-        using var factory = new TestDbContextFactory();
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
+        var torrent = new TorrentDownload
         {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", SavePath = "/downloads/ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        var config = TestConfig.Of(
-            ("Javinizer:DestinationAliases:0:Name", "jav"),
-            ("Javinizer:DestinationAliases:0:Path", "/media/jav"),
-            ("Javinizer:DestinationAliases:1:Name", "vr"),
-            ("Javinizer:DestinationAliases:1:Path", "/media/vr"));
-
-        var (state, sortService, pathMapping, localLib) = CreateState(factory, config);
-        pathMapping.TranslateAsync("/downloads/ABC-123", Arg.Any<CancellationToken>())
-            .Returns("/scratch/ABC-123");
-        localLib.ResolveRootForCodeAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns("D:\\Movies");
-
-        bool notified = false;
-        state.OnChange += () => notified = true;
-
-        await state.InitializeAsync(downloadId);
-
-        Assert.True(notified);
-        Assert.NotNull(state.Torrent);
-        Assert.Equal("ABC-123", state.Torrent.MovieCode);
-        Assert.Equal("/scratch/ABC-123", state.Scan.ScanPath);
-        Assert.True(state.Scan.ScanPathMapped);
-        Assert.Equal("D:\\Movies", state.LocalRootHint);
-        Assert.Equal(2, state.Scrape.DestinationAliases.Count);
-        Assert.Equal("jav", state.Scrape.SelectedDestinationAliasName);
-        Assert.Equal("/media/jav", state.Destination);
-        Assert.False(state.Scrape.NoDestinationAliasesConfigured);
-        Assert.Equal(WizardStep.Scan, state.Step);
-    }
-
-    [Fact]
-    public async Task InitializeAsync_NoDestinationAliasesConfigured_BlocksStep()
-    {
-        using var factory = new TestDbContextFactory();
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", SavePath = "/downloads/ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        var (state, _, pathMapping, _) = CreateState(factory);
-        pathMapping.TranslateAsync("/downloads/ABC-123", Arg.Any<CancellationToken>())
-            .Returns("/downloads/ABC-123");
-
-        await state.InitializeAsync(downloadId);
-
-        Assert.True(state.Scrape.NoDestinationAliasesConfigured);
-        Assert.Null(state.Scrape.SelectedDestinationAliasName);
-        Assert.Equal("", state.Destination);
-    }
-
-    [Fact]
-    public async Task SelectDestinationAlias_UpdatesDestinationFromMatchingAlias()
-    {
-        using var factory = new TestDbContextFactory();
-        var config = TestConfig.Of(
-            ("Javinizer:DestinationAliases:0:Name", "jav"),
-            ("Javinizer:DestinationAliases:0:Path", "/media/jav"),
-            ("Javinizer:DestinationAliases:1:Name", "vr"),
-            ("Javinizer:DestinationAliases:1:Path", "/media/vr"));
-        var (state, _, _, _) = CreateState(factory, config);
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", SavePath = "/downloads/ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        await state.InitializeAsync(downloadId);
-        state.Scrape.SelectDestinationAlias("vr");
-
-        Assert.Equal("vr", state.Scrape.SelectedDestinationAliasName);
-        Assert.Equal("/media/vr", state.Destination);
-    }
-
-    [Fact]
-    public async Task InitializeAsync_PrefersContentPathOverSavePath_WhenBothPresent()
-    {
-        using var factory = new TestDbContextFactory();
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", SavePath = "/downloads", ContentPath = "/downloads/ABC-123" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        var (state, sortService, pathMapping, _) = CreateState(factory);
-        pathMapping.TranslateAsync("/downloads/ABC-123", Arg.Any<CancellationToken>())
-            .Returns("/scratch/ABC-123");
-
-        await state.InitializeAsync(downloadId);
-
-        Assert.Equal("/scratch/ABC-123", state.Scan.ScanPath);
-        await pathMapping.DidNotReceive().TranslateAsync("/downloads", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task InitializeAsync_FallsBackToSavePath_WhenContentPathIsBlank()
-    {
-        using var factory = new TestDbContextFactory();
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", SavePath = "/downloads/ABC-123", ContentPath = null };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        var (state, sortService, pathMapping, _) = CreateState(factory);
-        pathMapping.TranslateAsync("/downloads/ABC-123", Arg.Any<CancellationToken>())
-            .Returns("/downloads/ABC-123");
-
-        await state.InitializeAsync(downloadId);
-
-        Assert.Equal("/downloads/ABC-123", state.Scan.ScanPath);
-    }
-
-    [Fact]
-    public async Task ScanAsync_Success_SelectsMatchedFiles()
-    {
-        using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Scan.ScanPath = "/scratch/ABC-123";
-
-        var files = new List<FileInfoDto>
-        {
-            new() { Name = "abc-123.mp4", Path = "/scratch/ABC-123/abc-123.mp4", Matched = true, IsDir = false },
-            new() { Name = "cover.jpg", Path = "/scratch/ABC-123/cover.jpg", Matched = false, IsDir = false },
-            new() { Name = "extra", Path = "/scratch/ABC-123/extra", Matched = false, IsDir = true }
+            Movie = new Movie { Code = "ABCD-123" },
+            MovieCode = "ABCD-123",
+            SavePath = "/downloads",
+            ContentPath = contentPath,
+            JavinizerBatchJobId = jobId,
+            CompletedAt = completed ? DateTime.UtcNow : null
         };
-
-        sortService.ScanAsync(Arg.Any<int>(), "/scratch/ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new TorrentScanResult(true, files, null));
-
-        await state.Scan.ScanAsync();
-
-        Assert.NotNull(state.Scan.ScannedFiles);
-        Assert.Equal(3, state.Scan.ScannedFiles.Count);
-        Assert.Single(state.Scan.SelectedFilePaths);
-        Assert.Contains("/scratch/ABC-123/abc-123.mp4", state.Scan.SelectedFilePaths);
+        await factory.AddAsync(torrent);
+        return torrent.Id;
     }
 
+    private static readonly FileInfoDto Video = new() { Name = "ABCD-123.mp4", Path = "/scratch/ABCD-123/ABCD-123.mp4", Size = 1000, Matched = true, MovieId = "ABCD-123" };
+
     [Fact]
-    public async Task SelectionHelpers_OperateCorrectly()
+    public async Task Initialize_ReadsTheDownload_WithoutContactingJavinizer()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Scan.ScanPath = "/scratch/test";
+        var id = await AddDownloadAsync(factory);
+        var sortService = SortPageFixture.CreateSortService();
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.ResolveRootForCodeAsync("ABCD-123", Arg.Any<CancellationToken>()).Returns("/media/lib");
+        var state = TestServices.TorrentSortWizardState(sortService, factory, SortPageFixture.Destinations, folderResolver: library);
 
-        var files = new List<FileInfoDto>
-        {
-            new() { Name = "video1.mp4", Path = "/scratch/test/video1.mp4", Matched = true, IsDir = false },
-            new() { Name = "video2.mkv", Path = "/scratch/test/video2.mkv", Matched = false, IsDir = false },
-            new() { Name = "readme.txt", Path = "/scratch/test/readme.txt", Matched = false, IsDir = false },
-        };
+        await state.InitializeAsync(id);
 
-        sortService.ScanAsync(Arg.Any<int>(), "/scratch/test", Arg.Any<CancellationToken>())
-            .Returns(new TorrentScanResult(true, files, null));
-
-        await state.Scan.ScanAsync();
-
-        state.Scan.SelectAllFiles();
-        Assert.Equal(3, state.Scan.SelectedFilePaths.Count);
-
-        state.Scan.DeselectAllFiles();
-        Assert.Empty(state.Scan.SelectedFilePaths);
-
-        state.Scan.SelectVideoFiles();
-        Assert.Equal(2, state.Scan.SelectedFilePaths.Count);
-        Assert.Contains("/scratch/test/video1.mp4", state.Scan.SelectedFilePaths);
-        Assert.Contains("/scratch/test/video2.mkv", state.Scan.SelectedFilePaths);
-
-        state.Scan.ToggleFileSelection("/scratch/test/video1.mp4", false);
-        Assert.Single(state.Scan.SelectedFilePaths);
+        Assert.Equal(("ABCD-123", "/media/lib", "/media/jav"), (state.Torrent!.MovieCode, state.LocalRootHint, state.Session.Destination));
+        Assert.Equal(["jav", "vr"], state.Result.Destinations.Select(d => d.Name));
+        await sortService.DidNotReceiveWithAnyArgs().ScanAsync(default, default!, default, default);
+        await sortService.DidNotReceiveWithAnyArgs().PollJobAsync(default, default, default);
     }
 
-    [Fact]
-    public async Task StartBatchScrapeAsync_AdvancesToScraping()
+    [Theory]
+    [InlineData(true, SortPhase.LookingUp)]
+    [InlineData(false, SortPhase.Files)]
+    public async Task Start_LooksUpAClearDownload_OnlyOnceItIsFinished(bool completed, SortPhase expected)
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Scan.SelectedFilePaths.Add("/scratch/test/movie.mp4");
-        state.Destination = "/media/jav";
+        var id = await AddDownloadAsync(factory, completed: completed);
+        var sortService = SortPageFixture.CreateSortService();
+        sortService.ScanAsync(id, "/scratch/ABCD-123", true, Arg.Any<CancellationToken>()).Returns(new TorrentScanResult(true, [Video], null));
+        sortService.PollJobAsync(id, false, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Status = JavinizerJobStatus.Running }, null));
+        var plan = SortPageFixture.CreatePlanService();
+        var pathMapping = SortPageFixture.CreatePathMapping();
+        pathMapping.TranslateAsync("/downloads/ABCD-123", Arg.Any<CancellationToken>()).Returns("/scratch/ABCD-123");
+        var state = TestServices.TorrentSortWizardState(sortService, factory, SortPageFixture.Destinations, pathMapping, planService: plan);
 
-        sortService.StartBatchScrapeAsync(Arg.Any<int>(), Arg.Any<List<string>>(), "/media/jav", Arg.Any<CancellationToken>())
-            .Returns(new TorrentBatchScrapeStartResult(true, "job-123", null));
+        await state.InitializeAsync(id);
+        await state.StartAsync();
 
-        sortService.PollJobAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Status = JavinizerJobStatus.Running }, null));
-
-        await state.StartBatchScrapeAsync();
-
-        Assert.Equal(WizardStep.Scraping, state.Step);
-        Assert.Null(state.Scrape.StartError);
-
+        Assert.True(state.Files.PathMapped);
+        Assert.Equal([Video.Path!], state.Files.Selection.Movies.SelectMany(m => m.Files).Select(f => f.Path!));
+        Assert.Equal((expected, !completed), (state.Session.Phase, state.Session.ChoosingFiles));
+        await plan.Received(completed ? 1 : 0).LookUpAsync(id, Arg.Any<IReadOnlyList<SortPlanMovie>>(), "/media/jav", Arg.Any<CancellationToken>());
         await state.CloseAsync();
     }
 
-    [Fact]
-    public async Task StartBatchScrapeAsync_TracksAndCompletesActivityWhenPollingStops()
+    [Theory]
+    [InlineData(null, "/downloads")]
+    [InlineData("/downloads/ABCD-123", "/downloads/ABCD-123")]
+    public async Task Start_ScansTheTorrentsOwnFolder_ElseTheSavePath(string? contentPath, string expected)
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var (state, sortService, _, _) = CreateState(factory, activities: tracker);
-        state.Scan.SelectedFilePaths.Add("/scratch/test/movie.mp4");
-        state.Destination = "/media/jav";
-        var pollGate = new TaskCompletionSource<JavinizerBatchJobResult>();
+        var id = await AddDownloadAsync(factory, contentPath: contentPath);
+        var (state, sortService) = CreateState(factory);
 
-        sortService.StartBatchScrapeAsync(Arg.Any<int>(), Arg.Any<List<string>>(), "/media/jav", Arg.Any<CancellationToken>())
-            .Returns(new TorrentBatchScrapeStartResult(true, "job-123", null));
-        sortService.PollJobAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(call => pollGate.Task.WaitAsync(call.Arg<CancellationToken>()));
+        await state.InitializeAsync(id);
+        await state.StartAsync();
 
-        await state.StartBatchScrapeAsync();
-
-        Assert.Equal(new TaskActivity("Sorting · movie sort", "Scraping metadata…", true), tracker.Current);
-
-        await state.CloseAsync();
-
-        Assert.Equal(new TaskActivity("Sorting · movie sort", "Stopped monitoring metadata scrape.", false), tracker.Current);
+        await sortService.Received(1).ScanAsync(id, expected, true, Arg.Any<CancellationToken>());
+        Assert.False(state.Files.PathMapped);
     }
 
-    [Fact]
-    public async Task ExcludeAndFixMatch_UpdatesJobData()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Start_WithAJobJavinizerNoLongerHas_OrMovedBack_StartsOver(bool movedBack)
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Review.SetFixMatchInput("res-1", "ABC-123");
+        var id = await AddDownloadAsync(factory, jobId: "job-1");
+        var (state, sortService) = CreateState(factory);
+        sortService.PollJobAsync(id, true, Arg.Any<CancellationToken>()).Returns(movedBack
+            ? new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-1", Status = JavinizerJobStatus.Reverted }, null)
+            : new JavinizerBatchJobResult(false, null, "404", NotFound: true));
 
-        sortService.RescrapeAsync(Arg.Any<int>(), "res-1", "ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(true, null));
-        sortService.ExcludeResultAsync(Arg.Any<int>(), "res-2", Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(true, null));
+        await state.InitializeAsync(id);
+        await state.StartAsync();
 
-        sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
-            .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
-            {
-                Id = "job-123",
-                Results = new Dictionary<string, BatchFileResultDto>
-                {
-                    ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Status = JavinizerJobStatus.Completed, Movie = new MovieViewDto { Id = "ABC-123" } }
-                }
-            }, null));
-
-        await state.Review.FixMatchAsync("res-1");
-        Assert.NotNull(state.JobData);
-
-        await state.Review.ExcludeAsync("res-2");
-        Assert.Null(state.ReviewError);
+        Assert.True(state.Session.ChoosingFiles);
+        Assert.Equal(SortPhase.Files, state.Session.Phase);
+        Assert.Null(state.JobData);
     }
 
     [Fact]
     public async Task RefreshReviewAsync_UpdatesJobDataAndClearsError()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
@@ -358,7 +136,7 @@ public class TorrentSortWizardStateTests
         await state.Review.RefreshReviewAsync();
 
         Assert.False(state.Review.RefreshingJobData);
-        Assert.Null(state.ReviewError);
+        Assert.Null(state.Session.ReviewError);
         Assert.NotNull(state.JobData);
         Assert.Equal("job-123", state.JobData!.Id);
     }
@@ -367,7 +145,7 @@ public class TorrentSortWizardStateTests
     public async Task RefreshReviewAsync_SetsReviewErrorOnFailure()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(false, null, "javinizer-go unreachable"));
@@ -375,14 +153,14 @@ public class TorrentSortWizardStateTests
         await state.Review.RefreshReviewAsync();
 
         Assert.False(state.Review.RefreshingJobData);
-        Assert.Equal("javinizer-go unreachable", state.ReviewError);
+        Assert.Equal("javinizer-go unreachable", state.Session.ReviewError);
     }
 
     [Fact]
     public async Task EditModal_ChipEdits_KeepStructuredFieldsAndSaveOnce()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         var kept = new ActressViewDto { Id = 5, DmmId = 99, FirstName = "Noa", LastName = "Araki", ThumbUrl = "t.jpg", Aliases = "A|B" };
         state.EditModal.OpenEditModal("res-1", new MovieViewDto
         {
@@ -426,7 +204,7 @@ public class TorrentSortWizardStateTests
         // javinizer-go's PATCH rebuilds the whole movie from the payload (#267): whatever the
         // drawer's buffer drops is blanked on save.
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         var movie = System.Text.Json.JsonSerializer.Deserialize<MovieViewDto>("""
             {"id":"ABC-123","source_name":"dmm","source_url":"https://example.test/abc",
             "original_filename":"abc123.mp4","translations":[{"language":"en","title":"T"}],
@@ -460,7 +238,7 @@ public class TorrentSortWizardStateTests
         using var factory = new TestDbContextFactory();
         var lookup = Substitute.For<ISortEditorLookupService>();
         lookup.ToActressDtoAsync(3, Arg.Any<CancellationToken>()).Returns(new ActressViewDto { Id = 11, FirstName = "Yua", LastName = "Mikami" });
-        var (state, _, _, _) = CreateState(factory, lookup: lookup);
+        var (state, _) = CreateState(factory, lookup: lookup);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
 
         Assert.True(await state.EditModal.AddTrackedActorAsync(3));
@@ -472,7 +250,7 @@ public class TorrentSortWizardStateTests
     public void EditModal_AddActress_JapaneseOnlyDuplicateIsRejected()
     {
         using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
+        var (state, _) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Actresses = [new ActressViewDto { JapaneseName = "新木希空" }] });
 
         Assert.False(state.EditModal.AddActress(new ActressViewDto { JapaneseName = "新木 希空" }));
@@ -487,7 +265,7 @@ public class TorrentSortWizardStateTests
         // #478: javinizer-go refuses the save when a part's revision is missing. The revisions are the
         // ones on screen, not fetched again, so an edit made elsewhere still conflicts.
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         static BatchFileResultDto Part(string id, string movieId, ulong revision) => new() { ResultId = id, FilePath = $"/dl/{id}.mp4", MovieId = movieId, Revision = revision, Movie = new MovieViewDto { Id = movieId } };
         var job = new BatchJobResponseDto
         {
@@ -513,7 +291,7 @@ public class TorrentSortWizardStateTests
         }
 
         Assert.Equal([new("res-1", 3UL), new("res-2", 4UL)], sent!.OrderBy(r => r.Key));
-        Assert.Equal("javinizer-go returned 409: result revision stale", fromReviewCard ? state.ReviewError : state.EditModal.EditModalError);
+        Assert.Equal("javinizer-go returned 409: result revision stale", fromReviewCard ? state.Session.ReviewError : state.EditModal.EditModalError);
         await sortService.Received(1).PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>());
     }
 
@@ -521,7 +299,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_SaveFailure_KeepsDrawerOpenWithError()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
         sortService.UpdateResultAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(false, "javinizer-go returned 409: busy"));
 
@@ -537,7 +315,7 @@ public class TorrentSortWizardStateTests
     {
         using var factory = new TestDbContextFactory();
         await TestServices.TagRuleService(factory).AddIgnoredTagAsync("Sample", TagMatchMode.CaseInsensitive);
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Genres = [new GenreViewDto { Name = "Sample" }, new GenreViewDto { Name = "VR" }] });
         MovieViewDto? sent = null;
         sortService.UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Do<MovieViewDto>(m => sent = m), Arg.Any<CancellationToken>())
@@ -553,7 +331,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_IsANoOpWhileAnOverrideIsInFlight()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
         var gate = new TaskCompletionSource<JavinizerFieldOverrideResult>();
         sortService.OverrideFieldAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(_ => gate.Task);
@@ -572,7 +350,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_LateOverride_DoesNotLandInTheNextOpenedEditor()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         var gate = new TaskCompletionSource<JavinizerFieldOverrideResult>();
         sortService.OverrideFieldAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(_ => gate.Task);
@@ -595,7 +373,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_LateRescrape_DoesNotReopenAClosedEditor()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         var gate = new TaskCompletionSource<OperationResult>();
         sortService.RescrapeWithScrapersAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(_ => gate.Task);
@@ -614,7 +392,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_LateSources_DoNotLandInTheNextOpenedEditor()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         var gate = new TaskCompletionSource<JavinizerSourcesResult>();
         sortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(_ => gate.Task);
         sortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true, [], null));
@@ -633,7 +411,7 @@ public class TorrentSortWizardStateTests
     public void EditModal_Open_ClearsAnOlderReviewErrorSoTheDrawerOnlyShowsItsOwn()
     {
         using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
+        var (state, _) = CreateState(factory);
         state.Session.ReviewError = "Exclude failed.";
 
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "A" });
@@ -646,8 +424,8 @@ public class TorrentSortWizardStateTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        var (state, sortService, _, _) = CreateState(factory, timeProvider: time);
-        state.Destination = "/out";
+        var (state, sortService) = CreateState(factory, timeProvider: time);
+        state.Session.Destination = "/out";
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Title = "One" });
 
         var slow = new TaskCompletionSource<JavinizerOrganizePreviewResult>();
@@ -674,7 +452,7 @@ public class TorrentSortWizardStateTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        var (state, sortService, _, _) = CreateState(factory, timeProvider: time);
+        var (state, sortService) = CreateState(factory, timeProvider: time);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
         sortService.PreviewWithEditsAsync(default, default!, default!, default!, default)
             .ReturnsForAnyArgs(new JavinizerOrganizePreviewResult(true, new OrganizePreviewResponseDto(), null));
@@ -696,7 +474,7 @@ public class TorrentSortWizardStateTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        var (state, sortService, _, _) = CreateState(factory, timeProvider: time);
+        var (state, sortService) = CreateState(factory, timeProvider: time);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
         sortService.PreviewWithEditsAsync(default, default!, default!, default!, default)
             .ReturnsForAnyArgs(new JavinizerOrganizePreviewResult(false, null, "javinizer-go returned 502: down"));
@@ -717,7 +495,7 @@ public class TorrentSortWizardStateTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        var (state, sortService, _, _) = CreateState(factory, timeProvider: time);
+        var (state, sortService) = CreateState(factory, timeProvider: time);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
 
         var pending = state.EditModal.SchedulePreviewAsync();
@@ -733,7 +511,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_ApplyFieldOverride_ReplacesOnlyThatFieldKeepingOtherUnsavedEdits()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Maker = "Old", Title = "Scraped" });
         state.EditModal.EditingMovie!.Title = "My unsaved title";
         sortService.OverrideFieldAsync(Arg.Any<int>(), "res-1", "maker", "dmm", Arg.Any<CancellationToken>())
@@ -756,7 +534,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_ApplyFieldOverride_FailureSetsErrorAndKeepsBuffer()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Maker = "Old" });
         sortService.OverrideFieldAsync(default, default!, default!, default!, default)
             .ReturnsForAnyArgs(new JavinizerFieldOverrideResult(false, null, "javinizer-go returned 409: busy"));
@@ -771,7 +549,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_RescrapeWith_ReloadsBufferFromRefreshedJob()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.Session.JobData = new BatchJobResponseDto { Results = new() { ["res-1"] = new() { ResultId = "res-1", Movie = new MovieViewDto { Id = "ABC-123", Maker = "Old" } } } };
         state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results["res-1"].Movie);
         state.EditModal.MarkDirty();
@@ -794,7 +572,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_LoadSources_KeepsEnabledScrapers_FailureOnlySetsError()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
         sortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(new JavinizerSourcesResult(false, null, "javinizer-go returned 404: not found"));
         sortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true,
@@ -814,7 +592,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_KeepsMediaChangesMadeInTheDrawer_AndSendsCastCasTokens()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         var original = new MovieViewDto { Id = "ABC-123", Title = "Scraped", PosterUrl = "default.jpg", CastVersion = "cv1", Actresses = [new() { FirstName = "Yui", NameKey = "yui" }] };
         state.Session.JobData = new BatchJobResponseDto
         {
@@ -879,7 +657,7 @@ public class TorrentSortWizardStateTests
         // #486: the pick reloads the job with its new revisions, so javinizer-go can't tell that the
         // rest of the buffer is older than an edit made there meanwhile.
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         static BatchJobResponseDto Job(ulong revision, string maker, string description) => new()
         {
             Results = new() { ["/in/a.mp4"] = new() { ResultId = "res-1", Revision = revision, Movie = new() { Id = "ABC-123", Maker = maker, Description = description } } }
@@ -927,7 +705,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_AfterASourcePick_SendsTheCastVersionOfTheCastInTheEditor(string field, string expected)
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", CastVersion = "cv1", Actresses = [new() { FirstName = "Yui" }] });
         sortService.OverrideFieldAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(new JavinizerFieldOverrideResult(true,
             new FieldOverrideResponseDto { Movie = new() { Id = "ABC-123", CastVersion = "cv2", Actresses = [new() { FirstName = "Noa" }] } }, null));
@@ -962,7 +740,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_WhenJavinizerUpdatedTheCastItself_SendsThatCastUnlessItWasEditedHere(string newName)
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.Session.JobData = EditorJob(EditorPart("res-1", 3, new() { Id = "ABC-123", CastVersion = "cv1", Actresses = [new() { Id = 1, FirstName = "Yui" }] }));
         state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results!["res-1"].Movie);
         state.EditModal.EditingMovie!.Title = "Mine";
@@ -982,7 +760,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_IsRefused_WhenTheCastWasEditedHereAndChangedElsewhere()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.Session.JobData = EditorJob(EditorPart("res-1", 3, new() { Id = "ABC-123", Actresses = [new() { FirstName = "Yui" }] }));
         state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results!["res-1"].Movie);
         state.EditModal.AddActress(new() { FirstName = "Mia" });
@@ -1000,7 +778,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_IsRefused_WhenAnotherPartWasChangedElsewhere(string otherPartsLabel, bool saves)
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         // The parts may differ from the start.
         state.Session.JobData = EditorJob(EditorPart("res-1", 3, new() { Id = "ABC-123" }), EditorPart("res-2", 3, new() { Id = "ABC-123", Label = "Scraped" }));
         state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results!["res-1"].Movie);
@@ -1017,7 +795,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_WorksAfterAMediaActionMadeAllPartsTheSameAndASourcePickChangedOne()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.Session.JobData = EditorJob(EditorPart("res-1", 3, new() { Id = "ABC-123" }), EditorPart("res-2", 3, new() { Id = "ABC-123", Label = "Scraped" }));
         state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results!["res-1"].Movie);
         state.Session.JobData = EditorJob(EditorPart("res-1", 4, new() { Id = "ABC-123" }), EditorPart("res-2", 4, new() { Id = "ABC-123" }));
@@ -1032,7 +810,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_AfterAFailedReload_LoadsTheJobAgainFirst()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.Session.JobData = EditorJob(EditorPart("res-1", 3, new() { Id = "ABC-123" }));
         state.EditModal.OpenEditModal("res-1", state.Session.JobData.Results!["res-1"].Movie);
         var picked = EditorJob(EditorPart("res-1", 4, new() { Id = "ABC-123", Maker = "S1" }));
@@ -1056,7 +834,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_Save_IsDropped_WhenAnotherResultIsOpenedBeforeItIsSent()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         var job = EditorJob(EditorPart("res-1", 3, new() { Id = "ABC-123" }), new() { ResultId = "res-2", MovieId = "XYZ-9", Revision = 3, Movie = new() { Id = "XYZ-9" } });
         state.Session.JobData = job;
         state.Session.JobDataOutdated = true;
@@ -1079,7 +857,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_FieldOverride_RefreshesJobData()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Maker = "Old" });
         sortService.OverrideFieldAsync(default, default!, default!, default!, default).ReturnsForAnyArgs(new JavinizerFieldOverrideResult(true,
             new FieldOverrideResponseDto { Movie = new MovieViewDto { Maker = "S1" } }, null));
@@ -1094,7 +872,7 @@ public class TorrentSortWizardStateTests
     public void EditModal_RequestClose_WhenDirtyAsksFirst()
     {
         using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
+        var (state, _) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123" });
 
         state.EditModal.RequestClose();
@@ -1111,139 +889,10 @@ public class TorrentSortWizardStateTests
     }
 
     [Fact]
-    public async Task GoToPreviewAsync_FailsIfUnmatchedFileExists()
-    {
-        using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
-
-        state.Session.JobData = new BatchJobResponseDto
-        {
-            Results = new Dictionary<string, BatchFileResultDto>
-            {
-                ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Status = JavinizerJobStatus.Failed, Movie = null }
-            }
-        };
-
-        await state.Preview.GoToPreviewAsync();
-
-        Assert.NotNull(state.ReviewError);
-        Assert.Contains("could not be matched", state.ReviewError);
-        Assert.Equal(WizardStep.Scan, state.Step);
-    }
-
-    [Fact]
-    public async Task OrganizeAsync_Success_TransitionsToDone()
-    {
-        using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Destination = "/media/jav";
-
-        sortService.OrganizeAsync(Arg.Any<int>(), "/media/jav", Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(true, null));
-
-        await state.Organize.OrganizeAsync();
-
-        Assert.Equal(WizardStep.Done, state.Step);
-        Assert.Null(state.Organize.OrganizeError);
-    }
-
-    [Fact]
-    public async Task OrganizeAsync_ServiceThrows_ShowsErrorInsteadOfRethrowing()
-    {
-        // An exception escaping the click handler would leave the page on "Organizing…" until a
-        // reload; it must land in the error banner (with Retry) instead.
-        using var factory = new TestDbContextFactory();
-        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var (state, sortService, _, _) = CreateState(factory, activities: tracker);
-        state.Destination = "/media/jav";
-        var notified = 0;
-        state.OnChange += () => notified++;
-
-        sortService.OrganizeAsync(Arg.Any<int>(), "/media/jav", Arg.Any<CancellationToken>())
-            .ThrowsAsync(new HttpRequestException("Connection refused"));
-
-        await state.Organize.OrganizeAsync();
-
-        Assert.False(state.Organize.Organizing);
-        Assert.Null(state.Organize.OrganizeStartedAt);
-        Assert.NotEqual(WizardStep.Done, state.Step);
-        Assert.Contains("Connection refused", state.Organize.OrganizeError);
-        Assert.True(notified > 0);
-        Assert.Equal(new TaskActivity("Sorting · movie sort", "File organization failed. Check the server logs for details.", false, Failed: true), tracker.Current);
-    }
-
-    [Fact]
-    public async Task OrganizeAsync_TracksElapsedTimeWhileInFlightThenClearsIt()
-    {
-        using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Destination = "/media/jav";
-
-        var tcs = new TaskCompletionSource<OperationResult>();
-        sortService.OrganizeAsync(Arg.Any<int>(), "/media/jav", Arg.Any<CancellationToken>())
-            .Returns(tcs.Task);
-
-        var organizeTask = state.Organize.OrganizeAsync();
-
-        Assert.True(state.Organize.Organizing);
-        Assert.NotNull(state.Organize.OrganizeStartedAt);
-        Assert.NotNull(state.Organize.OrganizeElapsed);
-
-        tcs.SetResult(new OperationResult(true, null));
-        await organizeTask;
-
-        Assert.False(state.Organize.Organizing);
-        Assert.Null(state.Organize.OrganizeStartedAt);
-        Assert.Null(state.Organize.OrganizeElapsed);
-    }
-
-    [Fact]
-    public async Task OrganizeAsync_TracksAndCompletesActivity()
-    {
-        using var factory = new TestDbContextFactory();
-        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var (state, sortService, _, _) = CreateState(factory, activities: tracker);
-        state.Destination = "/media/jav";
-        var gate = new TaskCompletionSource<OperationResult>();
-        sortService.OrganizeAsync(Arg.Any<int>(), "/media/jav", Arg.Any<CancellationToken>()).Returns(gate.Task);
-
-        var organizeTask = state.Organize.OrganizeAsync();
-
-        Assert.Equal(new TaskActivity("Sorting · movie sort", "Organizing files…", true), tracker.Current);
-        gate.SetResult(new OperationResult(true, null));
-        await organizeTask;
-
-        Assert.Equal(new TaskActivity("Sorting · movie sort", "Files organized.", false), tracker.Current);
-    }
-
-    [Fact]
-    public async Task StepClass_WhileOrganizing_ShowsPreviewDoneAndOrganizeActive()
-    {
-        using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
-        state.Destination = "/media/jav";
-        state.Step = WizardStep.Preview;
-
-        var tcs = new TaskCompletionSource<OperationResult>();
-        sortService.OrganizeAsync(Arg.Any<int>(), "/media/jav", Arg.Any<CancellationToken>())
-            .Returns(tcs.Task);
-
-        var organizeTask = state.Organize.OrganizeAsync();
-
-        Assert.Equal("sort-step-done", state.StepClass(WizardStep.Preview));
-        Assert.Equal("sort-step-active", state.StepClass(WizardStep.Done));
-
-        tcs.SetResult(new OperationResult(true, null));
-        await organizeTask;
-
-        Assert.Equal("sort-step-active", state.StepClass(WizardStep.Done));
-    }
-
-    [Fact]
     public async Task StartCleanupPreviewAsync_Success_PopulatesPreview()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4", "ad.txt"], null));
@@ -1261,7 +910,7 @@ public class TorrentSortWizardStateTests
     public async Task StartCleanupPreviewAsync_Failure_SetsError()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new TorrentCleanupPreviewResult(false, null, null, "No source path is known for this torrent."));
@@ -1276,7 +925,7 @@ public class TorrentSortWizardStateTests
     public void CancelCleanupPreview_ClearsPreviewState()
     {
         using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
+        var (state, _) = CreateState(factory);
 
         typeof(CleanupStep).GetProperty(nameof(state.Cleanup.CleanupPreviewActive))!.SetValue(state.Cleanup, true);
         typeof(CleanupStep).GetProperty(nameof(state.Cleanup.CleanupPreviewEntries))!.SetValue(state.Cleanup, new List<string> { "movie.mp4" });
@@ -1292,7 +941,7 @@ public class TorrentSortWizardStateTests
     public async Task ConfirmCleanupAsync_Success_SetsCleanupSucceeded_AndClearsPreview()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4"], null));
@@ -1313,7 +962,7 @@ public class TorrentSortWizardStateTests
     public async Task ConfirmCleanupAsync_Failure_SetsError_KeepsPreview()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4"], null));
@@ -1333,7 +982,7 @@ public class TorrentSortWizardStateTests
     public async Task ConfirmCleanupAsync_TorrentAddedOutsideJavbuddy_NeedsTheExtraAcknowledgement()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
         state.Session.Torrent = new TorrentDownload { MovieCode = "ABC-123", AddedOutsideJavbuddy = true };
 
         sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -1358,7 +1007,7 @@ public class TorrentSortWizardStateTests
     public void CancelCleanupPreview_ResetsTheExtraAcknowledgement()
     {
         using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
+        var (state, _) = CreateState(factory);
         state.Session.Torrent = new TorrentDownload { MovieCode = "ABC-123", AddedOutsideJavbuddy = true };
         state.Cleanup.ExternalTorrentAcknowledged = true;
 
@@ -1371,7 +1020,7 @@ public class TorrentSortWizardStateTests
     public void CanConfirmCleanup_GrabbedTorrent_NeedsNoAcknowledgement()
     {
         using var factory = new TestDbContextFactory();
-        var (state, _, _, _) = CreateState(factory);
+        var (state, _) = CreateState(factory);
         state.Session.Torrent = new TorrentDownload { MovieCode = "ABC-123" };
 
         Assert.False(state.Cleanup.RequiresExternalAcknowledgement);
@@ -1398,7 +1047,7 @@ public class TorrentSortWizardStateTests
         // javinizer-go instance that the generic PATCH leaves CroppedPosterUrl stale, which is what
         // javinizer-go's own review UI actually displays.
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg", "shot2.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1412,7 +1061,7 @@ public class TorrentSortWizardStateTests
 
         await sortService.Received(1).SetPosterFromUrlAsync(state.TorrentDownloadId, "res-1", "shot2.jpg", Arg.Any<CancellationToken>());
         Assert.Empty(state.Review.UpdatingScreenshots);
-        Assert.Null(state.ReviewError);
+        Assert.Null(state.Session.ReviewError);
         Assert.Equal("job-456", state.JobData!.Id); // RefreshJobDataAsync re-polled and replaced JobData
         await sortService.Received(1).PollJobAsync(state.TorrentDownloadId, true, Arg.Any<CancellationToken>());
     }
@@ -1421,7 +1070,7 @@ public class TorrentSortWizardStateTests
     public async Task SetCoverFromScreenshotAsync_Success_UpdatesCoverAndRefreshes()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg", "shot2.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1441,7 +1090,7 @@ public class TorrentSortWizardStateTests
         Assert.Equal("shot1.jpg", sentClone!.CoverUrl);
         Assert.Null(original.CoverUrl);
         Assert.Empty(state.Review.UpdatingScreenshots);
-        Assert.Null(state.ReviewError);
+        Assert.Null(state.Session.ReviewError);
     }
 
     [Fact]
@@ -1455,7 +1104,7 @@ public class TorrentSortWizardStateTests
         // (and clears ShouldCropPoster/crop geometry itself), so Javbuddy no longer needs to — or
         // even can — clear ShouldCropPoster client-side for a poster pick.
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg", "shot2.jpg"], ShouldCropPoster = true };
         SeedJobDataWithMovie(state, original);
@@ -1477,7 +1126,7 @@ public class TorrentSortWizardStateTests
         // Unlike SetPosterFromScreenshotAsync, cover/fanart has no crop concept in javinizer-go, so
         // this action must not touch ShouldCropPoster at all.
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg", "shot2.jpg"], ShouldCropPoster = true };
         SeedJobDataWithMovie(state, original);
@@ -1502,7 +1151,7 @@ public class TorrentSortWizardStateTests
     public async Task RemoveScreenshotAsync_Success_RemovesUrlFromCloneAndRefreshes()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg", "shot2.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1530,7 +1179,7 @@ public class TorrentSortWizardStateTests
     public async Task SetPosterFromScreenshotAsync_Failure_SetsReviewErrorAndClearsBusyKey_WithoutRefreshing()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1540,7 +1189,7 @@ public class TorrentSortWizardStateTests
 
         await state.Review.SetPosterFromScreenshotAsync("res-1", "shot1.jpg");
 
-        Assert.Equal("javinizer-go rejected the update", state.ReviewError);
+        Assert.Equal("javinizer-go rejected the update", state.Session.ReviewError);
         Assert.Empty(state.Review.UpdatingScreenshots);
         Assert.Equal("job-123", state.JobData!.Id); // unchanged — RefreshJobDataAsync was never called
         await sortService.DidNotReceive().PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>());
@@ -1550,7 +1199,7 @@ public class TorrentSortWizardStateTests
     public async Task RemoveScreenshotAsync_Failure_SetsReviewErrorAndClearsBusyKey()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1560,7 +1209,7 @@ public class TorrentSortWizardStateTests
 
         await state.Review.RemoveScreenshotAsync("res-1", "shot1.jpg");
 
-        Assert.Equal("Failed to update screenshot.", state.ReviewError);
+        Assert.Equal("Failed to update screenshot.", state.Session.ReviewError);
         Assert.Empty(state.Review.UpdatingScreenshots);
     }
 
@@ -1568,7 +1217,7 @@ public class TorrentSortWizardStateTests
     public async Task SetPosterFromScreenshotAsync_TracksBusyKeyWhileInFlight()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1593,7 +1242,7 @@ public class TorrentSortWizardStateTests
     public async Task ScreenshotAction_UnknownResultId_NoOps()
     {
         using var factory = new TestDbContextFactory();
-        var (state, sortService, _, _) = CreateState(factory);
+        var (state, sortService) = CreateState(factory);
 
         var original = new MovieViewDto { Id = "ABC-123", ScreenshotUrls = ["shot1.jpg"] };
         SeedJobDataWithMovie(state, original);
@@ -1602,19 +1251,7 @@ public class TorrentSortWizardStateTests
 
         await sortService.DidNotReceive().SetPosterFromUrlAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         Assert.Empty(state.Review.UpdatingScreenshots);
-        Assert.Null(state.ReviewError);
-    }
-
-    [Theory]
-    [InlineData("video.mp4", true)]
-    [InlineData("movie.mkv", true)]
-    [InlineData("image.jpg", false)]
-    [InlineData("sub.srt", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void IsVideoFile_ClassifiesExtensions(string? filename, bool expected)
-    {
-        Assert.Equal(expected, ScanStep.IsVideoFile(filename));
+        Assert.Null(state.Session.ReviewError);
     }
 
     [Theory]
@@ -1628,85 +1265,4 @@ public class TorrentSortWizardStateTests
         Assert.Equal(expected, TorrentSortPreviewHelper.GetFileName(path));
     }
 
-    [Fact]
-    public async Task InitializeAsync_ReattachesToRunningMergeJob_SetsFfmpegAvailable()
-    {
-        using var factory = new TestDbContextFactory();
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "DEVR-041" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "DEVR-041", SavePath = "/downloads/devr-041" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
-        ffmpegBinaryResolver.IsAvailable.Returns(true);
-
-        // A real tracker (not a substitute) with a merge job that never completes on its own,
-        // simulating "still running" — reproduces navigating away from an active merge and back.
-        // A substitute tracker wouldn't actually record the job GetOrStart is given here, so
-        // InitializeAsync's own vrMergeJobTracker.Get(...) call would just see nothing running.
-        var vrMergeJobTracker = TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics());
-        var neverCompletes = new TaskCompletionSource<VrMergeResult>();
-        vrMergeJobTracker.GetOrStart(downloadId, (progress, ct) => neverCompletes.Task);
-
-        var state = TestServices.TorrentSortWizardState(
-            Substitute.For<ITorrentSortService>(), Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(),
-            factory, TestConfig.Empty, Substitute.For<IVrMergeService>(), vrMergeJobTracker, ffmpegBinaryResolver);
-
-        await state.InitializeAsync(downloadId);
-
-        Assert.Equal(WizardStep.Merge, state.Step);
-        Assert.True(state.Merge.Merging);
-        // Regression: FfmpegAvailable used to only be set *after* the reattach branch's early
-        // return, so it silently stayed at its false default and the UI showed "ffmpeg not
-        // available" instead of the in-progress merge.
-        Assert.True(state.Merge.FfmpegAvailable);
-
-        await state.CloseAsync();
-    }
-
-    [Fact]
-    public async Task InitializeAsync_FfmpegAvailableButFewerThanTwoPartsDetected_SkipsMergeStep()
-    {
-        using var factory = new TestDbContextFactory();
-        int downloadId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            await db.SaveChangesAsync();
-
-            var torrent = new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", SavePath = "/downloads/abc-123" };
-            db.TorrentDownloads.Add(torrent);
-            await db.SaveChangesAsync();
-            downloadId = torrent.Id;
-        }
-
-        var (state, pathMappingService, vrMergeService, _, ffmpegBinaryResolver) = CreateStateForMergeStep(factory);
-        ffmpegBinaryResolver.IsAvailable.Returns(true);
-
-        var realFolder = Directory.CreateTempSubdirectory("javbuddy-mergestep-skip-test-").FullName;
-        try
-        {
-            pathMappingService.TranslateToAppPathAsync("/downloads/abc-123", Arg.Any<CancellationToken>())
-                .Returns(realFolder);
-            vrMergeService.DetectAsync(realFolder, Arg.Any<CancellationToken>()).Returns((VrMergeCandidate?)null);
-
-            await state.InitializeAsync(downloadId);
-
-            Assert.Equal(WizardStep.Scan, state.Step);
-            Assert.False(state.Merge.Merging);
-        }
-        finally
-        {
-            Directory.Delete(realFolder, recursive: true);
-        }
-    }
 }

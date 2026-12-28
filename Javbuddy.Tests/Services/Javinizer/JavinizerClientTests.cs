@@ -172,6 +172,30 @@ public class JavinizerClientTests
         Assert.Equal("javinizer-go returned 400: Invalid request: path is required; bad flag", result.ErrorMessage);
     }
 
+    [Fact]
+    public async Task BrowseAsync_PostsThePath_AndReadsTheFolder()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
+        string? sent = null;
+        var handler = new FakeHttpMessageHandler(async (request, ct) =>
+        {
+            sent = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"current_path":"/dl/x","parent_path":"/dl","items":[{"name":"CD1","path":"/dl/x/CD1","is_dir":true,"size":0,"mod_time":"2026-01-01T00:00:00Z","matched":false}]}""")
+            };
+        });
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
+
+        var result = await client.BrowseAsync("/dl/x");
+
+        Assert.Equal(("/api/v1/browse", """{"path":"/dl/x"}"""), (handler.LastRequest!.RequestUri!.AbsolutePath, sent));
+        Assert.Equal(("/dl/x", "/dl"), (result.Data!.CurrentPath, result.Data.ParentPath));
+        var item = Assert.Single(result.Data.Items);
+        Assert.Equal(("CD1", true), (item.Name, item.IsDir));
+    }
+
     [Theory]
     [InlineData("""{"error":"Movie not found"}""", "Movie not found")]
     [InlineData("""{"error":"Bad","errors":["a","b"]}""", "Bad: a; b")]
