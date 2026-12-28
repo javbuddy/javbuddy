@@ -11,6 +11,10 @@ public interface IMovieSubtitleService
     /// <summary>The subtitles beside the movie's main file, or its version <paramref name="fileId"/>; empty when there are none.</summary>
     Task<IReadOnlyList<SubtitleTrack>> GetTracksAsync(int movieId, int? fileId = null, CancellationToken ct = default);
 
+    /// <summary>The same for a caller that already has the file's path from <see cref="IMovieStreamService"/>, which spares
+    /// looking it up again.</summary>
+    IReadOnlyList<SubtitleTrack> GetTracksBeside(string videoPath, int movieId, int? fileId = null);
+
     /// <summary>One of those subtitles as WebVTT, or null when the index is out of range.</summary>
     Task<string?> GetWebVttAsync(int movieId, int? fileId, int index, CancellationToken ct = default);
 }
@@ -21,9 +25,13 @@ public sealed class MovieSubtitleService(IMovieStreamService streamService) : IM
         fileId is null ? $"/subtitles/movies/{movieId}/{index}" : $"/subtitles/movies/{movieId}/{index}?fileId={fileId}";
 
     public async Task<IReadOnlyList<SubtitleTrack>> GetTracksAsync(int movieId, int? fileId = null, CancellationToken ct = default) =>
-        (await FindAsync(movieId, fileId, ct))
-            .Select(s => new SubtitleTrack(SubtitleUrl(movieId, fileId, s.Index), s.Label, s.Language))
-            .ToList();
+        ToTracks(await FindAsync(movieId, fileId, ct), movieId, fileId);
+
+    public IReadOnlyList<SubtitleTrack> GetTracksBeside(string videoPath, int movieId, int? fileId = null) =>
+        ToTracks(SubtitleFiles.Find(videoPath), movieId, fileId);
+
+    private static List<SubtitleTrack> ToTracks(IReadOnlyList<SubtitleFile> files, int movieId, int? fileId) =>
+        files.Select(s => new SubtitleTrack(SubtitleUrl(movieId, fileId, s.Index), s.Label, s.Language)).ToList();
 
     public async Task<string?> GetWebVttAsync(int movieId, int? fileId, int index, CancellationToken ct = default)
     {

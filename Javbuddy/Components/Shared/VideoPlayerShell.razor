@@ -297,6 +297,8 @@
     private IReadOnlyList<MovieVersionOption> versions = [];
     private int? playingFileId;
     private double? resumeAtSeconds;
+    // Counts version picks and opened videos, so a version that loads slowly can tell it was overtaken.
+    private int versionSwitch;
     private readonly JsModule videoModule = new("./Components/Shared/ClipEditor.razor.js");
     // The backdrop's key handling lives in the browser (VideoPlayerShell.razor.js); this is what it
     // was last given, and whether it listens on the current backdrop.
@@ -381,6 +383,7 @@
     {
         var movieId = MovieId;
         var fileId = FileId;
+        versionSwitch++;
         prevMovieId = movieId;
         trickplay = null;
         errorMessage = null;
@@ -409,11 +412,11 @@
             var path = fileId is { } id
                 ? await StreamService.GetFilePathAsync(movieId.Value, id)
                 : await StreamService.GetMainFilePathAsync(movieId.Value);
-            url = path is not null ? MovieStreamService.PlayerUrl(movieId.Value, path, fileId) : null;
-            if (url is not null)
+            if (path is not null)
             {
+                url = MovieStreamService.PlayerUrl(movieId.Value, path, fileId);
                 loadedVrType = await StreamService.GetVrTypeAsync(movieId.Value, fileId);
-                loadedSubtitles = await LoadSubtitlesAsync(movieId.Value, fileId);
+                loadedSubtitles = LoadSubtitles(path, movieId.Value, fileId);
             }
             if (ShowVersions)
             {
@@ -511,7 +514,14 @@
     // kept as they are.
     private async Task SwitchVersionAsync(ChangeEventArgs e)
     {
-        if (!int.TryParse(e.Value?.ToString(), out var fileId) || fileId == playingFileId || streamMovieId is not { } movieId) return;
+        if (!int.TryParse(e.Value?.ToString(), out var fileId) || streamMovieId is not { } movieId) return;
+
+        // Counted before the check below: going back to the version that plays drops the one still loading.
+        var thisSwitch = ++versionSwitch;
+        if (fileId == playingFileId) return;
+
+        // Closed, on another movie, or a later pick won the race.
+        bool Overtaken() => !Show || streamMovieId != movieId || versionSwitch != thisSwitch;
 
         double? at = null;
         try
@@ -534,10 +544,11 @@
         }
         catch (Exception ex)
         {
+            if (Overtaken()) return;
             errorMessage = $"Error loading video stream: {ex.Message}";
             return;
         }
-        if (!Show || streamMovieId != movieId) return;
+        if (Overtaken()) return;
         if (path is null)
         {
             errorMessage = "That version isn't available locally.";
@@ -553,10 +564,9 @@
         {
             // The viewer is a convenience: without the format the video just plays flat.
         }
-        var versionSubtitles = await LoadSubtitlesAsync(movieId, fileId);
-        if (!Show || streamMovieId != movieId) return;
+        if (Overtaken()) return;
 
-        subtitles = versionSubtitles;
+        subtitles = LoadSubtitles(path, movieId, fileId);
         playingFileId = fileId;
         errorMessage = null;
         UseVrViewerFor(vrType);
@@ -568,11 +578,11 @@
     }
 
     // Subtitles are a convenience: without them the video just plays.
-    private async Task<IReadOnlyList<SubtitleTrack>> LoadSubtitlesAsync(int movieId, int? fileId)
+    private IReadOnlyList<SubtitleTrack> LoadSubtitles(string path, int movieId, int? fileId)
     {
         try
         {
-            return await SubtitleService.GetTracksAsync(movieId, fileId);
+            return SubtitleService.GetTracksBeside(path, movieId, fileId);
         }
         catch (Exception)
         {

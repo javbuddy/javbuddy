@@ -29,6 +29,7 @@ Conventions:
 - **VR parts are merged after you have checked the movie, not before.** The merge runs in the queue, so you no longer wait for it before the lookup. The order and the merge name can be changed until then. (#553)
 - **Activity > Queue is grouped by what has to happen next:** Sorting, Needs you, Ready to sort, Not ready yet and Sorted today. A download that can't be sorted yet says why, a question about one actor is answered in the list, and the sorts that wait can be reordered, taken out or set to delete their download. **Refresh** is now at the right end of the toolbar. **Remove selected** asks first and says what happens to the torrents and their files. (#554)
 - **Javbuddy looks up the movie of a download as soon as it finishes**, so it is ready when you open the Queue page. Nothing is moved. To look them up yourself as before, turn off **Get finished downloads ready** under **Settings > Automatic sorting**. (#555)
+- **The player opens a video a little faster when the library is on slow storage.** Before playing, it looked for the video file a second time to find its subtitles; it no longer does. This also applies when a playlist goes on to another movie and when you switch versions. (#620)
 
 ### Fixed
 
@@ -43,6 +44,7 @@ Conventions:
 - **The first page opened after a normal PostgreSQL restart no longer fails with an error.** (#617) Javbuddy tried to use a connection the restart had closed, so after a restart or an upgrade of the server the first page failed until you reloaded it.
 - **A pack you organized partly in javinizer-go shows what is left.** Javbuddy now lists the movies that are already sorted, and doesn't ask again about a video you skipped there because your library already had it. (#618)
 - **Activity > Torrents no longer suggests a pack's number range as the movie code.** For "ABCD Pack 701-800" it suggested `701-800`, which added a movie that doesn't exist. It now takes the code of the pack's first video. (#618)
+- **The player keeps the version you picked last.** If you picked another version while one was still loading, the first one could load later and replace it. (#620)
 
 ## [0.20.1] - 2026-12-28
 
