@@ -39,7 +39,7 @@ public static class CatalogApiEndpoints
         catalog.MapGet("/suggest", SuggestAsync)
             .WithSummary("r18.dev releases whose code starts with the text, as the header search suggests them")
             .WithDescription("Each release's status is the one /movies/status gives, downloading included.")
-            .Produces<IReadOnlyList<CatalogRelease>>()
+            .Produces<ItemList<CatalogRelease>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 

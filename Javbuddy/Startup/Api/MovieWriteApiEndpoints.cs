@@ -82,7 +82,7 @@ public static class MovieWriteApiEndpoints
             .WithSummary("Make a version primary, or set its VR format or content type; returns the movie's versions")
             .WithDescription($"vrType is null for flat video, or one of {string.Join(", ", VrFormat.All)}, spelled exactly so. Everything sent is saved together: a 409 or 422 means nothing was saved. After a 409 (the movie kept being changed elsewhere), read the movie again, then retry.")
             .Accepts<MovieFilePatch>("application/json")
-            .Produces<IReadOnlyList<MovieVersion>>()
+            .Produces<ItemList<MovieVersion>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

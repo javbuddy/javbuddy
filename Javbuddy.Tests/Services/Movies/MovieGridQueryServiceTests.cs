@@ -10,7 +10,7 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public sealed class MovieGridQueryServiceTests : IDisposable
 {
-    private static readonly MovieGridSort CodeAscending = new("title", Descending: false, RandomSeed: 1);
+    private static readonly MovieGridSort CodeAscending = new("code", Descending: false, RandomSeed: 1);
 
     private readonly TestDbContextFactory factory = new();
     private readonly MovieGridQueryService service;
@@ -65,7 +65,6 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("title")]
     [InlineData("code")]
     [InlineData("size")]
     [InlineData("bitrate")]
@@ -1141,7 +1140,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             WithPlaybacks("WAT-004", Played(now, 20), Played(now, 1000, PlaybackKind.Scene)),
             WithPlaybacks("WAT-005"));
 
-        async Task<string> Matching(WatchedSelection watched, string sort = "title", bool descending = false) =>
+        async Task<string> Matching(WatchedSelection watched, string sort = "code", bool descending = false) =>
             string.Join(",", (await service.GetRangeAsync(new(Watched: watched), new(sort, descending, 1), 0, 10)).Select(m => m.Code[^1..]));
 
         Assert.Equal("1,3", await Matching(new() { Plays = new(2) }));

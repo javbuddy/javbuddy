@@ -31,12 +31,12 @@ public sealed class McpLibraryTools(
     [Description("The tracked actors by name, one page at a time (unidentified performers left out).")]
     public async Task<CallToolResult> ListActors(
         [Description("Text in the name, Japanese name or an alias.")] string? query = null,
-        [Description("true for favorites only.")] bool? favoriteOnly = null,
+        [Description("true for favorites only, false for the others; leave out for all actors.")] bool? favorite = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(
-            take, t => ApiActorOperations.ListAsync(query, favoriteOnly == true ? true : null, skip, t, actors, ct), "actors");
+            take, t => ApiActorOperations.ListAsync(query, favorite, skip, t, actors, ct), "actors");
 
     [McpServerTool(Name = "get_actor", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]

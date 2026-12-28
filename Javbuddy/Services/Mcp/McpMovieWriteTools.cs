@@ -279,7 +279,7 @@ public sealed class McpMovieWriteTools(
     }
 
     [McpServerTool(Name = "set_movie_version", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(McpList<MovieVersion>))]
+        UseStructuredContent = true, OutputSchemaType = typeof(ItemList<MovieVersion>))]
     [Description("Edit one of a movie's versions (video files) in Javbuddy: make it the primary version, set its VR format, or its content type. No file is renamed. Returns the movie's versions.")]
     public async Task<CallToolResult> SetMovieVersion(
         [Description("The movie's id (id in movie results).")] int movieId,
@@ -312,7 +312,7 @@ public sealed class McpMovieWriteTools(
         var outcome = await ApiMovieWriteOperations.PatchFileAsync(movieId, fileId, JsonSerializer.SerializeToElement(body), movies, details, ct);
         return !outcome.IsSuccess
             ? McpToolResults.Error(outcome.Error)
-            : McpToolResults.Ok(new McpList<MovieVersion>(outcome.Value), $"Updated version {fileId} of {movie.Code}.");
+            : McpToolResults.Ok(outcome.Value, $"Updated version {fileId} of {movie.Code}.");
     }
 
     [McpServerTool(Name = "review_movie", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,

@@ -399,7 +399,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("set_movie_status", "status", "wanted", "got")]
     [InlineData("bulk_update_movies", "status", "wanted", "got")]
     [InlineData("list_movies", "status", "wanted", "got")]
-    [InlineData("list_movies", "sort", "added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
+    [InlineData("list_movies", "sort", "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]
     [InlineData("list_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]
@@ -443,7 +443,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var number = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = 0 });
         var numberText = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = "0" });
         var unknown = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = "missing" });
-        var sorted = Structured(await CallAsync(client, "list_movies", new() { ["text"] = "MCPENUM", ["sort"] = "Title", ["status"] = null }));
+        var sorted = Structured(await CallAsync(client, "list_movies", new() { ["query"] = "MCPENUM", ["sort"] = "Code", ["status"] = null }));
         var badField = await CallAsync(client, "apply_movie_metadata", new() { ["fetchId"] = "0123456789abcdef", ["fields"] = new[] { "Title", "nope" } });
 
         Assert.Equal("got", upper.GetProperty("status").GetString());
@@ -484,6 +484,24 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         {
             Assert.True(movieSchema.GetProperty("properties").TryGetProperty(property.Name, out _), $"movies[].{property.Name} isn't in the output schema");
         }
+    }
+
+    [Fact]
+    public async Task ListActors_FavoriteFiltersBothWays()
+    {
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+        {
+            db.Actors.AddRange(new Actor { FirstName = "Mcpfav One", IsFavorite = true }, new Actor { FirstName = "Mcpfav Two" });
+            await db.SaveChangesAsync();
+        }
+        await using var client = await ConnectAsync(factory);
+        async Task<string[]> NamesAsync(bool? favorite) =>
+            [.. Structured(await CallAsync(client, "list_actors", new() { ["query"] = "Mcpfav", ["favorite"] = favorite }))
+                .GetProperty("items").EnumerateArray().Select(a => a.GetProperty("name").GetString()!).Order()];
+
+        Assert.Equal(["Mcpfav One", "Mcpfav Two"], await NamesAsync(null));
+        Assert.Equal(["Mcpfav One"], await NamesAsync(true));
+        Assert.Equal(["Mcpfav Two"], await NamesAsync(false));
     }
 
     [Fact]

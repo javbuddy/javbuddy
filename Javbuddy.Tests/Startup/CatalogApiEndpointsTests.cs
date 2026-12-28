@@ -194,7 +194,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
 
         var json = await (await factory.CreateApiClient().GetAsync("/api/v1/catalog/suggest?q=CATG&take=3")).JsonAsync();
 
-        var item = Assert.Single(json.EnumerateArray());
+        var item = Assert.Single(json.GetProperty("items").EnumerateArray());
         Assert.Equal("CATG-001", item.GetProperty("code").GetString());
         Assert.Equal("deleted", item.GetProperty("status").GetString());
     }

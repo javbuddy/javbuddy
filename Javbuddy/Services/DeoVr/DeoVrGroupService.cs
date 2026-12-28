@@ -83,8 +83,11 @@ public sealed class DeoVrGroupService(IDbContextFactory<AppDbContext> dbFactory)
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var groups = await db.DeoVrGroups.AsNoTracking().OrderBy(g => g.Position).ThenBy(g => g.Id).ToListAsync(ct);
         return groups
-            .Select(g => new DeoVrGroupDefinition(g.Id, g.Name, DeoVrGroupFilter.Deserialize(g.FilterJson),
-                new MovieGridSort(NormalizeSortField(g.SortField), g.SortDescending, 0)))
+            .Select(g =>
+            {
+                var (field, descending) = MovieGridSortFields.Normalize(g.SortField, g.SortDescending);
+                return new DeoVrGroupDefinition(g.Id, g.Name, DeoVrGroupFilter.Deserialize(g.FilterJson), new MovieGridSort(field, descending, 0));
+            })
             .ToList();
     }
 
@@ -105,8 +108,7 @@ public sealed class DeoVrGroupService(IDbContextFactory<AppDbContext> dbFactory)
 
         group.Name = trimmed;
         group.FilterJson = DeoVrGroupFilter.Serialize(filter);
-        group.SortField = NormalizeSortField(sortField);
-        group.SortDescending = sortDescending;
+        (group.SortField, group.SortDescending) = MovieGridSortFields.Normalize(sortField, sortDescending);
         await db.SaveChangesAsync(ct);
         return group.Id;
     }
@@ -129,6 +131,4 @@ public sealed class DeoVrGroupService(IDbContextFactory<AppDbContext> dbFactory)
         for (var i = 0; i < groups.Count; i++) groups[i].Position = i;
         await db.SaveChangesAsync(ct);
     }
-
-    private static string NormalizeSortField(string? field) => MovieGridSortFields.Normalize(field);
 }

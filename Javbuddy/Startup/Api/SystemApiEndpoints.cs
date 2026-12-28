@@ -34,7 +34,7 @@ public static class SystemApiEndpoints
 
         system.MapGet("/diskspace", GetDiskSpaceAsync)
             .WithSummary("Free and total space for the data directory, library roots, image cache and object store")
-            .Produces<IReadOnlyList<DiskSpaceItem>>();
+            .Produces<ItemList<DiskSpaceItem>>();
     }
 
     public static async Task<IResult> GetStatusAsync(SystemStatusCache statusCache, CancellationToken ct) =>
@@ -54,5 +54,5 @@ public static class SystemApiEndpoints
     }
 
     public static async Task<IResult> GetDiskSpaceAsync(IDiskSpaceService diskSpace, CancellationToken ct) =>
-        TypedResults.Ok((await diskSpace.GetDiskSpaceAsync(ct)).Select(ApiMappers.ToDiskSpaceItem).ToList());
+        TypedResults.Ok(new ItemList<DiskSpaceItem>([.. (await diskSpace.GetDiskSpaceAsync(ct)).Select(ApiMappers.ToDiskSpaceItem)]));
 }

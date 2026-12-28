@@ -32,7 +32,7 @@ public static class ApiMovieOperations
     /// <summary>The Movies grid's sorts the API offers. Random isn't one: its order depends on a per-session seed.</summary>
     public static readonly IReadOnlySet<string> SortFields = new HashSet<string>(StringComparer.Ordinal)
     {
-        "added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast",
+        "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast",
     };
 
     /// <summary>The library status of each code, in order (1 to <see cref="MaxStatusCodes"/> codes, none null).</summary>
@@ -131,15 +131,15 @@ public static class ApiMovieOperations
             Check("ranges.releaseYear", ranges.ReleaseYear, YearError);
             Check("ranges.runtimeMinutes", ranges.RuntimeMinutes, NegativeError);
             Check("ranges.bitrateMbps", ranges.BitrateMbps, NegativeError);
-            Check("ranges.fileSizeGb", ranges.FileSizeGb, NegativeError);
+            Check("ranges.fileSizeGib", ranges.FileSizeGib, NegativeError);
             Check("ranges.castSize", ranges.CastSize, NegativeError);
         }
         if (filter?.ActorAttributes is { } attributes)
         {
-            Check("actorAttributes.height", attributes.Height, NegativeError);
-            Check("actorAttributes.bust", attributes.Bust, NegativeError);
-            Check("actorAttributes.waist", attributes.Waist, NegativeError);
-            Check("actorAttributes.hips", attributes.Hips, NegativeError);
+            Check("actorAttributes.heightCm", attributes.HeightCm, NegativeError);
+            Check("actorAttributes.bustCm", attributes.BustCm, NegativeError);
+            Check("actorAttributes.waistCm", attributes.WaistCm, NegativeError);
+            Check("actorAttributes.hipsCm", attributes.HipsCm, NegativeError);
             Check("actorAttributes.age", attributes.Age, NegativeError);
         }
 
@@ -298,19 +298,19 @@ public static class ApiMovieOperations
         return ApiOutcome.Ok(await PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, ct));
     }
 
-    public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> GetVersionsAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static async Task<ApiOutcome<ItemList<MovieVersion>>> GetVersionsAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
         await details.GetFilesAsync(id, ct) is { } files
-            ? ApiOutcome.Ok(ApiMappers.ToMovieVersions(files))
+            ? ApiOutcome.Ok(new ItemList<MovieVersion>(ApiMappers.ToMovieVersions(files)))
             : ApiError.MovieNotFound(id);
 
-    public static async Task<ApiOutcome<IReadOnlyList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<ApiOutcome<ItemList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
         var cast = await details.GetCastAsync(id, ct);
-        return ApiOutcome.Ok<IReadOnlyList<CastMember>>([.. cast.Select(c => ApiMappers.ToCastMember(c))]);
+        return ApiOutcome.Ok(new ItemList<CastMember>([.. cast.Select(c => ApiMappers.ToCastMember(c))]));
     }
 
     /// <summary>What deleting the movie's folder would remove. Deletes nothing.</summary>

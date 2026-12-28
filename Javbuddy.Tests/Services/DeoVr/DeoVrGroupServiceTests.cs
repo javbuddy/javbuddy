@@ -28,7 +28,7 @@ public class DeoVrGroupServiceTests : IDisposable
     [Fact]
     public async Task TheAllMoviesGroup_CanBeEditedAndDeletedLikeAnyOther()
     {
-        await Service().SaveAsync(DeoVrGroup.AllMovies.Id, "Everything", new MovieGridFilter(Text: "MIDE"), "title", false);
+        await Service().SaveAsync(DeoVrGroup.AllMovies.Id, "Everything", new MovieGridFilter(Text: "MIDE"), "code", false);
         Assert.Equal(("Everything", "MIDE"), ((await Service().ListAsync())[0].Name, (await Service().ListAsync())[0].Filter.Text));
 
         await Service().DeleteAsync(DeoVrGroup.AllMovies.Id);
@@ -40,7 +40,7 @@ public class DeoVrGroupServiceTests : IDisposable
     [Fact]
     public async Task SaveAsync_FirstGroupAddedToAFreshDatabase_GetsAnIdOfItsOwn()
     {
-        await Service().SaveAsync(0, "Mine", new MovieGridFilter(), "title", false);
+        await Service().SaveAsync(0, "Mine", new MovieGridFilter(), "code", false);
 
         var groups = await Service().ListAsync();
         Assert.Equal(["All movies", "Mine"], groups.Select(g => g.Name));
@@ -104,10 +104,28 @@ public class DeoVrGroupServiceTests : IDisposable
         await ClearAsync();
         var id = await Service().SaveAsync(0, "Old", new MovieGridFilter(), "added", true);
 
-        await Service().SaveAsync(id, "New", new MovieGridFilter(Text: "MIDE"), "title", false);
+        await Service().SaveAsync(id, "New", new MovieGridFilter(Text: "MIDE"), "code", false);
 
         var group = Assert.Single(await Service().ListAsync());
-        Assert.Equal((id, "New", "MIDE", "title"), (group.Id, group.Name, group.Filter.Text, group.Sort.Field));
+        Assert.Equal((id, "New", "MIDE", "code"), (group.Id, group.Name, group.Filter.Text, group.Sort.Field));
+    }
+
+    // "title" was a sort until #626. The saved direction was picked for it, so it goes too: newest added first.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AGroupSavedWithTheRemovedTitleSort_ListsAsNewestAddedFirst(bool descending)
+    {
+        await ClearAsync();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.DeoVrGroups.Add(new DeoVrGroup { Name = "By title", FilterJson = """{"v":1,"Text":"MIDE"}""", SortField = "title", SortDescending = descending });
+            await db.SaveChangesAsync();
+        }
+
+        var group = Assert.Single(await Service().ListAsync());
+
+        Assert.Equal(("By title", "MIDE", new MovieGridSort("added", true, 0)), (group.Name, group.Filter.Text, group.Sort));
     }
 
     [Theory]

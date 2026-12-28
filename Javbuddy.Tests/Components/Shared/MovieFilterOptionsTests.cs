@@ -138,7 +138,6 @@ public class MovieFilterOptionsTests
 
     [Theory]
     [InlineData("code", false)]
-    [InlineData("title", false)]
     [InlineData("status", false)]
     [InlineData("favorites", true)]
     [InlineData("bitrate", true)]

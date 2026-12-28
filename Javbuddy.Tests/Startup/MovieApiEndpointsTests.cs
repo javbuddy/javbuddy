@@ -203,7 +203,6 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(["APIDD-001", "APIDD-003", "APIDD-002"], await CodesAsync(""));
         Assert.Equal(await CodesAsync(""), await CodesAsync("&sort=added"));
         // A text sort goes A–Z, a size sort largest first, and an explicit desc wins either way.
-        Assert.Equal(["APIDD-001", "APIDD-002", "APIDD-003"], await CodesAsync("&sort=title"));
         Assert.Equal(["APIDD-001", "APIDD-002", "APIDD-003"], await CodesAsync("&sort=code"));
         Assert.Equal(["APIDD-003", "APIDD-002", "APIDD-001"], await CodesAsync("&sort=code&desc=true"));
         Assert.Equal(["APIDD-002", "APIDD-003", "APIDD-001"], await CodesAsync("&sort=size"));
@@ -215,6 +214,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
     [Theory]
     [InlineData("/api/v1/movies?sort=random")]
+    [InlineData("/api/v1/movies?sort=title")]
     [InlineData("/api/v1/movies?sort=nope")]
     [InlineData("/api/v1/movies?status=owned")]
     [InlineData("/api/v1/movies?status=missing")]
@@ -258,8 +258,9 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
     [Theory]
     [InlineData("""{"sort":"random"}""")]
-    [InlineData("""{"sort":"Title"}""")]
-    [InlineData("""{"sort":" title"}""")]
+    [InlineData("""{"sort":"Code"}""")]
+    [InlineData("""{"sort":" code"}""")]
+    [InlineData("""{"sort":"title"}""")]
     [InlineData("""{"take":501}""")]
     [InlineData("""{"filter":{"features":[99]}}""")]
     [InlineData("""{"filter":{"status":7}}""")]
@@ -281,15 +282,15 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("ranges", "releaseYear", "max", "2147483647", "must be between 1 and 9999.")]
     [InlineData("ranges", "runtimeMinutes", "min", "-1", "must be 0 or more.")]
     [InlineData("ranges", "bitrateMbps", "max", "-1", "must be 0 or more.")]
-    [InlineData("ranges", "fileSizeGb", "min", "-1", "must be 0 or more.")]
+    [InlineData("ranges", "fileSizeGib", "min", "-1", "must be 0 or more.")]
     [InlineData("ranges", "castSize", "max", "-1", "must be 0 or more.")]
     [InlineData("counts", "scenes", "min", "-1", "must be 0 or more.")]
     [InlineData("counts", "highlights", "min", "-1", "must be 0 or more.")]
     [InlineData("counts", "apexes", "max", "-1", "must be 0 or more.")]
-    [InlineData("actorAttributes", "height", "min", "-1", "must be 0 or more.")]
-    [InlineData("actorAttributes", "bust", "min", "-1", "must be 0 or more.")]
-    [InlineData("actorAttributes", "waist", "min", "-1", "must be 0 or more.")]
-    [InlineData("actorAttributes", "hips", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "heightCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "bustCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "waistCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "hipsCm", "min", "-1", "must be 0 or more.")]
     [InlineData("actorAttributes", "age", "max", "-1", "must be 0 or more.")]
     public async Task FilterRange_OutOfBounds_Is400_NamingTheField(string group, string range, string end, string value, string rule)
     {
@@ -321,14 +322,14 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("""{"releaseYear":{"min":1,"max":9999}}""")]
     [InlineData("""{"releaseYear":{"min":2024,"max":2024}}""")]
     [InlineData("""{"bitrateMbps":{"min":0,"max":2147483647}}""")]
-    [InlineData("""{"fileSizeGb":{"min":0,"max":2147483647}}""")]
+    [InlineData("""{"fileSizeGib":{"min":0,"max":2147483647}}""")]
     public async Task Query_RangeAtItsLimits_FindsTheMovie(string ranges)
     {
         var code = $"APIRL-{Guid.NewGuid():N}";
         await SeedMovieAsync(new Movie { Code = code, Status = MovieStatus.Got, MetaReleaseDate = new DateTime(2024, 5, 1), MediaVideoBitRateKbps = 5500, LocalFileSizeBytes = 100 });
 
         var page = await (await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query",
-            $$$"""{"filter":{"ranges":{{{ranges}}},"text":"{{{code}}}"}}""")).JsonAsync();
+            $$$"""{"filter":{"ranges":{{{ranges}}},"q":"{{{code}}}"}}""")).JsonAsync();
 
         Assert.Equal(1, page.GetProperty("total").GetInt32());
     }
@@ -434,7 +435,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         movie.MovieFiles.Add(new MovieFile { FileName = "APIFL-1.mp4", VersionTag = "Original", IsPrimary = true, FileSizeBytes = 1, OverallBitRateKbps = 4000 });
         await SeedMovieAsync(movie);
 
-        var files = (await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/files")).JsonAsync()).EnumerateArray().ToList();
+        var files = (await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/files")).JsonAsync()).GetProperty("items").EnumerateArray().ToList();
 
         Assert.Equal(["APIFL-1.mp4", "APIFL-1-4K.mkv"], files.Select(f => f.GetProperty("fileName").GetString()));
         Assert.True(files[0].GetProperty("isPrimary").GetBoolean());
@@ -452,7 +453,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         var cast = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/cast")).JsonAsync();
 
-        Assert.Equal(["First Actress", "Second Actress"], cast.EnumerateArray().Select(c => c.GetProperty("name").GetString()));
+        Assert.Equal(["First Actress", "Second Actress"], cast.GetProperty("items").EnumerateArray().Select(c => c.GetProperty("name").GetString()));
     }
 
     [Fact]

@@ -22,6 +22,9 @@ public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsT
         ["direction"] = "nfoDrift",
         ["errorMessage"] = "error",
         ["parent"] = "parentName",
+        ["favoriteOnly"] = "favorite",
+        ["fileSizeGb"] = "fileSizeGib",
+        ["text"] = "q",
     };
 
     [GeneratedRegex("^[a-z][a-zA-Z0-9]*$")]
@@ -71,6 +74,31 @@ public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsT
 
         Assert.All(RetiredNames.Values, name => Assert.Contains(names, n => n.Name == name));
         Assert.Empty(names.Where(n => RetiredNames.ContainsKey(n.Name)).Select(n => $"{n.Path}: use {RetiredNames[n.Name]}"));
+    }
+
+    /// <summary>A bare array could never gain a field, so a list comes in an object with <c>items</c>.</summary>
+    [Fact]
+    public async Task NoSuccessfulResponse_IsABareArray()
+    {
+        var document = JsonSerializer.Deserialize<JsonElement>(await factory.CreateClient().GetStringAsync("/api/v1/openapi.json"));
+
+        var schemas = (
+            from path in document.GetProperty("paths").EnumerateObject()
+            from operation in path.Value.EnumerateObject()
+            where operation.Value.ValueKind == JsonValueKind.Object && operation.Value.TryGetProperty("responses", out _)
+            from response in operation.Value.GetProperty("responses").EnumerateObject()
+            where response.Name.StartsWith('2') && response.Value.TryGetProperty("content", out _)
+            from content in response.Value.GetProperty("content").EnumerateObject()
+            where content.Value.TryGetProperty("schema", out _)
+            select (Route: $"{operation.Name} {path.Name}", Schema: Resolve(content.Value.GetProperty("schema")))).ToList();
+
+        Assert.Contains(schemas, s => s.Route == "get /api/v1/tags/tree" && s.Schema.GetProperty("properties").TryGetProperty("items", out _));
+        Assert.Empty(schemas.Where(s => s.Schema.TryGetProperty("type", out var type) && type.ToString().Contains("array", StringComparison.Ordinal)).Select(s => s.Route));
+
+        JsonElement Resolve(JsonElement schema) =>
+            schema.TryGetProperty("$ref", out var reference)
+                ? document.GetProperty("components").GetProperty("schemas").GetProperty(reference.GetString()!.Split('/')[^1])
+                : schema;
     }
 
     private async Task<List<(string Source, JsonElement Schema)>> SchemasAsync()

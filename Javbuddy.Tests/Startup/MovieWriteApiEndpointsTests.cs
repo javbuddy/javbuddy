@@ -293,8 +293,8 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await SeedAsync(movie);
         var other = movie.MovieFiles.Single(f => !f.IsPrimary);
 
-        var versions = await (await PatchAsync(factory.CreateApiClient(), $"/api/v1/movies/{movie.Id}/files/{other.Id}",
-            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"decensored"}""")).JsonAsync();
+        var versions = (await (await PatchAsync(factory.CreateApiClient(), $"/api/v1/movies/{movie.Id}/files/{other.Id}",
+            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"decensored"}""")).JsonAsync()).GetProperty("items");
 
         var first = versions[0];
         Assert.Equal(other.Id, first.GetProperty("fileId").GetInt32());
@@ -305,7 +305,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.False(versions[1].GetProperty("isPrimary").GetBoolean());
 
         var flat = await (await PatchAsync(factory.CreateApiClient(), $"/api/v1/movies/{movie.Id}/files/{other.Id}", """{"vrType":null}""")).JsonAsync();
-        Assert.Equal(JsonValueKind.Null, flat[0].GetProperty("vrType").ValueKind);
+        Assert.Equal(JsonValueKind.Null, flat.GetProperty("items")[0].GetProperty("vrType").ValueKind);
     }
 
     [Fact]

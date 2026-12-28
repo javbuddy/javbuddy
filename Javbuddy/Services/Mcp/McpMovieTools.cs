@@ -73,7 +73,7 @@ public sealed class McpMovieTools(
     [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
-        [Description("Text in the code or title.")] string? text = null,
+        [Description("Text in the code or title.")] string? query = null,
         [Description("An exact studio name.")] string? studio = null,
         [Description("A genre: a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
         [Description("Only movies with this tracked actor in the cast, by id.")] int? actorId = null,
@@ -81,8 +81,8 @@ public sealed class McpMovieTools(
         [Description("Only movies with this tag, by id (a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only movies with this tag, by exact name (instead of tagId).")] string? tagName = null,
         [Description("true for favorites only, false for the others; leave out for all movies.")] bool? favorite = null,
-        [Description("added (default), title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] McpMovieSort? sort = null,
-        [Description("Descending. Left out, title, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
+        [Description("added (default), code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] McpMovieSort? sort = null,
+        [Description("Descending. Left out, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
@@ -92,7 +92,7 @@ public sealed class McpMovieTools(
         return await McpPaging.PageAsync(
             take,
             t => ApiMovieOperations.ListAsync(
-                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, ct),
+                new MovieListQuery(McpResolvers.Name(status), query, studio, genre, filter.Value.ActorId, filter.Value.TagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, ct),
             "movies");
     }
 

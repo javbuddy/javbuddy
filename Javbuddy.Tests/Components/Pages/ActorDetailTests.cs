@@ -1079,7 +1079,7 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public async Task ActorDetail_SortingMoviesByTitle_OrdersCorrectly()
+    public async Task ActorDetail_SortingMoviesByCode_OrdersCorrectly()
     {
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         using var factory = SetUpPage(actor);
@@ -1098,8 +1098,8 @@ public class ActorDetailTests : InteractiveBunitContext
         var sortBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:"));
         sortBtn.Click();
 
-        var titleBtn = cut.FindAll("button").First(b => b.TextContent.Contains("Title"));
-        titleBtn.Click();
+        var codeBtn = cut.FindAll("button").First(b => b.TextContent.Trim() == "Code");
+        codeBtn.Click();
 
         var renderedCodes = cut.FindAll(".poster-title").Select(e => e.TextContent).ToList();
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, renderedCodes);
@@ -1155,7 +1155,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.FindAll("button").First(b => b.TextContent.Contains("Got (2)")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:")).Click();
-        cut.FindAll("button").First(b => b.TextContent.Contains("Title")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Code").Click();
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, cut.FindAll(".poster-title").Select(e => e.TextContent));
         // The counts ignore the status filter, so the Missing chip still shows its movie.

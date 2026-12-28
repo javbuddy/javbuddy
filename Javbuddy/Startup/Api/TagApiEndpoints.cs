@@ -22,7 +22,7 @@ public static class TagApiEndpoints
 
         tags.MapGet("/tree", GetTreeAsync)
             .WithSummary("The tags as a tree: each top-level tag with its subtags")
-            .Produces<IReadOnlyList<TagTreeItem>>();
+            .Produces<ItemList<TagTreeItem>>();
     }
 
     /// <param name="q">Text in the tag's name or its parent's.</param>
@@ -36,5 +36,5 @@ public static class TagApiEndpoints
         ApiTagOperations.GetItemAsync(id, tags, ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> GetTreeAsync(ITagService tags, CancellationToken ct) =>
-        TypedResults.Ok((await tags.GetTagTreeAsync(null, ct)).Select(ApiMappers.ToTagTreeItem).ToList());
+        TypedResults.Ok(new ItemList<TagTreeItem>([.. (await tags.GetTagTreeAsync(null, ct)).Select(ApiMappers.ToTagTreeItem)]));
 }

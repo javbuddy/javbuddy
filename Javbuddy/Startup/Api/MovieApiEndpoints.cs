@@ -63,12 +63,12 @@ public static class MovieApiEndpoints
 
         movies.MapGet("/{id:int}/files", GetFilesAsync)
             .WithSummary("The movie's versions (video files): name, size, resolution, codec, bitrate, duration, VR format")
-            .Produces<IReadOnlyList<MovieVersion>>()
+            .Produces<ItemList<MovieVersion>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         movies.MapGet("/{id:int}/cast", GetCastAsync)
             .WithSummary("The movie's cast, each name with the tracked actor it matched")
-            .Produces<IReadOnlyList<CastMember>>()
+            .Produces<ItemList<CastMember>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         movies.MapGet("/{id:int}/nfo", GetNfoAsync)
@@ -93,8 +93,8 @@ public static class MovieApiEndpoints
     /// <param name="actorId">A tracked actor in the cast. An id no actor has is a 400.</param>
     /// <param name="tagId">A tag the movie has, by id (a parent tag also matches its subtags). An id no tag has is a 400.</param>
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for all movies.</param>
-    /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
-    /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
+    /// <param name="sort">added, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
+    /// <param name="desc">Descending. Left out, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(

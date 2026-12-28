@@ -298,7 +298,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task SystemDiskSpace_ListsLocationsWithTheirSpace()
     {
-        var locations = await (await factory.CreateApiClient().GetAsync("/api/v1/system/diskspace")).JsonAsync();
+        var locations = (await (await factory.CreateApiClient().GetAsync("/api/v1/system/diskspace")).JsonAsync()).GetProperty("items");
 
         Assert.True(locations.GetArrayLength() > 0);
         var data = locations[0];

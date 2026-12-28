@@ -220,7 +220,7 @@ public static class ApiMovieWriteOperations
 
     /// <summary>Applies a version edit read from a files PATCH body (see <see cref="ApiMappers.TryReadFilePatch"/>) and
     /// answers the movie's versions afterwards.</summary>
-    public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> PatchFileAsync(int id, int fileId, JsonElement body, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<ApiOutcome<ItemList<MovieVersion>>> PatchFileAsync(int id, int fileId, JsonElement body, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (!ApiMappers.TryReadFilePatch(body, out var edit, out var errors))
         {

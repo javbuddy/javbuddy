@@ -186,7 +186,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
             ExcludedActorIds: [9],
             Watched: new WatchedSelection { Plays = new IntRange(2, null), Last = LastWatchedFilter.PastMonth });
         var groups = new DeoVrGroupService(dbFactory);
-        var id = await groups.SaveAsync(0, "Rich", filter, "title", false);
+        var id = await groups.SaveAsync(0, "Rich", filter, "code", false);
         var cut = RenderPage();
 
         cut.FindAll(".deovr-group").Single(g => g.TextContent.Contains("Rich", StringComparison.Ordinal))
@@ -196,7 +196,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".deovr-editor")));
         var saved = (await groups.ListAsync()).Single(g => g.Id == id);
-        Assert.Equal(("title", false), (saved.Sort.Field, saved.Sort.Descending));
+        Assert.Equal(("code", false), (saved.Sort.Field, saved.Sort.Descending));
         // Every filter field, so a new one can't be dropped unnoticed: it has to be set above and survive the editor,
         // or be listed as something a DeoVR group doesn't have.
         string[] notInDeoVr =
@@ -253,10 +253,13 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         Assert.Equal(["B"], (await groups.ListAsync()).Select(g => g.Name));
     }
 
-    [Fact]
-    public async Task AResumedCircuit_BringsBackANewGroupsInput()
+    /// <summary>"title" was a sort until #626: input kept by the browser across the update falls back to the default.</summary>
+    [Theory]
+    [InlineData("code", false, "code", false)]
+    [InlineData("title", false, "added", true)]
+    public async Task AResumedCircuit_BringsBackANewGroupsInput(string sortField, bool sortDescending, string expectedField, bool expectedDescending)
     {
-        CircuitSnapshot.Of(("deovr-group", new { id = 0, name = "" }), ("deovr-group-input", new { name = "Typed", filter = new { text = "abc" }, sortField = "title" })).Start(this);
+        CircuitSnapshot.Of(("deovr-group", new { id = 0, name = "" }), ("deovr-group-input", new { name = "Typed", filter = new { text = "abc" }, sortField, sortDescending })).Start(this);
 
         var cut = RenderPage();
         WaitForEditor(cut);
@@ -266,7 +269,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         cut.FindAll("button").Single(b => b.TextContent == "Save group").Click();
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".deovr-editor")));
         var group = (await new DeoVrGroupService(dbFactory).ListAsync()).Single(g => g.Name == "Typed");
-        Assert.Equal(("abc", "title"), (group.Filter.Text, group.Sort.Field));
+        Assert.Equal(("abc", expectedField, expectedDescending), (group.Filter.Text, group.Sort.Field, group.Sort.Descending));
     }
 
     [Fact]
