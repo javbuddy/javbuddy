@@ -10,6 +10,7 @@ using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using OpenTelemetry;
 using OpenTelemetry.Trace;
@@ -25,7 +26,8 @@ public class TorrentGrabServiceTests
             factory,
             TestServices.TorrentChangeNotifier(),
             metrics,
-            gate ?? new DatabaseMaintenanceGate());
+            gate ?? new DatabaseMaintenanceGate(),
+            NullLogger<TorrentGrabService>.Instance);
 
     [Fact]
     public async Task GrabAsync_MovieHasNoCode_RecordsFailureOutcome()
@@ -109,7 +111,7 @@ public class TorrentGrabServiceTests
         var clients = provider.GetRequiredService<IHttpClientFactory>();
         using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
-        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate());
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate(), NullLogger<TorrentGrabService>.Instance);
 
         var result = await service.GrabAsync(new Movie { Code = "ABC-125" },
             new ReleaseResourceDto { DownloadUrl = "http://prowlarr.test/1/download?apikey=key-secret", Title = "Release" });
@@ -135,15 +137,14 @@ public class TorrentGrabServiceTests
         var clients = provider.GetRequiredService<IHttpClientFactory>();
         using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
-        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate());
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate(), NullLogger<TorrentGrabService>.Instance);
 
         // Nothing listens on port 1; the span is made, with its URL, before the connection is refused.
         var result = await service.GrabAsync(new Movie { Code = "ABC-126" },
             new ReleaseResourceDto { DownloadUrl = "http://127.0.0.1:1/download/passkey-secret/1.torrent", Title = "Release" });
 
-        Assert.False(result.Success);
-        Assert.Contains("127.0.0.1:1", result.ErrorMessage);
-        Assert.DoesNotContain("secret", result.ErrorMessage);
+        // The connection was tried, and the answer doesn't say where to.
+        Assert.Equal("Could not reach the indexer.", result.ErrorMessage);
         Assert.DoesNotContain(spans.Urls, url => url.Contains("passkey-secret", StringComparison.Ordinal));
         // Other requests are still traced.
         await Assert.ThrowsAsync<HttpRequestException>(() => clients.CreateClient().GetAsync("http://127.0.0.1:1/traced-after-a-grab"));
@@ -177,6 +178,121 @@ public class TorrentGrabServiceTests
         public void Dispose()
         {
         }
+    }
+
+    private static async Task<OperationResult> GrabLinkAsync(string url, HttpMessageHandler handler, IQBittorrentClient? qBittorrentClient = null)
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var factory = new TestDbContextFactory();
+        var service = new TorrentGrabService(
+            qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
+            new FakeHttpClientFactory(handler),
+            factory,
+            TestServices.TorrentChangeNotifier(),
+            metrics,
+            new DatabaseMaintenanceGate(),
+            NullLogger<TorrentGrabService>.Instance);
+        return await service.GrabAsync(new Movie { Code = "ABC-127" }, new ReleaseResourceDto { Title = "r", DownloadUrl = url });
+    }
+
+    // TOR-10 (#625): each of these escaped as an exception. The real handler, since it is what refuses a scheme; none of
+    // the links reaches the network.
+    [Theory]
+    [InlineData("ftp://indexer.test/r.torrent")]
+    [InlineData("/download/r.torrent")]
+    [InlineData("download/r.torrent")]
+    [InlineData("http://")]
+    public async Task GrabAsync_ALinkThatCantBeFetched_IsRefused(string url)
+    {
+        using var handler = new SocketsHttpHandler();
+
+        var result = await GrabLinkAsync(url, handler);
+
+        Assert.Equal(new OperationResult(false, TorrentGrabService.UnusableLinkMessage), result);
+    }
+
+    [Fact]
+    public async Task GrabAsync_TheConnectionCutWhileTheFileIsRead_IsAnIntegrationFailure()
+    {
+        var result = await GrabLinkAsync("http://indexer.test/r.torrent", new FakeHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new CutOffStream()) })));
+
+        Assert.False(result.Success);
+        Assert.True(result.IsIntegrationFailure);
+        Assert.DoesNotContain("cut off", result.ErrorMessage);
+    }
+
+    private sealed class CutOffStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            throw new IOException("cut off");
+    }
+
+    // API-3 (#625): only what is wrong with the release itself is a refusal.
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.NotFound, false)]
+    [InlineData(System.Net.HttpStatusCode.Gone, false)]
+    [InlineData(System.Net.HttpStatusCode.Unauthorized, true)]
+    [InlineData(System.Net.HttpStatusCode.TooManyRequests, true)]
+    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable, true)]
+    public async Task GrabAsync_TheIndexerAnswersAnError_SaysWhetherItMayWorkLater(System.Net.HttpStatusCode status, bool integrationFailure)
+    {
+        var result = await GrabLinkAsync("http://indexer.test/r.torrent", FakeHttpMessageHandler.ReturningStatus(status));
+
+        Assert.False(result.Success);
+        Assert.Equal(integrationFailure, result.IsIntegrationFailure);
+    }
+
+    [Fact]
+    public async Task GrabAsync_TheIndexerCantBeReached_IsAnIntegrationFailure()
+    {
+        var result = await GrabLinkAsync("http://indexer.test/r.torrent", FakeHttpMessageHandler.Throwing(new HttpRequestException("Connection refused (indexer.test:80)")));
+
+        Assert.Equal(OperationResult.IntegrationFailure("Could not reach the indexer."), result);
+    }
+
+    [Fact]
+    public async Task GrabAsync_AFileOverTheSizeLimit_IsRefused()
+    {
+        var result = await GrabLinkAsync("http://indexer.test/r.torrent", new FakeHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[(10 * 1024 * 1024) + 1]) })));
+
+        Assert.False(result.Success);
+        Assert.False(result.IsIntegrationFailure);
+        Assert.Contains("10 MB", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task GrabAsync_QBittorrentFails_PassesItsKindOfFailureOn()
+    {
+        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        qBittorrentClient.AddTorrentFileAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
+            .Returns(OperationResult.IntegrationFailure("Request to qBittorrent timed out."));
+
+        var result = await GrabLinkAsync("http://indexer.test/r.torrent", FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.OK, "d4:infoe"), qBittorrentClient);
+
+        Assert.Equal(OperationResult.IntegrationFailure("Request to qBittorrent timed out."), result);
+    }
+
+    [Theory]
+    [InlineData("http://indexer.test/r.torrent", false)]
+    [InlineData("magnet:?xt=urn:btih:abc", true)]
+    public async Task GrabAsync_Cancelled_SaysWhetherQBittorrentWasAsked(string url, bool asked)
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var factory = new TestDbContextFactory();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        qBittorrentClient.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromCanceled<OperationResult>(cts.Token));
+        var download = new FakeHttpMessageHandler((_, ct) => Task.FromCanceled<HttpResponseMessage>(ct));
+        var service = new TorrentGrabService(qBittorrentClient, new FakeHttpClientFactory(download), factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate(), NullLogger<TorrentGrabService>.Instance);
+        var sending = false;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GrabAsync(new Movie { Code = "ABC-128" }, new ReleaseResourceDto { DownloadUrl = url }, cts.Token, () => sending = true));
+
+        Assert.Equal(asked, sending);
     }
 
     [Fact]

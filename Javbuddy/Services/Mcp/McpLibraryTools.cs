@@ -77,7 +77,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "approve_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were; an id that names no tag isn't counted. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
+    [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were. Every id must name a tag list_tags lists, or nothing is approved. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
     public async Task<CallToolResult> ApproveTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default) =>

@@ -44,6 +44,9 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
 
     public TimeSpan GetInterval() => Interval;
 
+    /// <summary>Whether this instance's run synced the downloads: false when qBittorrent gave no answer.</summary>
+    public bool Synced { get; private set; }
+
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
         // Beside the sync, so that a slow javinizer-go doesn't delay it, and also when qBittorrent is unreachable. Started
@@ -189,6 +192,7 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         {
             changeNotifier.NotifyChanged();
         }
+        Synced = true;
         return $"correlated {correlated}, updated {updated}, removed {removed}";
     }
 

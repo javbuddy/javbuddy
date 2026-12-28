@@ -4,6 +4,7 @@ using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
@@ -133,6 +134,48 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
 
         Assert.Equal("qBittorrent said no.", problem.GetProperty("detail").GetString());
         Assert.False(await ReadAsync(db => db.TorrentDownloads.AnyAsync(d => d.MovieId == movie.Id)));
+    }
+
+    // API-3 (#625): 422 is about the release, 502 about a service that may answer again.
+    [Fact]
+    public async Task Grab_QBittorrentUnreachable_Is502_AndTheReleaseIdStillWorksAfterwards()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-9" });
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-9", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
+        factory.QBittorrent.AddMagnetAsync("APIREL-9", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(OperationResult.IntegrationFailure("Request to qBittorrent timed out."), new OperationResult(true, null));
+        var client = factory.CreateApiClient();
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        var problem = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).ProblemAsync(HttpStatusCode.BadGateway);
+        var retried = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).JsonAsync();
+
+        Assert.Equal("Request to qBittorrent timed out.", problem.GetProperty("detail").GetString());
+        Assert.Equal("r", retried.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Grab_DuringDatabaseMaintenance_Is503_AndTheReleaseIdStillWorksAfterwards()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-10" });
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-10", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
+        factory.QBittorrent.AddMagnetAsync("APIREL-10", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+        var client = factory.CreateApiClient();
+        var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        using (await factory.Services.GetRequiredService<DatabaseMaintenanceGate>().EnterExclusiveAsync())
+        {
+            var refused = await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }));
+            await refused.ProblemAsync(HttpStatusCode.ServiceUnavailable);
+            Assert.NotNull(refused.Headers.RetryAfter);
+        }
+        var retried = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId }))).JsonAsync();
+
+        Assert.Equal("r", retried.GetProperty("title").GetString());
     }
 
     [Fact]
@@ -347,14 +390,46 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     }
 
     [Fact]
+    public async Task Refresh_QBittorrentUnreachable_Is502_WhileTheQueueStillAnswers()
+    {
+        QBittorrentConfigured();
+        factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("Request to qBittorrent timed out."));
+        var client = factory.CreateApiClient();
+
+        await (await client.PostAsync("/api/v1/queue/refresh", null)).ProblemAsync(HttpStatusCode.BadGateway);
+        var queue = await (await client.GetAsync("/api/v1/queue")).JsonAsync();
+
+        Assert.False(queue.GetProperty("liveProgress").GetBoolean());
+    }
+
+    // The answer is about the sync, not about the read of the live progress after it.
+    [Theory]
+    [InlineData(false, HttpStatusCode.BadGateway)]
+    [InlineData(true, HttpStatusCode.OK)]
+    public async Task Refresh_OnlyTheSyncDecides(bool syncAnswered, HttpStatusCode status)
+    {
+        QBittorrentConfigured();
+        var answer = new QBittorrentTorrentsResult(true, []);
+        var failure = QBittorrentTorrentsResult.Failure("Request to qBittorrent timed out.");
+        // Other tests of the class may have left a taken-over torrent in the queue, which the sync looks up by its hash.
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
+        factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(syncAnswered ? answer : failure, syncAnswered ? failure : answer);
+
+        Assert.Equal(status, (await factory.CreateApiClient().PostAsync("/api/v1/queue/refresh", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task Refresh_RunsTheSync_AndAnswersTheQueue()
     {
         QBittorrentConfigured();
+        // Other tests of the class may have left a taken-over torrent in the queue, which the sync looks up by its hash.
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
+        factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
 
         var queue = await (await factory.CreateApiClient().PostAsync("/api/v1/queue/refresh", null)).JsonAsync();
 
         Assert.Equal(JsonValueKind.Array, queue.GetProperty("items").ValueKind);
-        // The sync asked qBittorrent (and, failing, skipped), then the queue read asked for live progress.
+        // The sync asked qBittorrent for its torrents, then the queue read asked for live progress.
         await factory.QBittorrent.Received(2).GetTorrentsAsync(Arg.Any<CancellationToken>());
     }
 

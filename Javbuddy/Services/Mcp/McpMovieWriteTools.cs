@@ -321,11 +321,8 @@ public sealed class McpMovieWriteTools(
     public async Task<CallToolResult> ReviewMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("snooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,
-        CancellationToken ct = default)
-    {
-        var outcome = await ApiMovieWriteOperations.ReviewAsync(movieId, ApiEnum.Name(action), cleanup, details, ct);
-        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : Movie(await ApiMovieOperations.GetDetailAsync(movieId, details, ct));
-    }
+        CancellationToken ct = default) =>
+        Movie(await ApiMovieWriteOperations.ReviewAsync(movieId, ApiEnum.Name(action), cleanup, details, ct));
 
     [McpServerTool(Name = "set_broken_bframes", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]

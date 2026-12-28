@@ -193,9 +193,9 @@ public static class MovieWriteApiEndpoints
 
     private static void MapReview(RouteGroupBuilder movies, string action, string summary) =>
         movies.MapPost($"/{{id:int}}/review/{action}", (int id, IMovieDetailQueryService details, IMovieCleanupService cleanup, CancellationToken ct) =>
-            ApiMovieWriteOperations.ReviewAsync(id, action, cleanup, details, ct).ToResultAsync(_ => TypedResults.NoContent()))
+            ApiMovieWriteOperations.ReviewAsync(id, action, cleanup, details, ct).ToResultAsync(TypedResults.Ok))
             .WithSummary(summary)
-            .Produces(StatusCodes.Status204NoContent)
+            .Produces<MovieDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);

@@ -171,19 +171,15 @@ public static class ApiMovieWriteOperations
         return await WriteAsync(id, details, null, () => flag ? cleanup.BlacklistAsync(id, ct) : cleanup.UnblacklistAsync(id, ct), ct);
     }
 
-    /// <summary>Runs one of <see cref="ReviewActions"/> on the movie. An unknown action is invalid.</summary>
-    public static async Task<ApiOutcome<bool>> ReviewAsync(int id, string? action, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
+    /// <summary>Runs one of <see cref="ReviewActions"/> on the movie and answers the movie afterwards. An unknown action is
+    /// invalid.</summary>
+    public static async Task<ApiOutcome<MovieDetail>> ReviewAsync(int id, string? action, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (action is null || !ReviewActions.TryGetValue(action.Trim().ToLowerInvariant(), out var apply))
         {
             return ApiError.Invalid("action", $"action must be one of {string.Join(", ", ReviewActions.Keys)}.");
         }
-        if (!await details.ExistsAsync(id, ct))
-        {
-            return ApiError.MovieNotFound(id);
-        }
-        var result = await apply(cleanup, id, ct);
-        return result.Success ? ApiOutcome.Ok(true) : ApiError.Refused(result);
+        return await WriteAsync(id, details, null, () => apply(cleanup, id, ct), ct);
     }
 
     /// <summary>Overlays a metadata PATCH body onto <paramref name="current"/> and saves it (see

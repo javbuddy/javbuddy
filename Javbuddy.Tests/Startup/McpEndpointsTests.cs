@@ -822,6 +822,19 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task ApproveTags_AnUnknownId_IsAnError_AndApprovesNothing()
+    {
+        var pending = await SeedAsync(new Tag { Name = "Mcpbulk Strict", NeedsReview = true });
+        await using var client = await ConnectAsync(factory);
+
+        var refused = await CallAsync(client, "approve_tags", new() { ["tagIds"] = new[] { pending.Id, 987654 } });
+        var after = Structured(await CallAsync(client, "approve_tags", new() { ["tagIds"] = new[] { pending.Id } }));
+
+        Assert.Equal("Not found: No tag has the id 987654.", Text(refused));
+        Assert.Equal(1, after.GetProperty("updated").GetInt32());
+    }
+
+    [Fact]
     public async Task UpdateActor_ChangesOnlyTheFieldsGiven_AndAnEmptyStringClears()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Upd", LastName = "Mcpactor", JapaneseNameKanji = "漢字", HeightCm = 160, IsRetired = false });
