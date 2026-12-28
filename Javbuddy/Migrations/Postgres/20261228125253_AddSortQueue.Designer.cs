@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Javbuddy.Migrations.Postgres;
 
 [DbContext(typeof(PostgresAppDbContext))]
-[Migration("20261228093311_AddSortQueue")]
-partial class _20261228093311_AddSortQueue
+[Migration("20261228125253_AddSortQueue")]
+partial class _20261228125253_AddSortQueue
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -465,6 +465,42 @@ partial class _20261228093311_AddSortQueue
                 b.HasIndex("TagId", "ApexId");
 
                 b.ToTable("ApexTagExclusions");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.AutomaticSortSettings", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("DeleteAfterSorting")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Destination")
+                    .HasColumnType("text");
+
+                b.Property<string>("ExcludedIndexers")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("OnlyMissingMovies")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("PrepareFinished")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("SeedRules")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("SortWhenReady")
+                    .HasColumnType("boolean");
+
+                b.HasKey("Id");
+
+                b.ToTable("AutomaticSortSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.BackupSettings", b =>
@@ -2616,6 +2652,12 @@ partial class _20261228093311_AddSortQueue
                 b.Property<string>("ContentPath")
                     .HasColumnType("text");
 
+                b.Property<bool>("DeleteWhenSeeded")
+                    .HasColumnType("boolean");
+
+                b.Property<bool?>("DeleteWhenSorted")
+                    .HasColumnType("boolean");
+
                 b.Property<long?>("DownloadSpeedBytesPerSec")
                     .HasColumnType("bigint");
 
@@ -2647,6 +2689,9 @@ partial class _20261228093311_AddSortQueue
                 b.Property<double?>("Progress")
                     .HasColumnType("double precision");
 
+                b.Property<double?>("Ratio")
+                    .HasColumnType("double precision");
+
                 b.Property<string>("ReleaseTitle")
                     .HasColumnType("text");
 
@@ -2656,8 +2701,20 @@ partial class _20261228093311_AddSortQueue
                 b.Property<string>("SavePath")
                     .HasColumnType("text");
 
+                b.Property<int?>("SeedDays")
+                    .HasColumnType("integer");
+
+                b.Property<double?>("SeedRatio")
+                    .HasColumnType("double precision");
+
+                b.Property<long?>("SeedingSeconds")
+                    .HasColumnType("bigint");
+
                 b.Property<long?>("Size")
                     .HasColumnType("bigint");
+
+                b.Property<bool>("SortByHand")
+                    .HasColumnType("boolean");
 
                 b.Property<DateTime?>("SortedAt")
                     .HasColumnType("timestamp with time zone");
@@ -2666,11 +2723,51 @@ partial class _20261228093311_AddSortQueue
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<string>("TrackerHost")
+                    .HasColumnType("text");
+
                 b.HasKey("Id");
 
                 b.HasIndex("MovieId");
 
                 b.ToTable("TorrentDownloads");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("LeftOut")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("MovieCode")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int?>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("SortedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("TorrentDownloadId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId");
+
+                b.HasIndex("TorrentDownloadId");
+
+                b.ToTable("TorrentDownloadMovies");
             });
 
         modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
@@ -2684,6 +2781,9 @@ partial class _20261228093311_AddSortQueue
                 b.Property<string>("ChapterName")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<bool>("Later")
+                    .HasColumnType("boolean");
 
                 b.Property<DateTime?>("MergedAt")
                     .HasColumnType("timestamp with time zone");
@@ -3605,6 +3705,24 @@ partial class _20261228093311_AddSortQueue
                     .IsRequired();
 
                 b.Navigation("Movie");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.TorrentDownloadMovie", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Javbuddy.Models.TorrentDownload", "TorrentDownload")
+                    .WithMany()
+                    .HasForeignKey("TorrentDownloadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+
+                b.Navigation("TorrentDownload");
             });
 
         modelBuilder.Entity("Javbuddy.Models.TorrentMerge", b =>
