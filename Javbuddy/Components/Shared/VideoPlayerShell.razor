@@ -297,6 +297,8 @@
     private IReadOnlyList<MovieVersionOption> versions = [];
     private int? playingFileId;
     private double? resumeAtSeconds;
+    // Counts version picks and opened videos, so a version that loads slowly can tell it was overtaken.
+    private int versionSwitch;
     private readonly JsModule videoModule = new("./Components/Shared/ClipEditor.razor.js");
     // The backdrop's key handling lives in the browser (VideoPlayerShell.razor.js); this is what it
     // was last given, and whether it listens on the current backdrop.
@@ -381,6 +383,7 @@
     {
         var movieId = MovieId;
         var fileId = FileId;
+        versionSwitch++;
         prevMovieId = movieId;
         trickplay = null;
         errorMessage = null;
@@ -511,7 +514,14 @@
     // kept as they are.
     private async Task SwitchVersionAsync(ChangeEventArgs e)
     {
-        if (!int.TryParse(e.Value?.ToString(), out var fileId) || fileId == playingFileId || streamMovieId is not { } movieId) return;
+        if (!int.TryParse(e.Value?.ToString(), out var fileId) || streamMovieId is not { } movieId) return;
+
+        // Counted before the check below: going back to the version that plays drops the one still loading.
+        var thisSwitch = ++versionSwitch;
+        if (fileId == playingFileId) return;
+
+        // Closed, on another movie, or a later pick won the race.
+        bool Overtaken() => !Show || streamMovieId != movieId || versionSwitch != thisSwitch;
 
         double? at = null;
         try
@@ -534,10 +544,11 @@
         }
         catch (Exception ex)
         {
+            if (Overtaken()) return;
             errorMessage = $"Error loading video stream: {ex.Message}";
             return;
         }
-        if (!Show || streamMovieId != movieId) return;
+        if (Overtaken()) return;
         if (path is null)
         {
             errorMessage = "That version isn't available locally.";
@@ -553,7 +564,7 @@
         {
             // The viewer is a convenience: without the format the video just plays flat.
         }
-        if (!Show || streamMovieId != movieId) return;
+        if (Overtaken()) return;
 
         subtitles = LoadSubtitles(path, movieId, fileId);
         playingFileId = fileId;

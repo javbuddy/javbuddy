@@ -780,6 +780,30 @@ public class VideoPlayerShellTests : BunitContext
         cut.WaitForAssertion(() => Assert.Null(cut.FindComponent<VideoPlayerColumn>().Instance.Generating));
     }
 
+    [Theory]
+    [InlineData("12", "/stream/movies/1?fileId=12", false)]
+    [InlineData("12", "/stream/movies/1?fileId=12", true)]
+    // Back to the version that still plays.
+    [InlineData("10", "/stream/movies/1", false)]
+    public async Task SwitchingVersionAgain_BeforeTheFirstIsReady_KeepsTheLastPick(string lastPick, string expectedUrl, bool firstFails)
+    {
+        streamService.GetVersionsAsync(1).Returns([.. TwoVersions, new MovieVersionOption(12, "4K", false)]);
+        var slow = new TaskCompletionSource<string?>();
+        streamService.GetFilePathAsync(1, 11).Returns(slow.Task);
+        streamService.GetFilePathAsync(1, 12).Returns("/library/ABC-123/ABC-123-4K.mp4");
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1).Add(x => x.ShowVersions, true));
+
+        var first = cut.Find(".video-player-version-select").ChangeAsync(new ChangeEventArgs { Value = "11" });
+        await cut.Find(".video-player-version-select").ChangeAsync(new ChangeEventArgs { Value = lastPick });
+        if (firstFails) slow.SetException(new IOException("gone"));
+        else slow.SetResult("/library/ABC-123/ABC-123-RIFE-3.1.mkv");
+        await first;
+
+        Assert.Equal(expectedUrl, cut.Find("video.video-player-video").GetAttribute("src")!.Split('#')[0]);
+        Assert.Equal(lastPick, cut.Find(".video-player-version-select").GetAttribute("value"));
+        Assert.Empty(cut.FindAll(".video-player-error-text"));
+    }
+
     [Fact]
     public void SwitchingToAVersionThatsGone_SaysSo()
     {
