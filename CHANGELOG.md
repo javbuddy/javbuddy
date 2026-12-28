@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-28
+
+**Updating from 0.20.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Javbuddy then looks up the movies of finished downloads by itself; this moves nothing, and **Get finished downloads ready** under **Settings > Automatic sorting** turns it off.
+
 ### Added
 
 - **Sorts run in a queue in the background.** Add several downloads and leave: they are merged and moved one after the other, also after a restart, and a sort that fails doesn't hold up the others. (#552)
@@ -1365,7 +1369,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...v0.20.0
 [0.19.3]: https://github.com/javbuddy/javbuddy/compare/v0.19.2...v0.19.3
