@@ -45,12 +45,16 @@
                         {
                             <SortCheck Value="entry.Selected" Label="@($"Select {item.Name}")" Disabled="Files.Scanning" OnToggle="() => ToggleAsync(item)" />
                         }
-                        <button type="button" class="sort-tile-open" title="@TileTitle(item, entry)" disabled="@(!item.IsDir && !entry.CanSelect)" @onclick="() => OpenAsync(item)">
+                        <button type="button" class="sort-tile-open" title="@item.Name" disabled="@(!item.IsDir && !entry.CanSelect)" @onclick="() => OpenAsync(item)">
                             <span class="sort-tile-icon">@Icon(item, 30)</span>
                             <span class="sort-tile-name">@item.Name</span>
                             <span class="text-muted small">@(item.IsDir ? "Folder" : ByteSizeFormatter.Format(item.Size))</span>
                         </button>
                         @Badge(entry)
+                        @if (entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason })
+                        {
+                            <span class="sort-tile-reason text-muted">@reason</span>
+                        }
                     </div>
                 }
             </div>
@@ -89,7 +93,7 @@
     private string path = "";
     private string? shownFolder;
 
-    private sealed record Entry(bool CanSelect, bool? Selected, ScanFileVerdict? Verdict, string? Code);
+    private sealed record Entry(bool CanSelect, bool? Selected, ScanFileVerdict? Verdict, string? Code, int ToCheck = 0);
 
     protected override void OnParametersSet()
     {
@@ -102,9 +106,9 @@
     private Entry Describe(FileInfoDto item)
     {
         if (item.Path is null) return new Entry(false, false, null, null);
-        if (item.IsDir) return new Entry(true, Files.FolderSelected(item.Path), null, null);
+        if (item.IsDir) return new Entry(true, Files.FolderSelected(item.Path), null, null, Files.CountToCheck(item.Path));
         return Files.Selection.Find(item.Path) is { } video
-            ? new Entry(true, Files.Selection.IsSelected(item.Path), Files.Selection.VerdictFor(item.Path), Files.Selection.CodeOf(video))
+            ? new Entry(true, Files.Selection.IsSelected(item.Path), Files.Selection.VerdictFor(item.Path), Files.Selection.CodeOf(video), Files.Selection.NeedsCheck(item.Path) ? 1 : 0)
             : new Entry(false, false, null, null);
     }
 
@@ -122,14 +126,11 @@
 
     private static string Pressed(bool value) => value ? "true" : "false";
 
-    // A tile has no room for the reason a file was left out.
-    private static string? TileTitle(FileInfoDto item, Entry entry) =>
-        entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason } ? $"{item.Name}\n{reason}" : item.Name;
-
     private static RenderFragment? Badge(Entry entry) => entry.Verdict?.Kind switch
     {
         ScanFileKind.Small when entry.Selected == false => null,
-        ScanFileKind.Unclear when entry.Selected == false => @<span class="sort-badge sort-badge-check" title="@entry.Verdict.Reason">Check</span>,
+        null when entry.ToCheck > 0 => @<span class="sort-badge sort-badge-check">@entry.ToCheck to check</span>,
+        not null when entry.ToCheck > 0 => @<span class="sort-badge sort-badge-check" title="@entry.Verdict!.Reason">Check</span>,
         not null when entry.Code is not null => @<span class="sort-badge sort-badge-matched">@entry.Code</span>,
         not null => @<span class="sort-badge">No code</span>,
         _ => null,

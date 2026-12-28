@@ -166,6 +166,12 @@
     white-space: nowrap;
 }
 
+.sort-tile-reason {
+    font-size: 0.72rem;
+    line-height: 1.25;
+    text-align: center;
+}
+
 .sort-badge-check {
     background-color: #ffc107;
     color: #212529;

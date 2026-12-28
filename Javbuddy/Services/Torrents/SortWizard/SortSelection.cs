@@ -64,6 +64,10 @@ public sealed class SortSelection
 
     public ScanFileVerdict? VerdictFor(string path) => verdicts.GetValueOrDefault(path);
 
+    /// <summary>The video isn't selected and could be a movie, so the user has to look at it.</summary>
+    public bool NeedsCheck(string path) => !IsSelected(path)
+        && VerdictFor(path) is { Kind: ScanFileKind.Unclear } or { Kind: ScanFileKind.Unmatched, Reason: not null };
+
     public bool IsSelected(string path) => selected.Contains(path);
 
     public string? CodeOf(FileInfoDto file) =>
