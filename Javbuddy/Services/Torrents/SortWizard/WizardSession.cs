@@ -132,6 +132,9 @@ public sealed class WizardSession(TaskActivityTracker activities, SortReadinessT
     /// <summary>Some of the download's movies are sorted already and others are left.</summary>
     public bool IsPartSorted => Phase == SortPhase.Matched && SortedMovies.Count > 0 && Matches.Count > 0;
 
+    /// <summary>Some of the download's movies are sorted already, and everything else is left out.</summary>
+    public bool IsNothingLeft => SortedMovies.Count > 0 && Matches.Count == 0 && JobData?.Results is { Count: > 0 };
+
     /// <summary>The codes of the movies the sort queue has for the download.</summary>
     public IReadOnlyCollection<string> QueuedCodes { get; set; } = [];
 

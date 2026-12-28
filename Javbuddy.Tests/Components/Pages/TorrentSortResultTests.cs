@@ -197,6 +197,41 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void WhenTheRestOfAPackIsLeftOut_TheDownloadCanBeMarkedAsSorted()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+            db.SaveChanges();
+        }
+        var left = SortPageFixture.Result("a", Movie);
+        page.SetJob(JavinizerJobStatus.Completed);
+        page.SortService.PollJobAsync(page.TorrentId, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
+        {
+            Id = "job-123",
+            Status = JavinizerJobStatus.Completed,
+            Results = new() { ["a"] = left },
+            Excluded = new() { ["a"] = true },
+        }, null));
+        page.SortQueue.FinishAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            using var db = page.Factory.CreateDbContext();
+            db.TorrentDownloads.Single().SortedAt = DateTime.UtcNow;
+            db.SaveChanges();
+            return OperationResult.Ok();
+        });
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.Equal("Nothing left to sort.", cut.Find(".sort-open-questions").TextContent));
+        Assert.DoesNotContain("Sort into library", cut.Markup);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Mark as sorted").HasAttribute("disabled")));
+        Button(cut, "Mark as sorted").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Sorted into your library.", cut.Markup));
+        page.SortQueue.Received(1).FinishAsync(Arg.Is<SortRequest>(r => r.Movies.Count == 0 && r.LeftOut.Single().Files.Single() == left.FilePath), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void AfterAPartOfAPackIsSorted_ThePageGoesOnWithTheRest()
     {
         using (var db = page.Factory.CreateDbContext())

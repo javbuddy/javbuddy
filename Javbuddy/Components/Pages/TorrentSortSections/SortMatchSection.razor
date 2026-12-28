@@ -39,7 +39,7 @@
 
         @if (matches.Count == 0)
         {
-            <div class="alert alert-info">@(excludedResults.Count > 0 ? "Every movie is left out, so there is nothing to sort. Put them back below, or press Change under Files." : "javinizer-go returned no result. Choose the files again.")</div>
+            <div class="alert alert-info">@(Session.IsNothingLeft ? "The other movies are left out, so nothing is left to sort. Press Mark as sorted below, or put them back." : excludedResults.Count > 0 ? "Every movie is left out, so there is nothing to sort. Put them back below, or press Change under Files." : "javinizer-go returned no result. Choose the files again.")</div>
         }
 
         @foreach (var match in matches)

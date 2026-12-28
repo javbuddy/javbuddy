@@ -41,7 +41,7 @@ public sealed class ResultStep(
     ISortQueueService sortQueue,
     IConfiguration configuration,
     IAutomaticSortSettingsService automaticSort,
-    Func<CancellationToken, Task> onRefused)
+    Func<CancellationToken, Task> refresh)
 {
     private int load;
 
@@ -88,6 +88,9 @@ public sealed class ResultStep(
 
     public bool CanSort => session is { Phase: SortPhase.Matched, IsLocked: false } && !Loading && !FixingLayout && !Adding
         && PreviewError is null && !AsksToKeepSeeding && ReadyMatches.Any();
+
+    /// <summary>Every movie is sorted or left out, so the download can be called sorted.</summary>
+    public bool CanFinish => session is { Phase: SortPhase.Matched, IsLocked: false, IsNothingLeft: true } && !Loading && !Adding;
 
     /// <summary>The movies with nothing left to settle. They can be sorted while others wait.</summary>
     public IEnumerable<SortMatch> ReadyMatches => session.Matches.Where(m => CanBePreviewed(m) && !session.AsksToAdd(m)
@@ -237,14 +240,14 @@ public sealed class ResultStep(
                 Movies = [.. ready.Select(m => m.ToRequest())],
                 KeepSeeding = KeepSeeding,
                 LaterMerges = [.. later.SelectMany(MergeRequests)],
-                LeftOut = [.. LeftOut.Select(r => new SortMovieRequest(r.Movie?.Id, MergeFor(r) is { } merge ? [.. merge.Parts.Select(p => p.Path)] : [r.FilePath ?? ""]))],
+                LeftOut = LeftOutRequests(),
             }, ct);
             if (result.Success) session.QueuedCodes = [.. ready.Select(m => m.Code).OfType<string>()];
             session.Queued = await sortQueue.FindAsync(session.TorrentDownloadId, ct);
             if (!result.Success)
             {
                 // Another tab may have queued it or looked it up again.
-                await onRefused(ct);
+                await refresh(ct);
                 AddError = result.ErrorMessage;
             }
         }
@@ -254,6 +257,34 @@ public sealed class ResultStep(
             session.NotifyStateChanged();
         }
     }
+
+    /// <summary>Calls the download sorted, without what was left out.</summary>
+    public async Task FinishAsync(CancellationToken ct = default)
+    {
+        if (!CanFinish) return;
+
+        Adding = true;
+        AddError = null;
+        session.NotifyStateChanged();
+        try
+        {
+            var result = await sortQueue.FinishAsync(new SortRequest(session.TorrentDownloadId, session.JobData?.Id, session.Destination, DeleteAfterwards, [])
+            {
+                KeepSeeding = KeepSeeding,
+                LeftOut = LeftOutRequests(),
+            }, ct);
+            await refresh(ct);
+            if (!result.Success) AddError = result.ErrorMessage;
+        }
+        finally
+        {
+            Adding = false;
+            session.NotifyStateChanged();
+        }
+    }
+
+    private List<SortMovieRequest> LeftOutRequests() =>
+        [.. LeftOut.Select(r => new SortMovieRequest(r.Movie?.Id, MergeFor(r) is { } merge ? [.. merge.Parts.Select(p => p.Path)] : [r.FilePath ?? ""]))];
 
     private IEnumerable<SortMergeRequest> MergeRequests(SortMatch match) => MergesOf(match).Select(m =>
         new SortMergeRequest(m.OutputPath, string.IsNullOrWhiteSpace(m.ChapterName) ? match.Code ?? Path.GetFileNameWithoutExtension(m.OutputPath) : m.ChapterName.Trim(), m.Parts));

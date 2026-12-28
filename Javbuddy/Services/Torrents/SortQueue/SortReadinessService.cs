@@ -86,6 +86,7 @@ public sealed class SortReadinessService(
         var matches = SortMatch.Of(job, sortFailed);
         var tracked = await planService.FindTrackedAsync([.. matches.Select(m => m.Code).OfType<string>()], ct);
         var questions = CheckMatches(download, matches, tracked, partSorted: known.Count > 0);
+        if (matches.Count == 0 && known.Count > 0 && job.Results is { Count: > 0 }) questions = ["The other movies are left out, so nothing is left to sort. Press Review to finish."];
         // javinizer-go tells nothing about the result while something about the match is open.
         List<SortMergeRequest> merges = [];
         if (questions.Count == 0)

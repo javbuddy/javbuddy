@@ -37,6 +37,8 @@ public sealed class LookupStep(
         session.Phase = poll.Data.Status switch
         {
             JavinizerJobStatus.Organized => SortPhase.Organized,
+            // Finished without the movies that were left out, which javinizer-go doesn't know.
+            JavinizerJobStatus.Completed or JavinizerJobStatus.Failed or JavinizerJobStatus.Cancelled when session is { IsNothingLeft: true, Torrent.SortedAt: not null } => SortPhase.Organized,
             JavinizerJobStatus.Completed or JavinizerJobStatus.Failed or JavinizerJobStatus.Cancelled => SortPhase.Matched,
             _ => SortPhase.LookingUp
         };

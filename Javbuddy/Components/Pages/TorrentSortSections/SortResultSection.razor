@@ -38,7 +38,7 @@
         <div class="sort-card sort-result-open">
             <div class="sort-card-head">
                 <span class="sort-card-title" aria-hidden="true">Result</span>
-                @if (Result.Destinations.Count > 0)
+                @if (Result.Destinations.Count > 0 && !Session.IsNothingLeft)
                 {
                     <label class="sort-destination">
                         <span class="text-muted small">Sort into</span>
@@ -193,7 +193,7 @@
                 }
                 @if (Result.KeepSeeding is { } seeding)
                 {
-                    <p class="sort-keep-seeding"><strong>Keeps seeding</strong> @SeedGoals.Describe(seeding). The files stay in the download and your library gets a copy@(Result.ActiveMerges.Any() ? "; a merged video is moved" : "").</p>
+                    <p class="sort-keep-seeding"><strong>Keeps seeding</strong> @SeedGoals.Describe(seeding).@(Session.IsNothingLeft ? "" : $" The files stay in the download and your library gets a copy{(Result.ActiveMerges.Any() ? "; a merged video is moved" : "")}.")</p>
                 }
                 else if (!Result.AsksToKeepSeeding && !Result.DeleteAfterwards && Session.Torrent?.RemovedFromClientAt is null && Result.MovedFiles > 0)
                 {
@@ -229,9 +229,16 @@
                     <div class="alert alert-danger py-2 mb-0 w-100" role="alert">@Result.AddError</div>
                 }
                 <span class="text-muted small sort-open-questions" role="status">@Status</span>
-                <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
-                    @ButtonText
-                </button>
+                @if (Session.IsNothingLeft)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@(!Result.CanFinish)" @onclick="() => Result.FinishAsync()">Mark as sorted</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
+                        @ButtonText
+                    </button>
+                }
             </div>
         </div>
     }
@@ -271,6 +278,7 @@
 
     private string Status => Result.OpenQuestions switch
     {
+        _ when Session.IsNothingLeft => "Nothing left to sort.",
         > 0 and var open when IsPart => $"{open} thing{(open == 1 ? "" : "s")} to settle. You can sort the ready movies now and the rest later.",
         1 => "1 thing to settle before sorting",
         > 1 and var count => $"{count} things to settle before sorting",
