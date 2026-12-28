@@ -1,9 +1,11 @@
 @page "/settings/automatic-sorting"
 @using Javbuddy.Models
 @using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Prowlarr
 @using Javbuddy.Services.Torrents.SortQueue
 @inject IAutomaticSortSettingsService SettingsService
 @inject IConfiguration Configuration
+@inject IProwlarrClient Prowlarr
 @inject ILogger<SettingsAutomaticSorting> Logger
 @inject IServiceProvider ServiceProvider
 @implements IDisposable
@@ -94,7 +96,7 @@ else
                     the days, whichever comes first.
                 </p>
                 <datalist id="automatic-seed-trackers">
-                    @foreach (var indexer in screen.Indexers)
+                    @foreach (var indexer in Indexers)
                     {
                         <option value="@indexer"></option>
                     }
@@ -118,13 +120,13 @@ else
                 <p class="text-muted">
                     Downloads from a ticked indexer are never sorted or deleted unattended. The same goes for torrents you added to qBittorrent yourself.
                 </p>
-                @if (screen.Indexers.Count == 0)
+                @if (Indexers.Count == 0)
                 {
-                    <p class="mb-0">Your indexers show up here after the first download.</p>
+                    <p class="mb-0">@(prowlarrAsked ? "No indexers found. The ones set up in Prowlarr show up here, and those of your downloads." : "Asking Prowlarr for your indexers…")</p>
                 }
-                @foreach (var (indexer, index) in screen.Indexers.Select((name, i) => (name, i)))
+                @foreach (var (indexer, index) in Indexers.Select((name, i) => (name, i)))
                 {
-                    <div class="form-check">
+                    <div class="form-check" @key="indexer">
                         <input class="form-check-input" type="checkbox" id="@($"automatic-indexer-{index}")" checked="@IsExcluded(indexer)"
                                @onchange="e => SetExcluded(indexer, e.Value is true)" />
                         <label class="form-check-label" for="@($"automatic-indexer-{index}")">@indexer</label>
@@ -173,6 +175,12 @@ else
 
     public sealed record AutomaticSortingScreen(AutomaticSortSettings Stored, AutomaticSortSettings Effective, List<string> Indexers);
 
+    private IReadOnlyList<string> prowlarrIndexers = [];
+    private bool prowlarrAsked;
+
+    /// <summary>Those set up in Prowlarr, and those only known from past downloads or an earlier choice.</summary>
+    private List<string> Indexers => [.. screen!.Indexers.Concat(prowlarrIndexers).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+
     private string Destination => (destinations.FirstOrDefault(d => d.Path == screen!.Stored.Destination) ?? destinations[0]).Path;
 
     protected override async Task OnInitializedAsync()
@@ -189,6 +197,15 @@ else
 
         Show(await LoadAsync());
         if (!RendererInfo.IsInteractive) PrerenderedScreen = screen;
+    }
+
+    // Not with the rest: the page is usable without Prowlarr, which can take a while to answer, or not to.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        prowlarrIndexers = await Prowlarr.GetTorrentIndexersAsync();
+        prowlarrAsked = true;
+        StateHasChanged();
     }
 
     /// <summary>A rule being edited. A class, so that two rows with the same content stay apart.</summary>

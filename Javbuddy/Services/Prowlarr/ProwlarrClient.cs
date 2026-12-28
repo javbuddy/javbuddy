@@ -26,6 +26,10 @@ public interface IProwlarrClient
     /// <summary>The indexers Prowlarr would skip in a search. Empty when Prowlarr is not configured or can't be
     /// reached — those cases have their own connection handling.</summary>
     Task<IReadOnlyList<ProwlarrDisabledIndexer>> GetDisabledIndexersAsync(CancellationToken ct = default);
+
+    /// <summary>The names of the torrent indexers set up in Prowlarr, as its search results have them. Empty when Prowlarr is not
+    /// configured or can't be reached.</summary>
+    Task<IReadOnlyList<string>> GetTorrentIndexersAsync(CancellationToken ct = default);
 }
 
 /// <summary>Reads Prowlarr connection settings from environment variables / appsettings ("Prowlarr:BaseUrl",
@@ -81,6 +85,28 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
             message => new ProwlarrSearchResult(false, null, message));
     }
 
+    public async Task<IReadOnlyList<string>> GetTorrentIndexersAsync(CancellationToken ct = default)
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null) return [];
+
+        return await ExecuteAsync<IReadOnlyList<string>>(TimeSpan.FromSeconds(10), ct,
+            async (client, token) => [.. (await GetIndexersAsync(settings, client, token) ?? [])
+                .Where(i => !string.IsNullOrWhiteSpace(i.Name) && !string.Equals(i.Protocol, "usenet", StringComparison.OrdinalIgnoreCase))
+                .Select(i => i.Name!)
+                .Order(StringComparer.OrdinalIgnoreCase)],
+            _ => []);
+    }
+
+    /// <summary>Null when Prowlarr refused.</summary>
+    private static async Task<List<ProwlarrIndexerDto>?> GetIndexersAsync(ProwlarrSettings settings, HttpClient client, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/indexer"));
+        request.Headers.Add("X-Api-Key", settings.ApiKey);
+        using var response = await client.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? await ReadListAsync<ProwlarrIndexerDto>(response, ct) : null;
+    }
+
     public async Task<IReadOnlyList<ProwlarrDisabledIndexer>> GetDisabledIndexersAsync(CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
@@ -92,15 +118,7 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
         return await ExecuteAsync<IReadOnlyList<ProwlarrDisabledIndexer>>(TimeSpan.FromSeconds(10), ct,
             async (client, token) =>
             {
-                using var indexerRequest = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/indexer"));
-                indexerRequest.Headers.Add("X-Api-Key", settings.ApiKey);
-                using var indexerResponse = await client.SendAsync(indexerRequest, token);
-                if (!indexerResponse.IsSuccessStatusCode)
-                {
-                    return [];
-                }
-
-                var indexers = await ReadListAsync<ProwlarrIndexerDto>(indexerResponse, token);
+                if (await GetIndexersAsync(settings, client, token) is not { } indexers) return [];
 
                 // Prowlarr keeps enable=true on an indexer it blocked after failures and just skips it until
                 // disabledTill, so that comes from the separate status endpoint. Best-effort: without it we

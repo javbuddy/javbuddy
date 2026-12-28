@@ -78,6 +78,10 @@ public sealed class ProwlarrIndexerDto
 
     [JsonPropertyName("enable")]
     public bool Enable { get; set; }
+
+    /// <summary>"torrent" or "usenet".</summary>
+    [JsonPropertyName("protocol")]
+    public string? Protocol { get; set; }
 }
 
 public sealed class ProwlarrIndexerStatusDto

@@ -97,11 +97,11 @@ A download that passes is listed under **Ready to sort**. **Quick sort** adds it
 - **Sort them when every check passes** (off by default) also adds it to the sort queue. The checks are those of the Queue page, plus that you don't have the movie yet, which can be turned off. A download that fails one waits under **Needs you**. A download you take out of the queue, or whose page you have open, is left to you.
 - **Delete downloads after sorting** (off by default) ticks **Delete the download afterwards** for every sort, also those you start yourself. You can change it for each one.
 - **Sort into** is the destination to use.
-- **Leave these indexers to me**: downloads from a ticked indexer are never sorted or deleted unattended. For trackers that only want you to seed for a while, see [Keeping torrents seeding](#keeping-torrents-seeding). Torrents you added to qBittorrent yourself are always left to you.
+- **Leave these indexers to me** lists the indexers set up in Prowlarr and those of past downloads: downloads from a ticked one are never sorted or deleted unattended. For trackers that only want you to seed for a while, see [Keeping torrents seeding](#keeping-torrents-seeding). Torrents you added to qBittorrent yourself are always left to you.
 
 ### Keeping torrents seeding
 
-Some trackers ask you to seed for a while. Under **Settings > Automatic sorting > Keep seeding**, press **Add a tracker** and enter the indexer's name as Prowlarr has it, or the tracker's host such as `tracker.example`, which also covers torrents you added to qBittorrent yourself. Then enter a ratio, a number of days, or both; with both, whichever is reached first counts.
+Some trackers ask you to seed for a while. Under **Settings > Automatic sorting > Keep seeding**, press **Add a tracker** and pick the indexer from the list, which has the ones set up in Prowlarr and those of past downloads, or type the tracker's host such as `tracker.example`, which also covers torrents you added to qBittorrent yourself. Then enter a ratio, a number of days, or both; with both, whichever is reached first counts.
 
 - The torrent's files stay in the download, and your library gets a copy of them. They take up the space twice until the download is deleted. A merged VR video isn't part of the torrent, so it is moved as usual while its parts keep seeding.
 - **Activity > Queue** lists these torrents under **Sorted, still seeding** with their ratio and days from qBittorrent.

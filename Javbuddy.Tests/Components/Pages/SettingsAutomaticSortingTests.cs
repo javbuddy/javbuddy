@@ -2,16 +2,22 @@ using AngleSharp.Html.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
 public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
 {
     private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
+
+    private readonly IProwlarrClient prowlarr = Substitute.For<IProwlarrClient>();
+
+    public SettingsAutomaticSortingTests() => prowlarr.GetTorrentIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
 
     protected override void Dispose(bool disposing)
     {
@@ -25,6 +31,7 @@ public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
         var service = new AutomaticSortSettingsService(dbFactory, configuration, TestServices.TorrentChangeNotifier());
         Services.AddSingleton<IConfiguration>(configuration);
         Services.AddSingleton<IAutomaticSortSettingsService>(service);
+        Services.AddSingleton(prowlarr);
         return service;
     }
 
@@ -127,5 +134,42 @@ public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
         var saved = await service.GetStoredAsync();
         Assert.Equal((true, false, false), (saved.SortWhenReady, saved.PrepareFinished, saved.DeleteAfterSorting));
         Assert.Equal([new SeedRule { Tracker = "Indexer A", Days = 7 }], saved.SeedRules);
+    }
+
+    [Fact]
+    public async Task ProwlarrsIndexers_AreOfferedInBothLists_WithoutThePageWaitingForThem()
+    {
+        var service = UseSettings(TwoDestinations);
+        await service.SaveAsync(new AutomaticSortSettings { ExcludedIndexers = ["indexer b", "Old one"] });
+        var answer = new TaskCompletionSource<IReadOnlyList<string>>();
+        prowlarr.GetTorrentIndexersAsync(Arg.Any<CancellationToken>()).Returns(answer.Task);
+
+        var cut = Render<SettingsAutomaticSorting>();
+        Assert.Equal(["indexer b", "Old one"], Offered());
+        cut.Find("#automatic-sort").Change(true);
+
+        answer.SetResult(["Indexer A", "Indexer B"]);
+
+        cut.WaitForAssertion(() => Assert.Equal(["Indexer A", "indexer b", "Old one"], Offered()));
+        Assert.Equal(Offered(), cut.FindAll("label[for^='automatic-indexer-']").Select(l => l.TextContent));
+        Assert.Equal((false, true), (IsChecked(cut, "automatic-indexer-0"), IsChecked(cut, "automatic-indexer-1")));
+        cut.Find("#automatic-indexer-0").Change(true);
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        var saved = await service.GetStoredAsync();
+        Assert.True(saved.SortWhenReady);
+        Assert.Equal(["indexer b", "Old one", "Indexer A"], saved.ExcludedIndexers);
+
+        IEnumerable<string?> Offered() => cut.FindAll("#automatic-seed-trackers option").Select(o => o.GetAttribute("value"));
+    }
+
+    [Fact]
+    public void WithoutAnyIndexer_ItSaysWhereTheyComeFrom()
+    {
+        UseSettings(TwoDestinations);
+
+        var cut = Render<SettingsAutomaticSorting>();
+
+        cut.WaitForAssertion(() => Assert.Contains("The ones set up in Prowlarr show up here", cut.Markup));
     }
 }

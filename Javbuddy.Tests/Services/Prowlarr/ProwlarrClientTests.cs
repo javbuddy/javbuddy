@@ -144,6 +144,21 @@ public class ProwlarrClientTests
     }
 
     [Fact]
+    public async Task GetTorrentIndexersAsync_NamesAllButTheUsenetOnes_AndNoneWhenProwlarrFails()
+    {
+        var up = true;
+        var (client, factory) = await CreateClientAsync(req => up && req.RequestUri!.AbsolutePath == "/api/v1/indexer"
+            ? Json("""[{"id":1,"name":"Beta","enable":true,"protocol":"torrent"},{"id":2,"name":"alpha","enable":false,"protocol":"torrent"},{"id":3,"name":"News","enable":true,"protocol":"usenet"}]""")
+            : new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        using var _ = factory;
+
+        Assert.Equal(["alpha", "Beta"], await client.GetTorrentIndexersAsync());
+
+        up = false;
+        Assert.Empty(await client.GetTorrentIndexersAsync());
+    }
+
+    [Fact]
     public async Task GetDisabledIndexersAsync_StatusEndpointFails_StillReportsManuallyDisabled()
     {
         var (client, factory) = await CreateClientAsync(req => req.RequestUri!.AbsolutePath == "/api/v1/indexer"
