@@ -17,7 +17,14 @@ public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
 
     private readonly IProwlarrClient prowlarr = Substitute.For<IProwlarrClient>();
 
-    public SettingsAutomaticSortingTests() => prowlarr.GetTorrentIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
+    private readonly BunitJSModuleInterop script;
+
+    public SettingsAutomaticSortingTests()
+    {
+        script = JSInterop.SetupModule("./Components/Pages/SettingsAutomaticSorting.razor.js");
+        script.Mode = JSRuntimeMode.Loose;
+        prowlarr.GetTorrentIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
+    }
 
     protected override void Dispose(bool disposing)
     {
@@ -70,6 +77,44 @@ public sealed class SettingsAutomaticSortingTests : InteractiveBunitContext
         Assert.Equal((true, true, true, "/media/vr"), (saved.PrepareFinished, saved.SortWhenReady, saved.DeleteAfterSorting, saved.Destination));
         Assert.Equal(["Indexer A"], saved.ExcludedIndexers);
         Assert.True(IsChecked(cut, "automatic-indexer-0"));
+    }
+
+    [Fact]
+    public void LeavingWarns_OnlyWhileSomethingIsUnsaved()
+    {
+        UseSettings(TwoDestinations);
+        var cut = Render<SettingsAutomaticSorting>();
+        bool Unsaved() => (bool)script.Invocations["setUnsaved"].Last().Arguments[0]!;
+        cut.WaitForAssertion(() => Assert.False(Unsaved()));
+
+        cut.Find("#automatic-delete").Change(true);
+        Assert.True(Unsaved());
+
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.False(Unsaved()));
+    }
+
+    [Fact]
+    public void SortingWithoutLookingUp_SaysWhatIsSorted()
+    {
+        UseSettings(TwoDestinations);
+        var cut = Render<SettingsAutomaticSorting>();
+        cut.Find("#automatic-sort").Change(true);
+        Assert.Empty(cut.FindAll(".automatic-only-looked-up"));
+
+        cut.Find("#automatic-prepare").Change(false);
+
+        Assert.StartsWith("Only downloads you look up yourself are sorted", cut.Find(".automatic-only-looked-up").TextContent);
+    }
+
+    [Fact]
+    public void OpenedFromASortPage_LeadsBackThere()
+    {
+        UseSettings(TwoDestinations);
+        Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo(SettingsAutomaticSorting.UrlFromSort(7));
+
+        Assert.Equal("/activity/sort/7", Render<SettingsAutomaticSorting>().Find(".automatic-toolbar a").GetAttribute("href"));
     }
 
     [Fact]
