@@ -233,6 +233,13 @@ public sealed class SortQueueService(
         var updated = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && s.Stage != SortStage.Deleting && s.Stage != SortStage.Sorted)
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.DeleteAfterwards, deleteAfterwards), ct);
+        if (updated > 0 && !deleteAfterwards)
+        {
+            // The worker may have passed the choice on already, just before it finishes the sort.
+            await db.TorrentDownloads.Where(d => d.Id == torrentDownloadId && d.DeleteWhenSeeded)
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, false), ct);
+        }
+
         if (updated == 0)
         {
             updated = await db.TorrentDownloads

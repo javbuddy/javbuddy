@@ -339,14 +339,42 @@ public sealed class SortQueueTests : IDisposable
         Assert.False((await db.TorrentDownloads.SingleAsync()).DeleteWhenSeeded);
     }
 
-    /// <summary>Runs <see cref="Action"/> once, right before an update that depends on whether the download is to be deleted.</summary>
+    [Fact]
+    public async Task Delete_TurnedOffAfterItWasPassedOnForSeeding_KeepsTheDownload()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = new SeedRule { Tracker = "a.example", Days = 30 } });
+        beforeChoiceIsUsed.Column = "KeptReason";
+        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            // By then the download is marked, and only the end of the sort is left to save.
+            beforeChoiceIsUsed.Action = async () =>
+            {
+                await using var marked = await factory.CreateDbContextAsync();
+                Assert.True((await marked.TorrentDownloads.SingleAsync()).DeleteWhenSeeded);
+                Assert.True((await queue.SetDeleteAfterwardsAsync(id, false)).Success);
+            };
+            return OperationResult.Ok();
+        });
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.Null(beforeChoiceIsUsed.Action);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.False((await db.TorrentDownloads.SingleAsync()).DeleteWhenSeeded);
+        Assert.Equal((SortStage.Sorted, null), ((await queue.FindAsync(id))!.Stage, (await queue.FindAsync(id))!.Error));
+    }
+
+    /// <summary>Runs <see cref="Action"/> once, right before an update that names <see cref="Column"/>: normally one that depends
+    /// on whether the download is to be deleted.</summary>
     private sealed class BeforeChoiceIsUsed : DbCommandInterceptor
     {
         public Func<Task>? Action { get; set; }
+        public string Column { get; set; } = "DeleteAfterwards";
 
         public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (Action is { } action && command.CommandText.Contains("\"DeleteAfterwards\"", StringComparison.Ordinal))
+            if (Action is { } action && command.CommandText.Contains($"\"{Column}\"", StringComparison.Ordinal))
             {
                 Action = null;
                 await action();
