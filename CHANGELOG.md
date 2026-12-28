@@ -18,6 +18,7 @@ Conventions:
 ### Fixed
 
 - **Different uncensored releases are no longer taken for the same movie.** Javbuddy ignored the last part of codes like `1pondo-010120_001` and `1pondo-010120_002`, the numbers after `heydouga-4017`, and the letter in `tokyo-hot-n1234`. With one of them in your library, adding another was refused as already there, and a torrent pack could record the wrong movie. Adding one could also give it the plays of another one you had deleted, and remove that one from the delete history. Codes like `010120-001-CARIB` matched every other date, and `010120-001` and `010120_001` (two studios) matched each other, as did `H4610-ORI1234` and `H0930-ORI1234`. The delete history is corrected at the first start, and no record is removed. Plays and pack entries already given to the wrong movie stay as they are. (#630)
+- **A movie added or rescanned through javinizer-go gets its runtime.** (#631) It stayed empty, so the runtime filter left the movie out and sorting by runtime put it last. Movies you already have aren't filled in by themselves. If a movie's details came from javinizer-go, open it and choose **Refresh > Rescan**. If they came from its `.nfo`, or its folder has none, Rescan doesn't ask javinizer-go: choose **Refresh > Refresh with Javinizer** and tick **Runtime**. Rescan keeps a runtime that is already there, and adds none to a video you removed scenes from.
 
 ## [0.21.0] - 2026-12-28
 

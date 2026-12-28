@@ -213,7 +213,7 @@ public class MovieAddServiceTests
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", SourceName = "javinizer-go" }, null));
+            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", Runtime = 120, SourceName = "javinizer-go" }, null));
 
         var result = await CreateService(factory, localLibraryClient: localLibraryClient, javinizerClient: javinizerClient)
             .AddAsync("ABC-123");
@@ -223,6 +223,7 @@ public class MovieAddServiceTests
         await using var db = await factory.CreateDbContextAsync();
         var movie = await db.Movies.SingleAsync();
         Assert.Equal("Scraped Title", movie.MetaTitle);
+        Assert.Equal(120, movie.MetaRuntimeMinutes);
         Assert.Equal("javinizer-go", movie.MetaSourceName);
     }
 

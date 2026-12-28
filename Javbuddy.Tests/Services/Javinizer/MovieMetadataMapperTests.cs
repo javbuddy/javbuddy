@@ -42,6 +42,23 @@ public class MovieMetadataMapperTests
         Assert.NotNull(movie.MetaFetchedAt);
     }
 
+    [Theory]
+    [InlineData(null, 120, 120)]
+    [InlineData(95, 120, 95)] // may be the shortened length a scene removal stored
+    [InlineData(null, 0, null)] // javinizer-go's "unknown"
+    [InlineData(null, null, null)]
+    [InlineData(95, 0, 95)]
+    [InlineData(0, 120, 120)] // a stored "unknown" counts as empty
+    [InlineData(0, 0, 0)]
+    public void Apply_FillsTheRuntimeOnlyWhenItIsEmpty(int? stored, int? scraped, int? expected)
+    {
+        var movie = new Movie { Code = "ABC-123", MetaRuntimeMinutes = stored };
+
+        MovieMetadataMapper.Apply(movie, new MovieViewDto { Title = "The Title", Runtime = scraped }, DateTime.UtcNow);
+
+        Assert.Equal(expected, movie.MetaRuntimeMinutes);
+    }
+
     [Fact]
     public void Apply_TitleBlank_FallsBackToDisplayTitle()
     {

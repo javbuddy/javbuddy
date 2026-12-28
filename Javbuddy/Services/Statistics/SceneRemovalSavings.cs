@@ -43,6 +43,11 @@ public sealed record SceneRemovalSavings(
                 .Select(g => new MonthStat(g.Key, g.Count(), g.Sum(Saved)))));
     }
 
+    /// <summary>Whether the movie's video is one that scenes were removed from. <paramref name="removals"/> are the movie's own;
+    /// one that has no file isn't shortened.</summary>
+    public static bool IsShortened(Movie movie, IEnumerable<CompletedSceneRemoval> removals) =>
+        movie.LocalFileSizeBytes is not null && StillInPlace(removals, movie.MediaDurationSeconds).Count > 0;
+
     /// <summary>The removals the movie's current file went through, oldest first. A file that was downloaded again is as long
     /// as before the removal, so that one saves nothing any more. The length tells, not the size, which also changes when
     /// chapters are written or the video is repaired.</summary>

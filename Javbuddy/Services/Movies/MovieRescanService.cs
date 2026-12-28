@@ -7,6 +7,7 @@ using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
@@ -218,7 +219,9 @@ public sealed class MovieRescanService(
                             var scrapeResult = scraped ??= await javinizerClient.ScrapeAsync(code, ct);
                             if (scrapeResult.Success && scrapeResult.Movie is not null)
                             {
-                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime);
+                                // The scraped runtime is that of the full video.
+                                var removals = await db.CompletedSceneRemovals.AsNoTracking().Where(r => r.MovieId == movieId).ToListAsync(ct);
+                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime, fillRuntime: !SceneRemovalSavings.IsShortened(movie, removals));
                                 await db.SaveChangesAsync(ct);
                                 externalMetadataApplied = true;
                                 rawGenres = scrapeResult.Movie.Genres?.Select(g => g.Name).OfType<string>().ToList();
