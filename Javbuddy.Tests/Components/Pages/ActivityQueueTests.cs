@@ -258,7 +258,7 @@ public class ActivityQueueTests : InteractiveBunitContext
         Assert.True(cut.Find("button[aria-label='Move ABCD-003 down']").HasAttribute("disabled"));
         await cut.Find("button[aria-label='Move ABCD-003 up']").ClickAsync();
         await cut.FindAll(".queue-row-delete input")[2].ChangeAsync(new ChangeEventArgs { Value = true });
-        await cut.FindAll("button").Last(b => b.TextContent == "Take out").ClickAsync();
+        await cut.FindAll("button").Last(b => b.TextContent == "Remove from queue").ClickAsync();
 
         await sortQueue.Received(1).MoveAsync(last.Id, -1, Arg.Any<CancellationToken>());
         await sortQueue.Received(1).SetDeleteAfterwardsAsync(last.Id, true, Arg.Any<CancellationToken>());

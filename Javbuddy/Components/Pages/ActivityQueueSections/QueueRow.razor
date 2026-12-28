@@ -64,7 +64,7 @@
                 <label class="queue-row-delete"><input type="checkbox" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download after that</label>
                 break;
             case SortQueueGroup.SortedToday:
-                <span class="activity-badge activity-badge-completed me-1">Got</span>
+                <span class="activity-badge activity-badge-completed me-1">In library</span>
                 <span class="text-muted small">@(Row.Sort?.KeptReason is { } reason ? $"Download kept: {reason}" : Download.RemovedFromClientAt is not null ? "Download deleted" : "Torrent still in qBittorrent")</span>
                 break;
             default:
@@ -78,7 +78,7 @@
             case SortQueueGroup.Sorting when Row.Sort!.Stage == SortStage.Waiting:
                 <button type="button" class="sort-icon-btn" aria-label="Move @Download.MovieCode up" title="Move up" disabled="@(Busy || !CanMoveUp)" @onclick="() => OnAction.InvokeAsync(QueueRowAction.MoveUp)">↑</button>
                 <button type="button" class="sort-icon-btn" aria-label="Move @Download.MovieCode down" title="Move down" disabled="@(Busy || !CanMoveDown)" @onclick="() => OnAction.InvokeAsync(QueueRowAction.MoveDown)">↓</button>
-                @ActionButton(QueueRowAction.TakeOut, "Take out")
+                @ActionButton(QueueRowAction.TakeOut, "Remove from queue")
                 break;
             case SortQueueGroup.Sorting when Row.Sort!.Stage == SortStage.Merging:
                 @ActionButton(QueueRowAction.CancelMerge, "Cancel")
@@ -230,10 +230,14 @@
         {
             @Working(Readiness is null ? "Checking…" : "Looking up the movie…")
         }
+        else if (Row.IsDownloaded)
+        {
+            <span class="text-muted">Not looked up yet</span>
+        }
         else
         {
             <span class="activity-badge me-1 activity-badge-@(Download.Status.ToString().ToLowerInvariant())">@Download.Status</span>
-            @if (!Row.IsDownloaded && Download.Progress is double progress)
+            @if (Download.Progress is double progress)
             {
                 <span class="small">@DownloadProgress(progress)</span>
                 <div class="queue-progress"><div style="width: @((progress * 100).ToString("0", CultureInfo.InvariantCulture))%"></div></div>

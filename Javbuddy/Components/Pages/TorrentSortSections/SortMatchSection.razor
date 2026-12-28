@@ -61,22 +61,9 @@
                         <span class="text-muted small text-break" title="@string.Join("\n", match.Results.Select(r => r.FilePath))">@FilesText(match)</span>
                     </div>
                     <div class="sort-movie-header-actions">
-                        @if (showCode)
-                        {
-                            <form class="d-inline-flex align-items-center gap-1" @onsubmit="() => FixAsync(match)">
-                                <input class="form-control form-control-sm sort-fix-input"
-                                       placeholder="e.g. ABCD-123"
-                                       aria-label="Correct code for @FilesText(match)"
-                                       value="@Review.GetFixMatchInput(match.Id)"
-                                       @oninput="e => Review.SetFixMatchInput(match.Id, e.Value?.ToString() ?? string.Empty)" />
-                                <button type="submit" class="btn btn-primary btn-sm" disabled="@(Review.Rescraping.Contains(match.Id) || string.IsNullOrWhiteSpace(Review.GetFixMatchInput(match.Id)))">
-                                    @(Review.Rescraping.Contains(match.Id) ? "Looking up…" : "Look up")
-                                </button>
-                            </form>
-                        }
                         @if (match.IsMatched)
                         {
-                            <button type="button" class="btn btn-sm btn-outline-secondary" aria-expanded="@(showCode ? "true" : "false")" @onclick="() => correcting.Toggle(match.Id)">Wrong movie?</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" aria-expanded="@(showCode ? "true" : "false")" @onclick="() => ToggleCorrecting(match.Id)">Wrong movie?</button>
                             <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => Editor.OpenEditModal(match.Id, movie)">
                                 <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" class="me-1" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" /></svg>
                                 Edit metadata
@@ -87,6 +74,24 @@
                         </button>
                     </div>
                 </div>
+                @if (showCode)
+                {
+                    <form class="sort-fix" @onsubmit="() => FixAsync(match)">
+                        <label for="fix-@match.Id">Movie code</label>
+                        <input class="form-control form-control-sm sort-fix-input" id="fix-@match.Id" @ref="codeInputs[match.Id]"
+                               placeholder="e.g. ABCD-123"
+                               aria-label="Movie code for @FilesText(match)"
+                               value="@Review.GetFixMatchInput(match.Id)"
+                               @oninput="e => Review.SetFixMatchInput(match.Id, e.Value?.ToString() ?? string.Empty)" />
+                        <button type="submit" class="btn btn-primary btn-sm" disabled="@(Review.Rescraping.Contains(match.Id) || string.IsNullOrWhiteSpace(Review.GetFixMatchInput(match.Id)))">
+                            @(Review.Rescraping.Contains(match.Id) ? "Looking up…" : "Look up")
+                        </button>
+                        @if (match.IsMatched)
+                        {
+                            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => correcting.Remove(match.Id)">Cancel</button>
+                        }
+                    </form>
+                }
 
                 @if (match.IsMatched && movie is not null)
                 {
@@ -119,8 +124,8 @@
                         </div>
 
                         <div class="sort-movie-info-col">
-                            <h3 class="sort-movie-title" title="@(movie.DisplayTitle ?? movie.Title)">
-                                @(movie.DisplayTitle ?? movie.Title ?? movie.Id)
+                            <h3 class="sort-movie-title" title="@(movie.Title ?? movie.DisplayTitle)">
+                                @(movie.Title ?? movie.DisplayTitle ?? movie.Id)
                             </h3>
                             @if (!string.IsNullOrWhiteSpace(movie.OriginalTitle) && movie.OriginalTitle != movie.Title)
                             {
@@ -261,6 +266,21 @@
     [Parameter, EditorRequired] public MovieEditModalState Editor { get; set; } = null!;
 
     private readonly HashSet<string> correcting = [];
+    private readonly Dictionary<string, ElementReference> codeInputs = [];
+    private string? focusCode;
+
+    private void ToggleCorrecting(string id)
+    {
+        correcting.Toggle(id);
+        focusCode = correcting.Contains(id) ? id : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusCode is not { } id || !codeInputs.TryGetValue(id, out var input)) return;
+        focusCode = null;
+        await input.FocusAsync();
+    }
 
     /// <summary>The cards are shown while something about them can be changed.</summary>
     private bool IsOpen => Session is { Phase: SortPhase.Matched, IsLocked: false, ChoosingFiles: false };
@@ -283,7 +303,7 @@
             }
             else
             {
-                <span role="status">Looking up @(Session.JobData?.TotalFiles is > 1 and var total ? $"{Session.JobData.Completed + Session.JobData.Failed + 1} of {total}" : "the movie")…</span>
+                <span role="status">Looking up @(Session.JobData?.TotalFiles is > 1 and var total ? $"{Math.Min(total, Session.JobData.Completed + Session.JobData.Failed + 1)} of {total}" : "the movie")…</span>
                 <div class="sort-progress mb-0">
                     <div class="sort-progress-bar" style="width: @((Session.JobData?.Progress ?? 0).ToString("0", System.Globalization.CultureInfo.InvariantCulture))%"></div>
                 </div>

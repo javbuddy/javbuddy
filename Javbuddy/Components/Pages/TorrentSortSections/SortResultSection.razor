@@ -60,9 +60,9 @@
                 {
                     <div class="alert alert-danger" role="alert"><strong>Sorting failed.</strong> @failed.Error</div>
                 }
-                @if (LocalRootHint is not null)
+                @if (LocalRootHint is not null && Result.Destinations.Count > 1)
                 {
-                    <p class="text-muted small">This movie's library folder is in <code>@LocalRootHint</code>, as Javbuddy sees it. Choose the destination that is the same folder for javinizer-go.</p>
+                    <p class="text-muted small">This movie already has a folder in <code>@LocalRootHint</code>. Choose the destination that points there.</p>
                 }
                 <JavinizerDestinationAccessWarning />
 
@@ -274,6 +274,7 @@
         > 0 and var open when IsPart => $"{open} thing{(open == 1 ? "" : "s")} to settle. You can sort the ready movies now and the rest later.",
         1 => "1 thing to settle before sorting",
         > 1 and var count => $"{count} things to settle before sorting",
+        _ when Session.Queued is { Stage: SortStage.Failed } => Result.CanSort ? "You can try again, or change something first." : "",
         _ => Result.CanSort ? "Ready to sort. You can leave the page once it has started." : "",
     };
 }

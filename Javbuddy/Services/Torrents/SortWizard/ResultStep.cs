@@ -287,5 +287,15 @@ public sealed class ResultStep(
 
     /// <summary>The sort has ended or was taken out of the queue. It may have made some of the merges, so they are read again.
     /// What the user changed about them was saved with the sort.</summary>
-    public void OnSortEnded() => mergesOutdated = true;
+    public void OnSortEnded()
+    {
+        mergesOutdated = true;
+        TakeOverChoices();
+    }
+
+    /// <summary>A sort that failed is tried again with what the user chose for it.</summary>
+    public void TakeOverChoices()
+    {
+        if (session.Queued is { Stage: SortStage.Failed } failed) DeleteAfterwards = failed.DeleteAfterwards;
+    }
 }

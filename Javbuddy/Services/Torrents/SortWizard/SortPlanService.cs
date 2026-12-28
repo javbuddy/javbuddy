@@ -65,7 +65,7 @@ public sealed class SortPlanService(
         {
             if (await db.QueuedSorts.AnyAsync(s => s.TorrentDownloadId == torrentDownloadId && s.Stage != SortStage.Failed && s.Stage != SortStage.Sorted, ct))
             {
-                return OperationResult.Fail("This download is in the sort queue. Take it out of the queue to change it.");
+                return OperationResult.Fail("This download is in the sort queue. Remove it from the queue to change it.");
             }
         }
 

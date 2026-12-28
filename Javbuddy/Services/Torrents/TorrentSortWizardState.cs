@@ -113,6 +113,7 @@ public sealed class TorrentSortWizardState
         Files.SetDownloadPath(path, !string.IsNullOrWhiteSpace(rawPath) && path != rawPath);
 
         await Queued.RefreshAsync(ct);
+        Result.TakeOverChoices();
         if (!string.IsNullOrWhiteSpace(torrent.JavinizerBatchJobId) && await Lookup.ResumeAsync(ct)) return;
 
         await Files.OpenDownloadAsync(lookUpWhenClear: torrent is { CompletedAt: not null, SortedAt: null }, ct);

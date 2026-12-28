@@ -56,7 +56,9 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
         Assert.Equal("A title", cut.Find("h3.sort-movie-title").TextContent.Trim());
         Assert.Empty(cut.FindAll("h4, h5"));
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Wrong movie?").Click();
-        Assert.Equal("Correct code for 1.mp4", cut.Find(".sort-fix-input").GetAttribute("aria-label"));
+        Assert.Equal("Movie code for 1.mp4", cut.Find(".sort-fix-input").GetAttribute("aria-label"));
+        cut.FindAll(".sort-fix button").Single(b => b.TextContent.Trim() == "Cancel").Click();
+        Assert.Empty(cut.FindAll(".sort-fix"));
     }
 
     [Theory]

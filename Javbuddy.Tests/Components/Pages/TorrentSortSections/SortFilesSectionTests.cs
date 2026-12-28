@@ -38,6 +38,7 @@ public sealed class SortFilesSectionTests : BunitContext
 
     private IRenderedComponent<SortFilesSection> Render()
     {
+        SortPageFixture.AllowFileBrowser(this);
         var cut = Render<SortFilesSection>(p => p.Add(x => x.Files, page.State.Files).Add(x => x.Session, page.State.Session).Add(x => x.Result, page.State.Result));
         page.State.OnChange += () => cut.InvokeAsync(() => cut.Render());
         return cut;

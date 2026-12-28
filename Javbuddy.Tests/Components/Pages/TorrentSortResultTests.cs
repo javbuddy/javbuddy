@@ -285,7 +285,7 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Theory]
-    [InlineData(SortStage.Waiting, "Take out of the queue")]
+    [InlineData(SortStage.Waiting, "Remove from queue")]
     [InlineData(SortStage.Merging, "Cancel")]
     [InlineData(SortStage.Organizing, null)]
     public void QueuedSort_ShowsItsStage_AndCanBeTakenOutUntilItMovesFiles(SortStage stage, string? button)
@@ -318,13 +318,15 @@ public sealed class TorrentSortResultTests : BunitContext
         var result = SortPageFixture.Result("a", Movie);
         result.Status = JavinizerJobStatus.Failed;
         page.SetJob(JavinizerJobStatus.Completed, result);
-        page.SetQueued(SortStage.Failed, s => s.Error = "disk full");
+        page.SetQueued(SortStage.Failed, s => (s.Error, s.DeleteAfterwards) = ("disk full", true));
         page.SortQueue.AddAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
 
         var cut = page.Render(this);
 
         cut.WaitForAssertion(() => Assert.False(Button(cut, "Try again").HasAttribute("disabled")));
         Assert.Contains("disk full", cut.Find(".alert-danger").TextContent);
+        Assert.StartsWith("You can try again", cut.Find(".sort-open-questions").TextContent);
+        Assert.True(cut.Find(".sort-result-body > label input[type=checkbox]").HasAttribute("checked"));
         Button(cut, "Try again").Click();
         page.SortQueue.ReceivedWithAnyArgs(1).AddAsync(default!, default);
     }
