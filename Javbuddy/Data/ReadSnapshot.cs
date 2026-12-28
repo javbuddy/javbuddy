@@ -16,10 +16,15 @@ public static class ReadSnapshot
     {
         if (!db.Database.IsNpgsql()) return await read();
 
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var result = await read();
-        await transaction.CommitAsync(ct);
-        return result;
+        // PostgresRetryStrategy leaves a statement in a transaction alone, so the whole read is what it runs again when the
+        // connection turns out to be dead.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+            var result = await read();
+            await transaction.CommitAsync(token);
+            return result;
+        }, ct);
     }
 
     /// <summary>One statement on Postgres, split on SQLite. For a single collection whose rows are joined to further tables

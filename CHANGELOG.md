@@ -11,11 +11,16 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **System → Status shows the database's version and size.** (#617) **Database** in the About section now names the version, e.g. "PostgreSQL 18.6" or "SQLite 3.50.4", and follows a PostgreSQL server that is upgraded while Javbuddy runs. **Database Size** is new.
+
 ### Fixed
 
 - **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor. It also notices a source picked there for another part of the same movie.
 - **Saving in Torrent Sort's Review step works after an actor conflict was decided.** (#606) If you then picked another source or fanart, or removed a screenshot, current javinizer-go versions could refuse the save because they had updated the cast themselves.
 - **Saving in Torrent Sort's Review step works after taking the cast from another source.** (#606) Current javinizer-go versions could refuse that save because the cast had changed.
+- **The first page opened after a normal PostgreSQL restart no longer fails with an error.** (#617) Javbuddy tried to use a connection the restart had closed, so after a restart or an upgrade of the server the first page failed until you reloaded it.
 
 ## [0.20.1] - 2026-12-28
 
