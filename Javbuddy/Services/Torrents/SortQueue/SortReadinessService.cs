@@ -58,7 +58,8 @@ public sealed class SortReadinessService(
             known = await db.TorrentDownloadMovies.AsNoTracking().Where(m => m.TorrentDownloadId == id && m.SortedAt != null).ToListAsync(ct);
         }
 
-        if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return new SortReadiness(null, SortReadinessState.NotLookedUp, []);
+        // Why it couldn't be looked up still stands: a visit to its sort page asks for this check without changing anything.
+        if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return tracker.Get(id, null) ?? new SortReadiness(null, SortReadinessState.NotLookedUp, []);
 
         var poll = await torrentSortService.PollJobAsync(id, includeData: false, ct);
         if (poll.NotFound) return new SortReadiness(jobId, SortReadinessState.NotLookedUp, []);

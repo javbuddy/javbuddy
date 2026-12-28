@@ -232,6 +232,8 @@ public sealed class SortReadinessTests : IDisposable
     {
         SetScan(Video("ABCD-123.mp4", 2_900_000_000), Video("ABCD-123-bonus.mp4", 300_000_000));
         Assert.Equal("It isn't clear which files belong to the movie.", Assert.Single((await service.PrepareAsync(page.TorrentId)).Questions));
+        // As after a visit to the sort page.
+        Assert.Equal("It isn't clear which files belong to the movie.", Assert.Single((await service.CheckAsync(page.TorrentId)).Questions));
 
         SetScan();
         Assert.Equal("No video found in this download.", Assert.Single((await service.PrepareAsync(page.TorrentId)).Questions));
