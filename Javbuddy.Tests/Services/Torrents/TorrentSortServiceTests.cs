@@ -1924,6 +1924,19 @@ public sealed class TorrentSortServiceTests : IDisposable
             Operations = [.. codes.Select((code, i) => new JobOperationDto { Id = i + 1, OriginalPath = $"/dl/{code}.mp4", RevertStatus = "applied" })]
         }, null));
 
+    [Fact]
+    public async Task OrganizeAsync_AQueuedMovieWasLeftOutMeanwhile_MovesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var (_, torrentId) = await SetUpPackAsync(factory, PackMovie("bonus"));
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+
+        var result = await CreateService(factory, client, RefreshedLibrary(), layoutProfile: profile).OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Contains("nothing was moved", result.ErrorMessage);
+        await client.DidNotReceiveWithAnyArgs().OrganizeAsync(default!, default!, default);
+    }
+
     [Theory]
     [InlineData(JavinizerJobStatus.Organized)]
     // A file of a movie that isn't sorted now failed before, so the job doesn't count as organized.

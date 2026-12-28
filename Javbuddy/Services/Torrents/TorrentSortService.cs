@@ -512,10 +512,15 @@ public sealed class TorrentSortService(
     private static IQueryable<TorrentDownloadMovie> WaitingMovies(AppDbContext db, int torrentDownloadId) =>
         db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && !m.LeftOut && m.SortedAt == null).OrderBy(m => m.Id);
 
+    private const string ChangedMeanwhileMessage = "A movie of this sort was left out or changed in javinizer-go after you added it to the queue, so nothing was moved. Check the result and sort it again.";
+
     /// <summary>Saves the poster settings organizing needs, then starts it.</summary>
     private async Task<OperationResult> StartOrganizeAsync(int torrentDownloadId, string jobId, BatchJobResponseDto job, string destination, IReadOnlySet<string> files, CancellationToken ct)
     {
         bool IsChosen(BatchFileResultDto result) => files.Count == 0 || (result.FilePath is { } path && files.Contains(path));
+
+        var inJob = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => !job.IsExcluded(r)).Select(r => r.FilePath).ToHashSet();
+        if (files.Any(f => !inJob.Contains(f))) return new OperationResult(false, ChangedMeanwhileMessage);
 
 
         // javinizer-go saves an edit for every part of a movie at once, so each movie is edited once.
@@ -571,6 +576,8 @@ public sealed class TorrentSortService(
 
         var (retryPaths, error) = await GetFilesToNameAsync(jobId, job, IsChosen, ct);
         if (error is not null) return new OperationResult(false, error);
+        // javinizer-go takes an empty list for all of the job's files, also those of movies the user hasn't decided on.
+        if (retryPaths is []) return new OperationResult(false, ChangedMeanwhileMessage);
 
         var request = NewOrganizeRequest(destination);
         request.RetryFilePaths = retryPaths;
