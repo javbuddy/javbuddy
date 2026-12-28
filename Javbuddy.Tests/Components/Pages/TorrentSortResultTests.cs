@@ -104,6 +104,27 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void APack_CanHaveAllItsUnknownMoviesAddedAtOnce_AndOneLeftUndone()
+    {
+        static MovieViewDto Other(string code) => new() { Id = code, Code = code.ToLowerInvariant(), Title = "Another" };
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", Other("WXYZ-001")), SortPageFixture.Result("c", Other("WXYZ-002")));
+        page.PlanService.FindTrackedAsync(default!, default).ReturnsForAnyArgs(SortPageFixture.Tracked());
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort 1 of 3").HasAttribute("disabled")));
+        Button(cut, "Add all 2 to Javbuddy").Click();
+
+        Assert.Empty(cut.FindAll(".sort-add-all, .sort-add-movie"));
+        Assert.False(Button(cut, "Sort 3 movies").HasAttribute("disabled"));
+
+        // A single one left has its own buttons.
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Undo").Click();
+        Assert.Empty(cut.FindAll(".sort-add-all"));
+        Assert.Single(cut.FindAll(".sort-add-movie"));
+        Button(cut, "Sort 2 of 3");
+    }
+
+    [Fact]
     public void ADownloadThatKeepsSeeding_SaysThatTheLibraryGetsACopy()
     {
         using (var db = page.Factory.CreateDbContext())

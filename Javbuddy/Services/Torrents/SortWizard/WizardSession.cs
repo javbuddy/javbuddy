@@ -99,6 +99,13 @@ public sealed class WizardSession(TaskActivityTracker activities, SortReadinessT
         NotifyStateChanged();
     }
 
+    /// <summary>The same for all of these movies at once.</summary>
+    public void AddAll(IEnumerable<SortMatch> matches)
+    {
+        foreach (var code in matches.Select(m => m.Code).OfType<string>()) readiness.SetToAdd(TorrentDownloadId, code, add: true);
+        NotifyStateChanged();
+    }
+
     /// <summary>The movies of this download that are sorted already.</summary>
     public IReadOnlyList<TorrentDownloadMovie> SortedMovies { get; set; } = [];
 
