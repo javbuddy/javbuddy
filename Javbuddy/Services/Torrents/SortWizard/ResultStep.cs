@@ -234,13 +234,16 @@ public sealed class ResultStep(
         // Also of files that were left out, whose parts then don't keep the download from being deleted.
         var paths = (session.JobData?.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Select(r => r.FilePath).OfType<string>().ToList();
         // Kept as they are while the job stays: the user may have changed the order or the name.
-        if (paths.Count > 0 && Merges.Count > 0 && loadedForJob == session.JobData?.Id) return;
+        var sameJob = loadedForJob == session.JobData?.Id;
+        if (paths.Count > 0 && Merges.Count > 0 && sameJob && !mergesOutdated) return;
 
         var planned = await planService.GetPlannedMergesAsync(session.TorrentDownloadId, paths, ct);
-        loadedForJob = session.JobData?.Id;
+        // Those of files that were left out aren't saved with a sort.
+        var unsaved = sameJob ? Merges.Where(m => !planned.ContainsKey(m.Key)).ToList() : [];
+        (loadedForJob, mergesOutdated) = (session.JobData?.Id, false);
         Merges = planned.ToDictionary(p => p.Key, p => new ResultMerge(p.Value.OutputPath, p.Value.ChapterName,
             [.. p.Value.Parts.OrderBy(part => part.Position).Select(part => new VrFileEntry(part.Path, Path.GetFileName(part.Path), part.Size))],
-            p.Value.MergedAt is not null && File.Exists(p.Value.OutputPath)));
+            p.Value.MergedAt is not null && File.Exists(p.Value.OutputPath))).Concat(unsaved).ToDictionary();
         session.NotifyStateChanged();
 
         foreach (var merge in Merges.Values.Where(m => !m.IsMerged))
@@ -251,4 +254,9 @@ public sealed class ResultStep(
     }
 
     private string? loadedForJob;
+    private bool mergesOutdated;
+
+    /// <summary>The sort has ended or was taken out of the queue. It may have made some of the merges, so they are read again.
+    /// What the user changed about them was saved with the sort.</summary>
+    public void OnSortEnded() => mergesOutdated = true;
 }

@@ -121,6 +121,7 @@ public sealed class TorrentSortWizardState
     /// <summary>The sort ended or was taken out of the queue.</summary>
     private async Task ReloadJobAsync(CancellationToken ct)
     {
+        Result.OnSortEnded();
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             Session.Torrent = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(t => t.Id == TorrentDownloadId, ct) ?? Session.Torrent;

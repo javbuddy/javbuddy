@@ -316,4 +316,41 @@ public sealed class TorrentSortResultTests : BunitContext
         Assert.Contains("has been deleted", cut.WaitForElement(".sort-layout-warning").TextContent);
         Assert.Empty(cut.FindAll(".sort-layout-warning button"));
     }
+
+    [Fact]
+    public async Task ASortThatFailedAfterItsMerge_ShowsThePartsAsMerged_AndKeepsWhatWasLeftOut()
+    {
+        var output = Path.GetTempFileName();
+        var (merged, leftOut) = (SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", new MovieViewDto { Id = "WXYZ-001", Code = "wxyz-001" }));
+        page.SetJob(JavinizerJobStatus.Completed, merged, leftOut);
+        page.PlanService.CheckMergeAsync(default!, default!, default!, default).ReturnsForAnyArgs(new SortMergeCheck([], []));
+        TorrentMerge Merge(DateTime? mergedAt) => new()
+        {
+            OutputPath = output,
+            ChapterName = "ABCD-123",
+            MergedAt = mergedAt,
+            Parts = [new() { Position = 0, Path = "/app/p1.mp4", Size = 10 }, new() { Position = 1, Path = "/app/p2.mp4", Size = 10 }]
+        };
+        void SetMerges(Dictionary<string, TorrentMerge> merges) =>
+            page.PlanService.GetPlannedMergesAsync(page.TorrentId, Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>()).Returns(merges);
+        SetMerges(new() { [merged.FilePath!] = Merge(null), [leftOut.FilePath!] = Merge(null) });
+        try
+        {
+            var cut = page.Render(this);
+            cut.WaitForAssertion(() => Assert.Equal(2, page.State.Result.Merges.Count));
+            page.SetQueued(SortStage.Merging);
+            await cut.InvokeAsync(() => page.State.Queued.RefreshAsync());
+
+            page.SetQueued(SortStage.Failed, s => s.Error = "javinizer-go is down");
+            SetMerges(new() { [merged.FilePath!] = Merge(DateTime.UtcNow) });
+            await cut.InvokeAsync(() => page.State.Queued.RefreshAsync());
+
+            Assert.True(page.State.Result.Merges[merged.FilePath!].IsMerged);
+            Assert.False(page.State.Result.Merges[leftOut.FilePath!].IsMerged);
+        }
+        finally
+        {
+            File.Delete(output);
+        }
+    }
 }
