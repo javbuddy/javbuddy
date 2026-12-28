@@ -3,6 +3,12 @@
     grid-template-columns: minmax(0, 1fr) 300px;
 }
 
+/* Below a notice, which has no margin of its own at the bottom. */
+* + .sort-files {
+    margin-top: 1rem;
+    border-top: 1px solid var(--jb-border);
+}
+
 .sort-files-actions {
     display: flex;
     align-items: center;
