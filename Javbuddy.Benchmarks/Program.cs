@@ -7,11 +7,14 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Backups;
+using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
+using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Startup;
 using Microsoft.AspNetCore.Builder;
@@ -24,7 +27,8 @@ using Microsoft.Extensions.Logging;
 //   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider sqlite   --connection "Data Source=$HOME/bench/bench.db" --seed
 //   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider postgres --connection "Host=...;Database=jb_bench;..." --seed
 //   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider postgres --connection "<via pgbouncer>" --label pgbouncer
-// --seed migrates and fills an empty database first (--scale 1 = 30k movies); without it the database is reused.
+// --seed migrates and fills an empty database first (--scale 1 = 30k movies, --profile typical or clip-heavy); without it
+// the database is reused.
 // --restore-from <SQLite backup file> (Postgres only) also times restoring that backup into the database, replacing it.
 // Results print as a Markdown table and are appended to --output (default benchmark-results.md).
 var options = Options.Parse(args);
@@ -81,7 +85,7 @@ if (options.Seed)
     }
     Log($"Migrate empty database: {migrate.Elapsed.TotalMilliseconds:F0} ms");
     var seed = Stopwatch.StartNew();
-    var rows = await BenchmarkSeeder.SeedAsync(CreateContext, BenchmarkSeeder.Scale.FromFactor(options.Scale), Console.WriteLine);
+    var rows = await BenchmarkSeeder.SeedAsync(CreateContext, BenchmarkSeeder.Scale.FromFactor(options.Scale), BenchmarkSeeder.Profile.Parse(options.Profile), Console.WriteLine);
     Log($"Seed {rows:N0} rows: {seed.Elapsed.TotalSeconds:F1} s ({rows / seed.Elapsed.TotalSeconds:N0} rows/s)");
 }
 
@@ -95,7 +99,8 @@ await using (var db = CreateContext())
 
 int movieCount, maxMovieId;
 string sampleCode, sampleActorRoute;
-int sampleActorId, sampleTagId, clipMovieId, busyActorId;
+int sampleActorId, sampleTagId, clipMovieId, busyActorId, photoActorId, twinActorId, aliasActorId, topTagId;
+string topTagName, topStudio;
 List<int> pageOfMovies;
 await using (var db = CreateContext())
 {
@@ -110,6 +115,14 @@ await using (var db = CreateContext())
     clipMovieId = await db.MovieHighlights.GroupBy(h => h.MovieId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     busyActorId = await db.MovieActors.GroupBy(ma => ma.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     pageOfMovies = await db.MovieHighlights.Select(h => h.MovieId).Distinct().OrderBy(id => id).Take(60).ToListAsync();
+    // The seeder's extremes: the largest photo gallery, an actor entered twice, the actor with the most aliases, and the
+    // tag and studio on the most movies.
+    photoActorId = await db.ActorPhotos.GroupBy(p => p.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
+    twinActorId = await db.Actors.Where(a => a.FirstName.StartsWith("Twin")).OrderBy(a => a.Id).Select(a => a.Id).FirstAsync();
+    aliasActorId = await db.ActorAliases.GroupBy(a => a.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
+    topTagId = await db.MovieTags.GroupBy(t => t.TagId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
+    topTagName = await db.Tags.Where(t => t.Id == topTagId).Select(t => t.Name).FirstAsync();
+    topStudio = (await db.Movies.Where(m => m.MetaStudio != null).GroupBy(m => m.MetaStudio).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync())!;
 }
 Log($"Library: {movieCount:N0} movies. Iterations per scenario: {options.Iterations} (after {options.Warmup} warm-up).");
 Log("");
@@ -146,6 +159,11 @@ var highlightTrickplay = Service<IHighlightTrickplayService>();
 var filmography = Service<IActorDetailQueryService>();
 var cleanup = Service<IMovieCleanupService>();
 var folders = Service<ILibraryFolderResolver>();
+var photos = Service<IActorPhotoService>();
+var merges = Service<IActorMergeService>();
+var discovery = Service<IMovieDiscoveryService>();
+var torrents = Service<ITorrentQueueService>();
+var deoVr = Service<IDeoVrService>();
 LibraryStatisticsService Statistics() => new(factory, folders, movieScenes, movieHighlights, Service<IMovieApexService>(), new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 var clipMovie = (await detail.GetByIdAsync(clipMovieId))!;
 var byAdded = new MovieGridSort("added", true, 0);
@@ -160,9 +178,18 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Grid: text search \"summer\"", () => grid.GetRangeAsync(new MovieGridFilter(Text: "summer"), byAdded, 0, 60)),
     ("Grid: code prefix \"SSIS\"", () => grid.GetRangeAsync(new MovieGridFilter(CodePrefix: "SSIS"), byAdded, 0, 60)),
     ("Grid: actor filter", () => grid.GetRangeAsync(new MovieGridFilter(ActorIds: [sampleActorId]), byAdded, 0, 60)),
+    ("Grid: most used tag", () => grid.GetRangeAsync(new MovieGridFilter(Genres: [topTagName]), byAdded, 0, 60)),
+    ("Grid: largest studio", () => grid.GetRangeAsync(new MovieGridFilter(Studios: [topStudio]), byAdded, 0, 60)),
+    ("Grid: uncensored only", () => grid.GetRangeAsync(new MovieGridFilter(ContentTypes: [MovieContentType.Uncensored]), byAdded, 0, 60)),
+    ("Grid: text search, Japanese", () => grid.GetRangeAsync(new MovieGridFilter(Text: "ひみつ"), byAdded, 0, 60)),
+    ("Grid: sort by plays", () => grid.GetRangeAsync(new MovieGridFilter(), new MovieGridSort("plays", true, 0), 0, 60)),
+    ("Grid: sort by watch time", () => grid.GetRangeAsync(new MovieGridFilter(), new MovieGridSort("watchtime", true, 0), 0, 60)),
+    ("Grid: sort by scenes", () => grid.GetRangeAsync(new MovieGridFilter(), new MovieGridSort("scenes", true, 0), 0, 60)),
+    ("Missing page: first window", () => grid.GetMissingPageAsync(true, 0, 60)),
     ("Grid: library options (facets)", () => { gridOptions.Invalidate(); return grid.GetLibraryOptionsAsync(); }),
     ("Grid: library options (facets), cached", () => grid.GetLibraryOptionsAsync()),
     ("Search box \"sum\"", () => search.SearchAsync("sum")),
+    ("Search box: code without its hyphen", () => search.SearchAsync("ssis1")),
     ("Movie detail by code (case-insensitive)", () => detail.GetByCodeAsync(sampleCode.ToLowerInvariant())),
     ("Actor by route name (NOCASE)", () => actors.GetByRouteNameAsync(sampleActorRoute.ToUpperInvariant())),
     ("Actor search \"name12\"", () => actors.SearchActorsAsync("name12")),
@@ -171,10 +198,22 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Actors API: search \"name12\", 100", () => actors.GetActorCardPageAsync("name12", false, 0, 100)),
     ("Actors page: facets + first window of 60", async () => { await actors.GetActorListFacetsAsync(false); await actors.GetActorListPageAsync(new ActorListQuery(), 0, 60); }),
     ("Actors page: window at 2,000, sorted by movies", () => actors.GetActorListPageAsync(new ActorListQuery { SortField = "movie_count", SortDescending = true }, 2_000, 60)),
+    ("Actor merge dialog: candidates for a duplicate", () => merges.GetMergeCandidatesAsync(twinActorId)),
+    ("Actor Photos page: every photo", () => photos.GetGlobalPhotosAsync(new GlobalPhotoFilter())),
+    ("Actor Photos page: the largest gallery", () => photos.GetGlobalPhotosAsync(new GlobalPhotoFilter(ActorId: photoActorId))),
     ("Tags list (with usage)", () => tags.GetTagsAsync()),
+    ("Tag tree (API)", () => tags.GetTagTreeAsync()),
     ("Tag subtree ids", () => tags.GetTagSubtreeIdsAsync(sampleTagId)),
     ("Scene wall first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
     ("Highlight wall first page", () => scenes.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
+    ("Apex wall first page", () => scenes.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
+    ("Scenes page: scene filter options", () => scenes.GetOptionsAsync(includeHidden: true)),
+    ("Scenes page: highlight filter options", () => scenes.GetHighlightOptionsAsync()),
+    ("Scenes page: apex filter options", () => scenes.GetApexOptionsAsync()),
+    ("Play all: every scene", () => scenes.GetScenePlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0)),
+    ("Play all: every highlight", () => scenes.GetHighlightPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0)),
+    ("Play all: every apex", () => scenes.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0)),
+    ("DeoVR: the scene list", () => deoVr.GetScenesAsync("http://localhost")),
     ("Movie: cast", () => detail.GetCastAsync(clipMovie)),
     ("Movie: scenes, highlights, apexes", () => clips.GetClipsAsync(clipMovieId)),
     ("Movie: missing highlight trickplay (40 highlights)", () => highlightTrickplay.EnsureQueuedAsync(clipMovieId)),
@@ -183,6 +222,10 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Actor page: first window of 60", () => filmography.GetWindowAsync(busyActorId, 0, 60)),
     ("Actor page: whole filmography", () => filmography.GetMoviesAsync(busyActorId)),
     ("Cleanup: build the queue", () => cleanup.BuildQueueAsync(CleanupOrder.OldestAdded)),
+    ("Cleanup: broken B-frame count", () => cleanup.GetBrokenBFrameCountAsync()),
+    ("Discover: every candidate", () => discovery.GetCandidatesAsync()),
+    ("Discover: candidates by studio", () => discovery.GetCandidateSectionsAsync()),
+    ("Activity: torrents in the client", () => torrents.GetActiveAsync()),
     ("Statistics: overview", () => Statistics().GetOverviewAsync()),
     ("Statistics: library", () => Statistics().GetLibraryAsync()),
     ("Statistics: storage", () => Statistics().GetStorageAsync()),
@@ -224,18 +267,41 @@ var writes = new List<(string Name, Func<Task> Run)>
     }),
 };
 
+// Edits that touch a large part of the library. They take seconds, so they run a few times only, and stay out of the
+// mixed load.
+var heavyWrites = new List<(string Name, Func<Task> Run)>
+{
+    ("Heavy write: rename the most used tag, there and back", async () =>
+    {
+        var there = await tags.RenameAsync(topTagId, topTagName + " renamed");
+        var back = await tags.RenameAsync(topTagId, topTagName);
+        if (!there.Success || !back.Success) throw new InvalidOperationException(there.ErrorMessage ?? back.ErrorMessage);
+    }),
+    ("Heavy write: add and remove an alias, actor with the most names", async () =>
+    {
+        await actors.AddAliasAsync(aliasActorId, "Benchmark Alias");
+        int aliasId;
+        await using (var db = CreateContext())
+        {
+            aliasId = await db.ActorAliases.Where(a => a.ActorId == aliasActorId && a.Name == "Benchmark Alias").Select(a => a.Id).FirstAsync();
+        }
+        await actors.RemoveAliasAsync(aliasActorId, aliasId);
+    }),
+};
+
 if (options.Only is { } only)
 {
     var pattern = new Regex(only, RegexOptions.IgnoreCase);
     scenarios.RemoveAll(s => !pattern.IsMatch(s.Name));
     writes.RemoveAll(s => !pattern.IsMatch(s.Name));
+    heavyWrites.RemoveAll(s => !pattern.IsMatch(s.Name));
 }
 
 Log("| Scenario | p50 ms | p95 ms | mean ms | round trips |");
 Log("|---|---:|---:|---:|---:|");
-foreach (var (name, run) in scenarios.Concat(writes))
+foreach (var (name, run, heavy) in scenarios.Concat(writes).Select(s => (s.Name, s.Run, false)).Concat(heavyWrites.Select(s => (s.Name, s.Run, true))))
 {
-    var times = await TimeAsync(run, options.Warmup, options.Iterations);
+    var times = heavy ? await TimeAsync(run, 1, Math.Min(3, options.Iterations)) : await TimeAsync(run, options.Warmup, options.Iterations);
     counter.Sql = options.Sql is null ? null : [];
     var before = counter.RoundTrips;
     await run();
@@ -355,7 +421,8 @@ internal sealed class Factory(Func<AppDbContext> create) : IDbContextFactory<App
 }
 
 internal sealed record Options(string Provider, string Connection, bool Seed, double Scale, int Iterations, int Warmup,
-    int Concurrency, int Seconds, string? Label, string Output, string? RestoreFrom, string? Only, string? Sql, bool ScenariosOnly, bool NoBackup)
+    int Concurrency, int Seconds, string? Label, string Output, string? RestoreFrom, string? Only, string? Sql, bool ScenariosOnly, bool NoBackup,
+    string Profile)
 {
     public static Options Parse(string[] args)
     {
@@ -375,6 +442,7 @@ internal sealed record Options(string Provider, string Connection, bool Seed, do
             Value("--only"),
             Value("--sql"),
             args.Contains("--scenarios-only"),
-            args.Contains("--no-backup"));
+            args.Contains("--no-backup"),
+            Value("--profile") ?? "typical");
     }
 }
