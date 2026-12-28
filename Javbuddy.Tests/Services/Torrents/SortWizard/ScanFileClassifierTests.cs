@@ -31,6 +31,20 @@ public class ScanFileClassifierTests
         Assert.Equal(ScanFileKind.Small, verdicts["/dl/ad.mp4"].Kind);
     }
 
+    [Theory]
+    [InlineData("CD1.mp4", "CD2.mp4", ScanFileKind.Unclear)]
+    [InlineData("CD1/movie.avi", "CD2/movie.avi", ScanFileKind.Unclear)]
+    [InlineData("movie A.mp4", "movie B.mp4", ScanFileKind.Unclear)]
+    [InlineData("CD1.mp4", "CD3.mp4", ScanFileKind.Small)]
+    [InlineData("CD1.mp4", "promo 2.mp4", ScanFileKind.Small)]
+    public void ShortLastPart_WithoutACode_IsLeftToTheUser(string first, string small, ScanFileKind expected)
+    {
+        var verdicts = Classify(Video(first, Large), Video(small, Large / 6));
+
+        Assert.Equal(ScanFileKind.Movie, verdicts["/dl/" + first].Kind);
+        Assert.Equal(expected, verdicts["/dl/" + small].Kind);
+    }
+
     [Fact]
     public void PackOfMovies_AreAllMovies()
     {

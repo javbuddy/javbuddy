@@ -36,6 +36,20 @@ public class TorrentCleanupSafetyTests
         Assert.Equal(["X/ABC-123-cd2.mp4"], missing.Select(f => f.Name));
     }
 
+    [Theory]
+    [InlineData("X/CD2.mp4", true)] // a short last part
+    [InlineData("X/DEFG-456.mp4", true)] // a second, smaller movie
+    [InlineData("X/CD3.mp4", false)] // no part: CD2 is missing
+    [InlineData("X/ad.mp4", false)]
+    [InlineData("X/DEFG-456-sample.mp4", false)]
+    [InlineData("X/DEFG-456.jpg", false)]
+    public void SmallFile_IsReported_WhenItCanBeAMovieOrAPart(string small, bool reported)
+    {
+        var missing = TorrentCleanupSafety.FindFilesMissingFromLibrary([File("X/CD1.mp4", 10_000), File(small, 1500)], [10_000]);
+
+        Assert.Equal(reported ? [small] : [], missing.Select(f => f.Name));
+    }
+
     [Fact]
     public void LargeNonVideoFile_StillCounts()
     {

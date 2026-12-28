@@ -50,9 +50,9 @@ public static class TorrentCleanupSafety
     /// container's overhead differs.</summary>
     private const double MergedSizeTolerance = 0.02;
 
-    /// <summary>The torrent's significant files (not <see cref="ReleaseFileRules.IsSmall"/> next to its largest
-    /// file) whose size matches none of <paramref name="libraryVideoSizes"/>, by name. Empty when every one has a
-    /// counterpart, or when the torrent lists no files.</summary>
+    /// <summary>The torrent's significant files whose size matches none of <paramref name="libraryVideoSizes"/>, by name. Empty
+    /// when every one has a counterpart, or when the torrent lists no files. A file that is
+    /// <see cref="ReleaseFileRules.IsSmall"/> next to the largest one counts only when it can be a movie or a part of one.</summary>
     public static List<TorrentCleanupFile> FindFilesMissingFromLibrary(IEnumerable<QBittorrentFileDto> torrentFiles, IEnumerable<long> libraryVideoSizes)
     {
         var files = torrentFiles.Where(f => f.Size > 0 && !string.IsNullOrWhiteSpace(f.Name)).ToList();
@@ -60,7 +60,11 @@ public static class TorrentCleanupSafety
 
         var largest = files.Max(f => f.Size);
         var sizes = libraryVideoSizes.ToHashSet();
-        return Sorted(files.Where(f => !ReleaseFileRules.IsSmall(f.Size, largest) && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
+        var smallParts = ReleaseFileRules.FindSmallParts([.. files.Where(f => MediaFileTypes.IsReleaseVideo(f.Name)).Select(f => (f.Name!, f.Size))], largest);
+        return Sorted(files.Where(f => (!ReleaseFileRules.IsSmall(f.Size, largest) || CanBeMovie(f.Name!)) && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
+
+        bool CanBeMovie(string path) => MediaFileTypes.IsReleaseVideo(path) && !ReleaseFileRules.IsSampleName(FileName(path))
+            && (smallParts.Contains(path) || ReleaseFileRules.GetMovieKey(FileName(path)) is not null);
     }
 
     /// <summary>Recognizes a merge from the files alone, since Javbuddy keeps no record of one: the parts that the merge

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Movies;
 
@@ -41,6 +42,27 @@ public static partial class ReleaseFileRules
         if (key is not null && GetMovieKey(movieId) is { } movieKey) return key == movieKey;
         return key is not null || CodeNormalization.ExtractMovieCode(name) is not null;
     }
+
+    /// <summary>The small ones among these videos that are numbered along with a large one, like a short last part ("CD1.mp4",
+    /// "CD2.mp4", also as "CD1/movie.avi", "CD2/movie.avi"): the paths differ in one number or letter only, which counts up from
+    /// 1 (or 0) or A without a gap.</summary>
+    public static IReadOnlySet<string> FindSmallParts(IReadOnlyCollection<(string Path, long Size)> videos, long largestSize)
+    {
+        var numbered = videos.SelectMany(v => PartTokenRegex().Matches(v.Path).Select(m =>
+            (Video: v, Name: $"{v.Path[..m.Index]}\0{(char.IsAsciiDigit(m.Value[0]) ? '1' : 'A')}{v.Path[(m.Index + m.Length)..]}", Number: PartNumber(m.Value))));
+        return numbered.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(set => set.Any(p => !IsSmall(p.Video.Size, largestSize)))
+            .Where(set => set.Select(p => p.Number).Order().ToList() is [0 or 1, _, ..] numbers && numbers.Index().All(n => n.Item == numbers[0] + n.Index))
+            .SelectMany(set => set.Where(p => IsSmall(p.Video.Size, largestSize)).Select(p => p.Video.Path))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static int PartNumber(string token) =>
+        char.IsAsciiDigit(token[0]) ? int.Parse(token, CultureInfo.InvariantCulture) : char.ToUpperInvariant(token[0]) - 'A' + 1;
+
+    /// <summary>A number of up to three digits, or a letter on its own or right after a number ("123A").</summary>
+    [GeneratedRegex(@"(?<![0-9])[0-9]{1,3}(?![0-9])|(?<![a-z])[a-z](?![a-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PartTokenRegex();
 
     [GeneratedRegex("(?<![a-z])samples?(?![a-z])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SampleRegex();
