@@ -16,9 +16,9 @@
             }
             @if (searching)
             {
-                <p class="text-muted mb-0">Searching…</p>
+                <span class="visually-hidden" role="status">Searching…</span>
             }
-            else if (searchError is not null)
+            @if (searchError is not null)
             {
                 <div class="alert alert-danger mb-0">@searchError</div>
             }
@@ -26,12 +26,12 @@
             {
                 <p class="text-muted mb-0">No releases found.</p>
             }
-            else if (results is not null)
+            else if (searching || results is not null)
             {
-                <table class="table table-sm align-middle mb-0">
+                <table class="table table-sm align-middle mb-0" aria-hidden="@(searching ? "true" : null)">
                     <thead>
                         <tr>
-                            <th>Title</th>
+                            <th class="@(searching ? "w-100" : null)">Title</th>
                             <th>Indexer</th>
                             <th>Size</th>
                             <th>Seeds/Peers</th>
@@ -40,10 +40,25 @@
                         </tr>
                     </thead>
                     <tbody>
+                        @if (searching)
+                        {
+                            @* The rows fade out downwards: how many releases will come isn't known. *@
+                            @for (var row = 0; row < SkeletonTitleWidths.Length; row++)
+                            {
+                                <tr class="release-skeleton-row" style="--release-skeleton-row:@row">
+                                    <td><Skeleton Width="@SkeletonTitleWidths[row]" /></td>
+                                    <td><Skeleton Width="5rem" /></td>
+                                    <td><Skeleton Width="4rem" /></td>
+                                    <td><Skeleton Width="4rem" Height="1.4rem" CssClass="release-skeleton-badge" /></td>
+                                    <td><Skeleton Width="2.5rem" /></td>
+                                    <td class="text-end"><Skeleton Width="3.5rem" Height="1.9rem" /></td>
+                                </tr>
+                            }
+                        }
                         @* Each button keeps the movie or code its row was rendered for: a click can arrive
                            after the dialog was switched to another one. *@
                         @{ var movie = Movie; var code = Code; }
-                        @foreach (var release in results)
+                        @foreach (var release in results ?? [])
                         {
                             <tr>
                                 <td class="text-break">@release.Title</td>
@@ -102,6 +117,8 @@ else
     /// <summary>Raised after "Add & Download" adds the movie (before the grab step runs), so a
     /// parent showing this modal over an untracked/preview movie can update without a full reload.</summary>
     [Parameter] public EventCallback<Movie> OnMovieAdded { get; set; }
+
+    private static readonly string[] SkeletonTitleWidths = ["92%", "74%", "85%", "63%"];
 
     private string? searchedCode;
     // Belongs to the current search: cancelled and replaced by the next one, and when the dialog is

@@ -228,6 +228,27 @@ public class ProwlarrSearchModalTests : BunitContext
         await grab.Received(1).GrabAsync(movieB, releaseB, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task WhileSearching_ShowsPlaceholderRows_UntilTheResultsReplaceThem()
+    {
+        var (prowlarr, _) = AddServices();
+        var search = PendingSearch(prowlarr, "ABC-123");
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.Show, true));
+
+        Assert.NotEmpty(cut.FindAll(".release-skeleton-row"));
+        Assert.Equal("true", cut.Find("table").GetAttribute("aria-hidden"));
+        Assert.Equal("Searching…", cut.Find("[role=status]").TextContent);
+
+        await CompleteAsync(cut, search, Found(Release("ABC-123")));
+
+        Assert.Empty(cut.FindAll(".release-skeleton-row"));
+        Assert.False(cut.Find("table").HasAttribute("aria-hidden"));
+        Assert.Empty(cut.FindAll("[role=status]"));
+        Assert.Single(cut.FindAll("tbody tr"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

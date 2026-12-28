@@ -20,6 +20,19 @@
     background-color: var(--jb-status-got);
 }
 
+/* The slots shown while searching: each row is fainter than the one above, and shimmers a moment after it. */
+.release-skeleton-row {
+    opacity: calc(1 - var(--release-skeleton-row) * 0.27);
+}
+
+.release-skeleton-row ::deep .skeleton {
+    animation-delay: calc((var(--release-skeleton-row) - 4) * 0.12s);
+}
+
+.release-skeleton-row ::deep .release-skeleton-badge {
+    border-radius: 10px;
+}
+
 /* Bootstrap's own table theming only kicks in under [data-bs-theme=dark], which this app never
    sets (it uses its own [data-theme] attribute instead) — so .table stays on Bootstrap's light
    CSS variables unless overridden here, same as every other Bootstrap component this app patches
