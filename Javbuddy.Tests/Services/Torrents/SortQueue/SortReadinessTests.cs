@@ -156,6 +156,28 @@ public sealed class SortReadinessTests : IDisposable
     }
 
     [Fact]
+    public async Task APackWithAMerge_NeedsRoomForTheOtherMoviesToo()
+    {
+        var merged = SortPageFixture.Result("r1", Movie());
+        page.SetJob(JavinizerJobStatus.Completed, merged, SortPageFixture.Result("r2", Movie("WXYZ-001")));
+        page.SortService.PreviewAsync(page.TorrentId, "r2", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerOrganizePreviewResult(true, new OrganizePreviewResponseDto { FolderName = "WXYZ-001" }, null));
+        page.PlanService.GetPlannedMergesAsync(default, default!, default).ReturnsForAnyArgs(new Dictionary<string, TorrentMerge>
+        {
+            [merged.FilePath!] = new() { OutputPath = merged.FilePath!, ChapterName = "ABCD-123", Parts = [new() { Position = 0, Path = Part1, Size = 20 }, new() { Position = 1, Path = Part2, Size = 10 }] },
+        });
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.TorrentDownloads.Single().Size = 100;
+            db.SaveChanges();
+        }
+
+        Assert.Equal(SortReadinessState.Ready, (await service.CheckAsync(page.TorrentId)).State);
+
+        await page.PlanService.Received().CheckDestinationSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), 100, false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task AnActorConflict_CanBeAnsweredInTheRow_OnlyWhenNothingElseIsOpen()
     {
         var conflict = new SortActorConflict(7, "abcd-123", "ABCD-123", false, "B. Example", "B. Sample", [JavinizerConflictResolution.AddAlias]);

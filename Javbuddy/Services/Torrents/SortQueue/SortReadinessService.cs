@@ -170,7 +170,9 @@ public sealed class SortReadinessService(
             questions.AddRange((await planService.CheckMergeAsync(merge.OutputPath, merge.ChapterName, parts, ct)).Warnings);
         }
 
-        var size = merges.Count > 0 ? merges.Sum(m => m.Parts.Sum(p => p.SizeBytes)) : download.Size ?? 0;
+        // The movies that aren't merged are known only by the size of the whole download, which has the parts too.
+        var mergedSize = merges.Sum(m => m.Parts.Sum(p => p.SizeBytes));
+        var size = files.Count > merges.Count ? Math.Max(mergedSize, download.Size ?? 0) : mergedSize;
         // Merged videos are moved, unless other files of the download are copied with them.
         var copies = files.Count > merges.Count && await settings.FindSeedRuleAsync(download, ct) is not null;
         if (files.Count > 0 && await planService.CheckDestinationSpaceAsync(files[0], destination, size, copies, ct) is { } full) questions.Add(full);
