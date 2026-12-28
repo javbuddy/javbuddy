@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **System → Status shows the PostgreSQL version.** When Javbuddy runs on PostgreSQL, **Database** in the About section names the version of the server it is connected to, e.g. "PostgreSQL 18.6".
+
 ### Fixed
 
 - **Saving a movie in Torrent Sort's Review step no longer overwrites a change made in javinizer-go meanwhile.** (#486) This could happen when you also picked another source, poster or crop while the editor was open. The save is now refused with a message, and your edits stay in the editor. It also notices a source picked there for another part of the same movie.

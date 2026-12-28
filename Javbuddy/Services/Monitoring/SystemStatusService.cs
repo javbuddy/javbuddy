@@ -22,13 +22,14 @@ public sealed record ConfiguredIntegrations(bool Javinizer, bool Prowlarr, bool 
 public sealed record SubServiceHealth(string Name, bool Configured, bool Success, string Message, string? Url, string? Version = null);
 
 /// <summary>MigrationVersion is the page's display text ("none applied" or the applied count); AppliedMigrations and
-/// PendingMigrations are the same state as data.</summary>
+/// PendingMigrations are the same state as data. PostgresVersion is the connected server's version, null on SQLite.</summary>
 public sealed record SystemHealthReport(
     string MigrationVersion,
     IReadOnlyList<string> Messages,
     ConfiguredIntegrations Configured,
     int AppliedMigrations = 0,
-    IReadOnlyList<string>? PendingMigrations = null);
+    IReadOnlyList<string>? PendingMigrations = null,
+    string? PostgresVersion = null);
 
 public interface ISystemStatusService
 {
@@ -56,6 +57,7 @@ public sealed class SystemStatusService(
         string migrationVersion;
         int appliedMigrationCount;
         List<string> pendingMigrations;
+        string? postgresVersion;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var appliedMigrations = (await db.Database.GetAppliedMigrationsAsync(ct)).ToList();
@@ -67,6 +69,8 @@ public sealed class SystemStatusService(
             {
                 messages.Add($"{pendingMigrations.Count} pending EF Core migration(s) have not been applied: {string.Join(", ", pendingMigrations)}.");
             }
+
+            postgresVersion = db.Database.IsNpgsql() ? await PostgresMaintenance.GetServerVersionAsync(db.Database, ct) : null;
         }
 
         var configured = await GetConfiguredAsync(ct);
@@ -91,7 +95,7 @@ public sealed class SystemStatusService(
             messages.Add("qBittorrent is not configured — grabbing releases will fail until you configure it in Settings.");
         }
 
-        return new SystemHealthReport(migrationVersion, messages, configured, appliedMigrationCount, pendingMigrations);
+        return new SystemHealthReport(migrationVersion, messages, configured, appliedMigrationCount, pendingMigrations, postgresVersion);
     }
 
     public async Task<ConfiguredIntegrations> GetConfiguredAsync(CancellationToken ct = default)

@@ -97,6 +97,22 @@ public sealed class SystemStatusServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetHealthReportAsync_ReportsTheServerVersionOnPostgresOnly()
+    {
+        var report = await CreateService().GetHealthReportAsync();
+
+        if (factory.Provider == DatabaseProvider.Postgres)
+        {
+            // Just the version, without the build details the Debian packages append.
+            Assert.Matches(@"^\d+[\w.]*$", report.PostgresVersion);
+        }
+        else
+        {
+            Assert.Null(report.PostgresVersion);
+        }
+    }
+
+    [Fact]
     public async Task GetHealthReportAsync_ProwlarrWithDisabledIndexers_WarnsPerIndexer()
     {
         await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://p", ApiKey = "k" });

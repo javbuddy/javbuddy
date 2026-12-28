@@ -322,6 +322,10 @@ else
         var report = screen.Health;
         diskLocations = screen.DiskLocations;
         migrationVersion = report.MigrationVersion;
+        if (report.PostgresVersion is { } postgresVersion)
+        {
+            databaseProvider = $"PostgreSQL {postgresVersion}";
+        }
         configuredFlags = report.Configured;
         healthMessages = report.Messages.ToList();
         initialized = true;

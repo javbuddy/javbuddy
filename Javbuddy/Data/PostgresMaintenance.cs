@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace Javbuddy.Data;
 
 /// <summary>Whole-database PostgreSQL upkeep that EF Core has no API for: refreshing planner statistics, reporting the
-/// size, and emptying the tables and resetting their identity sequences around a restore. Table and column names come
+/// size and server version, and emptying the tables and resetting their identity sequences around a restore. Table and column names come
 /// from the EF model only, never from input.</summary>
 public static class PostgresMaintenance
 {
@@ -19,6 +19,21 @@ public static class PostgresMaintenance
     /// <summary>The database's size on disk in bytes.</summary>
     public static async Task<long> GetSizeBytesAsync(DatabaseFacade database, CancellationToken ct) =>
         await database.SqlQueryRaw<long>("SELECT pg_database_size(current_database()) AS \"Value\"").SingleAsync(ct);
+
+    /// <summary>The connected server's version, e.g. <c>18.6</c>, without the build details some packages append
+    /// (<c>18.6 (Debian 18.6-1.pgdg13+1)</c>). The server reports it on connecting, so this runs no query.</summary>
+    public static async Task<string> GetServerVersionAsync(DatabaseFacade database, CancellationToken ct)
+    {
+        await database.OpenConnectionAsync(ct);
+        try
+        {
+            return database.GetDbConnection().ServerVersion.Split(' ')[0];
+        }
+        finally
+        {
+            await database.CloseConnectionAsync();
+        }
+    }
 
     /// <summary>Empties every table in the model in one statement (so foreign keys between them don't matter) and restarts
     /// their identity sequences. Run it inside the restore's transaction, so a failed restore leaves the data as it was.</summary>
