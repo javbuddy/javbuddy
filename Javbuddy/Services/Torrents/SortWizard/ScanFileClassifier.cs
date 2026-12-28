@@ -33,18 +33,19 @@ public static class ScanFileClassifier
         var videos = all.Where(IsVideo).ToList();
         var largest = videos.Count == 0 ? 0 : videos.Max(f => f.Size);
         var smallParts = ReleaseFileRules.FindSmallParts([.. videos.Select(f => (f.Path!, f.Size))], largest);
+        var anyMatched = videos.Any(f => f.Matched);
         var onlyOneLarge = videos.Count(f => !ReleaseFileRules.IsSmall(f.Size, largest)) == 1;
 
         var verdicts = new Dictionary<string, ScanFileVerdict>();
         foreach (var file in all)
         {
-            verdicts[file.Path!] = IsVideo(file) ? ClassifyVideo(file, largest, onlyOneLarge, smallParts.Contains(file.Path!)) : new ScanFileVerdict(ScanFileKind.Unmatched);
+            verdicts[file.Path!] = IsVideo(file) ? ClassifyVideo(file, largest, onlyOneLarge, anyMatched, smallParts.Contains(file.Path!)) : new ScanFileVerdict(ScanFileKind.Unmatched);
         }
 
         return verdicts;
     }
 
-    private static ScanFileVerdict ClassifyVideo(FileInfoDto file, long largest, bool onlyOneLarge, bool isNumbered)
+    private static ScanFileVerdict ClassifyVideo(FileInfoDto file, long largest, bool onlyOneLarge, bool anyMatched, bool isNumbered)
     {
         var hasOwnCode = ReleaseFileRules.HasOwnCode(file.Name, file.MovieId);
         if (ReleaseFileRules.IsSmall(file.Size, largest))
@@ -56,7 +57,7 @@ public static class ScanFileClassifier
                 : new(ScanFileKind.Small, "Much smaller than the largest video and without the movie's code in its name.");
         }
 
-        if (!file.Matched) return new(ScanFileKind.Unmatched);
+        if (!file.Matched) return new(ScanFileKind.Unmatched, anyMatched ? "Large enough to be a movie, but has no movie code in its name." : null);
         return hasOwnCode || onlyOneLarge
             ? new(ScanFileKind.Movie)
             : new(ScanFileKind.Unclear, "Matched only by the folder's name, and there is more than one large video.");

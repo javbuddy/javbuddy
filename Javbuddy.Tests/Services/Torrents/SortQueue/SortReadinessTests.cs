@@ -59,6 +59,16 @@ public sealed class SortReadinessTests : IDisposable
     }
 
     [Fact]
+    public async Task WhenTheRestOfAPackIsLeftOut_ItSaysHowToFinish()
+    {
+        await page.Factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "WXYZ-001", SortedAt = DateTime.UtcNow });
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+        (await page.SortService.PollJobAsync(page.TorrentId, true)).Data!.Excluded = new() { ["r1"] = true };
+
+        Assert.Equal("The other movies are left out, so nothing is left to sort. Press Review to finish.", await QuestionAsync());
+    }
+
+    [Fact]
     public async Task ACompleteMatchOfTheGrabbedMovie_IsReady_AndQuickSortQueuesIt()
     {
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
@@ -96,6 +106,12 @@ public sealed class SortReadinessTests : IDisposable
 
         page.PlanService.FindTrackedAsync(default!, default).ReturnsForAnyArgs(SortPageFixture.Tracked("ABCD-123"));
         Assert.Equal("Javbuddy doesn't have WXYZ-001 yet.", await QuestionAsync());
+
+        // Answered on the sort page.
+        tracker.SetToAdd(page.TorrentId, "wxyz-001", true);
+        Assert.Equal(SortReadinessState.Ready, (await service.CheckAsync(page.TorrentId)).State);
+        tracker.SetToAdd(page.TorrentId, "WXYZ-001", false);
+        Assert.Equal(SortReadinessState.NeedsYou, (await service.CheckAsync(page.TorrentId)).State);
     }
 
     [Fact]
@@ -105,6 +121,15 @@ public sealed class SortReadinessTests : IDisposable
         SetPreview(new OrganizePreviewResponseDto { FolderName = "ABCD-123", VideoFiles = ["/media/jav/ABCD-123/ABCD-123.mp4"] });
 
         Assert.StartsWith("2 files would both be named ABCD-123.mp4.", await QuestionAsync());
+    }
+
+    [Fact]
+    public async Task ASeedingGoalForATracker_AndNoTrackerReported_NeedsYou()
+    {
+        await page.Factory.AddAsync(new AutomaticSortSettings { SeedRules = [new SeedRule { Tracker = "tracker.example", Days = 30 }] });
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("r1", Movie()));
+
+        Assert.StartsWith("qBittorrent doesn't say which tracker this torrent uses.", await QuestionAsync());
     }
 
     [Fact]

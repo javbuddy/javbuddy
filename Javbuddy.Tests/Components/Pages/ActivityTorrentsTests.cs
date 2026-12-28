@@ -100,6 +100,24 @@ public class ActivityTorrentsTests : BunitContext
     }
 
     [Fact]
+    public async Task Sort_WithoutACodeInTheName_TakesTheOneOfItsFiles_UnlessTheUserTypesOne()
+    {
+        List(Item("u", "Pack 701-800"));
+        var pending = new TaskCompletionSource<string?>();
+        takeover.SuggestCodeFromFilesAsync("u", Arg.Any<CancellationToken>()).Returns(Task.FromResult<string?>("ABCD-701"), pending.Task);
+        var cut = Render<ActivityTorrents>();
+
+        cut.Find("button.activity-sort-link").Click();
+        Assert.Equal("ABCD-701", cut.Find(".activity-takeover-form input").GetAttribute("value"));
+
+        cut.Find(".activity-takeover-form button[type=button]").Click();
+        cut.Find("button.activity-sort-link").Click();
+        cut.Find(".activity-takeover-form input").Input("ABCD-750");
+        await cut.InvokeAsync(() => pending.SetResult("ABCD-701"));
+        Assert.Equal("ABCD-750", cut.Find(".activity-takeover-form input").GetAttribute("value"));
+    }
+
+    [Fact]
     public void Sort_Failure_ShowsTheErrorAndStaysOnThePage()
     {
         List(Item("u", "x", suggested: "ABP-123"));

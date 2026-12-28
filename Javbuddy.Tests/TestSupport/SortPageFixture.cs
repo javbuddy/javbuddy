@@ -132,9 +132,14 @@ public sealed class SortPageFixture : IDisposable
     public IRenderedComponent<TorrentSort> Render(BunitContext context, string query = "")
     {
         Register(context.Services);
+        AllowFileBrowser(context);
+        context.JSInterop.AllowKeepFocus();
         context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/activity/sort/{TorrentId}{query}");
         return context.Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, TorrentId));
     }
+
+    public static void AllowFileBrowser(BunitContext context) =>
+        context.JSInterop.SetupModule("./Components/Pages/TorrentSortSections/SortFileBrowser.razor.js").Mode = JSRuntimeMode.Loose;
 
     public void Dispose() => Factory.Dispose();
 }

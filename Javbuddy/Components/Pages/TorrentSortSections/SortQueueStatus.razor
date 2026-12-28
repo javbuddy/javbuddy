@@ -37,7 +37,7 @@
     @if (sort.Stage is SortStage.Waiting or SortStage.Merging)
     {
         <button type="button" class="btn btn-outline-secondary btn-sm mt-3" @onclick="() => Queued.TakeOutAsync()">
-            @(sort.Stage == SortStage.Merging ? "Cancel" : "Take out of the queue")
+            @(sort.Stage == SortStage.Merging ? "Cancel" : "Remove from queue")
         </button>
     }
 }

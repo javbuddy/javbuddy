@@ -13,9 +13,17 @@
 
 @{
     var movieCount = State.Session.MovieCount;
+    // After a part of a pack is sorted, only the rest is left to do.
+    var left = State.Session.IsPartSorted ? State.Session.Matches : null;
+    var subject = left switch
+    {
+        { Count: 1 } => left[0].Code ?? "the last file",
+        { } => $"{left.Count} more movies",
+        null => movieCount > 1 ? $"{movieCount} movies" : State.Torrent?.MovieCode,
+    };
 }
 
-<PageTitle>Sort @(movieCount > 1 ? $"{movieCount} movies" : State.Torrent?.MovieCode) · Javbuddy</PageTitle>
+<PageTitle>Sort @subject · Javbuddy</PageTitle>
 
 <div class="page-toolbar sort-toolbar">
     <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
@@ -37,9 +45,9 @@
 
 @if (State.Torrent is { } torrent)
 {
-    @if (movieCount > 1)
+    @if (left is not null || movieCount > 1)
     {
-        <h1 class="sort-title">Sort @movieCount movies</h1>
+        <h1 class="sort-title">Sort @subject</h1>
     }
     else
     {
@@ -60,15 +68,17 @@
         </div>
     }
 
-    <div class="sort-sections">
-        <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
-        <SortMatchSection Review="State.Review" Session="State.Session" Files="State.Files" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
-        <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
-            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Session="State.Session" Previews="State.Result.Previews"
-                             KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
-                             BackHref="@BackHref" BackLabel="@BackLabel" />
-        </SortResultSection>
-    </div>
+    <KeepFocus>
+        <div class="sort-sections">
+            <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
+            <SortMatchSection Review="State.Review" Session="State.Session" Files="State.Files" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
+            <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
+                <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Session="State.Session" Previews="State.Result.Previews"
+                                 KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
+                                 BackHref="@BackHref" BackLabel="@BackLabel" />
+            </SortResultSection>
+        </div>
+    </KeepFocus>
 }
 else if (initialized)
 {

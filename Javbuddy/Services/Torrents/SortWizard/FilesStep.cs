@@ -182,6 +182,9 @@ public sealed class FilesStep(
         return videos.All(v => IsLeftOutAsSmall(v) || Selection.IsSelected(v.Path!)) ? true : null;
     }
 
+    /// <summary>How many of the folder's videos, also those further down, the user has to look at.</summary>
+    public int CountToCheck(string folder) => Selection.Videos.Count(v => IsIn(v.Path!, folder) && Selection.NeedsCheck(v.Path!));
+
     /// <summary>Adds every movie in the current folder and below it.</summary>
     public async Task AutoSelectAsync(CancellationToken ct = default)
     {

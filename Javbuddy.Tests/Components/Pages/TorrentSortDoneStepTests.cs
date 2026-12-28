@@ -41,7 +41,7 @@ public class TorrentSortDoneStepTests : BunitContext
 
         var cut = RenderWhenSorted();
 
-        Assert.Contains("Delete via qBittorrent", cut.Markup);
+        Assert.Contains("Delete download…", cut.Markup);
     }
 
     [Theory]
@@ -74,7 +74,7 @@ public class TorrentSortDoneStepTests : BunitContext
         var cut = RenderWhenSorted();
 
         cut.WaitForAssertion(() => Assert.Contains("No video file for ABC-123 was found", cut.Markup));
-        Assert.DoesNotContain("Delete via qBittorrent", cut.Markup);
+        Assert.DoesNotContain("Delete download…", cut.Markup);
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class TorrentSortDoneStepTests : BunitContext
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Check again").Click();
 
-        cut.WaitForAssertion(() => Assert.Contains("Delete via qBittorrent", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Delete download…", cut.Markup));
         Assert.DoesNotContain("Not there yet.", cut.Markup);
     }
 
@@ -102,7 +102,7 @@ public class TorrentSortDoneStepTests : BunitContext
 
         var cut = RenderWhenSorted();
 
-        Assert.DoesNotContain("Delete via qBittorrent", cut.Markup);
+        Assert.DoesNotContain("Delete download…", cut.Markup);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupPreviewResult(true, "/media/x", ["movie.mp4", "ad.txt"], null));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
 
         Assert.Contains("movie.mp4", cut.Markup);
         Assert.Contains("ad.txt", cut.Markup);
@@ -135,7 +135,7 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupPreviewResult(true, savePath, ["X/movie.mp4", "X/ad.txt"], null));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
 
         var text = System.Text.RegularExpressions.Regex.Replace(cut.Find("p:contains('permanently delete')").TextContent, @"\s+", " ").Trim();
         Assert.Equal(expected, text);
@@ -153,10 +153,10 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupResult(true, null));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
         cut.Find("button:contains('Confirm Delete')").Click();
 
-        Assert.Contains("Source cleaned up", cut.Markup);
+        Assert.Contains("Download deleted", cut.Markup);
         await sortService.Received(1).CleanupSourceAsync(torrentDownloadId, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
     }
 
@@ -170,10 +170,10 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupPreviewResult(true, "/media/x", ["movie.mp4"], null));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
         cut.Find("button:contains('Cancel')").Click();
 
-        Assert.Contains("Delete via qBittorrent", cut.Markup);
+        Assert.Contains("Delete download…", cut.Markup);
         Assert.DoesNotContain("Confirm Delete", cut.Markup);
         await sortService.DidNotReceive().CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
     }
@@ -200,7 +200,7 @@ public class TorrentSortDoneStepTests : BunitContext
         sortService.CleanupSourceAsync(torrentDownloadId, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>()).Returns(new TorrentCleanupResult(true));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
 
         cut.WaitForAssertion(() => Assert.Contains(expected, Text(cut.Find(".cleanup-warning"))));
         var text = Text(cut.Find(".cleanup-warning"));
@@ -214,7 +214,7 @@ public class TorrentSortDoneStepTests : BunitContext
         cut.WaitForAssertion(() => Assert.False(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled")));
         cut.Find("button:contains('Confirm Delete')").Click();
 
-        cut.WaitForAssertion(() => Assert.Contains("Source cleaned up", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Download deleted", cut.Markup));
         await sortService.Received(1).CleanupSourceAsync(torrentDownloadId, warning, Arg.Any<CancellationToken>());
     }
 
@@ -230,7 +230,7 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupPreviewResult(true, "/downloads", ["x.mp4"], null, warning));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
 
         cut.WaitForAssertion(() => Assert.Contains($"looks like a merged one: /downloads/ABCD-123/{expected}", Text(cut.Find(".cleanup-leftover"))));
     }
@@ -247,7 +247,7 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupResult(false, "The files changed.", NeedsAcknowledgement: true));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
         cut.WaitForElement(".cleanup-warning input").Change(true);
         cut.WaitForAssertion(() => Assert.False(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled")));
         cut.Find("button:contains('Confirm Delete')").Click();
@@ -270,10 +270,10 @@ public class TorrentSortDoneStepTests : BunitContext
             .Returns(new TorrentCleanupPreviewResult(true, "/downloads", ["x.mp4"], null, Warning(merged: true)));
 
         var cut = RenderWhenSorted();
-        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.Find("button:contains('Delete download…')").Click();
         cut.WaitForElement(".cleanup-warning input").Change(true);
         cut.Find("button:contains('Cancel')").Click();
-        cut.WaitForElement("button:contains('Delete via qBittorrent')").Click();
+        cut.WaitForElement("button:contains('Delete download…')").Click();
 
         cut.WaitForAssertion(() => Assert.True(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled")));
     }
@@ -288,7 +288,7 @@ public class TorrentSortDoneStepTests : BunitContext
         var cut = RenderWhenSorted();
 
         Assert.Contains("The download wasn't deleted: it could be the only copy.", cut.Markup);
-        Assert.Contains("Delete via qBittorrent", cut.Markup);
+        Assert.Contains("Delete download…", cut.Markup);
     }
 
     [Theory]
@@ -305,7 +305,7 @@ public class TorrentSortDoneStepTests : BunitContext
 
         var cut = page.Render(this);
 
-        cut.WaitForAssertion(() => Assert.Equal(offersDelete, cut.Markup.Contains("Delete via qBittorrent")));
+        cut.WaitForAssertion(() => Assert.Equal(offersDelete, cut.Markup.Contains("Delete download…")));
         Assert.Equal(deleted, cut.Markup.Contains("The download was deleted."));
     }
 
@@ -316,10 +316,12 @@ public class TorrentSortDoneStepTests : BunitContext
         using var f = page;
         using (var db = page.Factory.CreateDbContext())
         {
-            foreach (var code in new[] { "ABCD-123", "WXYZ-001", "SMPL-001" })
+            foreach (var movie in new[] { db.Movies.Single(), new Movie { Code = "WXYZ-001" }, new Movie { Code = "SMPL-001" } })
             {
-                db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = code, SortedAt = DateTime.UtcNow });
+                db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = movie.Code, Movie = movie, SortedAt = DateTime.UtcNow });
             }
+            // Organized in javinizer-go, and Javbuddy doesn't have it: there is no page to link to.
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "ZZZZ-001", SortedAt = DateTime.UtcNow });
             db.SaveChanges();
         }
         // One of them was sorted before, with an earlier job.
@@ -330,9 +332,10 @@ public class TorrentSortDoneStepTests : BunitContext
         page.State.Result.Previews["b"] = new OrganizePreviewResponseDto { FullPath = "/media/jav/WXYZ-001/WXYZ-001.mp4" };
         cut.Render();
 
-        Assert.Equal("Sort 3 movies", cut.Find("h1").TextContent);
-        Assert.Equal("3 movies sorted into your library.", cut.Find(".alert-success").TextContent);
+        Assert.Equal("Sort 4 movies", cut.Find("h1").TextContent);
+        Assert.Equal("4 movies sorted into your library.", cut.Find(".alert-success").TextContent);
         Assert.Equal(["ABCD-123", "SMPL-001", "WXYZ-001"], cut.FindAll(".sorted-movies a").Select(a => a.TextContent));
+        Assert.Equal("ZZZZ-001", Assert.Single(cut.FindAll(".sorted-movies li:not(:has(a))")).TextContent.Trim());
         Assert.Equal("/media/jav/WXYZ-001/WXYZ-001.mp4", Assert.Single(cut.FindAll(".sorted-movies code")).TextContent);
         Assert.Equal("WXYZ-001", cut.Find(".sorted-movies li:has(code) a").TextContent);
         Assert.Equal(["/movies/ABCD-123", "/movies/SMPL-001", "/movies/WXYZ-001"], cut.FindAll(".sorted-movies a").Select(a => a.GetAttribute("href")));

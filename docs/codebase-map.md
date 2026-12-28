@@ -95,6 +95,7 @@ One row per product area.
 | `JavinizerDestinationAccessWarning.razor` | `JavinizerDestinationAccessWarningTests.cs` |
 | `JellyfinIcon.razor` | no test |
 | `JsModule.cs` | `JsModuleTests.cs` |
+| `KeepFocus.razor` | via `TorrentSortFlowTests` (E2E) |
 | `KeyboardShortcut.cs` | via `ShortcutsInfoTests.cs` |
 | `MarkerJumps.cs` | `MarkerJumpsTests.cs` |
 | `MatchAllCheck.razor` | via `MultiSelectFilterGroupTests.cs` |

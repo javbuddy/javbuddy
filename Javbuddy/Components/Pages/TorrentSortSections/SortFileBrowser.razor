@@ -1,6 +1,9 @@
 @using Javbuddy.Services.Javinizer
 @using Javbuddy.Services.Torrents.SortWizard
 
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
 @* The folders javinizer-go can open, modelled on its own file browser. Ticking a folder selects its videos. *@
 
 <div class="sort-browser">
@@ -9,7 +12,7 @@
         <button type="button" class="sort-icon-btn" aria-label="Up one folder" title="Up one folder" disabled="@(string.IsNullOrEmpty(Files.ParentFolder) || Files.Browsing)" @onclick="() => Files.GoUpAsync()">↑</button>
         <button type="button" class="sort-icon-btn" aria-label="Read this folder again" title="Read this folder again" disabled="@(Files.Browsing || Files.Scanning)" @onclick="() => Files.RefreshAsync()">↻</button>
         <form class="sort-browser-path" @onsubmit="() => Files.OpenPathAsync(path)">
-            <input class="form-control form-control-sm" aria-label="Folder, as javinizer-go sees it" title="Folder, as javinizer-go sees it. Press Enter to open another one." @bind="path" @bind:event="oninput" spellcheck="false" autocomplete="off" />
+            <input class="form-control form-control-sm" aria-label="Folder, as javinizer-go sees it" title="Folder, as javinizer-go sees it. Press Enter to open another one." @ref="pathInput" @bind="path" @bind:event="oninput" spellcheck="false" autocomplete="off" />
         </form>
         <button type="button" class="sort-icon-btn" aria-pressed="@Pressed(!Files.GridView)" aria-label="List view" title="List" @onclick="() => Files.GridView = false">
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
@@ -45,12 +48,16 @@
                         {
                             <SortCheck Value="entry.Selected" Label="@($"Select {item.Name}")" Disabled="Files.Scanning" OnToggle="() => ToggleAsync(item)" />
                         }
-                        <button type="button" class="sort-tile-open" title="@TileTitle(item, entry)" disabled="@(!item.IsDir && !entry.CanSelect)" @onclick="() => OpenAsync(item)">
+                        <button type="button" class="sort-tile-open" title="@item.Name" disabled="@(!item.IsDir && !entry.CanSelect)" @onclick="() => OpenAsync(item)">
                             <span class="sort-tile-icon">@Icon(item, 30)</span>
                             <span class="sort-tile-name">@item.Name</span>
                             <span class="text-muted small">@(item.IsDir ? "Folder" : ByteSizeFormatter.Format(item.Size))</span>
                         </button>
                         @Badge(entry)
+                        @if (entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason })
+                        {
+                            <span class="sort-tile-reason text-muted">@reason</span>
+                        }
                     </div>
                 }
             </div>
@@ -88,8 +95,11 @@
 
     private string path = "";
     private string? shownFolder;
+    private readonly JsModule module = new("./Components/Pages/TorrentSortSections/SortFileBrowser.razor.js");
+    private ElementReference pathInput;
+    private bool pathChanged;
 
-    private sealed record Entry(bool CanSelect, bool? Selected, ScanFileVerdict? Verdict, string? Code);
+    private sealed record Entry(bool CanSelect, bool? Selected, ScanFileVerdict? Verdict, string? Code, int ToCheck = 0);
 
     protected override void OnParametersSet()
     {
@@ -97,14 +107,24 @@
         var folder = Files.CurrentFolder.Length > 0 ? Files.CurrentFolder : Files.DownloadPath;
         if (folder == shownFolder) return;
         shownFolder = path = folder;
+        pathChanged = true;
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!pathChanged) return;
+        pathChanged = false;
+        await module.InvokeVoidAsync(JS, "showEnd", () => [pathInput]);
+    }
+
+    public ValueTask DisposeAsync() => module.DisposeAsync();
 
     private Entry Describe(FileInfoDto item)
     {
         if (item.Path is null) return new Entry(false, false, null, null);
-        if (item.IsDir) return new Entry(true, Files.FolderSelected(item.Path), null, null);
+        if (item.IsDir) return new Entry(true, Files.FolderSelected(item.Path), null, null, Files.CountToCheck(item.Path));
         return Files.Selection.Find(item.Path) is { } video
-            ? new Entry(true, Files.Selection.IsSelected(item.Path), Files.Selection.VerdictFor(item.Path), Files.Selection.CodeOf(video))
+            ? new Entry(true, Files.Selection.IsSelected(item.Path), Files.Selection.VerdictFor(item.Path), Files.Selection.CodeOf(video), Files.Selection.NeedsCheck(item.Path) ? 1 : 0)
             : new Entry(false, false, null, null);
     }
 
@@ -122,14 +142,11 @@
 
     private static string Pressed(bool value) => value ? "true" : "false";
 
-    // A tile has no room for the reason a file was left out.
-    private static string? TileTitle(FileInfoDto item, Entry entry) =>
-        entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason } ? $"{item.Name}\n{reason}" : item.Name;
-
     private static RenderFragment? Badge(Entry entry) => entry.Verdict?.Kind switch
     {
         ScanFileKind.Small when entry.Selected == false => null,
-        ScanFileKind.Unclear when entry.Selected == false => @<span class="sort-badge sort-badge-check" title="@entry.Verdict.Reason">Check</span>,
+        null when entry.ToCheck > 0 => @<span class="sort-badge sort-badge-check">@entry.ToCheck to check</span>,
+        not null when entry.ToCheck > 0 => @<span class="sort-badge sort-badge-check" title="@entry.Verdict!.Reason">Check</span>,
         not null when entry.Code is not null => @<span class="sort-badge sort-badge-matched">@entry.Code</span>,
         not null => @<span class="sort-badge">No code</span>,
         _ => null,

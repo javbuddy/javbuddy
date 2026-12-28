@@ -17,7 +17,14 @@
         @foreach (var movie in movies)
         {
             <li @key="movie.Id">
-                <a href="@MovieHref(movie.MovieCode)">@movie.MovieCode</a>
+                @if (movie.MovieId is null)
+                {
+                    <span>@movie.MovieCode</span>
+                }
+                else
+                {
+                    <a href="@MovieHref(movie.MovieCode)">@movie.MovieCode</a>
+                }
                 @foreach (var path in PathsOf(movie.MovieCode))
                 {
                     <code>@path</code>
@@ -51,7 +58,7 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
     <div class="mt-3">
         @if (Step.CleanupSucceeded)
         {
-            <div class="alert alert-success mb-0">Source cleaned up.</div>
+            <div class="alert alert-success mb-0">Download deleted.</div>
         }
         else if (!Step.EligibilityChecked)
         {
@@ -67,7 +74,7 @@ else if (!string.IsNullOrWhiteSpace(Torrent.Hash))
         else if (!Step.CleanupPreviewActive)
         {
             <button class="btn btn-outline-danger" @onclick="() => Step.StartCleanupPreviewAsync()">
-                Delete via qBittorrent
+                Delete download…
             </button>
         }
         else if (Step.PreviewingCleanup)

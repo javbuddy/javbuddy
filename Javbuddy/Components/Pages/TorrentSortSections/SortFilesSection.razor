@@ -84,7 +84,7 @@
     /// <summary>The planned merges, whose parts the job itself doesn't name.</summary>
     [Parameter, EditorRequired] public ResultStep Result { get; set; } = null!;
 
-    private int unclear => Files.Selection.LeftOut.Count(f => Files.Selection.VerdictFor(f.Path!)?.Kind == ScanFileKind.Unclear);
+    private int unclear => Files.Selection.Videos.Count(f => Files.Selection.NeedsCheck(f.Path!));
 
     private RenderFragment SummaryText => @<text>@Describe()@if (LeftOut is not null) { <span class="text-muted">. @LeftOut</span> }</text>;
 

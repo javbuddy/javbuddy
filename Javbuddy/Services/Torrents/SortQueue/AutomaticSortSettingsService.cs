@@ -37,6 +37,9 @@ public interface IAutomaticSortSettingsService
 
     /// <summary>How long the download has to keep seeding after it is sorted; null when it doesn't have to.</summary>
     Task<SeedRule?> FindSeedRuleAsync(TorrentDownload download, CancellationToken ct = default);
+
+    /// <summary>The rules that may be meant for the download, when its tracker isn't known. Empty when there is nothing to ask.</summary>
+    Task<IReadOnlyList<SeedRule>> FindUnclearSeedRulesAsync(TorrentDownload download, CancellationToken ct = default);
 }
 
 public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, TorrentChangeNotifier changeNotifier) : IAutomaticSortSettingsService
@@ -103,6 +106,10 @@ public sealed class AutomaticSortSettingsService(IDbContextFactory<AppDbContext>
 
     public async Task<SeedRule?> FindSeedRuleAsync(TorrentDownload download, CancellationToken ct = default) =>
         SeedGoals.Find((await GetStoredAsync(ct)).SeedRules, download.Indexer, download.TrackerHost);
+
+    public async Task<IReadOnlyList<SeedRule>> FindUnclearSeedRulesAsync(TorrentDownload download, CancellationToken ct = default) =>
+        download.RemovedFromClientAt is not null ? []
+        : SeedGoals.FindUnclear((await GetStoredAsync(ct)).SeedRules, download.Indexer, download.TrackerHost);
 
     /// <summary>Whether Javbuddy may sort or delete the download by itself. Not one the user added to qBittorrent: nothing says
     /// where it came from, so it may have to keep seeding.</summary>

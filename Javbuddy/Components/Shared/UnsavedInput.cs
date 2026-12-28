@@ -51,6 +51,9 @@ public sealed class UnsavedInput<T> : IDisposable where T : class
         }
     }
 
+    /// <summary>Whether the form holds something that isn't saved.</summary>
+    public bool HasEdits => Edits() is not null;
+
     /// <summary>Discards the input a resumed circuit brought back: what it belongs to is gone.</summary>
     public void Drop() => edits = null;
 

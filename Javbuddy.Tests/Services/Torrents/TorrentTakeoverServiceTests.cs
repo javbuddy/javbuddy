@@ -95,6 +95,31 @@ public class TorrentTakeoverServiceTests
         Assert.Equal("SIVR-505", list.Torrents[1].SuggestedCode);
     }
 
+    [Theory]
+    [InlineData("ABCD.FHD.Pack.701-800", null)]
+    [InlineData("ABCD-701-800", "ABCD-701")]
+    [InlineData("010120-001 1080p", "010120-001")]
+    public async Task ListAsync_DoesntTakeAPacksRangeForACode(string name, string? expected)
+    {
+        using var f = new Fixture();
+        f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [new QBittorrentTorrentDto { Hash = "aaa", Name = name }]));
+
+        Assert.Equal(expected, (await f.Service.ListAsync()).Torrents.Single().SuggestedCode);
+    }
+
+    [Fact]
+    public async Task SuggestCodeFromFilesAsync_TakesTheFirstFullSizeVideosCode()
+    {
+        using var f = new Fixture();
+        static QBittorrentFileDto File(string name, long size) => new() { Name = $"Pack 701-800/{name}", Size = size };
+        f.Client.GetTorrentFilesAsync("aaa", Arg.Any<CancellationToken>()).Returns(new QBittorrentFilesResult(true,
+            [File("ABCD-702.mp4", 9000), File("abcd-701.mp4", 8000), File("AAAA-001.mp4", 50), File("ABCD-700.txt", 9000), File("ABCD-699-sample.mp4", 9000)]));
+        f.Client.GetTorrentFilesAsync("bbb", Arg.Any<CancellationToken>()).Returns(QBittorrentFilesResult.Failure("down"));
+
+        Assert.Equal("ABCD-701", await f.Service.SuggestCodeFromFilesAsync("aaa"));
+        Assert.Null(await f.Service.SuggestCodeFromFilesAsync("bbb"));
+    }
+
     [Fact]
     public async Task ListAsync_ListsEveryCategory()
     {

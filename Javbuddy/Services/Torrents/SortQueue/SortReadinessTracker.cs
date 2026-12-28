@@ -11,6 +11,7 @@ public sealed class SortReadinessTracker(ILogger<SortReadinessTracker> logger)
     private readonly ConcurrentDictionary<int, SortReadiness> results = [];
     private readonly ConcurrentDictionary<int, bool> requested = [];
     private readonly ConcurrentDictionary<int, int> open = [];
+    private readonly ConcurrentDictionary<(int, string), bool> toAdd = [];
     private readonly Channel<int> requests = Channel.CreateUnbounded<int>(new UnboundedChannelOptions { SingleReader = true });
 
     /// <summary>Raised when a result changed. Handlers run on the caller's thread.</summary>
@@ -31,6 +32,17 @@ public sealed class SortReadinessTracker(ILogger<SortReadinessTracker> logger)
         results[torrentDownloadId] = result;
         SafeEvent.Raise(Changed, logger, "SortReadinessTracker.Changed");
     }
+
+    /// <summary>Remembers whether the user wants this movie of the download, which Javbuddy doesn't have, added once it is
+    /// sorted.</summary>
+    public void SetToAdd(int torrentDownloadId, string code, bool add)
+    {
+        var key = (torrentDownloadId, code.ToUpperInvariant());
+        if (add) toAdd[key] = true;
+        else toAdd.TryRemove(key, out _);
+    }
+
+    public bool IsToAdd(int torrentDownloadId, string code) => toAdd.ContainsKey((torrentDownloadId, code.ToUpperInvariant()));
 
     /// <summary>A sort page of this download was opened.</summary>
     public void Open(int torrentDownloadId) => open.AddOrUpdate(torrentDownloadId, 1, (_, count) => count + 1);

@@ -35,10 +35,10 @@
     }
     else if (IsOpen)
     {
-        <div class="sort-card">
+        <div class="sort-card sort-result-open">
             <div class="sort-card-head">
                 <span class="sort-card-title" aria-hidden="true">Result</span>
-                @if (Result.Destinations.Count > 0)
+                @if (Result.Destinations.Count > 0 && !Session.IsNothingLeft)
                 {
                     <label class="sort-destination">
                         <span class="text-muted small">Sort into</span>
@@ -60,9 +60,9 @@
                 {
                     <div class="alert alert-danger" role="alert"><strong>Sorting failed.</strong> @failed.Error</div>
                 }
-                @if (LocalRootHint is not null)
+                @if (LocalRootHint is not null && Result.Destinations.Count > 1)
                 {
-                    <p class="text-muted small">This movie's library folder is in <code>@LocalRootHint</code>, as Javbuddy sees it. Choose the destination that is the same folder for javinizer-go.</p>
+                    <p class="text-muted small">This movie already has a folder in <code>@LocalRootHint</code>. Choose the destination that points there.</p>
                 }
                 <JavinizerDestinationAccessWarning />
 
@@ -145,7 +145,7 @@
                         <div class="mt-2"><button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => Result.ReloadAsync()">Try again</button></div>
                     </div>
                 }
-                else if (Result.Previews.Count == 0)
+                else if (Result.Previews.Count == 0 && !Session.IsNothingLeft)
                 {
                     <p class="text-muted" role="status">@(Result.Loading ? "Working out the folders…" : Session.Matches.Count == 0 ? "There is nothing to sort." : "The folders show up here once everything above is settled.")</p>
                 }
@@ -176,13 +176,28 @@
                     }
                 }
 
+                @if (Result.SeedRuleChoices.Count > 0 && Result.MovedFiles > 0)
+                {
+                    <label class="sort-seed-choice small @(Result.AsksToKeepSeeding ? "alert alert-warning py-2" : null)">
+                        qBittorrent doesn't say which tracker this torrent uses. Does it have to keep seeding?
+                        <select class="form-select form-select-sm" @onchange="ChooseSeeding">
+                            <option value="" disabled selected="@Result.AsksToKeepSeeding">Choose…</option>
+                            @for (var i = 0; i < Result.SeedRuleChoices.Count; i++)
+                            {
+                                var rule = Result.SeedRuleChoices[i];
+                                <option value="@i" selected="@(rule == Result.KeepSeeding)">Yes, for @rule.Tracker: @SeedGoals.Describe(rule)</option>
+                            }
+                            <option value="none" selected="@(!Result.AsksToKeepSeeding && Result.KeepSeeding is null)">No</option>
+                        </select>
+                    </label>
+                }
                 @if (Result.KeepSeeding is { } seeding)
                 {
-                    <p class="sort-keep-seeding"><strong>Keeps seeding</strong> @SeedGoals.Describe(seeding). The files stay in the download and your library gets a copy@(Result.ActiveMerges.Any() ? "; a merged video is moved" : "").</p>
+                    <p class="sort-keep-seeding"><strong>Keeps seeding</strong> @SeedGoals.Describe(seeding).@(Session.IsNothingLeft ? "" : $" The files stay in the download and your library gets a copy{(Result.ActiveMerges.Any() ? "; a merged video is moved" : "")}.")</p>
                 }
-                else if (!Result.DeleteAfterwards && Session.Torrent?.RemovedFromClientAt is null && MovedFiles > 0)
+                else if (!Result.AsksToKeepSeeding && !Result.DeleteAfterwards && Session.Torrent?.RemovedFromClientAt is null && Result.MovedFiles > 0)
                 {
-                    <p class="text-muted small">@(MovedFiles == 1 ? "The video is" : "The videos are") moved out of the download, so the torrent can't keep seeding @(MovedFiles == 1 ? "it" : "them"). To keep seeding, add its tracker under <a href="settings/automatic-sorting">Settings &gt; Automatic sorting</a>.</p>
+                    <p class="text-muted small">@(Result.MovedFiles == 1 ? "The video is" : "The videos are") moved out of the download, so the torrent can't keep seeding @(Result.MovedFiles == 1 ? "it" : "them"). To keep seeding, add its tracker under <a href="@SettingsAutomaticSorting.UrlFromSort(Session.Torrent!.Id)">Settings &gt; Automatic sorting</a>.</p>
                 }
                 <label class="form-check small mb-0">
                     <input class="form-check-input" type="checkbox" @bind="Result.DeleteAfterwards" />
@@ -207,16 +222,23 @@
                         }
                     </span>
                 </label>
-                @if (Result.AddError is not null)
-                {
-                    <div class="alert alert-danger mt-3 mb-0" role="alert">@Result.AddError</div>
-                }
             </div>
             <div class="sort-result-foot">
+                @if (Result.AddError is not null)
+                {
+                    <div class="alert alert-danger py-2 mb-0 w-100" role="alert">@Result.AddError</div>
+                }
                 <span class="text-muted small sort-open-questions" role="status">@Status</span>
-                <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
-                    @ButtonText
-                </button>
+                @if (Session.IsNothingLeft)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@(!Result.CanFinish)" @onclick="() => Result.FinishAsync()">Mark as sorted</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
+                        @ButtonText
+                    </button>
+                }
             </div>
         </div>
     }
@@ -237,8 +259,8 @@
     /// <summary>What to show once the movies are in the library.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    /// <summary>Files of the download itself. A merged video is an extra one, so the torrent keeps its parts.</summary>
-    private int MovedFiles => Session.Matches.Where(m => m.IsMatched).SelectMany(m => m.Results).Count(r => Result.MergeFor(r) is null);
+    private void ChooseSeeding(ChangeEventArgs e) =>
+        Result.ChooseSeeding(int.TryParse(e.Value?.ToString(), out var index) ? Result.SeedRuleChoices[index] : null);
 
     private bool IsOpen => Session is { Phase: SortPhase.Matched, IsLocked: false, ChoosingFiles: false };
 
@@ -256,9 +278,11 @@
 
     private string Status => Result.OpenQuestions switch
     {
+        _ when Session.IsNothingLeft => "Nothing left to sort.",
         > 0 and var open when IsPart => $"{open} thing{(open == 1 ? "" : "s")} to settle. You can sort the ready movies now and the rest later.",
         1 => "1 thing to settle before sorting",
         > 1 and var count => $"{count} things to settle before sorting",
+        _ when Session.Queued is { Stage: SortStage.Failed } => Result.CanSort ? "You can try again, or change something first." : "",
         _ => Result.CanSort ? "Ready to sort. You can leave the page once it has started." : "",
     };
 }

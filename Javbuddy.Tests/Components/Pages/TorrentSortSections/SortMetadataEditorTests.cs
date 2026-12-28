@@ -385,7 +385,7 @@ public class SortMetadataEditorTests : BunitContext
         sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(true, null));
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", CoverUrl = "cover.jpg" } };
-        var session = new WizardSession(TestServices.TaskActivityTracker()) { JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } } };
+        var session = new WizardSession(TestServices.TaskActivityTracker(), TestServices.SortReadinessTracker()) { JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } } };
         var review = new ReviewStep(session, sortService, _ => Task.CompletedTask);
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
 

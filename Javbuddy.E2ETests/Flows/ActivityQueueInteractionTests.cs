@@ -1,5 +1,6 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
+using Javbuddy.Models;
 using Javbuddy.Services.QBittorrent;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -38,5 +39,36 @@ public class ActivityQueueInteractionTests
 
         await Expect(row).ToBeHiddenAsync();
         Assert.Contains(hash, fixture.FakeQBittorrent.DeletedHashes);
+    }
+
+    /// <summary>What a new order of the queue does to a row, for instance one made in another tab.</summary>
+    [Fact]
+    public async Task AFocusedRowThatMoves_KeepsTheFocus_UnlessTheUserClickedBesideIt()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-FOCUS-1");
+        await DbSeeding.SeedTorrentDownloadAsync(fixture.DbFactory, movie, TorrentDownloadStatus.Completed);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync("/activity/queue");
+        var row = page.Locator(".queue-row", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = movie.Code, Exact = true }) });
+        await Expect(row).ToBeVisibleAsync();
+        const string move = "row.parentElement.insertBefore(row, row.parentElement.firstChild); await new Promise(done => setTimeout(done, 50));";
+
+        // Again until the page's script has loaded, which is what listens for the focus.
+        Assert.True(await row.EvaluateAsync<bool>($$"""
+            async row => {
+                const link = row.querySelector('a');
+                for (let attempt = 0; attempt < 100; attempt++) {
+                    link.blur();
+                    link.focus();
+                    {{move}}
+                    if (document.activeElement === link) return true;
+                }
+                return false;
+            }
+            """));
+
+        await page.Locator("h1").First.ClickAsync();
+        await row.EvaluateAsync($$"""async row => { {{move}} }""");
+        await Expect(row.Locator(":focus")).ToHaveCountAsync(0);
     }
 }

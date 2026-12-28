@@ -1,10 +1,18 @@
 @using Javbuddy.Models
 
-@* The movies of a download that are sorted, each linked to its page. *@
+@* The movies of a download that are sorted, each linked to its page if Javbuddy has it. *@
 
 @foreach (var (movie, index) in Movies.Where(m => m.MovieCode.Length > 0).Select((m, i) => (m, i)))
 {
-    @(index > 0 ? ", " : "")<a href="@($"/movies/{Uri.EscapeDataString(movie.MovieCode)}")">@movie.MovieCode</a>
+    @(index > 0 ? ", " : "")
+    @if (movie.MovieId is null)
+    {
+        @movie.MovieCode
+    }
+    else
+    {
+        <a href="@($"/movies/{Uri.EscapeDataString(movie.MovieCode)}")">@movie.MovieCode</a>
+    }
 }
 
 @code {

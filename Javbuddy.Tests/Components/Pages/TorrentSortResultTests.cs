@@ -94,10 +94,34 @@ public sealed class TorrentSortResultTests : BunitContext
         Assert.Equal(["ABCD-123"], page.State.Session.SortingMatches.Select(m => m.Code));
         page.State.Session.Queued = null;
 
-        Button(cut, "Add and sort").Click();
+        Button(cut, "Add to Javbuddy").Click();
         Assert.Contains("Will be added to Javbuddy once it is sorted.", cut.Markup);
+        Button(cut, "Undo").Click();
+        Assert.Contains("isn't in Javbuddy yet", cut.Markup);
+        Button(cut, "Add to Javbuddy").Click();
         Button(cut, "Sort 2 movies").Click();
         Assert.Equal(["ABCD-123", "WXYZ-001"], request!.Movies.Select(m => m.Code).Order());
+    }
+
+    [Fact]
+    public void APack_CanHaveAllItsUnknownMoviesAddedAtOnce_AndOneLeftUndone()
+    {
+        static MovieViewDto Other(string code) => new() { Id = code, Code = code.ToLowerInvariant(), Title = "Another" };
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie), SortPageFixture.Result("b", Other("WXYZ-001")), SortPageFixture.Result("c", Other("WXYZ-002")));
+        page.PlanService.FindTrackedAsync(default!, default).ReturnsForAnyArgs(SortPageFixture.Tracked());
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort 1 of 3").HasAttribute("disabled")));
+        Button(cut, "Add all 2 to Javbuddy").Click();
+
+        Assert.Empty(cut.FindAll(".sort-add-all, .sort-add-movie"));
+        Assert.False(Button(cut, "Sort 3 movies").HasAttribute("disabled"));
+
+        // A single one left has its own buttons.
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Undo").Click();
+        Assert.Empty(cut.FindAll(".sort-add-all"));
+        Assert.Single(cut.FindAll(".sort-add-movie"));
+        Button(cut, "Sort 2 of 3");
     }
 
     [Fact]
@@ -114,6 +138,29 @@ public sealed class TorrentSortResultTests : BunitContext
         var cut = page.Render(this);
 
         cut.WaitForAssertion(() => Assert.Contains("Keeps seeding for 30 days. The files stay in the download and your library gets a copy.", cut.Find(".sort-keep-seeding").TextContent));
+    }
+
+    [Fact]
+    public void WhenTheTrackerIsUnknown_AsksWhetherASeedingGoalApplies()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.AutomaticSortSettings.Add(new AutomaticSortSettings { SeedRules = [new SeedRule { Tracker = "tracker.example", Days = 30 }] });
+            db.SaveChanges();
+        }
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.Contains("1 thing to settle", cut.Find(".sort-open-questions").TextContent));
+        Assert.True(Button(cut, "Sort into library").HasAttribute("disabled"));
+
+        cut.Find(".sort-seed-choice select").Change("0");
+        Assert.Contains("Keeps seeding for 30 days", cut.Find(".sort-keep-seeding").TextContent);
+        Assert.False(Button(cut, "Sort into library").HasAttribute("disabled"));
+
+        cut.Find(".sort-seed-choice select").Change("none");
+        Assert.Empty(cut.FindAll(".sort-keep-seeding"));
+        Assert.False(Button(cut, "Sort into library").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -150,11 +197,47 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
-    public void AfterAPartOfAPackIsSorted_ThePageGoesOnWithTheRest()
+    public void WhenTheRestOfAPackIsLeftOut_TheDownloadCanBeMarkedAsSorted()
     {
         using (var db = page.Factory.CreateDbContext())
         {
             db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "SMPL-001", SortedAt = DateTime.UtcNow });
+            db.SaveChanges();
+        }
+        var left = SortPageFixture.Result("a", Movie);
+        page.SetJob(JavinizerJobStatus.Completed);
+        page.SortService.PollJobAsync(page.TorrentId, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
+        {
+            Id = "job-123",
+            Status = JavinizerJobStatus.Completed,
+            Results = new() { ["a"] = left },
+            Excluded = new() { ["a"] = true },
+        }, null));
+        page.SortQueue.FinishAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            using var db = page.Factory.CreateDbContext();
+            db.TorrentDownloads.Single().SortedAt = DateTime.UtcNow;
+            db.SaveChanges();
+            return OperationResult.Ok();
+        });
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.Equal("Nothing left to sort.", cut.Find(".sort-open-questions").TextContent));
+        Assert.DoesNotContain("Sort into library", cut.Markup);
+        cut.WaitForAssertion(() => Assert.False(Button(cut, "Mark as sorted").HasAttribute("disabled")));
+        Button(cut, "Mark as sorted").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Sorted into your library.", cut.Markup));
+        Assert.Contains("The other movies were left out", cut.Markup);
+        page.SortQueue.Received(1).FinishAsync(Arg.Is<SortRequest>(r => r.Movies.Count == 0 && r.LeftOut.Single().Files.Single() == left.FilePath), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void AfterAPartOfAPackIsSorted_ThePageGoesOnWithTheRest()
+    {
+        using (var db = page.Factory.CreateDbContext())
+        {
+            db.TorrentDownloadMovies.Add(new TorrentDownloadMovie { TorrentDownloadId = page.TorrentId, MovieCode = "SMPL-001", Movie = new Movie { Code = "SMPL-001" }, SortedAt = DateTime.UtcNow });
             db.SaveChanges();
         }
         page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
@@ -162,6 +245,9 @@ public sealed class TorrentSortResultTests : BunitContext
         var cut = page.Render(this);
 
         cut.WaitForAssertion(() => Assert.Equal("/movies/SMPL-001", cut.Find(".sort-already-sorted a").GetAttribute("href")));
+        cut.WaitForAssertion(() => Assert.Contains("1 of 2 movies is in your library:", cut.Find(".sort-already-sorted").TextContent));
+        Assert.EndsWith("Left: ABCD-123", cut.Find(".sort-already-sorted").TextContent.Trim());
+        Assert.Equal("Sort ABCD-123", cut.Find("h1").TextContent);
         cut.WaitForAssertion(() => Assert.False(Button(cut, "Sort into library").HasAttribute("disabled")));
     }
 
@@ -192,7 +278,7 @@ public sealed class TorrentSortResultTests : BunitContext
 
         Button(cut, "Sort into library").Click();
 
-        cut.WaitForAssertion(() => Assert.Contains("Looked up again.", cut.Find(".sort-result-body [role=alert]").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("Looked up again.", cut.Find(".sort-result-foot [role=alert]").TextContent));
         Assert.Contains("WXYZ-001", cut.Find(".sort-movie-card").TextContent);
         page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.JobId == "job-123"), Arg.Any<CancellationToken>());
     }
@@ -256,7 +342,7 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Theory]
-    [InlineData(SortStage.Waiting, "Take out of the queue")]
+    [InlineData(SortStage.Waiting, "Remove from queue")]
     [InlineData(SortStage.Merging, "Cancel")]
     [InlineData(SortStage.Organizing, null)]
     public void QueuedSort_ShowsItsStage_AndCanBeTakenOutUntilItMovesFiles(SortStage stage, string? button)
@@ -289,13 +375,15 @@ public sealed class TorrentSortResultTests : BunitContext
         var result = SortPageFixture.Result("a", Movie);
         result.Status = JavinizerJobStatus.Failed;
         page.SetJob(JavinizerJobStatus.Completed, result);
-        page.SetQueued(SortStage.Failed, s => s.Error = "disk full");
+        page.SetQueued(SortStage.Failed, s => (s.Error, s.DeleteAfterwards) = ("disk full", true));
         page.SortQueue.AddAsync(Arg.Any<SortRequest>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
 
         var cut = page.Render(this);
 
         cut.WaitForAssertion(() => Assert.False(Button(cut, "Try again").HasAttribute("disabled")));
         Assert.Contains("disk full", cut.Find(".alert-danger").TextContent);
+        Assert.StartsWith("You can try again", cut.Find(".sort-open-questions").TextContent);
+        Assert.True(cut.Find(".sort-result-body > label input[type=checkbox]").HasAttribute("checked"));
         Button(cut, "Try again").Click();
         page.SortQueue.ReceivedWithAnyArgs(1).AddAsync(default!, default);
     }

@@ -42,6 +42,13 @@ internal static class BunitJSInteropExtensions
         jsInterop.SetupVoid(EscapeKeyTestExtensions.BindEscape, _ => true).SetVoidResult();
         return jsInterop;
     }
+
+    /// <summary>KeepFocus watches its content with its own script.</summary>
+    internal static BunitJSInterop AllowKeepFocus(this BunitJSInterop jsInterop)
+    {
+        jsInterop.SetupModule("./Components/Shared/KeepFocus.razor.js").Mode = JSRuntimeMode.Loose;
+        return jsInterop;
+    }
 }
 
 /// <summary>Escape in a dialog is heard in the browser (app-shell.js's <c>javbuddyKeys</c>), not by a Blazor key

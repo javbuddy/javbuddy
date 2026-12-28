@@ -1,6 +1,6 @@
 @* One of the sort page's sections: its number, or a tick once it is done, on a line that connects them. *@
 
-<section class="sort-section @(Done ? "sort-section-done" : Active ? "sort-section-active" : null)" aria-label="@Title">
+<section class="sort-section @(Done ? "sort-section-done" : Active ? "sort-section-active" : null)" aria-label="@Title" data-focus-home="@($"section-{Number}")" tabindex="-1">
     <span class="sort-section-mark" aria-hidden="true">@(Done ? "✓" : Number.ToString())</span>
     @if (Summary is not null)
     {

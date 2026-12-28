@@ -37,6 +37,10 @@ public interface ISortQueueService
     /// refuses while one is waiting or running, or when the download was looked up again since the review.</summary>
     Task<OperationResult> AddAsync(SortRequest request, CancellationToken ct = default);
 
+    /// <summary>Calls a download sorted whose other movies are all left out, after some were sorted before. Nothing is moved; the
+    /// queue only deletes the download if the request says so.</summary>
+    Task<OperationResult> FinishAsync(SortRequest request, CancellationToken ct = default);
+
     Task<QueuedSort?> FindAsync(int torrentDownloadId, CancellationToken ct = default);
 
     /// <summary>Takes a sort that isn't running out of the queue. The download, the looked-up movie and its planned merges are
@@ -78,16 +82,8 @@ public sealed class SortQueueService(
         using (await signal.LockOrderAsync(ct))
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var download = await db.TorrentDownloads.FirstOrDefaultAsync(d => d.Id == request.TorrentDownloadId, ct);
-            if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return OperationResult.Fail("Look up the movie before sorting this download.");
-            if (request.JobId != jobId) return OperationResult.Fail("This download was looked up again in the meantime. Check the result before you sort it.");
-
-            var existing = await db.QueuedSorts.FirstOrDefaultAsync(s => s.TorrentDownloadId == request.TorrentDownloadId, ct);
-            if (existing is not null)
-            {
-                if (existing.Stage is not (SortStage.Failed or SortStage.Sorted)) return OperationResult.Fail("This download is already in the sort queue.");
-                db.QueuedSorts.Remove(existing);
-            }
+            var (download, refusal) = await TakeForAsync(db, request, ct);
+            if (download is null) return OperationResult.Fail(refusal!);
 
             download.SortByHand = false;
             (download.SeedRatio, download.SeedDays, download.DeleteWhenSeeded) = (request.KeepSeeding?.Ratio, request.KeepSeeding?.Days, false);
@@ -96,11 +92,66 @@ public sealed class SortQueueService(
             db.QueuedSorts.Add(new QueuedSort
             {
                 TorrentDownloadId = request.TorrentDownloadId,
-                JavinizerJobId = jobId,
+                JavinizerJobId = request.JobId!,
                 Position = await NextPositionAsync(db, ct),
                 Destination = request.Destination.Trim(),
                 DeleteAfterwards = request.DeleteAfterwards,
                 AddedAt = timeProvider.GetUtcNow().UtcDateTime,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        Changed();
+        return OperationResult.Ok();
+    }
+
+    /// <summary>The request's download, without the failed or finished sort it had; or why it can't be sorted now.</summary>
+    private static async Task<(TorrentDownload? Download, string? Refusal)> TakeForAsync(AppDbContext db, SortRequest request, CancellationToken ct)
+    {
+        var download = await db.TorrentDownloads.FirstOrDefaultAsync(d => d.Id == request.TorrentDownloadId, ct);
+        if (download?.JavinizerBatchJobId is not { Length: > 0 } jobId) return (null, "Look up the movie before sorting this download.");
+        if (request.JobId != jobId) return (null, "This download was looked up again in the meantime. Check the result before you sort it.");
+
+        var existing = await db.QueuedSorts.FirstOrDefaultAsync(s => s.TorrentDownloadId == request.TorrentDownloadId, ct);
+        if (existing is not null)
+        {
+            if (existing.Stage is not (SortStage.Failed or SortStage.Sorted)) return (null, "This download is already in the sort queue.");
+            db.QueuedSorts.Remove(existing);
+        }
+
+        return (download, null);
+    }
+
+    public async Task<OperationResult> FinishAsync(SortRequest request, CancellationToken ct = default)
+    {
+        using (await signal.LockOrderAsync(ct))
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var (download, refusal) = await TakeForAsync(db, request, ct);
+            if (download is null) return OperationResult.Fail(refusal!);
+            if (download.SortedAt is not null) return OperationResult.Fail("This download has already been sorted.");
+            if (request.Movies.Count > 0 || !await db.TorrentDownloadMovies.AnyAsync(m => m.TorrentDownloadId == download.Id && m.SortedAt != null, ct))
+            {
+                return OperationResult.Fail("No movie of this download has been sorted yet.");
+            }
+
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            (download.SortedAt, download.SortByHand, download.DeleteWhenSorted, download.DeleteWhenSeeded) = (now, false, null, false);
+            // What was chosen with the sorted movies still counts.
+            if (!SeedGoals.HasGoal(download)) (download.SeedRatio, download.SeedDays) = (request.KeepSeeding?.Ratio, request.KeepSeeding?.Days);
+            await ReplacePlannedMergesAsync(db, request, ct);
+            await ReplaceMoviesAsync(db, request, ct);
+            db.QueuedSorts.Add(new QueuedSort
+            {
+                TorrentDownloadId = download.Id,
+                JavinizerJobId = request.JobId!,
+                Position = await NextPositionAsync(db, ct),
+                Destination = request.Destination.Trim(),
+                DeleteAfterwards = request.DeleteAfterwards,
+                AddedAt = now,
+                // The worker goes on from there, with its checks.
+                Stage = request.DeleteAfterwards ? SortStage.Deleting : SortStage.Sorted,
+                FinishedAt = request.DeleteAfterwards ? null : now,
             });
             await db.SaveChangesAsync(ct);
         }
@@ -233,6 +284,13 @@ public sealed class SortQueueService(
         var updated = await db.QueuedSorts
             .Where(s => s.TorrentDownloadId == torrentDownloadId && s.Stage != SortStage.Deleting && s.Stage != SortStage.Sorted)
             .ExecuteUpdateAsync(s => s.SetProperty(q => q.DeleteAfterwards, deleteAfterwards), ct);
+        if (updated > 0 && !deleteAfterwards)
+        {
+            // The worker may have passed the choice on already, just before it finishes the sort.
+            await db.TorrentDownloads.Where(d => d.Id == torrentDownloadId && d.DeleteWhenSeeded)
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, false), ct);
+        }
+
         if (updated == 0)
         {
             updated = await db.TorrentDownloads

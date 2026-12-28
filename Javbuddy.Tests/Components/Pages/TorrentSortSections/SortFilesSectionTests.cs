@@ -38,6 +38,7 @@ public sealed class SortFilesSectionTests : BunitContext
 
     private IRenderedComponent<SortFilesSection> Render()
     {
+        SortPageFixture.AllowFileBrowser(this);
         var cut = Render<SortFilesSection>(p => p.Add(x => x.Files, page.State.Files).Add(x => x.Session, page.State.Session).Add(x => x.Result, page.State.Result));
         page.State.OnChange += () => cut.InvokeAsync(() => cut.Render());
         return cut;
@@ -81,10 +82,24 @@ public sealed class SortFilesSectionTests : BunitContext
         Assert.Empty(cut.FindAll("[aria-label='Select read.txt']"));
 
         cut.Find("[aria-label='Grid view']").Click();
-        Assert.Contains(cut.FindAll(".sort-tile-open"), t => t.GetAttribute("title")!.StartsWith("ad.mp4\nMuch smaller"));
+        Assert.Equal(2, cut.FindAll(".sort-tile-reason").Count);
 
         cut.Find("[aria-label='Select ad.mp4']").Click();
         Assert.True(page.State.Files.Selection.IsSelected("/dl/ad.mp4"));
+    }
+
+    [Fact]
+    public async Task ALargeVideoWithoutACode_AndOneInAFolder_AreMarkedAndCounted()
+    {
+        var cut = await RenderAsync(new FileInfoDto { Name = "Bonus", Path = "/dl/Bonus", IsDir = true }, Video("ABCD-123.mp4", 2_900_000_000),
+            Video("other.mp4", 2_800_000_000, code: null), Video("Bonus/ABCD-123-bonus.mp4", 90_000_000));
+
+        Assert.StartsWith("2 videos are marked", cut.Find(".sort-scan-unclear").TextContent.Trim());
+        Assert.Contains("Large enough to be a movie, but has no movie code in its name.", cut.FindAll(".sort-row-reason").Select(r => r.TextContent));
+        Assert.Contains("1 to check", cut.FindAll(".sort-badge").Select(b => b.TextContent));
+
+        cut.Find("[aria-label='Select other.mp4']").Click();
+        cut.WaitForAssertion(() => Assert.StartsWith("1 video is marked", cut.Find(".sort-scan-unclear").TextContent.Trim()));
     }
 
     [Fact]

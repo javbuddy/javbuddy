@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
@@ -8,6 +9,7 @@ using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -18,7 +20,8 @@ namespace Javbuddy.Tests.Services.Torrents.SortQueue;
 public sealed class SortQueueTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("javbuddy-sort-queue-").FullName;
-    private readonly TestDbContextFactory factory = new();
+    private readonly BeforeChoiceIsUsed beforeChoiceIsUsed = new();
+    private readonly TestDbContextFactory factory;
     private readonly ITorrentSortService sortService = Substitute.For<ITorrentSortService>();
     private readonly IVrMergeService mergeService = Substitute.For<IVrMergeService>();
     private readonly SortQueueSignal signal = new();
@@ -31,6 +34,7 @@ public sealed class SortQueueTests : IDisposable
 
     public SortQueueTests()
     {
+        factory = new TestDbContextFactory(beforeChoiceIsUsed);
         services = new ServiceCollection().AddSingleton(sortService).AddSingleton(mergeService).BuildServiceProvider();
         var gate = new DatabaseMaintenanceGate();
         jobRunner = new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance, gate);
@@ -312,6 +316,74 @@ public sealed class SortQueueTests : IDisposable
         Assert.Equal((SortStage.Sorted, "may be the only copy"), (sort!.Stage, sort.KeptReason));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_TurnedOffAtTheLastMoment_KeepsTheDownload(bool seeding)
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = seeding ? new SeedRule { Tracker = "a.example", Days = 30 } : null });
+        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            // By then the worker has read the choice.
+            beforeChoiceIsUsed.Action = () => queue.SetDeleteAfterwardsAsync(id, false);
+            return OperationResult.Ok();
+        });
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default, default);
+        var sort = (await queue.FindAsync(id))!;
+        Assert.Equal((SortStage.Sorted, false, null), (sort.Stage, sort.DeleteAfterwards, sort.KeptReason));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.False((await db.TorrentDownloads.SingleAsync()).DeleteWhenSeeded);
+    }
+
+    [Fact]
+    public async Task Delete_TurnedOffAfterItWasPassedOnForSeeding_KeepsTheDownload()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = new SeedRule { Tracker = "a.example", Days = 30 } });
+        beforeChoiceIsUsed.Column = "KeptReason";
+        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            // By then the download is marked, and only the end of the sort is left to save.
+            beforeChoiceIsUsed.Action = async () =>
+            {
+                await using var marked = await factory.CreateDbContextAsync();
+                Assert.True((await marked.TorrentDownloads.SingleAsync()).DeleteWhenSeeded);
+                Assert.True((await queue.SetDeleteAfterwardsAsync(id, false)).Success);
+            };
+            return OperationResult.Ok();
+        });
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        Assert.Null(beforeChoiceIsUsed.Action);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.False((await db.TorrentDownloads.SingleAsync()).DeleteWhenSeeded);
+        Assert.Equal((SortStage.Sorted, null), ((await queue.FindAsync(id))!.Stage, (await queue.FindAsync(id))!.Error));
+    }
+
+    /// <summary>Runs <see cref="Action"/> once, right before an update that names <see cref="Column"/>: normally one that depends
+    /// on whether the download is to be deleted.</summary>
+    private sealed class BeforeChoiceIsUsed : DbCommandInterceptor
+    {
+        public Func<Task>? Action { get; set; }
+        public string Column { get; set; } = "DeleteAfterwards";
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Action is { } action && command.CommandText.Contains($"\"{Column}\"", StringComparison.Ordinal))
+            {
+                Action = null;
+                await action();
+            }
+
+            return result;
+        }
+    }
+
     [Fact]
     public async Task Delete_WaitsForTheSeedingGoal_AndCanBeChangedUntilThen()
     {
@@ -377,6 +449,52 @@ public sealed class SortQueueTests : IDisposable
     }
 
     private string MergedPath => Path.Combine(folder, "ABCD-001.mp4");
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    // The goal chosen with the movies that are sorted.
+    [InlineData(true, true)]
+    public async Task Finish_CallsAPackSortedWithoutWhatIsLeftOut_AndDeletesItOnlyWhenAsked(bool delete, bool seeding)
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var download = await db.TorrentDownloads.SingleAsync();
+            download.DeleteWhenSorted = true;
+            if (seeding) download.SeedDays = 30;
+            db.TorrentDownloadMovies.AddRange(
+                new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "ABCD-001", Files = ["/dl/a.mp4"], SortedAt = DateTime.UtcNow },
+                new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "WXYZ-001", Files = ["/dl/b.mp4"] });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True((await queue.FinishAsync(Request(id, delete: delete) with { LeftOut = [new SortMovieRequest("WXYZ-001", ["/dl/b.mp4"])] })).Success);
+        Assert.Equal(delete, await worker.RunNextAsync(CancellationToken.None));
+
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default);
+        await sortService.Received(delete && !seeding ? 1 : 0).CleanupSourceAsync(id, null, Arg.Any<CancellationToken>());
+        await using var after = await factory.CreateDbContextAsync();
+        var finished = await after.TorrentDownloads.SingleAsync();
+        Assert.NotNull(finished.SortedAt);
+        Assert.Equal((null, seeding), (finished.DeleteWhenSorted, finished.DeleteWhenSeeded));
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(id))!.Stage);
+        Assert.Equal([("ABCD-001", false), ("WXYZ-001", true)], after.TorrentDownloadMovies.OrderBy(m => m.MovieCode).AsEnumerable().Select(m => (m.MovieCode, m.LeftOut)));
+    }
+
+    [Fact]
+    public async Task Finish_IsRefused_WhenNothingWasSorted_OrTheJobChanged()
+    {
+        var id = await DownloadAsync("ABCD-001");
+
+        Assert.False((await queue.FinishAsync(Request(id))).Success);
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "ABCD-001", SortedAt = DateTime.UtcNow });
+        Assert.False((await queue.FinishAsync(Request(id) with { JobId = "job-0" })).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.TorrentDownloads.SingleAsync()).SortedAt);
+        Assert.Empty(db.QueuedSorts);
+    }
 
     private SortRequest Request(int id, bool merge = false, bool delete = false)
     {

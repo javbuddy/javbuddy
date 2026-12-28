@@ -832,5 +832,5 @@ public static class TestServices
         new(ffmpegClient, stagingJournal ?? LibraryStagingJournal());
 
     public static WizardSession WizardSession(TaskActivityTracker? activities = null) =>
-        new(activities ?? TaskActivityTracker());
+        new(activities ?? TaskActivityTracker(), SortReadinessTracker());
 }

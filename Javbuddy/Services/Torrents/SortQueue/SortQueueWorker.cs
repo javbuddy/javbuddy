@@ -248,11 +248,12 @@ public sealed class SortQueueWorker(
         {
             delete = await db.QueuedSorts.Where(s => s.Id == sort.Id).Select(s => s.DeleteAfterwards).FirstOrDefaultAsync(ct)
                 && await db.TorrentDownloads.AnyAsync(d => d.Id == sort.TorrentDownloadId && d.RemovedFromClientAt == null, ct);
-            if (delete && await db.TorrentDownloads.FirstAsync(d => d.Id == sort.TorrentDownloadId, ct) is var download && !SeedGoals.IsReached(download))
+            if (delete && !SeedGoals.IsReached(await db.TorrentDownloads.AsNoTracking().FirstAsync(d => d.Id == sort.TorrentDownloadId, ct)))
             {
                 // The sync with qBittorrent deletes it once it is.
-                download.DeleteWhenSeeded = true;
-                await db.SaveChangesAsync(ct);
+                await db.TorrentDownloads
+                    .Where(d => d.Id == sort.TorrentDownloadId && db.QueuedSorts.Any(s => s.Id == sort.Id && s.DeleteAfterwards))
+                    .ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, true), ct);
                 delete = false;
             }
         }
@@ -260,7 +261,11 @@ public sealed class SortQueueWorker(
         string? keptReason = null;
         if (delete)
         {
-            await EnterStageAsync(sort, SortStage.Deleting, ct);
+            delete = await EnterStageAsync(sort, SortStage.Deleting, ct);
+        }
+
+        if (delete)
+        {
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
@@ -278,14 +283,16 @@ public sealed class SortQueueWorker(
         await FinishAsync(sort, SortStage.Sorted, error: null, keptReason, ct);
     }
 
-    /// <summary>False when the sort is no longer in the stage it was read in: the user removed it meanwhile.</summary>
+    /// <summary>False when the sort is no longer in the stage it was read in: the user removed it meanwhile. Also when the
+    /// download was to be deleted and the user has just decided against it.</summary>
     private async Task<bool> EnterStageAsync(QueuedSort sort, SortStage stage, CancellationToken ct)
     {
         var from = sort.Stage;
         var startedAt = sort.StartedAt ?? timeProvider.GetUtcNow().UtcDateTime;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var updated = await db.QueuedSorts.Where(s => s.Id == sort.Id && s.Stage == from)
+            var updated = await db.QueuedSorts
+                .Where(s => s.Id == sort.Id && s.Stage == from && (stage != SortStage.Deleting || s.DeleteAfterwards))
                 .ExecuteUpdateAsync(s => s.SetProperty(q => q.Stage, stage).SetProperty(q => q.StartedAt, startedAt), ct);
             if (updated == 0) return false;
         }

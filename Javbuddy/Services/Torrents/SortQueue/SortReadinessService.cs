@@ -86,6 +86,7 @@ public sealed class SortReadinessService(
         var matches = SortMatch.Of(job, sortFailed);
         var tracked = await planService.FindTrackedAsync([.. matches.Select(m => m.Code).OfType<string>()], ct);
         var questions = CheckMatches(download, matches, tracked, partSorted: known.Count > 0);
+        if (matches.Count == 0 && known.Count > 0 && job.Results is { Count: > 0 }) questions = ["The other movies are left out, so nothing is left to sort. Press Review to finish."];
         // javinizer-go tells nothing about the result while something about the match is open.
         List<SortMergeRequest> merges = [];
         if (questions.Count == 0)
@@ -115,7 +116,7 @@ public sealed class SortReadinessService(
     }
 
     /// <param name="partSorted">Other movies of the download were sorted before.</param>
-    private static List<string> CheckMatches(TorrentDownload download, IReadOnlyList<SortMatch> matches, IReadOnlyDictionary<string, TrackedMovieRef> tracked, bool partSorted)
+    private List<string> CheckMatches(TorrentDownload download, IReadOnlyList<SortMatch> matches, IReadOnlyDictionary<string, TrackedMovieRef> tracked, bool partSorted)
     {
         if (matches.Count == 0) return ["No file of this download is chosen for sorting."];
 
@@ -134,7 +135,7 @@ public sealed class SortReadinessService(
         {
             questions.Add($"The files belong to {string.Join(", ", codes)}, but {download.MovieCode} was downloaded.");
         }
-        else if (codes.Where(code => !tracked.ContainsKey(code) && CodeNormalization.GetCanonicalKey(code) != grabbed).ToList() is { Count: > 0 } unknown)
+        else if (codes.Where(code => !tracked.ContainsKey(code) && !tracker.IsToAdd(download.Id, code) && CodeNormalization.GetCanonicalKey(code) != grabbed).ToList() is { Count: > 0 } unknown)
         {
             questions.Add($"Javbuddy doesn't have {string.Join(", ", unknown)} yet.");
         }
@@ -186,6 +187,11 @@ public sealed class SortReadinessService(
         // Merged videos are moved, unless other files of the download are copied with them.
         var copies = files.Count > merges.Count && await settings.FindSeedRuleAsync(download, ct) is not null;
         if (files.Count > 0 && await planService.CheckDestinationSpaceAsync(files[0], destination, size, copies, ct) is { } full) questions.Add(full);
+        if (files.Count > merges.Count && (await settings.FindUnclearSeedRulesAsync(download, ct)).Count > 0)
+        {
+            questions.Add("qBittorrent doesn't say which tracker this torrent uses. Choose on its page whether it has to keep seeding.");
+        }
+
         return questions;
     }
 

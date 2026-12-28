@@ -25,7 +25,7 @@ public sealed class SortWizardStepTests
 
     public SortWizardStepTests()
     {
-        session = new WizardSession(activities) { TorrentDownloadId = 7, Destination = "/media" };
+        session = new WizardSession(activities, TestServices.SortReadinessTracker()) { TorrentDownloadId = 7, Destination = "/media" };
         files = new FilesStep(session, sortService, planService, () => lookupsStarted++);
     }
 

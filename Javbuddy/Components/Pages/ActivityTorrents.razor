@@ -196,7 +196,7 @@ else
                         }
                         else
                         {
-                            <button type="button" class="activity-sort-link" @onclick="() => StartPick(item)">Sort</button>
+                            <button type="button" class="activity-sort-link" @onclick="() => StartPickAsync(item)">Sort</button>
                         }
                     </span>
                 </div>
@@ -448,11 +448,16 @@ else
         StateHasChanged();
     }, Logger, "Refreshing the torrents");
 
-    private void StartPick(ClientTorrent item)
+    private async Task StartPickAsync(ClientTorrent item)
     {
         pickingHash = item.Torrent.Hash;
         code = item.SuggestedCode ?? "";
         takeoverError = null;
+        if (code.Length > 0 || pickingHash is not { } hash) return;
+
+        // The form is there meanwhile, so what the user types or picks in the meantime stays.
+        var suggested = await TakeoverService.SuggestCodeFromFilesAsync(hash);
+        if (pickingHash == hash && code.Length == 0) code = suggested ?? "";
     }
 
     private void CancelPick()

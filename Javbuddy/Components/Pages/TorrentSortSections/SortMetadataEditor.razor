@@ -408,7 +408,7 @@
     private RenderFragment SourceBadge(string field) => __builder =>
     {
         <button type="button" class="sme-source-badge" data-field="@field" title="Which scraper provided this: click to compare sources"
-                @onclick="() => ToggleSourcePanel(field)" @onclick:preventDefault="true" @onclick:stopPropagation="true">@(Editor.FieldSources.GetValueOrDefault(field) ?? "—")</button>
+                @onclick="() => ToggleSourcePanel(field)" @onclick:preventDefault="true" @onclick:stopPropagation="true">@(Editor.FieldSources.GetValueOrDefault(field) ?? "Compare")</button>
     };
 
     private RenderFragment SourcePanel(string field) => __builder =>

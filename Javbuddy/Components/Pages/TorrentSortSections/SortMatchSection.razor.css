@@ -38,6 +38,21 @@
     gap: 0.4rem;
 }
 
+/* White, since the header's grey takes the outline buttons' text just below a contrast of 4.5:1. */
+:root:not([data-theme="dark"]) .sort-movie-header-actions .btn {
+    --bs-btn-bg: #ffffff;
+}
+
+.sort-fix {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.6rem 0.9rem;
+    border-bottom: 1px solid var(--jb-border);
+    font-size: 0.88rem;
+}
+
 .sort-fix-input {
     width: 130px;
 }
@@ -116,7 +131,7 @@
 }
 
 .sort-badge-pill-code {
-    background-color: var(--jb-info);
+    background-color: var(--jb-info-strong);
     color: #ffffff;
     font-weight: 600;
 }
@@ -167,8 +182,8 @@
 }
 
 .sort-already-sorted {
-    margin: 0;
-    padding: 0.5rem 0 0.75rem;
+    margin: 0 0 1rem;
+    padding: 0.5rem 0.75rem;
 }
 
 .sort-add-movie {
@@ -209,6 +224,10 @@
     border-bottom-color: var(--jb-dark-border);
 }
 
+:root[data-theme="dark"] .sort-fix {
+    border-bottom-color: var(--jb-dark-border);
+}
+
 :root[data-theme="dark"] .sort-movie-poster-placeholder {
     background-color: var(--jb-dark-border);
     color: var(--jb-dark-text-dim);
@@ -223,6 +242,10 @@
     background-color: var(--jb-dark-raised-cool);
     border-color: var(--jb-dark-border);
     color: var(--jb-dark-text);
+}
+
+:root[data-theme="dark"] .sort-movie-meta-row {
+    color: var(--jb-dark-muted);
 }
 
 :root[data-theme="dark"] .sort-movie-cast-row {

@@ -47,7 +47,7 @@ public sealed class TorrentSortWizardState
         this.dbFactory = dbFactory;
         this.readiness = readiness;
 
-        Session = new WizardSession(activities);
+        Session = new WizardSession(activities, readiness);
         Result = new ResultStep(Session, torrentSortService, planService, sortQueue, configuration, automaticSort, RefreshAsync);
         Lookup = new LookupStep(Session, torrentSortService, timeProvider, Result.ReloadAsync);
         Files = new FilesStep(Session, torrentSortService, planService, Lookup.StartPolling);
@@ -113,13 +113,14 @@ public sealed class TorrentSortWizardState
         Files.SetDownloadPath(path, !string.IsNullOrWhiteSpace(rawPath) && path != rawPath);
 
         await Queued.RefreshAsync(ct);
+        Result.TakeOverChoices();
         if (!string.IsNullOrWhiteSpace(torrent.JavinizerBatchJobId) && await Lookup.ResumeAsync(ct)) return;
 
         await Files.OpenDownloadAsync(lookUpWhenClear: torrent is { CompletedAt: not null, SortedAt: null }, ct);
     }
 
     /// <summary>Catches up with what happened to the download elsewhere: the sort queue got on with it, or another tab looked it
-    /// up again.</summary>
+    /// up again or finished it.</summary>
     public async Task RefreshAsync(CancellationToken ct = default)
     {
         await Queued.RefreshAsync(ct);
@@ -128,8 +129,9 @@ public sealed class TorrentSortWizardState
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var current = await db.TorrentDownloads.Where(t => t.Id == TorrentDownloadId).Select(t => t.JavinizerBatchJobId).FirstOrDefaultAsync(ct);
-            if (current == shown) return;
+            var current = await db.TorrentDownloads.Where(t => t.Id == TorrentDownloadId).Select(t => new { t.JavinizerBatchJobId, t.SortedAt }).FirstOrDefaultAsync(ct);
+            var finished = Session.IsNothingLeft && current?.SortedAt is not null;
+            if (current?.JavinizerBatchJobId == shown && !finished) return;
         }
 
         await ReloadJobAsync(ct);

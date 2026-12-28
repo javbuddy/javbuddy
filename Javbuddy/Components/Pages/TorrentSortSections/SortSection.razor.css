@@ -29,12 +29,12 @@
 }
 
 .sort-section-active > .sort-section-mark {
-    background-color: var(--jb-info);
+    background-color: var(--jb-info-strong);
     color: #ffffff;
 }
 
 .sort-section-done > .sort-section-mark {
-    background-color: var(--jb-status-got);
+    background-color: var(--jb-ok-strong);
     color: #ffffff;
 }
 

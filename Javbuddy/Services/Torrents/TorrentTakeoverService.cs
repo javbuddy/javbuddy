@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.QBittorrent;
 using Microsoft.EntityFrameworkCore;
@@ -33,6 +35,10 @@ public interface ITorrentTakeoverService
     /// marked with the active download already tracking it.</summary>
     Task<ClientTorrentList> ListAsync(CancellationToken ct = default);
 
+    /// <summary>The movie code of the torrent's first video, for one whose name has none, such as a pack's. Null when no
+    /// video has one or qBittorrent can't list the files.</summary>
+    Task<string?> SuggestCodeFromFilesAsync(string hash, CancellationToken ct = default);
+
     /// <summary>Links a finished torrent to the movie with <paramref name="code"/> (adding the movie first when it isn't
     /// tracked yet) and records it as a download, so it can be sorted. A torrent already tracked
     /// returns its existing download. qBittorrent itself isn't changed: no tag, no category.</summary>
@@ -41,7 +47,7 @@ public interface ITorrentTakeoverService
 
 /// <summary>Activity &gt; Torrents: lists every torrent in qBittorrent, including ones Javbuddy didn't grab, and takes one
 /// over so it can be merged, scanned, scraped and organized like a grabbed torrent.</summary>
-public sealed class TorrentTakeoverService(
+public sealed partial class TorrentTakeoverService(
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieAddService movieAddService,
@@ -80,11 +86,31 @@ public sealed class TorrentTakeoverService(
                     t,
                     isTracked ? row.Id : null,
                     isTracked ? row.MovieCode : null,
-                    CodeNormalization.ExtractMovieCode(t.Name)?.ToUpperInvariant());
+                    FindCode(t.Name));
             })
             .ToList();
         return new ClientTorrentList(true, null, torrents);
     }
+
+    public async Task<string?> SuggestCodeFromFilesAsync(string hash, CancellationToken ct = default)
+    {
+        var videos = (await qBittorrentClient.GetTorrentFilesAsync(hash, ct)).Files.Where(f => MediaFileTypes.IsReleaseVideo(f.Name)).ToList();
+        var largest = videos.Select(f => f.Size).DefaultIfEmpty().Max();
+        return videos
+            .Where(f => !ReleaseFileRules.IsSmall(f.Size, largest))
+            .Select(f => Path.GetFileNameWithoutExtension(f.Name))
+            .Where(name => !ReleaseFileRules.IsSampleName(name))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .Select(FindCode)
+            .FirstOrDefault(code => code is not null);
+    }
+
+    private static string? FindCode(string? name) =>
+        CodeNormalization.ExtractMovieCode(name) is { } code && !NumberRangeRegex().IsMatch(code) ? code.ToUpperInvariant() : null;
+
+    /// <summary>A pack's "701-800" is the range of its movies. The date codes of uncensored studios have six digits in front.</summary>
+    [GeneratedRegex(@"^\d{2,5}[-_]\d+$")]
+    private static partial Regex NumberRangeRegex();
 
     public async Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default)
     {
