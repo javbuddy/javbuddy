@@ -59,10 +59,17 @@
     padding: 0.55rem 0.25rem;
 }
 
-/* Touch screens: a checkbox big enough for a finger. */
+/* The space around the checkbox belongs to it, so a finger hits it without the box being big. */
+.queue-check {
+    display: inline-flex;
+    margin: -0.5rem;
+    padding: 0.5rem;
+    cursor: pointer;
+}
+
 @media (hover: none) {
     input[type="checkbox"] {
-        width: 1.5rem;
-        height: 1.5rem;
+        width: 1rem;
+        height: 1rem;
     }
 }

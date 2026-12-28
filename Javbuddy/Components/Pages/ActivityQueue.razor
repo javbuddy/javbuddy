@@ -81,8 +81,10 @@
                     <h2 class="queue-group-head">
                         @if (CanSelect(group))
                         {
-                            <input type="checkbox" aria-label="Select all: @Heading(group)" checked="@selected.AllSelected([.. members.Select(r => r.Id)])"
-                                   @onchange="e => selected.SetAll(members.Select(r => r.Id), (bool)e.Value!)" />
+                            <label class="queue-check">
+                                <input type="checkbox" aria-label="Select all: @Heading(group)" checked="@selected.AllSelected([.. members.Select(r => r.Id)])"
+                                       @onchange="e => selected.SetAll(members.Select(r => r.Id), (bool)e.Value!)" />
+                            </label>
                         }
                         <span class="queue-group-count">@members.Count</span>
                         <span id="queue-group-@group">@Heading(group)</span>

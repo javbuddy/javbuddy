@@ -15,7 +15,7 @@
         }
         else if (Group is not (SortQueueGroup.Seeding or SortQueueGroup.SortedToday))
         {
-            <input type="checkbox" aria-label="Select @Download.MovieCode" checked="@Selected" @onchange="e => SelectedChanged.InvokeAsync((bool)e.Value!)" />
+            <label class="queue-check"><input type="checkbox" aria-label="Select @Download.MovieCode" checked="@Selected" @onchange="e => SelectedChanged.InvokeAsync((bool)e.Value!)" /></label>
         }
     </span>
     <span class="queue-row-poster">
