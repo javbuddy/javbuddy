@@ -37,9 +37,9 @@ public sealed class McpSystemTools(
         return McpToolResults.Ok(tasks, $"{tasks.Tasks.Count} tasks, {running} queued or running.");
     }
 
-    [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
+    [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(TaskDetail))]
-    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; poll list_tasks for progress. A task already running is an error.")]
+    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; poll list_tasks for progress. A task already running is an error. Some tasks also remove or write files: database-backup removes automatic backups past their retention, library-maintenance, image-cache and trickplay-backfill remove stored images nothing uses any more, and library-rescan sets movies whose folder is gone back to wanted, removes their version records, and can have missing artwork generated into the folders of movies it imports.")]
     public async Task<CallToolResult> RunTask(
         [Description("The task's slug, as list_tasks shows it.")] string slug,
         CancellationToken ct = default) =>

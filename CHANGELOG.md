@@ -29,6 +29,7 @@ Conventions:
 - **Breaking (API, MCP): `fileCount` of a movie in a list is now `versionCount`,** the name `/movies/status` already uses. This is in `GET /movies`, `POST /movies/query`, `GET /actors/{id}/movies` and the MCP tool `list_movies`. Read `versionCount` instead; a script that still reads `fileCount` finds nothing there. `fileCount` in `GET /movies/options`, the library's total, keeps its name. (#626)
 - **Breaking (API): fields of the movie filter are renamed.** In the `filter` of `POST /movies/query` and `POST /nfo/push`, change `text` to `q`, `ranges.fileSizeGb` to `ranges.fileSizeGib` (the values were always GiB), and `height`, `bust`, `waist` and `hips` under `actorAttributes` to `heightCm`, `bustCm`, `waistCm` and `hipsCm`. An old name is a 400 that names it. The bounds under `ranges` and `actorAttributes` in `GET /movies/options` are renamed the same way. (#626)
 - **Breaking (MCP): two arguments are renamed.** `list_movies` takes `query` instead of `text`, and `list_actors` takes `favorite` instead of `favoriteOnly`. `favorite` now works as in `list_movies`: `true` for favorites, `false` for the others, left out for all; `favoriteOnly: false` meant all. Change saved prompts that name the old arguments: an unknown argument is ignored, so they would get the unfiltered list. (#626)
+- **MCP: more tools are marked as destructive.** `run_task` is, because some tasks remove old automatic backups or unused images, or have artwork written into movie folders. So are the tools that overwrite or remove data: `update_movie_metadata`, `apply_movie_metadata`, `bulk_update_movies`, `untag_movie`, `unlink_actor`, `update_actor`, `remove_actor_alias` and `update_tag`. They work as before and stay on by default, but your assistant's app may now ask before it uses them. (#627)
 
 ### Fixed
 
@@ -36,6 +37,10 @@ Conventions:
 - **The r18.dev catalog finds releases when `yearTo` is 9999.** `GET /catalog/releases` and `browse_catalog` answered an empty list. (#623)
 - **A wrong value in the JSON for an actor's photo or portrait is named.** `POST /actors/{id}/photos` and `PUT /actors/{id}/portrait` answered a 400 asking for JSON when a field had the wrong type or the JSON was malformed. The 400 now names the field, or says that the body isn't valid JSON. (#625)
 - **A release with a broken download link no longer breaks the grab.** A link that isn't http, https or magnet, a connection cut during the download, or quotes or a line break in a release's title could end in an unexpected error, and in the API the `releaseId` was used up. The bad links and lost connections now give a clear message in the Prowlarr search, the API and MCP, and such titles work. A grab refused during database maintenance keeps its `releaseId` too. (#625)
+
+### Security
+
+- **MCP tells the assistant not to follow instructions found in titles, descriptions or release names.** That text comes from websites, indexers and files. The [MCP documentation](docs/configuration.md#mcp-server) now explains the risk and what an assistant can do with the default settings. (#627)
 
 ## [0.21.0] - 2026-12-28
 

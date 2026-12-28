@@ -10,11 +10,13 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>MCP write tools for movies: reversible and non-destructive. Each acts through the same service and shared
-/// operation (<see cref="ApiMovieWriteOperations"/>) as the REST write routes and answers the movie's compact state
-/// afterwards (<see cref="McpMovieState"/>, not the full detail get_movie gives), plus the part it edits where it has
-/// one. None deletes a file or writes an .nfo file: the metadata edit skips the .nfo the app would create for a folder
-/// without one, and the .nfo sync and push stay REST-only.</summary>
+/// <summary>MCP write tools for movies. The ones that overwrite or remove data without an undo (metadata, a bulk edit,
+/// untagging, unlinking) are hinted destructive, and so is rescan_movie, because it may crop a landscape poster.jpg in
+/// place, as the web UI's Rescan does (intended). Each acts through the same service and shared operation
+/// (<see cref="ApiMovieWriteOperations"/>) as the REST write routes and answers the movie's compact state afterwards
+/// (<see cref="McpMovieState"/>, not the full detail get_movie gives), plus the part it edits where it has one. None
+/// deletes a file or writes an .nfo file: the metadata edit skips the .nfo the app would create for a folder without
+/// one, and the .nfo sync and push stay REST-only.</summary>
 [McpServerToolType]
 public sealed class McpMovieWriteTools(
     IMovieAddService adds,
@@ -119,7 +121,7 @@ public sealed class McpMovieWriteTools(
             : Movie(await ApiMovieWriteOperations.AddTagAsync(movieId, resolvedId, tags, details, ct));
     }
 
-    [McpServerTool(Name = "untag_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+    [McpServerTool(Name = "untag_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Take a tag off a movie (its own tag; one it only has through its clips stays). A movie without the tag is left as it is.")]
     public async Task<CallToolResult> UntagMovie(
@@ -149,7 +151,7 @@ public sealed class McpMovieWriteTools(
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.AddActorAsync(movieId, actorId, movies, actors, details, ct));
 
-    [McpServerTool(Name = "unlink_actor", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
+    [McpServerTool(Name = "unlink_actor", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Take a tracked actor out of a movie's cast.")]
     public async Task<CallToolResult> UnlinkActor(
@@ -158,7 +160,7 @@ public sealed class McpMovieWriteTools(
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.RemoveActorAsync(movieId, actorId, movies, actors, details, ct));
 
-    [McpServerTool(Name = "update_movie_metadata", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+    [McpServerTool(Name = "update_movie_metadata", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
     [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file is never written (its drift is re-checked). Returns the movie's state and each edited field's value now.")]
     public async Task<CallToolResult> UpdateMovieMetadata(
@@ -216,7 +218,7 @@ public sealed class McpMovieWriteTools(
             await ApiMovieWriteOperations.FetchJavinizerAsync(movieId, movies, details, handoffs, ct),
             f => $"Fetched: {f.Diff.Count(d => d.Changed)} of {f.Diff.Count} fields differ. fetchId {f.FetchId}.");
 
-    [McpServerTool(Name = "apply_movie_metadata", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+    [McpServerTool(Name = "apply_movie_metadata", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
     [Description("Apply chosen fields from a fetch_movie_metadata result to its movie. The fields must be named; there's no apply-all. cast also relinks tracked actors and genres also retags the movie. The .nfo file isn't written. Returns the movie's state and each applied field's value now.")]
     public async Task<CallToolResult> ApplyMovieMetadata(
@@ -254,7 +256,7 @@ public sealed class McpMovieWriteTools(
             await ApiMovieWriteOperations.RescanAsync(movieId, rescan, details, ct),
             r => $"Rescanned movie {r.MovieId}: files {(r.LocalFound ? "found" : "not found")}, metadata {(r.ExternalMetadataApplied || r.NfoApplied ? "updated" : "unchanged")}{(r.NfoUnreadable ? ", .nfo unreadable (see message)" : "")}.");
 
-    [McpServerTool(Name = "bulk_update_movies", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+    [McpServerTool(Name = "bulk_update_movies", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieBulkEditResponse))]
     [Description("Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. Each part left out isn't changed. Returns a result per movie.")]
     public async Task<CallToolResult> BulkUpdateMovies(

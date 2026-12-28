@@ -37,7 +37,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapDelete("/{id:int}", DeleteAsync)
             .WithSummary("Remove the movie from the library; with deleteFiles=true, also delete its library folder")
-            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
+            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. This one call is enough: there is no confirmation step, so read the preview first if you are unsure. The preview leaves out symbolic links in the folder; of those only the link is removed, never what it points at. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
