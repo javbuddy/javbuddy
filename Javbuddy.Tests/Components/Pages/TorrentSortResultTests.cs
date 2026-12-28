@@ -353,4 +353,23 @@ public sealed class TorrentSortResultTests : BunitContext
             File.Delete(output);
         }
     }
+
+    [Fact]
+    public void MovedFilesJavbuddyCouldntRead_SayWhy_AndCanBeTriedAgain()
+    {
+        page.SetJob(JavinizerJobStatus.Organized, SortPageFixture.Result("a", Movie));
+        page.SetQueued(SortStage.Failed, s => s.Error = "unreadable");
+        page.SortQueue.RetryAsync(page.TorrentId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            page.SetQueued(SortStage.Waiting);
+            return OperationResult.Ok();
+        });
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Contains("unreadable", cut.Find(".alert-danger").TextContent));
+        Assert.Empty(cut.FindAll(".alert-success"));
+        Button(cut, "Try again").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Waiting in the sort queue", cut.Markup));
+    }
 }

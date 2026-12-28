@@ -6,7 +6,7 @@
 
 @* Section 3: where the movies go and what comes out of it, then how far the sort queue is with them. *@
 
-<SortSection Number="3" Title="Result" Done="@(Session.Phase == SortPhase.Organized && !Session.IsLocked)" Active="@(IsOpen || Session.IsLocked)" Summary="@(IsOpen || Session.IsLocked || Session.Phase == SortPhase.Organized ? null : WaitingText)">
+<SortSection Number="3" Title="Result" Done="@IsDone" Active="@(IsOpen || Session.IsLocked)" Summary="@(IsOpen || Session.IsLocked || Session.Phase == SortPhase.Organized ? null : WaitingText)">
     @if (Session.IsLocked)
     {
         <div class="sort-card sort-result-body">
@@ -16,7 +16,21 @@
     else if (Session.Phase == SortPhase.Organized)
     {
         <div class="sort-card sort-result-body">
-            @ChildContent
+            @if (Session.Queued is { Stage: SortStage.Failed } unread)
+            {
+                <div class="alert alert-danger" role="alert">
+                    <strong>The files were moved, but Javbuddy couldn't finish the sort.</strong> @unread.Error
+                    <div class="mt-2"><button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => Queued.RetryAsync()">Try again</button></div>
+                </div>
+                @if (Queued.Error is not null)
+                {
+                    <div class="alert alert-danger" role="alert">@Queued.Error</div>
+                }
+            }
+            else
+            {
+                @ChildContent
+            }
         </div>
     }
     else if (IsOpen)
@@ -201,6 +215,8 @@
 </SortSection>
 
 @code {
+    private bool IsDone => Session is { Phase: SortPhase.Organized, IsLocked: false } && Session.Queued?.Stage != SortStage.Failed;
+
     [Parameter, EditorRequired] public ResultStep Result { get; set; } = null!;
 
     [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;

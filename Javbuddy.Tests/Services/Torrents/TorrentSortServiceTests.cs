@@ -1956,6 +1956,67 @@ public sealed class TorrentSortServiceTests : IDisposable
         Assert.NotNull(sorted.SortedAt);
     }
 
+    [Theory]
+    [InlineData(false)]
+    // The rest is only looked up once every movie of this sort is read: with its new job nothing would try them again.
+    [InlineData(true)]
+    public async Task OrganizeAsync_OneMovieOfAPackCantBeRead_FailsUntilTryingAgainReadsIt(bool moreInTheJob)
+    {
+        using var factory = new TestDbContextFactory();
+        var second = new Movie { Code = "XYZ-789", Status = MovieStatus.Missing };
+        await factory.AddAsync(second);
+        var (movieId, torrentId) = await SetUpPackAsync(factory, [PackMovie("ABC-123"), PackMovie("XYZ-789"), .. moreInTheJob ? [] : new[] { PackMovie("unknown") }]);
+        var (client, profile) = SetUpPackJob(JavinizerJobStatus.Organized);
+        SetUpApplied(client, ["ABC-123", "XYZ-789", .. moreInTheJob ? [] : new[] { "unknown" }]);
+        var movieAdd = Substitute.For<IMovieAddService>();
+        movieAdd.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = movieId, Code = "ABC-123" }));
+        movieAdd.AddIfNotTrackedAsync("XYZ-789", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, second));
+        var local = RefreshedLibrary();
+        var unreadable = true;
+        local.RefreshLocalMetadataAsync(second.Id, Arg.Any<CancellationToken>()).Returns(_ => unreadable ? throw new IOException("unreadable") : OperationResult.Ok());
+        var service = CreateService(factory, client, local, layoutProfile: profile, movieAdd: movieAdd);
+
+        var error = await Assert.ThrowsAsync<IOException>(() => service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.Equal("unreadable", error.Message);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(["XYZ-789"], db.TorrentDownloadMovies.Where(m => m.SortedAt == null).Select(m => m.MovieCode));
+            var download = (await db.TorrentDownloads.FindAsync(torrentId))!;
+            Assert.Equal(("job-1", moreInTheJob), (download.JavinizerBatchJobId, download.SortedAt is null));
+            Assert.Single(db.QueuedSorts);
+        }
+        await client.DidNotReceiveWithAnyArgs().BatchScrapeAsync(default!, default);
+
+        var organizedJob = (await client.GetBatchJobAsync("job-1", true)).Data!;
+        organizedJob.Status = JavinizerJobStatus.Organized;
+        client.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true,
+            organizedJob, null));
+        unreadable = false;
+        Assert.True((await service.OrganizeAsync(torrentId, "/media").WaitAsync(TimeSpan.FromSeconds(30))).Success);
+
+        await using var read = await factory.CreateDbContextAsync();
+        Assert.All(read.TorrentDownloadMovies, m => Assert.NotNull(m.SortedAt));
+        Assert.Equal(MovieStatus.Got, (await read.Movies.FindAsync(second.Id))!.Status);
+        Assert.Equal(moreInTheJob ? "job-2" : "job-1", (await read.TorrentDownloads.FindAsync(torrentId))!.JavinizerBatchJobId);
+    }
+
+    [Fact]
+    public async Task OneUnreadableMovie_DoesNotKeepOtherDownloadsFromBeingMarked()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _) = await SetUpOrganizedTorrentAsync(factory);
+        var other = new TorrentDownload { Movie = new Movie { Code = "XYZ-9" }, MovieCode = "XYZ-9", JavinizerBatchJobId = "job-1" };
+        await factory.AddAsync(other);
+        var (client, local) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        local.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns<OperationResult>(_ => throw new IOException("unreadable"));
+        local.RefreshLocalMetadataAsync(other.MovieId, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+
+        await CreateService(factory, client, local).MarkOrganizedTorrentsSortedAsync();
+
+        Assert.NotNull((await ReadStateAsync(factory, other.Id)).SortedAt);
+    }
+
     [Fact]
     public async Task AJobOrganizedForOtherFiles_DoesNotMarkTheWaitingMoviesSorted()
     {

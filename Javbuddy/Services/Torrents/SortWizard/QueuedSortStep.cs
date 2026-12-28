@@ -41,6 +41,9 @@ public sealed class QueuedSortStep(
             ? Task.FromResult(sortQueue.CancelMerge(session.TorrentDownloadId))
             : sortQueue.RemoveAsync(session.TorrentDownloadId, ct), ct);
 
+    /// <summary>Has a sort that failed run again.</summary>
+    public Task RetryAsync(CancellationToken ct = default) => ApplyAsync(sortQueue.RetryAsync(session.TorrentDownloadId, ct), ct);
+
     public Task SetDeleteAfterwardsAsync(bool delete, CancellationToken ct = default) =>
         ApplyAsync(sortQueue.SetDeleteAfterwardsAsync(session.TorrentDownloadId, delete, ct), ct);
 
