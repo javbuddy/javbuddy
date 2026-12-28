@@ -1,3 +1,4 @@
+using Javbuddy.Models;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
@@ -51,6 +52,24 @@ public class ConfigurationDiagnosticsTests
         Assert.Equal(
             ConfigurationDiagnostics.TypedSettings.Count,
             ConfigurationDiagnostics.TypedSettings.Select(s => s.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+    /// <summary>Every switch of <see cref="AutomaticSortSettings"/> has an environment variable, and they decide whether
+    /// downloads are moved and deleted unattended, so a mistyped one must not go unnoticed (#644).</summary>
+    [Fact]
+    public void EveryAutomaticSortingSwitch_WarnsWhenMistyped()
+    {
+        var keys = typeof(AutomaticSortSettings).GetProperties()
+            .Where(p => p.PropertyType == typeof(bool))
+            .Select(p => $"AutomaticSorting:{p.Name}")
+            .ToList();
+        Assert.NotEmpty(keys);
+
+        var problems = ConfigurationDiagnostics.FindProblems(TestConfig.Of([.. keys.Select(k => (k, "flase"))]));
+
+        Assert.Equal(keys.Count, problems.Count);
+        Assert.All(keys, key => Assert.Single(problems,
+            p => p.Contains($"{ConfigurationDiagnostics.EnvVarName(key)}=\"flase\"", StringComparison.Ordinal)));
+    }
 
     [Fact]
     public void DeprecatedNames_AreListedOldToNew()

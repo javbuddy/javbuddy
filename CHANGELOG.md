@@ -15,6 +15,10 @@ Conventions:
 
 - **The Prowlarr search shows placeholder rows while it runs.** The results table appears at once with shimmering rows that fade out downwards, instead of the line "Searching…". With reduced motion turned on, the rows stand still.
 
+### Fixed
+
+- **A mistyped `AutomaticSorting__*` variable is now reported at startup.** With `AutomaticSorting__SortWhenReady=flase`, Javbuddy used the switch saved under **Settings > Automatic sorting** without a word. It still does, but now logs a warning naming the variable and the values it accepts, as for every other switch. (#644)
+
 ## [0.21.0] - 2026-12-28
 
 **Updating from 0.20.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Javbuddy then looks up the movies of finished downloads by itself; this moves nothing, and **Get finished downloads ready** under **Settings > Automatic sorting** turns it off.
