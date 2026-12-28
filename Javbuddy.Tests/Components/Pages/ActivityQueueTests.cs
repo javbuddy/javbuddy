@@ -45,6 +45,7 @@ public class ActivityQueueTests : InteractiveBunitContext
         Services.AddSingleton(readiness);
         Services.AddSingleton(tracker);
         Services.AddSingleton(Substitute.For<IVrMergeJobTracker>());
+        Services.AddSingleton<SortQueueSignal>();
         Services.AddScoped<ISortQueueOverviewService, SortQueueOverviewService>();
         if (queue is null) Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
         else Services.AddSingleton(queue);

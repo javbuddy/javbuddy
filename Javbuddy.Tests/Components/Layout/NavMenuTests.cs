@@ -52,6 +52,7 @@ public class NavMenuTests : BunitContext
         Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
+        Services.AddSingleton<Javbuddy.Services.Torrents.SortQueue.SortQueueSignal>();
         Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
         Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         foreach (var task in tasks)
