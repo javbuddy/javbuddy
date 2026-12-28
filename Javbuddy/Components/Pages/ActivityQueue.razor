@@ -47,62 +47,64 @@
 
 <ActionErrorNotice Message="@error" MessageChanged="m => error = m" />
 
-@if (rows is null)
-{
-    @* Still loading (the prerender handed nothing over): the page's frame, its rows as slots
-       (docs/ui-guidelines.md, "Loading states"). *@
-    <div class="queue-groups" aria-busy="true">
-        @for (var i = 0; i < LoadingRowCount; i++)
-        {
-            <div class="queue-loading-row">
-                <span></span>
-                <Skeleton Block Height="54px" />
-                <span><Skeleton Width="50%" /><br /><Skeleton Width="90%" /></span>
-                <span><Skeleton Width="6rem" /></span>
-            </div>
-        }
-    </div>
-}
-else if (rows.Count == 0)
-{
-    <div class="alert alert-info" style="max-width: 640px;">Queue is empty</div>
-}
-else
-{
-    var groups = rows.ToLookup(GroupOf);
-    var queueInUse = groups[SortQueueGroup.Sorting].Any();
-    <div class="queue-groups">
-        @foreach (var group in Enum.GetValues<SortQueueGroup>())
-        {
-            var members = groups[group].ToList();
-            if (members.Count == 0) continue;
-            <section class="queue-group-@(group.ToString().ToLowerInvariant())" aria-labelledby="queue-group-@group" @key="group">
-                <h2 class="queue-group-head">
-                    @if (CanSelect(group))
+<KeepFocus>
+    @if (rows is null)
+    {
+        @* Still loading (the prerender handed nothing over): the page's frame, its rows as slots
+           (docs/ui-guidelines.md, "Loading states"). *@
+        <div class="queue-groups" aria-busy="true">
+            @for (var i = 0; i < LoadingRowCount; i++)
+            {
+                <div class="queue-loading-row">
+                    <span></span>
+                    <Skeleton Block Height="54px" />
+                    <span><Skeleton Width="50%" /><br /><Skeleton Width="90%" /></span>
+                    <span><Skeleton Width="6rem" /></span>
+                </div>
+            }
+        </div>
+    }
+    else if (rows.Count == 0)
+    {
+        <div class="alert alert-info" style="max-width: 640px;">Queue is empty</div>
+    }
+    else
+    {
+        var groups = rows.ToLookup(GroupOf);
+        var queueInUse = groups[SortQueueGroup.Sorting].Any();
+        <div class="queue-groups">
+            @foreach (var group in Enum.GetValues<SortQueueGroup>())
+            {
+                var members = groups[group].ToList();
+                if (members.Count == 0) continue;
+                <section class="queue-group-@(group.ToString().ToLowerInvariant())" aria-labelledby="queue-group-@group" @key="group">
+                    <h2 class="queue-group-head">
+                        @if (CanSelect(group))
+                        {
+                            <input type="checkbox" aria-label="Select all: @Heading(group)" checked="@selected.AllSelected([.. members.Select(r => r.Id)])"
+                                   @onchange="e => selected.SetAll(members.Select(r => r.Id), (bool)e.Value!)" />
+                        }
+                        <span class="queue-group-count">@members.Count</span>
+                        <span id="queue-group-@group">@Heading(group)</span>
+                        @if (group == SortQueueGroup.Sorting)
+                        {
+                            <span class="queue-group-note text-muted">You can leave this page</span>
+                        }
+                    </h2>
+                    @foreach (var row in members)
                     {
-                        <input type="checkbox" aria-label="Select all: @Heading(group)" checked="@selected.AllSelected([.. members.Select(r => r.Id)])"
-                               @onchange="e => selected.SetAll(members.Select(r => r.Id), (bool)e.Value!)" />
+                        var place = group == SortQueueGroup.Sorting ? members.IndexOf(row) : 0;
+                        <QueueRow @key="row.Id" Row="row" Group="group" Readiness="ReadinessOf(row)" MergeProgress="MergeJobs.Get(row.Id)?.LatestProgress"
+                                  Place="place + 1" CanMoveUp="@(place > 0 && members[place - 1].Sort?.Stage == SortStage.Waiting)" CanMoveDown="@(place < members.Count - 1)"
+                                  QueueInUse="queueInUse" Busy="busy.Contains(row.Id)"
+                                  Selected="selected.Contains(row.Id)" SelectedChanged="s => selected.Set(row.Id, s)"
+                                  OnAction="a => RunAsync(row, a)" OnDeleteAfterwardsChanged="d => SetDeleteAfterwardsAsync(row, d)" />
                     }
-                    <span class="queue-group-count">@members.Count</span>
-                    <span id="queue-group-@group">@Heading(group)</span>
-                    @if (group == SortQueueGroup.Sorting)
-                    {
-                        <span class="queue-group-note text-muted">You can leave this page</span>
-                    }
-                </h2>
-                @foreach (var row in members)
-                {
-                    var place = group == SortQueueGroup.Sorting ? members.IndexOf(row) : 0;
-                    <QueueRow @key="row.Id" Row="row" Group="group" Readiness="ReadinessOf(row)" MergeProgress="MergeJobs.Get(row.Id)?.LatestProgress"
-                              Place="place + 1" CanMoveUp="@(place > 0 && members[place - 1].Sort?.Stage == SortStage.Waiting)" CanMoveDown="@(place < members.Count - 1)"
-                              QueueInUse="queueInUse" Busy="busy.Contains(row.Id)"
-                              Selected="selected.Contains(row.Id)" SelectedChanged="s => selected.Set(row.Id, s)"
-                              OnAction="a => RunAsync(row, a)" OnDeleteAfterwardsChanged="d => SetDeleteAfterwardsAsync(row, d)" />
-                }
-            </section>
-        }
-    </div>
-}
+                </section>
+            }
+        </div>
+    }
+</KeepFocus>
 
 @if (confirmRemove && selected.Count > 0)
 {

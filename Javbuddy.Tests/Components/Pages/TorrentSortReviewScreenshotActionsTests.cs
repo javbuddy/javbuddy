@@ -19,7 +19,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// RemoveScreenshotAsync.</summary>
 public class TorrentSortReviewScreenshotActionsTests : BunitContext
 {
-    public TorrentSortReviewScreenshotActionsTests() => JSInterop.AllowEscapeKeys();
+    public TorrentSortReviewScreenshotActionsTests() => JSInterop.AllowEscapeKeys().AllowKeepFocus();
 
     private (SortPageFixture Page, int TorrentDownloadId, ITorrentSortService TorrentSortService, TorrentSortWizardState State)
         SetUpServices(MovieViewDto movie)

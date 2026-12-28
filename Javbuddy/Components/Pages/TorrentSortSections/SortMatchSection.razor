@@ -39,7 +39,7 @@
             var movie = match.Movie;
             var showCode = !match.IsMatched || correcting.Contains(match.Id);
 
-            <div class="sort-movie-card mb-3" @key="match.Id">
+            <div class="sort-movie-card mb-3" role="group" aria-label="@(match.Code ?? FilesText(match))" data-focus-home="@($"movie-{match.Id}")" tabindex="-1" @key="match.Id">
                 <div class="sort-movie-header">
                     <div class="sort-movie-header-info">
                         @if (match.IsMatched)

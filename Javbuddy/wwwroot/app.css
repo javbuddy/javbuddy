@@ -28,6 +28,8 @@ html[data-scroll-restoring] {
     --jb-status-got: #2fa84f;
     --jb-status-missing: #d9822b;
     --jb-info: #1c9fc4;
+    --jb-info-strong: #147894;
+    --jb-ok-strong: #21803a;
     --jb-danger: #dc3545;
     --jb-muted: #6c757d;
     --jb-border: #dee2e6;
@@ -201,6 +203,21 @@ h1:focus {
     background-color: #431c1f;
     border-color: #5c272b;
     color: #f0a8ae;
+}
+
+/* Bootstrap's blue and red are too dark on these backgrounds. Its hover and pressed looks fill the button and stay. */
+:root[data-theme="dark"] .btn-outline-primary {
+    --bs-btn-color: #6ea8fe;
+    --bs-btn-border-color: #6ea8fe;
+    --bs-btn-disabled-color: #6ea8fe;
+    --bs-btn-disabled-border-color: #6ea8fe;
+}
+
+:root[data-theme="dark"] .btn-outline-danger {
+    --bs-btn-color: #ea868f;
+    --bs-btn-border-color: #ea868f;
+    --bs-btn-disabled-color: #ea868f;
+    --bs-btn-disabled-border-color: #ea868f;
 }
 
 :root[data-theme="dark"] .btn-outline-secondary {
@@ -444,9 +461,13 @@ h1:focus {
 }
 
 .data-table-link {
-    color: var(--jb-info);
+    color: var(--jb-info-strong);
     text-decoration: none;
     font-weight: 500;
+}
+
+:root[data-theme="dark"] .data-table-link {
+    color: var(--jb-info);
 }
 
 .data-table-link:hover {
@@ -494,7 +515,7 @@ h1:focus {
 }
 
 .activity-badge-downloading {
-    background-color: var(--jb-info);
+    background-color: var(--jb-info-strong);
 }
 
 .activity-badge-seeding {
@@ -502,7 +523,7 @@ h1:focus {
 }
 
 .activity-badge-completed {
-    background-color: var(--jb-status-got);
+    background-color: var(--jb-ok-strong);
 }
 
 .activity-badge-removed {
@@ -752,7 +773,7 @@ h1:focus {
 }
 
 .sort-badge-matched {
-    background-color: var(--jb-status-got);
+    background-color: var(--jb-ok-strong);
 }
 
 .sort-badge-unmatched {

@@ -7,7 +7,7 @@
 
 @* One download on the Queue page: what it is, where it stands and what can be done about it now. *@
 
-<div class="queue-row">
+<div class="queue-row" role="group" aria-label="@Download.MovieCode" data-focus-home="@($"download-{Row.Id}")" tabindex="-1">
     <span class="queue-row-lead">
         @if (Group == SortQueueGroup.Sorting)
         {
@@ -61,7 +61,7 @@
                 var seeded = (SeedGoals.Progress(Download) * 100).ToString("0", CultureInfo.InvariantCulture);
                 <span>Seeding: @SeedGoals.DescribeProgress(Download)</span>
                 <div class="queue-progress" role="progressbar" aria-label="Seeding goal of @Download.MovieCode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@seeded"><div style="width: @seeded%"></div></div>
-                <label class="queue-row-delete"><input type="checkbox" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download after that</label>
+                <label class="queue-row-delete"><input type="checkbox" aria-label="Delete download after that: @Download.MovieCode" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download after that</label>
                 break;
             case SortQueueGroup.SortedToday:
                 <span class="activity-badge activity-badge-completed me-1">In library</span>
@@ -101,16 +101,16 @@
                 @Review
                 break;
             case SortQueueGroup.Ready:
-                <button type="button" class="btn btn-primary btn-sm" title="@SortEffect" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.Sort)">@(Busy ? "Checking…" : QueueInUse ? "Add to queue" : "Quick sort")</button>
+                <button type="button" class="btn btn-primary btn-sm" aria-label="@($"{SortText}: {Download.MovieCode}")" title="@SortEffect" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.Sort)">@SortText</button>
                 @Review
                 break;
             case SortQueueGroup.Seeding or SortQueueGroup.SortedToday when Download.RemovedFromClientAt is null:
-                <a class="btn btn-outline-secondary btn-sm" href="@SortHref">Delete download…</a>
+                <a class="btn btn-outline-secondary btn-sm" href="@SortHref" aria-label="Delete download…: @Download.MovieCode">Delete download…</a>
                 break;
             case SortQueueGroup.NotReady when Row.IsDownloaded:
                 @if (Readiness?.State == SortReadinessState.NotLookedUp || Download.JavinizerBatchJobId is null)
                 {
-                    <button type="button" class="btn btn-outline-secondary btn-sm" title="Finds the movie in javinizer-go. Nothing is moved." disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.LookUp)">@(Busy ? "Looking up…" : "Look up")</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="@($"{LookUpText}: {Download.MovieCode}")" title="Finds the movie in javinizer-go. Nothing is moved." disabled="@Busy" @onclick="() => OnAction.InvokeAsync(QueueRowAction.LookUp)">@LookUpText</button>
                 }
                 @Review
                 break;
@@ -154,6 +154,10 @@
         ? $"Copies the files into {Readiness.Destination}. The torrent keeps seeding."
         : $"Moves the files into {Readiness?.Destination}.";
 
+    private string SortText => Busy ? "Checking…" : QueueInUse ? "Add to queue" : "Quick sort";
+
+    private string LookUpText => Busy ? "Looking up…" : "Look up";
+
     private string SortHref => $"/activity/sort/{Row.Id}";
 
     private bool CanBeSamePerson => Readiness?.ActorConflict is { IsIdentity: false } conflict && conflict.AllowedResolutions.Contains(Services.Javinizer.JavinizerConflictResolution.AddAlias);
@@ -175,7 +179,7 @@
     private RenderFragment Review => @<a class="btn btn-outline-secondary btn-sm" href="@SortHref" aria-label="Review @Download.MovieCode">Review</a>;
 
     private RenderFragment ActionButton(QueueRowAction action, string label) =>
-        @<button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(action)">@label</button>;
+        @<button type="button" class="btn btn-outline-secondary btn-sm" aria-label="@($"{label}: {Download.MovieCode}")" disabled="@Busy" @onclick="() => OnAction.InvokeAsync(action)">@label</button>;
 
     private RenderFragment Working(string text) => @<span><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>@text</span>;
 
@@ -201,7 +205,7 @@
             }
             @if (sort.Stage != SortStage.Deleting)
             {
-                <label class="queue-row-delete"><input type="checkbox" checked="@sort.DeleteAfterwards" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download afterwards</label>
+                <label class="queue-row-delete"><input type="checkbox" aria-label="Delete download afterwards: @Download.MovieCode" checked="@sort.DeleteAfterwards" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download afterwards</label>
             }
         }
     </text>;

@@ -133,6 +133,7 @@ public sealed class SortPageFixture : IDisposable
     {
         Register(context.Services);
         AllowFileBrowser(context);
+        context.JSInterop.AllowKeepFocus();
         context.Services.GetRequiredService<NavigationManager>().NavigateTo($"/activity/sort/{TorrentId}{query}");
         return context.Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, TorrentId));
     }

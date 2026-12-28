@@ -68,15 +68,17 @@
         </div>
     }
 
-    <div class="sort-sections">
-        <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
-        <SortMatchSection Review="State.Review" Session="State.Session" Files="State.Files" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
-        <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
-            <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Session="State.Session" Previews="State.Result.Previews"
-                             KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
-                             BackHref="@BackHref" BackLabel="@BackLabel" />
-        </SortResultSection>
-    </div>
+    <KeepFocus>
+        <div class="sort-sections">
+            <SortFilesSection Files="State.Files" Session="State.Session" Result="State.Result" />
+            <SortMatchSection Review="State.Review" Session="State.Session" Files="State.Files" Lookup="State.Lookup" Result="State.Result" Editor="State.EditModal" />
+            <SortResultSection Result="State.Result" Session="State.Session" Queued="State.Queued" LocalRootHint="@State.LocalRootHint">
+                <SortCleanupStep Step="State.Cleanup" Torrent="torrent" Session="State.Session" Previews="State.Result.Previews"
+                                 KeptReason="@State.Session.Queued?.KeptReason" DeletedByQueue="@DeletedByQueue"
+                                 BackHref="@BackHref" BackLabel="@BackLabel" />
+            </SortResultSection>
+        </div>
+    </KeepFocus>
 }
 else if (initialized)
 {

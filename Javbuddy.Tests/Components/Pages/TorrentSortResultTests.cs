@@ -221,7 +221,7 @@ public sealed class TorrentSortResultTests : BunitContext
 
         Button(cut, "Sort into library").Click();
 
-        cut.WaitForAssertion(() => Assert.Contains("Looked up again.", cut.Find(".sort-result-body [role=alert]").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("Looked up again.", cut.Find(".sort-result-foot [role=alert]").TextContent));
         Assert.Contains("WXYZ-001", cut.Find(".sort-movie-card").TextContent);
         page.SortQueue.Received(1).AddAsync(Arg.Is<SortRequest>(r => r.JobId == "job-123"), Arg.Any<CancellationToken>());
     }

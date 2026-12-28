@@ -111,3 +111,24 @@
 :root[data-theme="dark"] .sort-merge-parts li {
     border-bottom-color: var(--jb-dark-border);
 }
+
+/* Phones: the sort button stays in view, since a pack's movies can be a very long scroll above it. */
+@media (max-width: 640.98px) {
+    .sort-result-foot {
+        position: fixed;
+        inset: auto 0 0;
+        z-index: 30;
+        flex-wrap: wrap;
+        padding-bottom: calc(0.7rem + env(safe-area-inset-bottom));
+        background-color: #ffffff;
+        box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.12);
+    }
+
+    .sort-result-open {
+        margin-bottom: 6rem;
+    }
+
+    :root[data-theme="dark"] .sort-result-foot {
+        background-color: var(--jb-dark-surface);
+    }
+}

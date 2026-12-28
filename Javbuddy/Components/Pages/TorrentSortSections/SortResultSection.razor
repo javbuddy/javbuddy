@@ -35,7 +35,7 @@
     }
     else if (IsOpen)
     {
-        <div class="sort-card">
+        <div class="sort-card sort-result-open">
             <div class="sort-card-head">
                 <span class="sort-card-title" aria-hidden="true">Result</span>
                 @if (Result.Destinations.Count > 0)
@@ -222,12 +222,12 @@
                         }
                     </span>
                 </label>
-                @if (Result.AddError is not null)
-                {
-                    <div class="alert alert-danger mt-3 mb-0" role="alert">@Result.AddError</div>
-                }
             </div>
             <div class="sort-result-foot">
+                @if (Result.AddError is not null)
+                {
+                    <div class="alert alert-danger py-2 mb-0 w-100" role="alert">@Result.AddError</div>
+                }
                 <span class="text-muted small sort-open-questions" role="status">@Status</span>
                 <button type="button" class="btn btn-primary" disabled="@(!Result.CanSort)" @onclick="() => Result.SortAsync()">
                     @ButtonText

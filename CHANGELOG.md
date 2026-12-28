@@ -32,6 +32,7 @@ Conventions:
 
 ### Fixed
 
+- **Movie links, badges and the dark theme's blue and red buttons are easier to read.** Their colours didn't stand out enough from the background. (#615)
 - **A movie sorted shortly after another one is marked Got again.** If its folder is named more than just the code, Javbuddy looked for it in a folder list up to 30 seconds old, didn't find it, and left the movie as Wanted or Missing until the next library rescan. (#554)
 - **Torrent Sort no longer picks an ad as the movie.** A small ad video in a folder named after the movie was shown as matched and selected along with it. Small videos without the movie's code in their name, and samples, are now left out, with the reason below the name; you can still select them. A video that could be either is marked "Check" and left for you to decide. (#551)
 - **Two different movies in one folder are no longer offered as parts to merge.** Files with different codes in their names, such as `ABCD-041.mp4` and `ABCD-077.mp4`, count as separate movies. (#551)

@@ -1,0 +1,21 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Keeps the keyboard focus near where it was when the focused button goes away or is disabled, instead of sending it
+   back to the top of the page. The places it can go are marked with data-focus-home="key" and tabindex="-1"; the
+   innermost one the button was in that is still there gets it, found again by its key if it moved. *@
+<div tabindex="-1" @ref="host">@ChildContent</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private readonly JsModule module = new("./Components/Shared/KeepFocus.razor.js");
+    private ElementReference host;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await module.BindAsync(JS, "keepFocus", () => [host]);
+    }
+
+    public ValueTask DisposeAsync() => module.DisposeAsync();
+}
