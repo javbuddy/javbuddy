@@ -3,18 +3,19 @@ using System.ComponentModel.DataAnnotations;
 namespace Javbuddy.Models;
 
 /// <summary>One release grabbed from Prowlarr and sent to qBittorrent, or a torrent already in qBittorrent that was
-/// taken over from Activity &gt; Torrents (<see cref="AddedOutsideJavbuddy"/>). Rows are never deleted —
-/// they back both the Activity &gt; Queue view (RemovedFromClientAt == null &amp;&amp; SortedAt == null, still in the
+/// taken over from Activity &gt; Torrents (<see cref="AddedOutsideJavbuddy"/>). A row stays after the
+/// torrent is sorted or removed, and is deleted only with its movie, also while it is still downloading. Rows back both the Activity &gt; Queue view (RemovedFromClientAt == null &amp;&amp; SortedAt == null, still in the
 /// download/sort pipeline) and the Activity &gt; History view (rows that have left the queue: RemovedFromClientAt != null || SortedAt != null).</summary>
 public sealed class TorrentDownload
 {
     public int Id { get; set; }
 
-    /// <summary>The movie it was grabbed for. A pack can hold more, see <see cref="TorrentDownloadMovie"/>.</summary>
+    /// <summary>The movie it was grabbed for. A pack can hold more, see <see cref="TorrentDownloadMovie"/>. Deleting this movie
+    /// deletes the row (the key cascades), for a pack's other movies too.</summary>
     public int MovieId { get; set; }
     public Movie? Movie { get; set; }
 
-    /// <summary>Denormalized so History still reads sensibly if the movie is ever deleted.</summary>
+    /// <summary>The movie's code when it was grabbed. It doesn't outlive the movie: deleting that deletes this row.</summary>
     [Required]
     [StringLength(50)]
     public string MovieCode { get; set; } = "";

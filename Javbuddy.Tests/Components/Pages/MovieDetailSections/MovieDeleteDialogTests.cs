@@ -47,6 +47,14 @@ public class MovieDeleteDialogTests : BunitContext
     }
 
     [Fact]
+    public void AMovieWithDownloads_WarnsThatTheyAreDeletedToo()
+    {
+        movieService.CountDownloadsAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieDownloadCount(1, 1));
+
+        Assert.Contains("record of its download is deleted too", RenderDialog().Find(".movie-delete-downloads-warning").TextContent);
+    }
+
+    [Fact]
     public async Task Confirming_DeletesTheMovieWithoutItsFolder_ClosesAndGoesToTheMoviesPage()
     {
         movieService.DeleteAsync(7, false, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());

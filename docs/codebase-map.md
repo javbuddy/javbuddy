@@ -104,6 +104,7 @@ One row per product area.
 | `MovieActorsEditor.razor` | `MovieActorsEditorTests.cs` |
 | `MovieCountFilters.razor` | `MovieCountFiltersTests.cs` |
 | `MovieCoverCropModal.razor` (+ `.razor.js`, which Torrent Sort's `SortPosterCropModal` also loads) | `MovieCoverCropModalTests.cs` |
+| `MovieDeleteDownloadsWarning.razor` | `MovieDeleteDownloadsWarningTests.cs` |
 | `MovieDeleteFileList.razor` | via `Pages/MovieCleanupDeleteDialogTests.cs` |
 | `MovieFilterToolbar.razor` | `MovieFilterToolbarTests.cs` |
 | `MovieFilterTypes.cs` | via `MovieFilterOptionsTests.cs` |
@@ -225,7 +226,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `VrFormat.cs` | A video's VR / 3D format: Jellyfin-style file-name tokens, the 2:1 and VR-genre fallbacks, poster badge text, version-tag stripping; applied on refresh by `LocalLibraryMetadataMapper.ApplyVrFormats`, set by hand via `MovieService.UpdateMetadataAsync` (Edit Metadata's VR format field) or `UpdateFileAsync` (API, MCP) |
 | `MovieAddService.cs` | Add a new movie via metadata lookup and clear matching deletion history; `AddIfNotTrackedAsync` (the API's `POST /movies`) first checks the code against the library through `ILibraryCodeMatcher` |
 | `DeletedMovieHistory.cs` | Record deletion history in the caller's save, clear exact/canonical matches on re-add or library-rescan import, query candidate history for r18.dev matching, and bring the stored canonical keys up to date at startup; tested by `Javbuddy.Tests/Services/Movies/DeletedMovieHistoryTests.cs` and the movie add/delete service tests |
-| `MovieDeletion.cs` / `MovieFolderDeletion.cs` | The one delete sequence behind Movie Detail's (and the API's) and Cleanup's delete: the folder first, when asked for, then the deletion history, the space freed (`MovieFileDeletion`, for the statistics), the unidentified performers' images and the record; `MovieFolderDeletion` finds the folder and refuses one that may not be only this movie's |
+| `MovieDeletion.cs` / `MovieFolderDeletion.cs` | The one delete sequence behind Movie Detail's (and the API's) and Cleanup's delete: the folder first, when asked for, then the deletion history, the space freed (`MovieFileDeletion`, for the statistics), the unidentified performers' images and the record, with which the downloads grabbed for it go (the key cascades); `MovieFolderDeletion` finds the folder and refuses one that may not be only this movie's |
 | `DeletedMovieService.cs` | Page through deleted-movie history (by page for Activity > History, by skip/take for the API) and purge individual records or all history; tested by `Javbuddy.Tests/Services/Movies/DeletedMovieServiceTests.cs` |
 | `MovieChangeNotifier.cs` | Cross-circuit pub/sub so other open tabs' Movies grids refresh |
 | `MovieLibraryOptionsCache.cs` | Singleton keeping the Movies grid's library-wide facets (`MovieLibraryOptions`) for 30 s; dropped by `MovieChangeNotifier` and by `LibraryFacetsInvalidationInterceptor` (a `SaveChangesInterceptor`) | `MovieLibraryOptionsCacheTests.cs` |

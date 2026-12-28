@@ -10,6 +10,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tags;
+using Javbuddy.Services.Torrents.SortQueue;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -115,6 +116,11 @@ public sealed record MovieFolderDeletePreview(
     long TotalBytes,
     string? ErrorMessage = null);
 
+/// <summary>The downloads that go with a movie when it is deleted: those grabbed for it, running and finished.
+/// <see cref="InClient"/> of them still have their torrent in qBittorrent, as far as Javbuddy knows. <see cref="SortRunning"/>: one of them is being sorted now, which javinizer-go
+/// carries on with after the delete.</summary>
+public readonly record struct MovieDownloadCount(int Total, int InClient, bool SortRunning = false);
+
 public interface IMovieService
 {
     /// <summary>Flips a movie's status between Missing and Got.</summary>
@@ -133,7 +139,8 @@ public interface IMovieService
     Task<bool> SetFavoriteAsync(int movieId, bool isFavorite, CancellationToken ct = default);
 
     /// <summary>Removes the movie's DB record (recording a <see cref="DeletedMovieHistory"/>
-    /// tombstone). With <paramref name="deleteFiles"/> its whole local folder is
+    /// tombstone), and with it the downloads grabbed for it (<see cref="CountDownloadsAsync"/>); their torrents stay in
+    /// qBittorrent. With <paramref name="deleteFiles"/> its whole local folder is
     /// deleted from disk first — only if that folder sits directly under a configured local library
     /// root — retrying a "Directory not empty" failure for a few seconds (see
     /// <see cref="Infrastructure.RetryingDirectoryDelete"/>); if the folder can't be deleted the DB
@@ -143,6 +150,10 @@ public interface IMovieService
     /// <summary>Lists the files <see cref="DeleteAsync"/> with <c>deleteFiles</c> would remove, with
     /// their total size, for the Delete dialog to show before the user confirms.</summary>
     Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default);
+
+    /// <summary>Counts the downloads <see cref="DeleteAsync"/> would delete with the movie, for the delete dialogs to warn
+    /// about. A pack counts only for the movie it was grabbed for: deleting another of its movies keeps it.</summary>
+    Task<MovieDownloadCount> CountDownloadsAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Links a tracked actor to a movie: appends their canonical name to
     /// <c>Movie.MetaActresses</c> (or corrects an existing unmatched entry to it), re-derives
@@ -365,6 +376,15 @@ public sealed class MovieService(
         {
             return new MovieFolderDeletePreview(folder, [], 0, $"Could not list the movie's folder: {ex.Message}");
         }
+    }
+
+    public async Task<MovieDownloadCount> CountDownloadsAsync(int movieId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var inClient = await db.TorrentDownloads.Where(d => d.MovieId == movieId).Select(d => d.RemovedFromClientAt == null).ToListAsync(ct);
+        var sortRunning = inClient.Count > 0
+            && await db.QueuedSorts.AnyAsync(s => s.TorrentDownload!.MovieId == movieId && SortQueueService.RunningStages.Contains(s.Stage), ct);
+        return new MovieDownloadCount(inClient.Count, inClient.Count(c => c), sortRunning);
     }
 
     public Task<OperationResult> AddActorToMovieAsync(int movieId, int actorId, CancellationToken ct = default) =>
