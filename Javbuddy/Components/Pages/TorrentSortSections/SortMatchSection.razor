@@ -1,3 +1,4 @@
+@using Javbuddy.Models
 @using Javbuddy.Services.Javinizer
 @using Javbuddy.Services.Torrents.SortWizard
 
@@ -27,7 +28,7 @@
 
         @if (matches.Count == 0)
         {
-            <div class="alert alert-info">@(excludedResults.Count > 0 ? "Every movie is left out, so there is nothing to sort." : "javinizer-go returned no result. Choose the files again.")</div>
+            <div class="alert alert-info">@(excludedResults.Count > 0 ? "Every movie is left out, so there is nothing to sort. Put them back below, or press Change under Files." : "javinizer-go returned no result. Choose the files again.")</div>
         }
 
         @foreach (var match in matches)
@@ -210,6 +211,13 @@
                 <button type="button" class="btn btn-sm btn-link text-muted p-0 text-decoration-none" @onclick="() => Review.ShowExcludedList = !Review.ShowExcludedList">
                     @(Review.ShowExcludedList ? "▼" : "▶") Left out (@excludedResults.Count)
                 </button>
+                @* A failed sort may have moved some of the files already. *@
+                @if (Session.Queued?.Stage != SortStage.Failed)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-2" title="Looks up the files again. Your edits stay." disabled="@Files.StartingLookup" @onclick="() => Files.PutBackAsync()">
+                        @(Files.StartingLookup ? "Putting back…" : excludedResults.Count > 1 ? "Put all back" : "Put back")
+                    </button>
+                }
                 @if (Review.ShowExcludedList)
                 {
                     <div class="sort-excluded-list mt-2">
@@ -237,6 +245,9 @@
 
     /// <summary>The job's movies, which of them are left out, and the section's error.</summary>
     [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
+
+    /// <summary>Looks up the files again to put back what was left out.</summary>
+    [Parameter, EditorRequired] public FilesStep Files { get; set; } = null!;
 
     [Parameter, EditorRequired] public LookupStep Lookup { get; set; } = null!;
 

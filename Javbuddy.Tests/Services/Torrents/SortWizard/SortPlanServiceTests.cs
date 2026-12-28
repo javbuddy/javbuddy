@@ -137,6 +137,47 @@ public sealed class SortPlanServiceTests : IDisposable
         Assert.Null(files);
     }
 
+    private void SetJob(int id, params BatchFileResultDto[] results) => sortService.PollJobAsync(id, true, Arg.Any<CancellationToken>())
+        .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto
+        {
+            Status = JavinizerJobStatus.Completed,
+            Results = results.ToDictionary(r => r.FilePath!),
+            Excluded = new() { ["out"] = true },
+        }, null));
+
+    [Fact]
+    public async Task PutBack_LooksUpEveryFileUnderItsCode_AndKeepsTheMerges()
+    {
+        var id = await DownloadAsync();
+        await service.LookUpAsync(id, [new("ABCD-123", false, [Video("p1.mp4"), Video("p2.mp4")], "ABCD-123")], "/media");
+        Video("x.mp4");
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "ABCD-123", Files = ["/jav/ABCD-123.mp4"], LeftOut = true });
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = id, MovieCode = "IJKL-789", Files = ["/jav/y.mp4"], SortedAt = DateTime.UtcNow });
+        SetJob(id, SortPageFixture.Result("out", new MovieViewDto { Id = "ABCD-123" }, "/jav/ABCD-123.mp4"),
+            SortPageFixture.Result("fixed", new MovieViewDto { Id = "EFGH-456" }, "/jav/x.mp4"), SortPageFixture.Result("none", null, "/jav/none.mp4"));
+
+        Assert.True((await service.PutBackAsync(id, "/media")).Success);
+
+        Assert.Equal(["/jav/ABCD-123.mp4", "/jav/x.mp4", "/jav/none.mp4"], files);
+        Assert.Equal([new("/jav/ABCD-123.mp4", "ABCD-123"), new("/jav/x.mp4", "EFGH-456")], codes!);
+        Assert.Single(await MergesAsync());
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("IJKL-789", Assert.Single(await db.TorrentDownloadMovies.ToListAsync()).MovieCode);
+    }
+
+    [Theory]
+    [InlineData(SortStage.Waiting, "Press Change under Files")]
+    [InlineData(SortStage.Failed, "Press Change under Files")]
+    [InlineData(null, "\"gone.mp4\" isn't in the download's folder")]
+    public async Task PutBack_ThatCouldNotBeSorted_IsRefused(SortStage? queued, string error)
+    {
+        var id = await DownloadAsync(queued);
+        SetJob(id, SortPageFixture.Result("out", new MovieViewDto { Id = "ABCD-123" }, "/jav/gone.mp4"));
+
+        Assert.Contains(error, (await service.PutBackAsync(id, "/media")).ErrorMessage);
+        Assert.Null(files);
+    }
+
     [Fact]
     public async Task MergeUnavailable_SaysWhy()
     {

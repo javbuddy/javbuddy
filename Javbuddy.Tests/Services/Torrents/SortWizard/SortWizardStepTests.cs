@@ -323,6 +323,20 @@ public sealed class SortWizardStepTests
     }
 
     [Fact]
+    public async Task PutBack_FollowsTheNewLookup_OrSaysWhyNot()
+    {
+        session.Phase = SortPhase.Matched;
+        planService.PutBackAsync(7, "/media", Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("no"), OperationResult.Ok());
+
+        await files.PutBackAsync();
+        Assert.Equal(("no", SortPhase.Matched, 0), (session.ReviewError, session.Phase, lookupsStarted));
+
+        await files.PutBackAsync();
+        Assert.Equal((null, SortPhase.LookingUp, 1), (session.ReviewError, session.Phase, lookupsStarted));
+        Assert.False(files.StartingLookup);
+    }
+
+    [Fact]
     public async Task FailedCalls_DontLeaveTheStepsBusy()
     {
         sortService.ScanAsync(7, "/dl", true, Arg.Any<CancellationToken>()).Returns(new TorrentScanResult(false, null, "403",

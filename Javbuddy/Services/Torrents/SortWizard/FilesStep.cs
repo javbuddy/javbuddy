@@ -221,22 +221,45 @@ public sealed class FilesStep(
             StartingLookup = false;
         }
 
-        if (result.Success)
-        {
-            session.JobData = null;
-            session.Queued = null;
-            session.ReviewError = null;
-            session.ActorConflicts = [];
-            session.ChoosingFiles = false;
-            session.Phase = SortPhase.LookingUp;
-            onLookupStarted();
-        }
-        else
-        {
-            LookupError = result.ErrorMessage;
-        }
+        if (result.Success) FollowLookup();
+        else LookupError = result.ErrorMessage;
 
         session.NotifyStateChanged();
+    }
+
+    /// <summary>Puts back everything that was left out under Match, by looking up the job's files again.</summary>
+    public async Task PutBackAsync(CancellationToken ct = default)
+    {
+        if (StartingLookup || session.IsLocked) return;
+
+        StartingLookup = true;
+        session.ReviewError = null;
+        session.NotifyStateChanged();
+        OperationResult result;
+        try
+        {
+            result = await planService.PutBackAsync(session.TorrentDownloadId, session.Destination, ct);
+        }
+        finally
+        {
+            StartingLookup = false;
+        }
+
+        if (result.Success) FollowLookup();
+        else session.ReviewError = result.ErrorMessage;
+
+        session.NotifyStateChanged();
+    }
+
+    private void FollowLookup()
+    {
+        session.JobData = null;
+        session.Queued = null;
+        session.ReviewError = null;
+        session.ActorConflicts = [];
+        session.ChoosingFiles = false;
+        session.Phase = SortPhase.LookingUp;
+        onLookupStarted();
     }
 
     /// <summary>Lets javinizer-go open the folder of <see cref="AccessIssue"/>, then tries again.</summary>

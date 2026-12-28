@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.VrMerge;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,10 @@ public interface ISortPlanService
     /// <summary>Has javinizer-go look up the movies. Files to merge aren't merged yet: javinizer-go is given the path the merged
     /// video will have, and the parts are saved for the sort queue. Refused while the download is being sorted.</summary>
     Task<OperationResult> LookUpAsync(int torrentDownloadId, IReadOnlyList<SortPlanMovie> movies, string destination, CancellationToken ct = default);
+
+    /// <summary>Looks up every file of the download's job again, also those that were left out: javinizer-go can't take a file back
+    /// into a job. Matches, edits and planned merges stay.</summary>
+    Task<OperationResult> PutBackAsync(int torrentDownloadId, string destination, CancellationToken ct = default);
 
     /// <summary>The planned merges among a job's files, by the file's path as javinizer-go sees it.</summary>
     Task<IReadOnlyDictionary<string, TorrentMerge>> GetPlannedMergesAsync(int torrentDownloadId, IEnumerable<string> filePaths, CancellationToken ct = default);
@@ -98,6 +103,46 @@ public sealed class SortPlanService(
         if (!started.Success) return OperationResult.Fail(started.ErrorMessage ?? "Could not start looking up the movie.");
 
         await SaveMergesAsync(torrentDownloadId, merges);
+        return OperationResult.Ok();
+    }
+
+    public async Task<OperationResult> PutBackAsync(int torrentDownloadId, string destination, CancellationToken ct = default)
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            // Also after a failed sort, which may have moved some of the files.
+            if (await db.QueuedSorts.AnyAsync(s => s.TorrentDownloadId == torrentDownloadId && s.Stage != SortStage.Sorted, ct))
+            {
+                return OperationResult.Fail("This download is in the sort queue, or its sort failed. Press Change under Files to choose the files again.");
+            }
+        }
+
+        var poll = await torrentSortService.PollJobAsync(torrentDownloadId, includeData: true, ct);
+        if (!poll.Success || poll.Data is not { } job) return OperationResult.Fail(poll.ErrorMessage ?? "javinizer-go can't be reached.");
+        if (job.Status is JavinizerJobStatus.Pending or JavinizerJobStatus.Running or JavinizerJobStatus.Organized or JavinizerJobStatus.Reverted) return OperationResult.Fail("This lookup can't be changed any more. Press Change under Files to choose the files again.");
+
+        var results = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => r.FilePath is not null).ToList();
+        var merges = await GetPlannedMergesAsync(torrentDownloadId, results.Select(r => r.FilePath!), ct);
+        foreach (var path in results.Where(job.IsExcluded).Select(r => r.FilePath!).Where(p => !merges.ContainsKey(p)))
+        {
+            // A sort that was taken out of the queue has forgotten the merges of what was left out.
+            var folder = await ToAppFolderAsync(FolderOf(path), ct);
+            if (Directory.Exists(folder) && !File.Exists(Path.Combine(folder, path[(FolderOf(path).Length + 1)..])))
+            {
+                return OperationResult.Fail($"\"{TorrentSortPreviewHelper.GetFileName(path)}\" isn't in the download's folder. Press Change under Files to choose the files again.");
+            }
+        }
+
+        // By the code each was found under, which javinizer-go also has the edits under.
+        var codes = results.Where(r => r.IsMatched && !string.IsNullOrWhiteSpace(r.Movie?.Id)).ToDictionary(r => r.FilePath!, r => r.Movie!.Id!);
+        var started = await torrentSortService.StartBatchScrapeAsync(torrentDownloadId, [.. results.Select(r => r.FilePath!)], destination, codes, ct);
+        if (!started.Success) return OperationResult.Fail(started.ErrorMessage ?? "Could not start looking up the movie.");
+
+        await using (var db = await dbFactory.CreateDbContextAsync(CancellationToken.None))
+        {
+            await db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && m.SortedAt == null).ExecuteDeleteAsync(CancellationToken.None);
+        }
+
         return OperationResult.Ok();
     }
 
