@@ -82,7 +82,12 @@ public sealed class FakeJavinizerServer : FakeHttpServer
         });
 
         app.MapGet("/api/v1/jobs/{jobId}/operations", (string jobId) => BatchResponses.TryGetValue(jobId, out var job)
-            ? Results.Ok(new JobOperationsResponseDto { JobStatus = job.Status, Operations = [] })
+            ? Results.Ok(new JobOperationsResponseDto
+            {
+                JobStatus = job.Status,
+                Operations = job.Status != JavinizerJobStatus.Organized ? [] : [.. (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => r.FilePath is not null)
+                    .Select((r, i) => new JobOperationDto { Id = i + 1, OriginalPath = r.FilePath!, RevertStatus = JavinizerRevertStatus.Applied })]
+            })
             : Results.NotFound());
 
         app.MapPost("/api/v1/batch/{jobId}/results/{resultId}/preview", (string jobId, string resultId) =>
