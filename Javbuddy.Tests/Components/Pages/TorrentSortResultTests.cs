@@ -102,6 +102,39 @@ public sealed class TorrentSortResultTests : BunitContext
     }
 
     [Fact]
+    public void WithoutASeedingGoal_SaysThatTheVideoIsMoved()
+    {
+        page.SetJob(JavinizerJobStatus.Completed, SortPageFixture.Result("a", Movie));
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Contains("The video is moved out of the download, so the torrent can't keep seeding it.", cut.Markup));
+        // Then the torrent goes as well.
+        cut.Find(".sort-result-body > label input[type=checkbox]").Change(true);
+        Assert.DoesNotContain("moved out of the download", cut.Markup);
+    }
+
+    [Fact]
+    public void WhatWasLeftOut_CanBePutBack()
+    {
+        var job = new BatchJobResponseDto
+        {
+            Id = "job-123",
+            Status = JavinizerJobStatus.Completed,
+            Results = new() { ["a"] = SortPageFixture.Result("a", Movie) },
+            Excluded = new() { ["a"] = true },
+        };
+        page.SetJob(JavinizerJobStatus.Completed);
+        page.SortService.PollJobAsync(page.TorrentId, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, job, null));
+
+        var cut = page.Render(this);
+        cut.WaitForAssertion(() => Assert.Contains("Every movie is left out", cut.Markup));
+        Button(cut, "Put back").Click();
+
+        page.PlanService.Received(1).PutBackAsync(page.TorrentId, "/media/jav", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void AfterAPartOfAPackIsSorted_ThePageGoesOnWithTheRest()
     {
         using (var db = page.Factory.CreateDbContext())

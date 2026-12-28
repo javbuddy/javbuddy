@@ -40,7 +40,7 @@ public class TorrentSortFlowTests(E2EFixture fixture)
         await RowIn("notready").GetByRole(AriaRole.Button, new() { Name = "Look up" }).ClickAsync();
         await RowIn("ready").GetByRole(AriaRole.Button, new() { NameRegex = new("Quick sort|Add to queue") }).ClickAsync(new() { Timeout = 20_000 });
 
-        await Expect(RowIn("sortedtoday")).ToContainTextAsync("Download kept", new() { Timeout = 20_000 });
+        await Expect(RowIn("sortedtoday")).ToContainTextAsync("Torrent still in qBittorrent", new() { Timeout = 20_000 });
         await page.AssertNoBlazorErrorAsync();
     }
 

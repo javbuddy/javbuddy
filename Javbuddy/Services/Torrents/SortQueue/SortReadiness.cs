@@ -31,6 +31,9 @@ public sealed record SortReadiness(string? JobId, SortReadinessState State, IRea
     public IReadOnlyList<SortMovieRequest> Movies { get; init; } = [];
     public IReadOnlyList<SortMovieRequest> LeftOut { get; init; } = [];
 
+    /// <summary>The library gets a copy of the files, because the torrent has a seeding goal.</summary>
+    public bool KeepsSeeding { get; init; }
+
     /// <summary>One of the movies is in the library already.</summary>
     public bool HasMovie { get; init; }
 

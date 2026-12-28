@@ -109,6 +109,7 @@ public sealed class SortReadinessService(
             Movies = [.. matches.Select(m => m.ToRequest())],
             // Without its merge, which isn't planned any more: the parts then keep the download from being deleted.
             LeftOut = [.. (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Where(r => job.IsExcluded(r) && r.FilePath is not null).Select(r => new SortMovieRequest(r.Movie?.Id, [r.FilePath!]))],
+            KeepsSeeding = await settings.FindSeedRuleAsync(download, ct) is not null,
             HasMovie = tracked.Values.Any(m => m.Status == MovieStatus.Got),
         };
     }
