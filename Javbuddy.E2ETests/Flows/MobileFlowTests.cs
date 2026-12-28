@@ -294,8 +294,10 @@ public class MobileFlowTests(E2EFixture fixture)
 
         var page = await fixture.NewPhonePageAsync();
         await page.GotoInteractiveAsync("/activity/queue");
-        var checkbox = (await page.Locator(".queue-row input[type=checkbox]").First.BoundingBoxAsync())!;
-        Assert.True(checkbox.Width >= 24 && checkbox.Height >= 24, $"The checkbox is {checkbox.Width}x{checkbox.Height}px.");
+        var checkbox = page.Locator(".queue-row input[type=checkbox]").First;
+        var box = (await checkbox.BoundingBoxAsync())!;
+        await page.Touchscreen.TapAsync(box.X + box.Width / 2, box.Y - 6);
+        await Expect(checkbox).ToBeCheckedAsync();
 
         await page.GotoInteractiveAsync($"/movies/{movie.Code}");
         Assert.True(await TakesTapsAboveAsync(page.Locator(".movie-detail-code-prefix"), 2));
