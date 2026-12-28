@@ -2,10 +2,10 @@
 
 A reusable template for planning and tracking a **large, multi-session effort** — one with several distinct workstreams, expected to span many commits and possibly multiple Claude sessions, where a durable checklist is what lets a later session (or a fresh Claude instance with no memory of this conversation) pick up exactly where things left off.
 
-## When to use this vs. a single plan doc
+## When to use this vs. a single feature plan
 
-- A feature that's plannable and implementable in roughly one sitting/PR → use `docs/feature-workflow.md`'s `## 2. Plan` skeleton (`docs/<feature>-plan.md`) instead. That's a design doc: research findings, a decision, an implementation plan.
-- Something bigger — multiple workstreams, spans several sessions, needs a resumable checklist — use this blueprint instead (or alongside a design doc, for the workstreams that need one).
+- A feature that's plannable and implementable in roughly one sitting/PR → use `docs/feature-workflow.md`'s `## 2. Plan` skeleton instead. That plan (research findings, a decision, an implementation plan) is held in session context, never committed to the repo.
+- Something bigger — multiple workstreams, spans several sessions, needs a resumable checklist — use this blueprint instead (or alongside a feature plan, for the workstreams that need one).
 
 ## Template
 
@@ -47,7 +47,7 @@ after) that completes it.
 ## Status: <update when done>
 ```
 
-Add workstreams as you discover them — this doesn't need to be complete on day one. If a workstream turns out to need its own design decisions, write a regular plan doc for it (`docs/<workstream>-plan.md`) and link it from here instead of expanding this tracker into a design doc itself.
+Add workstreams as you discover them — this doesn't need to be complete on day one. If a workstream turns out to need its own design decisions, plan it with `docs/feature-workflow.md`'s skeleton, held in session context like any feature plan, instead of expanding this tracker into a design doc.
 
 ## Lifecycle
 

@@ -24,6 +24,7 @@ Conventions:
 - **Page texts match what Javbuddy does.** (#656) **Library Import** describes group folders, and when a rescan marks a movie Got or Wanted. The **Settings** overview lists what each page holds, and **Activity > History** says where deleted movies are marked.
 - **The message about a missing ffmpeg says how to fix it.** (#656) When a queued sort came to merging its VR parts and ffmpeg was no longer there, the error pointed to a settings section that has nothing about ffmpeg. It now names `Ffmpeg__Path`.
 - **The docs cover a few things that were missing or wrong.** (#656) The README links to the troubleshooting sections, and the configuration guide says how to move from PostgreSQL back to SQLite. The local library format guide now says when writing metadata to an `.nfo` renames an actor entry that matches no name or alias: when the movie has one linked actor and the file one entry. The entry for 0.14.2 below notes that it has no GitHub release or `:0.14.2` Docker image.
+- **The container log no longer grows without limit with the repository's `docker-compose.yml`.** (#657) It now keeps at most 3 log files of 10 MB. To get this in a compose file you already have, copy its `logging` block.
 
 ## [0.21.0] - 2026-12-28
 

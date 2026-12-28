@@ -14,7 +14,7 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 /// Neither is stored anywhere that outlives the app's process for long, so its shape can change freely.
 ///
 /// Only data that stays small belongs here: the browser hands the persisted state back in a single
-/// SignalR message capped at MaximumReceiveMessageSize (Program.cs), and a message over it kills
+/// SignalR message capped at MaximumReceiveMessageSize (128 KB, Startup/ServiceRegistration.cs), and a message over it kills
 /// the circuit before any component code runs, leaving the prerendered page dead with no visible
 /// error. So the filter options that grow with the library (studios, genres, actors, actor tags)
 /// are left out and loaded once the circuit starts: a few thousand actors pushed it over first,
@@ -51,10 +51,10 @@ public sealed record MoviesPersistedState(
 
     // A trimmed-down projection of just the fields the grid actually renders (see PosterCard's
     // usage in Movies.razor, MoviePosterOptions.MetaSubLines and MoviePosterText) — NOT the full
-    // Movie entity. A page of 60 full Movie rows serializes to ~45KB, comfortably over SignalR's
-    // default 32KB message-size limit, which silently kills the circuit the instant it tries to
-    // reconnect with that much persisted state attached. The trimmed shape stays well under that
-    // even for real (non-null) production data.
+    // Movie entity. A page of 60 full Movie rows serializes to ~45KB of raw JSON, a large part of the
+    // 128KB message-size limit (see above), and a message over that silently kills the circuit the
+    // instant it tries to reconnect. The trimmed shape stays well under the limit even for real
+    // (non-null) production data.
     public sealed record PersistedMovie(
         int Id,
         string Code,

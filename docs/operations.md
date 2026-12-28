@@ -26,7 +26,7 @@ environment:
   Logging__LogLevel__System.Net.Http.HttpClient: Information
 ```
 
-Startup problems (a setting that doesn't parse, a database from a newer version, a failed pre-upgrade backup) are logged as warnings or errors at the start. Docker keeps container logs without a size limit under its default `json-file` driver; set `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}` on the service so they don't fill the disk.
+Startup problems (a setting that doesn't parse, a database from a newer version, a failed pre-upgrade backup) are logged as warnings or errors at the start. Docker keeps container logs without a size limit under its default `json-file` driver. The repository's [`docker-compose.yml`](../docker-compose.yml) limits them to 3 files of 10 MB. The compose examples in the README, [Getting started](getting-started.md) and [Configuration](configuration.md) don't; if you started from one of those, or wrote your own, set `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}` on the service so they don't fill the disk.
 
 ## Health and metrics
 

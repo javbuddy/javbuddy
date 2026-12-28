@@ -46,6 +46,8 @@ reuse it only while the current investigation is active. Put it at
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Javbuddy/Javbuddy.csproj" />
+    <!-- For the service builders in TestSupport. -->
+    <ProjectReference Include="../../Javbuddy.Tests/Javbuddy.Tests.csproj" />
   </ItemGroup>
 </Project>
 ```
@@ -54,19 +56,35 @@ reuse it only while the current investigation is active. Put it at
 
 ```csharp
 using Javbuddy.Data;
-using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MediaInfo;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Scenes;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection; // needed for ServiceCollection
-using Microsoft.Extensions.Logging.Abstractions;
+
+var databaseProvider = DatabaseProvider.Sqlite;
+// Mode=ReadWrite: a wrong path fails instead of creating an empty database.
+var connectionString = "Data Source=../../Javbuddy/Javbuddy.db;Mode=ReadWrite";
+
+// The app's own interceptors, in its order (Startup/ServiceRegistration.cs; check it for new ones). Without
+// ClipActorStaleInterceptor a save that changes a clip or a cast leaves Movie.ClipActorsStale unset, and the
+// stored actors stay wrong.
+var staleActors = new ClipActorStaleInterceptor(new ClipActorRefreshSignal());
+var facets = new LibraryFacetsInvalidationInterceptor(
+    new MovieLibraryOptionsCache(TimeProvider.System, TestServices.MovieChangeNotifier()));
+var maintenance = new DatabaseMaintenanceInterceptor(new DatabaseMaintenanceGate());
 
 var services = new ServiceCollection();
-// Mode=ReadWrite: a wrong path fails instead of creating an empty database.
-services.AddAppDbContextFactory(DatabaseProvider.Sqlite,
-    "Data Source=../../Javbuddy/Javbuddy.db;Mode=ReadWrite", (_, _) => { });
-var provider = services.BuildServiceProvider();
-var dbFactory = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+services.AddAppDbContextFactory(databaseProvider, connectionString, (_, options) =>
+{
+    if (databaseProvider == DatabaseProvider.Sqlite) options.AddInterceptors(new SqlitePragmaInterceptor());
+    options.AddInterceptors(staleActors, facets);
+    if (databaseProvider == DatabaseProvider.Sqlite) options.AddInterceptors(maintenance);
+});
+var serviceProvider = services.BuildServiceProvider();
+var dbFactory = serviceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 
 // Apply any pending migration — this bypasses Program.cs's own startup
 // MigrateAsync() call, so the DB may be behind if you just added one. There is
@@ -76,35 +94,34 @@ await using (var migrateDb = await dbFactory.CreateDbContextAsync())
     await migrateDb.Database.MigrateAsync();
 }
 
-var config = new ConfigurationBuilder()
-    .AddInMemoryCollection(new Dictionary<string, string?>
-    {
-        ["LocalLibrary:RootPaths:0"] = "/srv/media/jav",
-        ["LocalLibrary:RootPaths:1"] = "/srv/media/vr",
-    })
-    .Build();
-
-var prober = new MediaInfoProber(dbFactory);
-var folders = new LibraryFolderResolver(dbFactory, config, new LibraryFolderIndexCache());
-var nfoStore = new LocalNfoStore(folders, NullLogger<LocalNfoStore>.Instance);
-var client = new LocalLibraryClient(folders, nfoStore, prober, NullLogger<LocalLibraryClient>.Instance);
+// The real local library services over the real folders, with the real prober.
+var prober = new MediaInfoProber(dbFactory, TestServices.MediaProbeGate());
+var library = TestLocalLibrary.Over(dbFactory, ["/srv/media/jav", "/srv/media/vr"], prober);
 
 // ... call the real method(s) under test, print what happened ...
 ```
 
-Adjust the constructed service(s) to whatever you're verifying — construct
-the concrete class directly with its real dependencies (a real `IMediaInfoProber`,
-a real `LibraryFolderIndexCache`, `NullLogger<T>.Instance` for any `ILogger<T>`
-parameter) rather than mocking, since the whole point is exercising real
-behavior. Check the class's current constructor signature first — it drifts
-as the codebase changes (e.g. an `ILogger<T>` parameter was added mid-session
-here).
+Adjust the constructed service(s) to whatever you're verifying. Build them with
+`TestServices` (`Javbuddy.Tests/TestSupport/TestServices.cs`), which follows the
+current constructors, e.g. `TestServices.MovieService(dbFactory, folderResolver:
+library, nfoStore: library)`. A parameter you leave out may be a stand-in that
+does nothing, so read the builder and pass the real service for every dependency
+whose behavior you're checking: the whole point is exercising real behavior.
+`TestLocalLibrary.Over` likewise fakes its trickplay trigger and main-video
+handler unless you pass them. For a class without a builder, look at how its
+tests construct it.
 
 Run it with `dotnet run` from the wrapperspike directory (the database path is
 relative to it).
 
-On a PostgreSQL dev setup, pass `DatabaseProvider.Postgres` and the app's Npgsql
-connection string instead.
+On a PostgreSQL dev setup, set `databaseProvider` to `DatabaseProvider.Postgres`
+and `connectionString` to the app's Npgsql connection string. As in the app, the
+pragma and maintenance interceptors are then left out: they are for SQLite only.
+
+The spike is a process of its own, so a running app isn't signalled about what it
+writes. Movies it marks stale stay so until the app's `ClipActorRefreshWorker`
+next runs (at startup, or when the app itself marks a movie), and the app's caches
+and open pages don't notice the change. Restart the app after a mutating spike.
 
 ## 2a. Fix the "type not found" build error
 

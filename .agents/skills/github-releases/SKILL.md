@@ -16,7 +16,7 @@ The current release history establishes these conventions:
 - Release notes: the corresponding `CHANGELOG.md` entry, retaining its Keep a Changelog headings and bullets, always ending with a blank line and `Docker image: \`ghcr.io/javbuddy/javbuddy:<version>\`` (the version without the `v`).
 - Releases are not marked as GitHub pre-releases. Only `v0.1.0`–`v0.1.2` were; every release since `v0.2.0` is a normal release, including those below `1.0.0`.
 
-The `CI` workflow runs on published releases. It runs formatting, unit and E2E checks, then builds and publishes the container. The release workflow tags the image with the full SemVer version, its major/minor aliases and `:latest` (the last only for a release that is not marked pre-release; a pre-release gets only its full version tag). Pushes to `main` publish only `:edge` and `:sha-<short>`, never `:latest`. Creating a draft does not start that published-release workflow; publishing does.
+The `CI` workflow runs on published releases. It runs the formatting check, the unit tests on SQLite, the database-backed ones again on PostgreSQL (`test-postgres`) and the E2E tests, then builds and publishes the container. The release workflow tags the image with the full SemVer version, its major/minor aliases and `:latest` (the last only for a release that is not marked pre-release; a pre-release gets only its full version tag). Pushes to `main` publish only `:edge` and `:sha-<short>`, never `:latest`. Creating a draft does not start that published-release workflow; publishing does.
 
 ## Prepare a release
 

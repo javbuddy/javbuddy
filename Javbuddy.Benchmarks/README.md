@@ -35,9 +35,9 @@ Never point it at a database you care about. As a safety net it stops before wri
 | `--scale` | `1` | Library size for `--seed`. `1` is 30,000 movies, 8,000 actors and 2,000 tags, plus everything that hangs off them (see [The seeded library](#the-seeded-library)). The data is deterministic (fixed random seed). |
 | `--profile` | `typical` | How much of the seeded library has clips: `typical` (a quarter of the local movies have scenes, a tenth highlights) or `clip-heavy` (85% and half). Use `clip-heavy` when a change touches the clip walls, their filter options or clip statistics. |
 | `--iterations` | `30` | Timed runs per scenario (a heavy write runs three times at most) |
-| `--warmup` | `3` | Untimed runs per scenario before timing starts |
+| `--warmup` | `3` | Untimed runs per scenario before timing starts (a heavy write always gets one) |
 | `--concurrency` | `16` | Parallel workers in the mixed-load phase |
-| `--seconds` | `15` | How long the mixed-load phase runs |
+| `--seconds` | `15` | How long each of the mixed load's two phases runs: all reads, then all writes |
 | `--only` | all | Run only the scenarios whose name matches this regular expression |
 | `--scenarios-only` | off | Skip the mixed load, the backup and `--restore-from` |
 | `--no-backup` | off | Skip the backup and `--restore-from` |
@@ -69,7 +69,7 @@ Neither profile is a measurement of real libraries. They are two plausible shape
 - With `--seed`: how long migrating the empty database and seeding took.
 - p50, p95 and mean latency for each read and write scenario, and its round trips: the commands it sends plus its commits. On a networked database each one costs the network latency once more.
 - The same for the heavy writes: edits that touch a large part of the library (renaming the most used tag, changing the names of the actor with the most aliases). They take seconds, so they run three times at most and are not part of the mixed load.
-- The concurrent mixed load (mostly reads, some writes): operations per second, p95 latency and errors.
+- The concurrent mixed load, first a mix of all the read scenarios, then a mix of the write scenarios: operations per second, p95 latency and errors.
 - How long a backup snapshot takes (on Postgres, copying the database into the portable SQLite file a backup zip holds).
 - With `--restore-from`: how long restoring that backup into Postgres takes. This is the same path as moving an existing SQLite library to Postgres.
 
