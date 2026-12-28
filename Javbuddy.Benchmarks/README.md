@@ -1,6 +1,6 @@
 # Javbuddy.Benchmarks
 
-A console harness that times Javbuddy's real service queries (the movie grid, search, movie and actor detail, tags, the scene wall), a few writes, a concurrent mixed load, and backup/restore against one database, SQLite or PostgreSQL. It isn't part of CI. Run it by hand when a change could affect query performance, or to compare the providers.
+A console harness that times Javbuddy's real service queries (the movie grid, search, movie and actor detail, actor photos, tags, the clip walls and their filter options, discovery, the torrent queue, statistics), a few writes, a concurrent mixed load, and backup/restore against one database, SQLite or PostgreSQL. It isn't part of CI. Run it by hand when a change could affect query performance, or to compare the providers.
 
 ## Running
 
@@ -23,7 +23,7 @@ dotnet run -c Release --project Javbuddy.Benchmarks -- --provider postgres \
 
 Put the SQLite file on the same kind of disk the app's database would live on, not on a tmpfs such as `/tmp` on many Linux systems: there SQLite's disk syncs cost nothing, and its writes and backup look much faster than they are. The backup phase writes a full-size temporary copy of the database under `TMPDIR`, so set `TMPDIR` to a real disk with room for it too.
 
-Never point it at a database you care about. As a safety net it stops before writing anything when `--seed` meets a database that already has tables, or when a run without `--seed` meets one the harness didn't fill (it looks for its own first actor). After `--restore-from` with a backup of another library, create a new database and seed it before the next run. `--seed` writes about 610,000 rows, the write scenarios change data, and `--restore-from` replaces the whole database.
+Never point it at a database you care about. As a safety net it stops before writing anything when `--seed` meets a database that already has tables, or when a run without `--seed` meets one the harness didn't fill (it looks for its own first actor). After `--restore-from` with a backup of another library, create a new database and seed it before the next run. `--seed` writes about 1.6 million rows at `--scale 1`, the write scenarios change data, and `--restore-from` replaces the whole database.
 
 ## Options
 
@@ -32,8 +32,9 @@ Never point it at a database you care about. As a safety net it stops before wri
 | `--provider` | `sqlite` | `sqlite` or `postgres` |
 | `--connection` | (required) | Connection string for the database to measure |
 | `--seed` | off | Migrate the empty database, fill it with a synthetic library, then optimize/analyze it. Without it, the database is used as it is, and must have been seeded by this version of the harness. |
-| `--scale` | `1` | Library size for `--seed`. `1` is 30,000 movies, 8,000 actors and 2,000 tags, plus files, cast, tags, scenes, highlights, apexes and cached images. The data is deterministic (fixed random seed). |
-| `--iterations` | `30` | Timed runs per scenario |
+| `--scale` | `1` | Library size for `--seed`. `1` is 30,000 movies, 8,000 actors and 2,000 tags, plus everything that hangs off them (see [The seeded library](#the-seeded-library)). The data is deterministic (fixed random seed). |
+| `--profile` | `typical` | How much of the seeded library has clips: `typical` (a quarter of the local movies have scenes, a tenth highlights) or `clip-heavy` (85% and half). Use `clip-heavy` when a change touches the clip walls, their filter options or clip statistics. |
+| `--iterations` | `30` | Timed runs per scenario (a heavy write runs three times at most) |
 | `--warmup` | `3` | Untimed runs per scenario before timing starts |
 | `--concurrency` | `16` | Parallel workers in the mixed-load phase |
 | `--seconds` | `15` | How long the mixed-load phase runs |
@@ -47,15 +48,34 @@ Never point it at a database you care about. As a safety net it stops before wri
 
 Every run starts by optimizing (SQLite) or vacuuming and analyzing (Postgres) the database, so the rows an earlier run's writes left dead don't slow the next one down.
 
+## The seeded library
+
+The library is made up: every name, code, title and URL is generated, and nothing in it comes from a real library. It is shaped like a library that has grown for a while, because an even spread hides the cases that get slow:
+
+- **A long tail everywhere.** A few actors are in hundreds of movies and most in a handful; one tag is on half the movies, the next on a third, and most tags on a few dozen; studios and code prefixes are spread the same way. Most movies have one actor, a few have none, a few have a dozen.
+- **Wide movie rows.** Local movies carry a description, original title, encoding settings and an .nfo baseline, about 4 to 5 KB a row, so a query that loads whole movies costs what it costs in use.
+- **Other code shapes.** One code in ten is not `LABEL-123`: dated codes, an underscore, leading digits, a site name.
+- **Different files.** 1080p, 4K, 720p and VR at 4K and 8K, in three containers and three codecs, under three library roots; a few movies have a second version.
+- **Actors as they get entered.** Aliases from none to a dozen, stage names several actors share, an alias that is another actor's name, and a few actors entered twice under another romanization.
+- **Few, large photo galleries.** One actor in 80 has photos, from dozens to a couple of thousand, mostly in albums.
+- **The image cache.** Poster and fanart for every local movie plus its stills, which are most of the table; one movie in 300 has 150 stills.
+- **Clips where there are any.** A movie with scenes has several; one movie in a thousand has 40 highlights and about 75 apexes, with tags and actors of their own. How many movies have clips at all is the `--profile`.
+- **State a used install has.** .nfo drift states, a torrent history with a few downloads still in the client and some packs, discovery candidates nobody has gone through, ten playbacks per local movie over two years (some of movies that have since been deleted), and a first import that brought in most of the library within three days.
+
+Neither profile is a measurement of real libraries. They are two plausible shapes, there to make a slow query show; change a share in `BenchmarkSeeder.cs` when the case you care about is another one, and say so next to the numbers.
+
 ## What it reports
 
 - With `--seed`: how long migrating the empty database and seeding took.
 - p50, p95 and mean latency for each read and write scenario, and its round trips: the commands it sends plus its commits. On a networked database each one costs the network latency once more.
+- The same for the heavy writes: edits that touch a large part of the library (renaming the most used tag, changing the names of the actor with the most aliases). They take seconds, so they run three times at most and are not part of the mixed load.
 - The concurrent mixed load (mostly reads, some writes): operations per second, p95 latency and errors.
 - How long a backup snapshot takes (on Postgres, copying the database into the portable SQLite file a backup zip holds).
 - With `--restore-from`: how long restoring that backup into Postgres takes. This is the same path as moving an existing SQLite library to Postgres.
 
 ## Results: SQLite and PostgreSQL, 2026-12-22
+
+These numbers were measured with the seeder as it was then: an even spread, narrow movie rows, about 610,000 rows. A run of the current harness reads more data per movie and has more scenarios, so its numbers are not comparable with the ones below; measure both versions of a change in one session instead.
 
 How it was measured (#309):
 
