@@ -106,4 +106,14 @@ public class CropToolbarTests : BunitContext
         Assert.False(cut.Find(".zoom-slider").HasAttribute("disabled"));
         Assert.All(cut.FindAll(".ratio-group .btn-tool"), b => Assert.False(b.HasAttribute("disabled")));
     }
+
+    [Fact]
+    public void OnlyTheActiveRatioIsPressed_FreeIncluded()
+    {
+        Assert.Equal(["true", "false", "false"], Pressed(RenderToolbar(current: 0.5)));
+        Assert.Equal(["false", "false", "true"], Pressed(RenderToolbar(current: null)));
+
+        static IEnumerable<string?> Pressed(IRenderedComponent<CropToolbar> cut) =>
+            cut.FindAll(".ratio-group .btn-tool").Select(b => b.GetAttribute("aria-pressed"));
+    }
 }

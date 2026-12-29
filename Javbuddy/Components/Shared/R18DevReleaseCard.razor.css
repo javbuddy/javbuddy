@@ -38,7 +38,9 @@
     }
 
 .missing-poster-card:hover .missing-poster-action,
-.missing-poster-card:focus-within .missing-poster-action {
+/* Not when the search dialog has given the focus back to a button clicked with the mouse (data-focus-returned,
+   InertBackground), or the buttons would stay. */
+.missing-poster-card:has(:focus-visible:not([data-focus-returned])) .missing-poster-action {
     opacity: 1;
     pointer-events: auto;
 }

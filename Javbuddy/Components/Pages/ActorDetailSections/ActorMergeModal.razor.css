@@ -99,10 +99,15 @@
 
 .candidate-item {
     display: flex;
+    width: 100%;
     align-items: center;
     gap: 0.75rem;
     padding: 0.5rem 0.75rem;
+    border: 0;
     border-bottom: 1px solid #282c37;
+    background: none;
+    color: inherit;
+    text-align: left;
     cursor: pointer;
     transition: background-color 0.15s ease;
 }
@@ -113,6 +118,12 @@
 
 .candidate-item:hover {
     background-color: var(--jb-dark-surface);
+}
+
+/* Inside the row: the list clips what sticks out of it. */
+.candidate-item:focus-visible {
+    outline: 2px solid var(--jb-accent);
+    outline-offset: -2px;
 }
 
 /* While loading, the slot rows fill the list to its max-height (one more than fits), without a scrollbar. */
@@ -163,12 +174,14 @@
 }
 
 .candidate-name {
+    display: block;
     font-size: 0.9rem;
     font-weight: 500;
     color: #ffffff;
 }
 
 .candidate-japanese {
+    display: block;
     font-size: 0.75rem;
     color: #8c93a4;
 }

@@ -30,7 +30,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     public SettingsMetadataTests()
     {
         Services.AddSingleton(TimeProvider.System);
-        JSInterop.AllowEscapeKeys();
+        JSInterop.AllowModalShell();
         connectionStatusService.GetLocalLibraryStatusAsync(Arg.Any<CancellationToken>())
             .Returns(new ConnectionStatus("locallibrary", false, false, "Not configured"));
         Services.AddSingleton(connectionStatusService);

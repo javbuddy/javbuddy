@@ -1,10 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
-using Microsoft.JSInterop.Infrastructure;
-using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -143,7 +139,7 @@ public class ImageLightboxModalTests : BunitContext
             .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
             .Add(x => x.OnClose, () => closed = true));
 
-        await cut.InvokeAsync(() => cut.Instance.HandleEscape());
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
         Assert.True(closed);
     }
 
@@ -157,43 +153,38 @@ public class ImageLightboxModalTests : BunitContext
             .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
             .Add(x => x.OnClose, () => closed = true));
 
-        await cut.InvokeAsync(() => cut.Instance.HandleEscape());
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
         Assert.False(closed);
     }
 
-    // A lightbox disposed while its first render's module import is still pending (the Review page
-    // moving on right after it went interactive) used to call init with its already-disposed
-    // DotNetObjectReference, an ObjectDisposedException that killed the whole circuit, and leaked
-    // the module. bUnit's SetupModule() always resolves an import synchronously, so IJSRuntime is
-    // replaced outright to control when it completes.
     [Fact]
-    public async Task DisposedWhileModuleImportPending_SkipsInitAndDisposesTheModule()
+    public void IsAModalDialogNamedAfterItsTitle_WithItsKeysBoundEachTimeItOpens()
     {
-        var importTcs = new TaskCompletionSource<IJSObjectReference>();
-        var module = Substitute.For<IJSObjectReference>();
-        var jsRuntime = Substitute.For<IJSRuntime>();
-#pragma warning disable BL0016 // NSubstitute mock setup, not a real unguarded JS interop call
-        // Child components (the zoom controls) import their own modules through the same runtime.
-        jsRuntime.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>())
-            .Returns(new ValueTask<IJSObjectReference>(Substitute.For<IJSObjectReference>()));
-        jsRuntime.InvokeAsync<IJSObjectReference>("import", Arg.Is<object?[]>(a => a.Length > 0 && Equals(a[0], "./Components/Shared/ImageLightboxModal.razor.js")))
-            .Returns(new ValueTask<IJSObjectReference>(importTcs.Task));
-#pragma warning restore BL0016
-        Services.AddSingleton(jsRuntime);
-        Render<ImageLightboxModal>(p => p
+        var cut = Render<ImageLightboxModal>(p => p
             .Add(x => x.Show, true)
             .Add(x => x.Title, "Yua Mikami")
             .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345"));
 
-        await DisposeComponentsAsync();
-        importTcs.SetResult(module);
+        var dialog = cut.Find("[role=dialog][aria-modal=true][data-modal-root]");
+        Assert.Equal("Yua Mikami", dialog.GetAttribute("aria-label"));
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true));
 
-        // The rest of OnAfterRenderAsync runs on the renderer's dispatcher once the import resolves.
-        await Poll.UntilAsync(() => module.ReceivedCalls().Any());
+        Assert.Equal(2, JSInterop.Invocations.Count(i => i.Identifier == EscapeKeyTestExtensions.BindEscape));
+    }
 
-        _ = module.Received(1).DisposeAsync();
-#pragma warning disable BL0016 // NSubstitute verification, not a real JS interop call
-        _ = module.DidNotReceive().InvokeAsync<IJSVoidResult>("init", Arg.Any<object?[]?>());
-#pragma warning restore BL0016
+    [Fact]
+    public void TheShownVariantIsThePressedButton()
+    {
+        var cut = Render<ImageLightboxModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Title, "Yua Mikami")
+            .Add(x => x.ImageUrl, "/actor-image/42/full?v=12345")
+            .Add(x => x.AlternateImageUrl, "/actor-image/42/source?v=12345"));
+        Assert.Equal(["true", "false"], cut.FindAll("[aria-label='Image variant'] button").Select(b => b.GetAttribute("aria-pressed")));
+
+        cut.FindAll("[aria-label='Image variant'] button")[1].Click();
+
+        Assert.Equal(["false", "true"], cut.FindAll("[aria-label='Image variant'] button").Select(b => b.GetAttribute("aria-pressed")));
     }
 }

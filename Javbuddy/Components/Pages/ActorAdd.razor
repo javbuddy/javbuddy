@@ -22,11 +22,11 @@
             <DataAnnotationsValidator />
             <div class="row g-2 align-items-start">
                 <div class="col-md-4">
-                    <InputText class="form-control" @bind-Value="newActor.FirstName" placeholder="First name, e.g. Sora" disabled="@adding" />
+                    <InputText class="form-control" @bind-Value="newActor.FirstName" placeholder="First name, e.g. Sora" aria-label="First name" disabled="@adding" />
                     <ValidationMessage For="() => newActor.FirstName" />
                 </div>
                 <div class="col-md-6">
-                    <InputText class="form-control" @bind-Value="newActor.LastName" placeholder="Last name (optional), e.g. Kisaragi" disabled="@adding" />
+                    <InputText class="form-control" @bind-Value="newActor.LastName" placeholder="Last name (optional), e.g. Kisaragi" aria-label="Last name" disabled="@adding" />
                 </div>
                 <div class="col-md-2">
                     <button class="btn btn-primary w-100" type="submit" disabled="@adding">

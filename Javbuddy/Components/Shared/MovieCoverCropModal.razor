@@ -162,6 +162,9 @@
     // Everything that changes the image or saves is locked while it loads, rotates or saves.
     private bool IsBusy => loadingSource || saving || rotating || preparingImage;
     private string? loadedCode;
+    // Bumped by every opening, close and source picked. Closing only hides the dialog, so whatever was being fetched
+    // before still answers, and must not reach a closed dialog or the next opening (#659).
+    private int imageRequest;
 
     private CropperViewport? viewport;
     private ElementReference previewPosterCanvasRef;
@@ -179,6 +182,7 @@
         else if (!Show && loadedCode is not null)
         {
             ResetSelection();
+            loadingSource = false;
             loadedCode = null;
             availableSources.Clear();
             activeTab = string.Empty;
@@ -187,7 +191,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (shouldInitCropper && selectedImageBytes is { } bytes && selectedImageContentType is { } contentType)
+        if (shouldInitCropper && viewport is not null && selectedImageBytes is { } bytes && selectedImageContentType is { } contentType)
         {
             shouldInitCropper = false;
             // Closing the dialog only hides it, and another image can be picked, while this waits for the browser (#598).
@@ -196,9 +200,9 @@
             {
                 await cropper.ImportAsync(JS);
                 if (IsGone()) return;
-                await cropper.SetImageAsync(this, viewport!.Image, bytes, contentType);
+                await cropper.SetImageAsync(this, viewport.Image, bytes, contentType);
                 if (IsGone()) return;
-                await cropper.InitAsync(viewport!, previewPosterCanvasRef);
+                await cropper.InitAsync(viewport, previewPosterCanvasRef);
                 if (IsGone()) return;
                 await cropper.BindControlsAsync(toolbar!.ZoomInput, toolbar.ZoomReadout, toolbar.StraightenInput, toolbar.StraightenReadout);
                 if (IsGone()) return;
@@ -239,11 +243,13 @@
 
     private async Task LoadSourcesAndDefaultImageAsync()
     {
+        var request = ++imageRequest;
         loadingSource = true;
         errorMessage = null;
         try
         {
             var sourcesDto = await CoverCropService.GetCropSourcesAsync(Code);
+            if (request != imageRequest) return;
             availableSources = sourcesDto.Sources.ToList();
             hasLocalFolder = sourcesDto.HasLocalFolder;
 
@@ -251,7 +257,7 @@
             if (!string.IsNullOrWhiteSpace(defaultKey))
             {
                 activeTab = defaultKey;
-                await LoadImageFromSourceKeyAsync(defaultKey);
+                await LoadImageFromSourceKeyAsync(defaultKey, request);
             }
             else
             {
@@ -260,11 +266,11 @@
         }
         catch (Exception ex)
         {
-            errorMessage = $"Error discovering image sources: {ex.Message}";
+            if (request == imageRequest) errorMessage = $"Error discovering image sources: {ex.Message}";
         }
         finally
         {
-            loadingSource = false;
+            if (request == imageRequest) loadingSource = false;
         }
     }
 
@@ -285,16 +291,18 @@
             return;
         }
 
+        var request = ++imageRequest;
         loadingSource = true;
-        await LoadImageFromSourceKeyAsync(tabKey);
-        loadingSource = false;
+        await LoadImageFromSourceKeyAsync(tabKey, request);
+        if (request == imageRequest) loadingSource = false;
     }
 
-    private async Task LoadImageFromSourceKeyAsync(string sourceKey)
+    private async Task LoadImageFromSourceKeyAsync(string sourceKey, int request)
     {
         try
         {
             var bytes = await CoverCropService.GetSourceBytesAsync(Code, sourceKey);
+            if (request != imageRequest) return;
             if (bytes is { Length: > 0 })
             {
                 LoadSelectedImage(bytes, "image/jpeg");
@@ -306,7 +314,7 @@
         }
         catch (Exception ex)
         {
-            errorMessage = $"Error loading source image: {ex.Message}";
+            if (request == imageRequest) errorMessage = $"Error loading source image: {ex.Message}";
         }
     }
 
@@ -354,13 +362,16 @@
             // hold the render back until it finishes. Running it on the thread pool also keeps the circuit responsive.
             StateHasChanged();
             var bytes = selectedImageBytes;
+            var request = imageRequest;
             var rotated = await Task.Run(() => CoverCropService.RotateImageAsync(bytes, clockwise));
+            if (request != imageRequest) return;
             if (rotated is { Length: > 0 })
             {
                 // Reloads the cropper on the rotated image, which resets the crop box and zoom.
                 var ratio = currentAspectRatio;
                 // The angle lives in the browser's slider; carry it over to the cropper that reloads on the turned image.
                 var straighten = await ReadStraightenAsync();
+                if (request != imageRequest) return;
                 LoadSelectedImage(rotated, "image/png", isOriginal: false);
                 currentAspectRatio = ratio;
                 straightenDegrees = straighten;
@@ -403,6 +414,7 @@
 
     private void ResetSelection()
     {
+        imageRequest++;
         selectedImageContentType = null;
         selectedImageBytes = null;
         originalImageBytes = null;

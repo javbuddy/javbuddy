@@ -32,6 +32,9 @@ export function init(id, container, ref) {
         // The grid element can be replaced (e.g. an empty selection and back), so the load-more observer
         // follows the latest one.
         container: null,
+        // Which tiles the collapsed grid clips changes with its width.
+        gridObserver: new ResizeObserver(() => skipClippedTiles(state)),
+        grid: null,
     };
 
     state.observer = new IntersectionObserver((entries) => {
@@ -126,7 +129,28 @@ function observeWithin(state, container) {
         state.observer.observe(tile);
     }
 
+    if (state.grid !== grid) {
+        state.gridObserver.disconnect();
+        state.grid = grid;
+        state.gridObserver.observe(grid);
+    }
+    skipClippedTiles(state);
     observeSentinel(state);
+}
+
+// The collapsed grid renders more tiles than its five rows show. Tab would otherwise go through all of them unseen,
+// scrolling the clipped grid along, before it reached "Show all".
+function skipClippedTiles(state) {
+    const grid = state.grid;
+    if (!grid?.isConnected || !grid.clientHeight) return;
+    const isExpanded = grid.closest('.actor-photo-gallery')?.classList.contains('actor-photo-gallery-expanded') ?? true;
+    const bottom = grid.offsetTop + grid.clientHeight;
+    const tiles = [...grid.querySelectorAll('.actor-photo-tile')];
+    // Measured first, then changed: alternating would lay the grid out once per tile.
+    const clipped = tiles.map(tile => !isExpanded && tile.offsetTop >= bottom);
+    tiles.forEach((tile, i) => {
+        if (tile.inert !== clipped[i]) tile.inert = clipped[i];
+    });
 }
 
 function loadImage(tile) {
@@ -157,6 +181,8 @@ export function dispose(id) {
     state.observer?.disconnect();
     state.moreObserver?.disconnect();
     state.moreObserver = null;
+    state.gridObserver.disconnect();
     state.dotNetRef = null;
     state.container = null;
+    state.grid = null;
 }

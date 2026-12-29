@@ -1668,4 +1668,23 @@ public class ActorDetailTests : InteractiveBunitContext
         HandoverJson.AssertActorSurvived(back.Actor);
         Assert.Equal(header with { Actor = back.Actor }, back);
     }
+
+    [Fact]
+    public async Task ADeleteThatEndsAfterThePageWasLeft_DoesNotNavigate()
+    {
+        var delete = new TaskCompletionSource();
+        actorService.DeleteAsync(1, Arg.Any<CancellationToken>()).Returns(delete.Task);
+        using var factory = SetUpPage(new Actor { Id = 1, FirstName = "Hana", LastName = "Example" });
+        var cut = Render<ActorDetail>(p => p.Add(x => x.RouteName, "Example Hana"));
+        await cut.InvokeAsync(() => cut.Find("button.page-toolbar-btn-danger").Click());
+        var deleting = cut.Find(".delete-confirm-confirm-btn").ClickAsync(new());
+        var nav = Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("/movies/ABC-123");
+
+        await DisposeComponentsAsync();
+        delete.SetResult();
+        await deleting;
+
+        Assert.EndsWith("/movies/ABC-123", nav.Uri);
+    }
 }

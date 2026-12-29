@@ -10,9 +10,11 @@
             <div class="range-track-fill" style="@FillStyle"></div>
             <input type="range" class="range-thumb-input"
                    min="@BoundsMin" max="@BoundsMax" value="@thumbA"
+                   aria-label="@ThumbLabel(thumbA <= thumbB)" aria-valuetext="@FormatRange(thumbA, thumbA, Unit)"
                    @oninput="OnThumbAInput" @onchange="OnThumbAChange" />
             <input type="range" class="range-thumb-input"
                    min="@BoundsMin" max="@BoundsMax" value="@thumbB"
+                   aria-label="@ThumbLabel(thumbB < thumbA)" aria-valuetext="@FormatRange(thumbB, thumbB, Unit)"
                    @oninput="OnThumbBInput" @onchange="OnThumbBChange" />
         </div>
     </div>
@@ -51,6 +53,9 @@
 
     private int LiveMin => Math.Min(thumbA, thumbB);
     private int LiveMax => Math.Max(thumbA, thumbB);
+
+    // Named after the end a thumb is at right now, since they can be dragged past each other.
+    private string ThumbLabel(bool isLower) => $"{Label}, {(isLower ? "minimum" : "maximum")}";
 
     private bool IsActive => SelectedMin > BoundsMin || SelectedMax < BoundsMax;
 

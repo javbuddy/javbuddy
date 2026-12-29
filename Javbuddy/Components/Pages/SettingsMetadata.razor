@@ -106,8 +106,8 @@
                 </div>
             }
             <div class="mb-3">
-                <label class="form-label">Dump source override</label>
-                <InputText class="form-control" @bind-Value="settings.DumpSourceOverride" placeholder="Default: https://r18.dev/dumps/latest" disabled="@envOverrideConfigured" />
+                <label class="form-label" for="r18DumpSource">Dump source override</label>
+                <InputText id="r18DumpSource" class="form-control" @bind-Value="settings.DumpSourceOverride" placeholder="Default: https://r18.dev/dumps/latest" disabled="@envOverrideConfigured" />
                 <div class="form-text">A URL, or a local file path to an already-downloaded dump (plain or gzipped SQL). Leave blank to use r18.dev's own "latest" endpoint.</div>
             </div>
 

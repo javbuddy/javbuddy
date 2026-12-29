@@ -189,4 +189,21 @@ public class RangeFilterTests : BunitContext
             .Add(x => x.SelectedMin, 19).Add(x => x.SelectedMax, 30));
         Assert.Contains("Age (19–30 yrs)", age.Find("button.sort-dropdown-item").TextContent);
     }
+
+    // The thumbs aren't tied to an end, so neither are their names.
+    [Fact]
+    public void TheThumbsAreNamedAfterTheEndTheyAreAt_AlsoOnceDraggedPastEachOther()
+    {
+        var cut = RenderExpanded(150, 160, _ => { });
+        Assert.Equal([("Height, minimum", "150 cm"), ("Height, maximum", "160 cm")], Thumbs());
+
+        cut.FindAll(".range-thumb-input")[0].Input("165");
+        Assert.Equal([("Height, maximum", "165 cm"), ("Height, minimum", "160 cm")], Thumbs());
+
+        cut.FindAll(".range-thumb-input")[0].Input("160");
+        Assert.Equal([("Height, minimum", "160 cm"), ("Height, maximum", "160 cm")], Thumbs());
+
+        IEnumerable<(string?, string?)> Thumbs() =>
+            cut.FindAll(".range-thumb-input").Select(t => (t.GetAttribute("aria-label"), t.GetAttribute("aria-valuetext")));
+    }
 }

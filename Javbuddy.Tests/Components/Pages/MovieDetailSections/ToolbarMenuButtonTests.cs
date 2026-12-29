@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -65,6 +66,23 @@ public class ToolbarMenuButtonTests : BunitContext
 
         Assert.Equal(1, clicks);
         Assert.Empty(cut.FindAll(".toolbar-menu-list"));
+    }
+
+    [Theory]
+    [InlineData(0, 1)] // Enter or Space
+    [InlineData(1, 0)] // the mouse
+    public void PickingAnItem_FocusesTheButton_OnlyWithTheKeyboard(long clickCount, int focused)
+    {
+        JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetVoidResult();
+        var clicks = 0;
+        var cut = RenderMenu(onFirst: () => clicks++);
+        cut.Find("button.toolbar-menu-btn").Click();
+
+        cut.FindAll(".toolbar-menu-item")[0].Click(new MouseEventArgs { Detail = clickCount });
+
+        Assert.Equal(1, clicks);
+        Assert.Empty(cut.FindAll(".toolbar-menu-list"));
+        Assert.Equal(focused, JSInterop.Invocations.Count(i => i.Identifier == "Blazor._internal.domWrapper.focus"));
     }
 
     [Fact]

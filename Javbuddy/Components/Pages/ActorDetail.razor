@@ -16,6 +16,7 @@
 @inject IServiceProvider ServiceProvider
 @inject TimeProvider TimeProvider
 @inject ILogger<ActorDetail> Logger
+@implements IDisposable
 @rendermode InteractiveServer
 
 <PageTitle>@(actor?.DisplayName ?? "Actor") · Javbuddy</PageTitle>
@@ -390,6 +391,10 @@ else
         moviesLoaded = true;
     }
 
+    private bool disposed;
+
+    public void Dispose() => disposed = true;
+
     private bool IsOpen(ActorDetailDialog dialog) => openDialog == dialog;
 
     private void OpenDialog(ActorDetailDialog dialog) => openDialog = dialog;
@@ -477,7 +482,8 @@ else
         var deleted = await UiGuard.RunAsync(async () =>
         {
             await ActorService.DeleteAsync(actor.Id);
-            Nav.NavigateTo("/actors");
+            // The user may have gone to another page meanwhile, and stays there.
+            if (!disposed) Nav.NavigateTo("/actors");
         }, Logger, e => actionError = e, "Could not delete the actor");
         deleting = false;
         // Close the dialog so the error under the toolbar shows.
@@ -486,6 +492,7 @@ else
 
     private void OnActorMerged(Actor target)
     {
+        if (disposed) return;
         CloseDialog(ActorDetailDialog.Merge);
         Nav.NavigateTo($"/actors/{Uri.EscapeDataString(target.DisplayName)}");
     }

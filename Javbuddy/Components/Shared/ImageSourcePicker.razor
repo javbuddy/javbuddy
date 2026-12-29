@@ -2,7 +2,9 @@
    a drop zone that takes a picked or dropped file (the full-size InputFile accepts drops natively), then
    an "Import from URL" box. The picked bytes are raised through OnPicked; the dialog decides what to do
    with them. Size and format of a local file are checked here, before any bytes are read; a URL import is
-   delegated to the caller's FetchAsync because each dialog's service owns its own download rules. *@
+   delegated to the caller's FetchAsync because each dialog's service owns its own download rules.
+   A picker that is gone (its dialog was closed, or shows another image by now) raises nothing more. *@
+@implements IDisposable
 
 <UploadDropzone OnChange="HandleFileSelected">
     <div class="upload-icon">
@@ -68,6 +70,11 @@
 
     private string imageUrlInput = string.Empty;
     private bool fetchingUrl;
+    // An upload or import still running then has nobody waiting for it: the dialog may be closed, or open for something
+    // else (#659).
+    private bool disposed;
+
+    public void Dispose() => disposed = true;
 
     private async Task HandleFileSelected(InputFileChangeEventArgs e)
     {
@@ -94,12 +101,13 @@
             // Read straight into one buffer of the file's size, rather than a growing stream copied out again.
             var bytes = new byte[file.Size];
             await stream.ReadExactlyAsync(bytes);
+            if (disposed) return;
             var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
             await OnPicked.InvokeAsync(new PickedImage(bytes, contentType));
         }
         catch (Exception ex)
         {
-            await OnError.InvokeAsync($"Error loading image: {ex.Message}");
+            if (!disposed) await OnError.InvokeAsync($"Error loading image: {ex.Message}");
         }
     }
 
@@ -119,26 +127,27 @@
         await OnFetchingChanged.InvokeAsync(true);
         await OnError.InvokeAsync(null);
 
+        FetchResult result;
         try
         {
-            var result = await FetchAsync(imageUrlInput);
-            if (result.Bytes is null)
-            {
-                await OnError.InvokeAsync(result.ErrorMessage ?? "Failed to download image.");
-                return;
-            }
-
-            var contentType = string.IsNullOrWhiteSpace(result.ContentType) ? "image/jpeg" : result.ContentType;
-            await OnPicked.InvokeAsync(new PickedImage(result.Bytes, contentType));
+            result = await FetchAsync(imageUrlInput);
         }
         catch (Exception ex)
         {
-            await OnError.InvokeAsync($"Error downloading image: {ex.Message}");
+            result = new(null, null, $"Error downloading image: {ex.Message}");
         }
-        finally
+
+        if (disposed) return;
+        // Before OnPicked, which makes the dialog show the image in this picker's place.
+        fetchingUrl = false;
+        await OnFetchingChanged.InvokeAsync(false);
+        if (result.Bytes is null)
         {
-            fetchingUrl = false;
-            await OnFetchingChanged.InvokeAsync(false);
+            await OnError.InvokeAsync(result.ErrorMessage ?? "Failed to download image.");
+            return;
         }
+
+        var contentType = string.IsNullOrWhiteSpace(result.ContentType) ? "image/jpeg" : result.ContentType;
+        await OnPicked.InvokeAsync(new PickedImage(result.Bytes, contentType));
     }
 }

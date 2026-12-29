@@ -123,6 +123,30 @@ public class StatusTileTests : BunitContext
         Assert.DoesNotContain("ENV configured", cut.Markup);
     }
 
+    // A real button takes the focus and answers Enter and Space by itself. It may only hold phrasing content.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IsAButton_WithOnlyPhrasingContent(bool loading)
+    {
+        var cut = Render<StatusTile>(p =>
+        {
+            p.Add(x => x.Title, "Prowlarr");
+            p.Add(x => x.Description, "Searches indexers.");
+            p.Add(x => x.Summary, "http://localhost:9696");
+            p.Add(x => x.EnvConfigured, true);
+            p.Add(x => x.Loading, loading);
+            p.Add(x => x.OnOpen, EventCallback.Empty);
+        });
+
+        var tile = cut.Find(".status-tile");
+        Assert.Equal("BUTTON", tile.TagName);
+        Assert.Equal("button", tile.GetAttribute("type"));
+        Assert.False(tile.HasAttribute("disabled"));
+        Assert.Equal(loading ? "true" : null, tile.GetAttribute("aria-disabled"));
+        Assert.All(tile.QuerySelectorAll("*"), e => Assert.Equal("SPAN", e.TagName));
+    }
+
     [Fact]
     public void Click_InvokesOnOpen()
     {

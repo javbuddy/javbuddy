@@ -120,6 +120,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
+        Assert.Contains("Events", Assert.Single(cut.FindAll(".actor-photo-album-pill[aria-pressed=true]")).TextContent);
         Assert.Contains("/actor-photo/11/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
     }
 
@@ -292,7 +293,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".gallery-lightbox"));
 
         // Click first photo tile to open lightbox
-        cut.FindAll(".actor-photo-tile")[0].Click();
+        cut.FindAll("button[type=button].actor-photo-tile")[0].Click();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".gallery-lightbox")));
         Assert.Contains("/actor-photo/101/full", cut.Find(".gallery-image").GetAttribute("src"));
@@ -504,8 +505,8 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Contains("Mikami Yua", cut.Find(".delete-confirm-message").TextContent);
 
         // The viewer ignores keys while the dialog covers it.
-        cut.Find(".gallery-lightbox").KeyDown("ArrowRight");
-        cut.Find(".gallery-lightbox").KeyDown("Escape");
+        await cut.InvokeAsync(() => cut.FindComponent<GalleryLightbox>().Instance.HandleBoundKey("ArrowRight"));
+        await cut.InvokeAsync(() => cut.FindComponent<GalleryLightbox>().Instance.HandleBoundKey("Escape"));
         Assert.Equal("1 / 2", cut.Find(".gallery-index").TextContent);
         // Even a move made some other way doesn't change what is deleted.
         cut.Find(".gallery-nav-next").Click();

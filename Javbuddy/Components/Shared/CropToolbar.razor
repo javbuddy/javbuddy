@@ -9,9 +9,9 @@
         @foreach (var preset in Ratios)
         {
             var ratio = preset.Ratio;
-            <button type="button" class="btn-tool @(IsActive(ratio) ? "active" : "")" @onclick="() => RatioSelected.InvokeAsync(ratio)" title="@preset.Title">@preset.Label</button>
+            <button type="button" class="btn-tool @(IsActive(ratio) ? "active" : "")" aria-pressed="@(IsActive(ratio) ? "true" : "false")" @onclick="() => RatioSelected.InvokeAsync(ratio)" title="@preset.Title">@preset.Label</button>
         }
-        <button type="button" class="btn-tool @(CurrentRatio == null ? "active" : "")" @onclick="() => RatioSelected.InvokeAsync(null)" title="Free-form unconstrained crop">Free</button>
+        <button type="button" class="btn-tool @(CurrentRatio == null ? "active" : "")" aria-pressed="@(CurrentRatio == null ? "true" : "false")" @onclick="() => RatioSelected.InvokeAsync(null)" title="Free-form unconstrained crop">Free</button>
     </div>
 
     @if (Straightenable)

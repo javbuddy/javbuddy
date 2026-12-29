@@ -20,13 +20,13 @@
 <div class="actor-hero">
     @if (HasImage)
     {
-        <div class="actor-hero-avatar actor-hero-avatar-photo actor-hero-avatar-clickable" @onclick="OnLightboxRequested" title="Click to view large photo">
+        <button type="button" class="actor-hero-avatar actor-hero-avatar-photo actor-hero-avatar-clickable" @onclick="OnLightboxRequested" title="Click to view large photo" aria-label="View large photo">
             <img src="@($"/actor-image/{Actor.Id}/full?v={ImageVersion}")" alt="@Actor.DisplayName" />
-        </div>
+        </button>
     }
     else
     {
-        <div class="actor-hero-avatar actor-hero-avatar-clickable" @onclick="OnPhotoUploadRequested" title="Click to upload photo">@ActorMatching.Initials(Actor.DisplayName)</div>
+        <button type="button" class="actor-hero-avatar actor-hero-avatar-clickable" @onclick="OnPhotoUploadRequested" title="Click to upload photo" aria-label="Upload photo">@ActorMatching.Initials(Actor.DisplayName)</button>
     }
     <div class="actor-hero-info">
         <h1 class="actor-hero-title">

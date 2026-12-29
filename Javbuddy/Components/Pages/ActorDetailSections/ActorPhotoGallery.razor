@@ -25,7 +25,7 @@
         {
             <div class="actor-photo-album-editor">
                 <div class="input-group input-group-sm">
-                    <input class="form-control" @bind="newAlbumName" placeholder="New album name" maxlength="100" />
+                    <input class="form-control" @bind="newAlbumName" placeholder="New album name" aria-label="New album name" maxlength="100" />
                     <button class="btn btn-outline-primary" @onclick="CreateAlbumAsync">Create</button>
                 </div>
                 @if (activeAlbumId is { } selectedAlbumId)
@@ -50,14 +50,14 @@
         else
         {
         <div class="actor-photo-album-pills" role="group" aria-label="Photo album filter">
-            <button class="actor-photo-album-pill @(activeAlbumId is null && !showUncategorized ? "active" : "")" @onclick="ShowAll">All (@gallery.Photos.Count)</button>
+            <button class="actor-photo-album-pill @(activeAlbumId is null && !showUncategorized ? "active" : "")" aria-pressed="@(activeAlbumId is null && !showUncategorized ? "true" : "false")" @onclick="ShowAll">All (@gallery.Photos.Count)</button>
             @if (UncategorizedCount > 0)
             {
-                <button class="actor-photo-album-pill @(showUncategorized ? "active" : "")" @onclick="ShowUncategorized">Uncategorized (@UncategorizedCount)</button>
+                <button class="actor-photo-album-pill @(showUncategorized ? "active" : "")" aria-pressed="@(showUncategorized ? "true" : "false")" @onclick="ShowUncategorized">Uncategorized (@UncategorizedCount)</button>
             }
             @foreach (var album in gallery.Albums)
             {
-                <button class="actor-photo-album-pill @(activeAlbumId == album.Id ? "active" : "")" @onclick="() => SelectAlbum(album)">@album.Name (@album.PhotoCount)</button>
+                <button class="actor-photo-album-pill @(activeAlbumId == album.Id ? "active" : "")" aria-pressed="@(activeAlbumId == album.Id ? "true" : "false")" @onclick="() => SelectAlbum(album)">@album.Name (@album.PhotoCount)</button>
             }
         </div>
 
@@ -73,7 +73,7 @@
                     {
                         var index = i;
                         var photo = filteredPhotos[index];
-                        <div class="actor-photo-tile"
+                        <button type="button" class="actor-photo-tile"
                              @key="photo.Id"
                              style="--ar: @(photo.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture));"
                              @onclick="() => OpenLightbox(index)">
@@ -82,7 +82,7 @@
                                  alt="@(!string.IsNullOrEmpty(ActorName) ? ActorName : "Photo") @(index + 1)"
                                  decoding="async" />
                             <AnimatedPhotoOverlay Src="@PhotoUrl(photo.Id, "original")" Kind="photo.MediaKind" />
-                        </div>
+                        </button>
                     }
                 </div>
                 @if (isGalleryExpanded && VisibleTileCount < filteredPhotos.Count)

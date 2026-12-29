@@ -28,7 +28,7 @@ public class DeleteConfirmDialogTests : BunitContext
         Assert.Equal("Delete \"Interview\"?", heading.TextContent);
         Assert.Equal(heading.Id, cut.Find("[role=dialog]").GetAttribute("aria-labelledby"));
         Assert.Equal("Its screenshot is deleted too.", cut.Find(".delete-confirm-message").TextContent);
-        JSInterop.VerifyFocusAsyncInvoke();
+        Assert.True(cut.Find(".delete-confirm-cancel-btn").HasAttribute("autofocus"));
 
         Assert.Empty(RenderDialog().FindAll(".delete-confirm-message"));
     }

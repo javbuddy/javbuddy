@@ -14,7 +14,7 @@
             }
 
             <div class="input-group mb-3">
-                <input type="text" class="form-control search-input" placeholder="Search performer name (kanji), alias, ID or minnano-av.com URL…"
+                <input type="text" class="form-control search-input" placeholder="Search performer name (kanji), alias, ID or minnano-av.com URL…" aria-label="Performer to search for"
                        @bind="searchQuery" @bind:event="oninput" @onkeydown="HandleInputKeyDown" disabled="@isSearching" />
                 <button class="btn btn-primary" type="button" @onclick="ExecuteSearch" disabled="@(isSearching || string.IsNullOrWhiteSpace(searchQuery))">
                     @(isSearching ? "Searching…" : "Search")
@@ -186,6 +186,9 @@
     private MinnanoAvPerformerDetail? selectedDetail;
     private string? selectedPath;
     private int? lastActorId;
+    // Bumped by every search and selection and by opening and closing (which only hides the dialog). A slower answer to
+    // an earlier one is dropped, so what is shown and imported is always the performer picked last.
+    private int requestVersion;
     private MinnanoAvImportOptions importOptions = new();
 
     protected override async Task OnParametersSetAsync()
@@ -193,6 +196,9 @@
         if (Show && Actor is not null && lastActorId != Actor.Id)
         {
             lastActorId = Actor.Id;
+            requestVersion++;
+            isSearching = false;
+            isLoadingDetail = false;
             errorMessage = null;
             searchResults = null;
             selectedDetail = null;
@@ -216,6 +222,7 @@
         }
         else if (!Show)
         {
+            requestVersion++;
             lastActorId = null;
         }
     }
@@ -236,7 +243,9 @@
     {
         if (string.IsNullOrWhiteSpace(searchQuery)) return;
 
+        var version = ++requestVersion;
         isSearching = true;
+        isLoadingDetail = false;
         errorMessage = null;
         selectedDetail = null;
         selectedPath = null;
@@ -244,13 +253,16 @@
         try
         {
             var query = searchQuery.Trim();
-            searchResults = await MinnanoAvClient.SearchPerformersAsync(query);
+            var results = await MinnanoAvClient.SearchPerformersAsync(query);
+            if (version != requestVersion) return;
+            searchResults = results;
 
             // Auto-select exact match only if it has known attributes
             var exact = searchResults.FirstOrDefault(r => r.IsExactMatch);
             if (exact != null)
             {
                 var detail = await MinnanoAvClient.GetPerformerDetailAsync(exact.PathOrUrl);
+                if (version != requestVersion) return;
                 if (detail != null && detail.HasKnownAttributes)
                 {
                     selectedPath = exact.PathOrUrl;
@@ -258,6 +270,9 @@
                     InitializeImportOptions();
                 }
             }
+        }
+        catch (Exception) when (version != requestVersion)
+        {
         }
         catch (HttpRequestException ex)
         {
@@ -271,7 +286,7 @@
         }
         finally
         {
-            isSearching = false;
+            if (version == requestVersion) isSearching = false;
         }
     }
 
@@ -279,14 +294,18 @@
 
     private async Task SelectPerformerByPath(string path)
     {
+        var version = ++requestVersion;
         isLoadingDetail = true;
+        isSearching = false;
         selectedPath = path;
         selectedDetail = null;
         errorMessage = null;
 
         try
         {
-            selectedDetail = await MinnanoAvClient.GetPerformerDetailAsync(path);
+            var detail = await MinnanoAvClient.GetPerformerDetailAsync(path);
+            if (version != requestVersion) return;
+            selectedDetail = detail;
             if (selectedDetail is not null)
             {
                 InitializeImportOptions();
@@ -297,6 +316,9 @@
                 selectedPath = null;
                 errorMessage = "Failed to load performer details.";
             }
+        }
+        catch (Exception) when (version != requestVersion)
+        {
         }
         catch (HttpRequestException ex)
         {
@@ -310,7 +332,7 @@
         }
         finally
         {
-            isLoadingDetail = false;
+            if (version == requestVersion) isLoadingDetail = false;
         }
     }
 

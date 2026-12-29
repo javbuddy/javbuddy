@@ -249,7 +249,7 @@
                     <div class="cleanup-actions">
                         @if (reviewMode)
                         {
-                            <button type="button" class="cleanup-btn cleanup-next-btn" @onclick="Next" disabled="@acting" title="Mark as reviewed and advance (N)">Next</button>
+                            <button type="button" class="cleanup-btn cleanup-next-btn" @onclick="e => Next(cardMovie, e)" disabled="@acting" title="Mark as reviewed and advance (N)">Next</button>
                         }
                         else
                         {
@@ -699,13 +699,13 @@
     }
 
     // Review mode's advance: stamps LastReviewedAt before advancing.
-    private async Task Next()
+    private async Task Next(Movie movie, MouseEventArgs e)
     {
-        if (currentMovie is null) return;
+        if (IsRepeatClick(e) || !IsClickForCard(movie)) return;
         acting = true;
         await UiGuard.RunAsync(async () =>
         {
-            var result = await CleanupService.StampReviewedAsync(currentMovie.Id);
+            var result = await CleanupService.StampReviewedAsync(movie.Id);
             if (!result.Success)
             {
                 actionError = result.ErrorMessage;

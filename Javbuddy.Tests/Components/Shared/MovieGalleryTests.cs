@@ -1,12 +1,17 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 
 namespace Javbuddy.Tests.Components.Shared;
 
 public class MovieGalleryTests : BunitContext
 {
-    public MovieGalleryTests() => JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
+    public MovieGalleryTests()
+    {
+        JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
+        JSInterop.AllowModalShell();
+    }
 
     private static readonly string[] Urls = ["a.jpg", "b.jpg", "c.jpg"];
 
@@ -339,5 +344,29 @@ public class MovieGalleryTests : BunitContext
         cut.FindAll(".fanart-thumb")[0].Click();
 
         Assert.True(cut.FindComponent<GalleryLightbox>().Instance.Covered);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void EveryThumbnailIsAButtonThatOpensIt_WithTheOverlayBesideIt(bool cardWrapper, bool lazy)
+    {
+        var cut = Render<MovieGallery>(p => p
+            .Add(x => x.ThumbUrls, Urls)
+            .Add(x => x.CardWrapper, cardWrapper)
+            .Add(x => x.Lazy, lazy)
+            .Add(x => x.ThumbOverlay, i => b => b.AddMarkupContent(0, $"<button class=\"overlay-{i}\"></button>")));
+
+        var buttons = cut.FindAll("button.fanart-thumb-btn");
+        Assert.Equal(["View image 1", "View image 2", "View image 3"], buttons.Select(b => b.GetAttribute("aria-label")));
+        Assert.All(buttons, b => Assert.NotNull(b.QuerySelector("img.fanart-thumb")));
+        Assert.Empty(cut.FindAll("button button"));
+        Assert.Equal(cardWrapper ? 1 : 0, cut.FindAll(".card").Count);
+
+        buttons[1].Click();
+
+        Assert.Equal("2 / 3", cut.Find(".gallery-index").TextContent);
     }
 }

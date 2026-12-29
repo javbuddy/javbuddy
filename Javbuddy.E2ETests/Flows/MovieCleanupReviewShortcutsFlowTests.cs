@@ -133,6 +133,31 @@ public class MovieCleanupReviewShortcutsFlowTests
         await Expect(page.Locator(".cleanup-session-count")).ToHaveTextAsync("Session: 0 reviewed");
     }
 
+    // The clicked result is gone afterwards, and the focus mustn't land in the search field, which would take the N.
+    [Fact]
+    public async Task N_ClicksNext_AfterATagWasPickedWithTheMouse()
+    {
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            db.Tags.Add(new Tag { Name = "E2E Mousepick" });
+            await db.SaveChangesAsync();
+        }
+        var page = await OpenReviewAsync("Shortcut Mousepick");
+        var firstCode = await page.Locator(".cleanup-code").TextContentAsync();
+        await page.Locator(".cleanup-edit-tags-btn").ClickAsync();
+        var search = page.Locator(".cleanup-card .tag-search-input").First;
+        await search.FillAsync("E2E Mousep");
+        await page.Locator(".tag-search-candidate").ClickAsync();
+        await Expect(page.Locator(".tag-search-candidate")).ToHaveCountAsync(0);
+        await Expect(search).ToHaveValueAsync("");
+
+        await page.Keyboard.PressAsync("n");
+
+        await Expect(page.Locator(".cleanup-session-count")).ToHaveTextAsync("Session: 1 reviewed");
+        await Expect(page.Locator(".cleanup-code")).Not.ToHaveTextAsync(firstCode!);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
     [Fact]
     public async Task CleanupMode_HasNoShortcuts()
     {

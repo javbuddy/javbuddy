@@ -80,6 +80,28 @@ public class SettingsConnectionsFlowTests
         await Expect(drawer.Locator(".alert-danger", new() { HasText = "Could not reach Prowlarr" })).ToBeVisibleAsync();
     }
 
+    [Theory]
+    [InlineData("Enter")]
+    [InlineData("Space")]
+    public async Task Tile_OpensItsDrawerWithTheKeyboard(string key)
+    {
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync("/settings/connections");
+        // The status is in: until then the tile doesn't open.
+        await Expect(page.Locator(".status-tile[aria-busy]")).ToHaveCountAsync(0);
+
+        // Tab from the tile before it, so that the tile has to be in the tab order.
+        await JavinizerTile(page).FocusAsync();
+        await page.Keyboard.PressAsync("Tab");
+        await Expect(ProwlarrTile(page)).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync(key);
+
+        await Expect(Drawer(page).Locator(".slide-over-drawer-head h2")).ToHaveTextAsync("Prowlarr");
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(Drawer(page)).ToHaveCountAsync(0);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
     private static ILocator JellyfinTile(IPage page) =>
         page.Locator(".status-tile", new() { HasText = "Jellyfin" });
 

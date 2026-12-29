@@ -17,8 +17,8 @@
     <div class="card-body">
         <h5 class="card-title">Style</h5>
         <div class="mb-2">
-            <label class="form-label">Theme</label>
-            <select class="form-select" style="max-width: 300px;" value="@theme" @onchange="OnThemeChanged">
+            <label class="form-label" for="uiTheme">Theme</label>
+            <select id="uiTheme" class="form-select" style="max-width: 300px;" value="@theme" @onchange="OnThemeChanged">
                 <option value="auto">Auto</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>

@@ -2,8 +2,11 @@
    ActorPhotoGallery.razor. The caller owns which image is shown (@bind-Index) and
    renders this only while the viewer is open — closing it (OnClose) is the caller's cue to stop
    rendering it, which also resets the "Original" toggle for the next open. *@
+@implements IDisposable
+@inject IJSRuntime JS
 
-<div class="gallery-lightbox" tabindex="0" data-zoom-container @ref="lightboxRef" @onkeydown="OnKeyDown" @onclick="CloseAsync" @ontouchstart="OnAnyTouchStart" @ontouchmove:preventDefault="true" @onwheel:preventDefault="true">
+<div class="gallery-lightbox" tabindex="0" role="dialog" aria-modal="true" aria-label="@(Title is null ? $"{ItemName} viewer" : null)" aria-labelledby="@(Title is null ? null : titleId)" data-modal-root data-zoom-container @ref="lightboxRef" @onclick="CloseAsync" @ontouchstart="OnAnyTouchStart" @ontouchmove:preventDefault="true" @onwheel:preventDefault="true">
+    <InertBackground Root="() => lightboxRef" />
     <div class="gallery-topbar" @onclick:stopPropagation="true">
         <div class="gallery-progress">
             @for (var i = 0; i < ProgressSegmentCount; i++)
@@ -13,7 +16,7 @@
             }
         </div>
         <div class="gallery-topbar-row">
-            <div class="gallery-title-area @(Title is null ? null : "has-title")">
+            <div id="@titleId" class="gallery-title-area @(Title is null ? null : "has-title")">
                 @if (Title is not null)
                 {
                     @Title(Index)
@@ -109,22 +112,23 @@
     [Parameter] public RenderFragment<int>? Actions { get; set; }
 
     /// <summary>True while the caller shows a dialog over the viewer (e.g. a delete confirmation),
-    /// which takes keyboard focus. When it goes back to false the viewer focuses itself again, so
-    /// arrows and Esc keep working without a click.</summary>
+    /// which takes keyboard focus: the viewer's own keys do nothing meanwhile.</summary>
     [Parameter] public bool Covered { get; set; }
 
     /// <summary>Raised by ✕, Esc or a backdrop click. The caller should stop rendering the viewer.</summary>
     [Parameter] public EventCallback OnClose { get; set; }
 
+    private static readonly string[] ArrowKeys = ["ArrowLeft", "ArrowRight"];
     private const double SwipeThreshold = 50;
     private const int MaxProgressSegments = 100;
 
+    private readonly string titleId = "gallery-lightbox-title-" + Guid.NewGuid().ToString("N");
+
     private ElementReference lightboxRef;
+    private DotNetObjectReference<GalleryLightbox>? selfRef;
     private bool showOriginal;
     private bool originalLoading;
     private int? previousIndex;
-    private bool previousCovered;
-    private bool refocusPending;
     private double? touchStartX;
     private double? touchStartY;
     private bool zoomed;
@@ -142,29 +146,23 @@
         }
 
         previousIndex = Index;
-
-        if (previousCovered && !Covered) refocusPending = true;
-        previousCovered = Covered;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender || refocusPending)
+        if (!firstRender) return;
+
+        selfRef = DotNetObjectReference.Create(this);
+        try
         {
-            refocusPending = false;
-            try
-            {
-                await lightboxRef.FocusAsync();
-            }
-            catch (JSException)
-            {
-                // Ignored if the element isn't ready for focus yet.
-            }
-            catch (JSDisconnectedException)
-            {
-            }
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", lightboxRef, selfRef, new { keys = ArrowKeys });
+        }
+        catch (JSDisconnectedException)
+        {
         }
     }
+
+    public void Dispose() => selfRef?.Dispose();
 
     private string? CurrentVideoUrl => VideoUrl?.Invoke(Index);
 
@@ -201,11 +199,13 @@
 
     private Task CloseAsync() => OnClose.InvokeAsync();
 
-    private async Task OnKeyDown(KeyboardEventArgs e)
+    /// <summary>Called from app-shell.js (javbuddyKeys) for the arrow keys and Escape.</summary>
+    [JSInvokable]
+    public async Task HandleBoundKey(string key)
     {
-        // The dialog over the viewer owns the keys, also if focus has moved back under it.
+        // The dialog over the viewer owns the keys, also before it has the focus.
         if (Covered) return;
-        switch (e.Key)
+        switch (key)
         {
             case "ArrowRight": await NextAsync(); break;
             case "ArrowLeft": await PrevAsync(); break;

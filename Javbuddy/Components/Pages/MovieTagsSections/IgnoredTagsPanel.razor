@@ -10,12 +10,12 @@
             <h2 class="h5">Add Ignored Tag</h2>
             <div class="row g-2 align-items-end">
                 <div class="col-md-5">
-                    <label class="form-label small text-muted mb-1">Value</label>
-                    <input type="text" class="form-control" @bind="value" @bind:event="oninput" placeholder="e.g. Sample" />
+                    <label class="form-label small text-muted mb-1" for="ignoredTagValue">Value</label>
+                    <input id="ignoredTagValue" type="text" class="form-control" @bind="value" @bind:event="oninput" placeholder="e.g. Sample" />
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label small text-muted mb-1">Match mode</label>
-                    <select class="form-select" @bind="matchMode">
+                    <label class="form-label small text-muted mb-1" for="ignoredTagMatchMode">Match mode</label>
+                    <select id="ignoredTagMatchMode" class="form-select" @bind="matchMode">
                         <option value="@TagMatchMode.CaseInsensitive">Case-insensitive</option>
                         <option value="@TagMatchMode.Exact">Exact</option>
                     </select>
