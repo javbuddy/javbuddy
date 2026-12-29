@@ -187,6 +187,42 @@ public class TagRuleServiceTests
     }
 
     [Fact]
+    public async Task ARule_IsRefusedAsADuplicate_IgnoringCaseOnlyWhenTheRuleItselfDoes()
+    {
+        using var factory = new TestDbContextFactory();
+        var targetId = (await factory.AddAsync(new Tag { Name = "Alone" })).Id;
+        var service = TestServices.TagRuleService(factory);
+
+        await AssertDuplicatesAsync(AddAsync, "A rule for \"solo\" already exists.", "A rule for \"Solo\" already exists.");
+        Assert.Equal(3, (await service.GetReplacementRulesAsync()).Count);
+
+        async Task<string?> AddAsync(string value, TagMatchMode mode) => (await service.AddReplacementRuleAsync(value, mode, targetId)).ErrorMessage;
+    }
+
+    [Fact]
+    public async Task AnIgnoredName_IsRefusedAsADuplicate_IgnoringCaseOnlyWhenTheEntryItselfDoes()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = TestServices.TagRuleService(factory);
+
+        await AssertDuplicatesAsync(async (value, mode) => (await service.AddIgnoredTagAsync(value, mode)).ErrorMessage,
+            "\"solo\" is already on the ignore list.", "\"Solo\" is already on the ignore list.");
+        Assert.Equal(3, (await service.GetIgnoredTagsAsync()).Count);
+    }
+
+    /// <summary><paramref name="add"/> returns the refusal, or null when it added the entry.</summary>
+    private static async Task AssertDuplicatesAsync(Func<string, TagMatchMode, Task<string?>> add, string soloExists, string capitalSoloExists)
+    {
+        Assert.Null(await add("solo", TagMatchMode.Exact));
+        Assert.Null(await add("SOLO", TagMatchMode.Exact));
+        Assert.Equal(soloExists, await add(" solo ", TagMatchMode.Exact));
+        // An exact entry and a case-insensitive one don't exclude each other.
+        Assert.Null(await add("solo", TagMatchMode.CaseInsensitive));
+        Assert.Equal(capitalSoloExists, await add("Solo", TagMatchMode.CaseInsensitive));
+        Assert.Equal(soloExists, await add("solo", TagMatchMode.CaseInsensitive));
+    }
+
+    [Fact]
     public async Task GetReplacementRulesAsync_ReturnsRulesWithTargetNamesOrderedBySource()
     {
         using var factory = new TestDbContextFactory();

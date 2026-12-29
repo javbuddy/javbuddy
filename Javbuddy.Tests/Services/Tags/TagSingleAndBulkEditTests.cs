@@ -73,8 +73,8 @@ public sealed class TagSingleAndBulkEditTests : IDisposable
         var other = await AddTagAsync("Other");
         var ofSource = (await factory.AddAsync(new Movie { Code = "ABC-001", MovieTags = { new MovieTag { TagId = source } } })).Id;
         var ofTarget = (await factory.AddAsync(new Movie { Code = "ABC-002", MovieTags = { new MovieTag { TagId = target } } })).Id;
-        // In another case, for another tag and in the other mode: still a rule for this name.
-        await factory.AddAsync(new TagReplacementRule { SourceValue = "SOLOWORK", MatchMode = TagMatchMode.Exact, TargetTagId = other });
+        // In another case and for another tag: still a rule for this name.
+        await factory.AddAsync(new TagReplacementRule { SourceValue = "SOLOWORK", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = other });
 
         Assert.True((await MergeOneAsync(service, bulk, source, target)).Success);
 
@@ -117,8 +117,7 @@ public sealed class TagSingleAndBulkEditTests : IDisposable
         }
     }
 
-    /// <summary>[SqliteFact]: PostgreSQL folds these letters, so there the second one is covered.</summary>
-    [SqliteFact]
+    [Fact]
     public async Task ABulkMerge_KeepsTheExactRulesOfTwoSources_ThatDifferInTheCaseOfANonAsciiLetter()
     {
         var (first, second, target) = (await AddTagAsync("First"), await AddTagAsync("Second"), await AddTagAsync("Solo"));
@@ -130,7 +129,7 @@ public sealed class TagSingleAndBulkEditTests : IDisposable
     }
 
     [Fact]
-    public async Task ABulkMerge_KeepsTheRuleOfTheOldestSource_WhenSeveralHaveIt()
+    public async Task ABulkMerge_KeepsTheOldestRule_WhenSeveralSourcesHaveIt()
     {
         var (first, second, third, target) = (await AddTagAsync("First"), await AddTagAsync("Second"), await AddTagAsync("Third"), await AddTagAsync("Solo"));
         await factory.AddRangeAsync(
@@ -139,7 +138,7 @@ public sealed class TagSingleAndBulkEditTests : IDisposable
 
         Assert.True((await service.MergeManyAsync([third, second, first], target)).Success);
 
-        Assert.Equal(["aLIAS", "alias"], await RuleValuesAsync());
+        Assert.Equal(["ALIAS", "aLIAS"], await RuleValuesAsync());
     }
 
     [Fact]

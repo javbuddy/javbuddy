@@ -536,7 +536,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return TagOperationResult.Fail("Cannot ignore a category that has subtags. Reparent or delete the subtags first.");
         }
 
-        var alreadyIgnored = await db.IgnoredTags.AnyAsync(i => DbText.NoCase(i.Value) == tag.Name, ct);
+        // An exact entry doesn't count: it may be for another case, and the tag would come back with the next import.
+        var alreadyIgnored = await db.IgnoredTags.AnyAsync(i => i.MatchMode == TagMatchMode.CaseInsensitive && DbText.NoCase(i.Value) == tag.Name, ct);
         if (!alreadyIgnored)
         {
             AddToIgnoreList(db, tag);
@@ -580,9 +581,10 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var tagsToIgnore = tags.Where(t => t.Subtags.Count == 0).ToList();
         if (tagsToIgnore.Count == 0) return 0;
 
+        // Exact entries don't count, as in IgnoreAsync.
         // In memory, where IgnoreAsync asks the database: names that differ only in the case of a non-ASCII letter are the
         // same here on SQLite too.
-        var ignoredNames = (await db.IgnoredTags.Select(i => i.Value).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ignoredNames = (await db.IgnoredTags.Where(i => i.MatchMode == TagMatchMode.CaseInsensitive).Select(i => i.Value).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tag in tagsToIgnore.Where(t => ignoredNames.Add(t.Name)))
         {
             AddToIgnoreList(db, tag);
@@ -667,41 +669,43 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
     }
 
     /// <summary>Points the merged-away tags' rules at the target, which they would otherwise be deleted with
-    /// (TagReplacementRule.TargetTagId cascades). A rule that the target, or a source with a lower id, already has goes;
-    /// one tag's own rules are never compared with each other, since exact ones may differ only in case. The database
-    /// compares them, so that case folds as it does everywhere else there.</summary>
+    /// (TagReplacementRule.TargetTagId cascades). Of several case-insensitive rules for the same name only the oldest stays:
+    /// it is the one that wins, and without it a rule of a third tag could. An exact one always stays, since one in another
+    /// case doesn't match the same names. The database compares them, so that case folds as it does everywhere else
+    /// there.</summary>
     private static async Task RepointRulesAsync(AppDbContext db, IReadOnlyCollection<int> sourceTagIds, int targetTagId, CancellationToken ct)
     {
-        var rules = await db.TagReplacementRules.Where(r => sourceTagIds.Contains(r.TargetTagId)).ToListAsync(ct);
-        if (rules.Count == 0) return;
+        var ofBoth = db.TagReplacementRules.Where(r => r.TargetTagId == targetTagId || sourceTagIds.Contains(r.TargetTagId));
+        var rules = await ofBoth.ToListAsync(ct);
+        if (rules.All(r => r.TargetTagId == targetTagId)) return;
 
-        // The values several rules have, each with the tag whose rule stays: 0 for the target, else the lowest source.
         // Grouped once rather than looked up per rule, which takes seconds for thousands of rules.
-        var shared = db.TagReplacementRules
-            .Where(r => r.TargetTagId == targetTagId || sourceTagIds.Contains(r.TargetTagId))
-            .GroupBy(r => new { r.MatchMode, Value = DbText.NoCase(r.SourceValue) })
+        var caseInsensitive = ofBoth.Where(r => r.MatchMode == TagMatchMode.CaseInsensitive);
+        var shared = caseInsensitive
+            .GroupBy(r => DbText.NoCase(r.SourceValue))
             .Where(g => g.Count() > 1)
-            .Select(g => new { g.Key.MatchMode, g.Key.Value, KeptTagId = g.Min(r => r.TargetTagId == targetTagId ? 0 : r.TargetTagId) });
-        var covered = (await db.TagReplacementRules
-            .Where(r => sourceTagIds.Contains(r.TargetTagId))
-            .Join(shared, r => new { r.MatchMode, Value = DbText.NoCase(r.SourceValue) }, s => new { s.MatchMode, s.Value }, (r, s) => new { r.Id, r.TargetTagId, s.KeptTagId })
-            .Where(x => x.KeptTagId < x.TargetTagId)
+            .Select(g => new { Value = g.Key, OldestId = g.Min(r => r.Id) });
+        var redundant = (await caseInsensitive
+            .Join(shared, r => DbText.NoCase(r.SourceValue), s => s.Value, (r, s) => new { r.Id, s.OldestId })
+            .Where(x => x.Id != x.OldestId)
             .Select(x => x.Id)
             .ToListAsync(ct)).ToHashSet();
         foreach (var rule in rules)
         {
-            if (covered.Contains(rule.Id)) db.TagReplacementRules.Remove(rule);
+            if (redundant.Contains(rule.Id)) db.TagReplacementRules.Remove(rule);
             else rule.TargetTagId = targetTagId;
         }
     }
 
-    /// <summary>Makes metadata naming a merged-away tag add the target, except for a name that has a rule already (of any
-    /// tag and mode, by the database's comparison).</summary>
+    /// <summary>Makes metadata naming a merged-away tag add the target, except for a name that has a case-insensitive rule
+    /// already (of any tag, by the database's comparison). An exact one may be for another case, and the merged-away tag
+    /// would come back with the next import.</summary>
     private static async Task AddReplacementRulesAsync(AppDbContext db, IReadOnlyCollection<Tag> sources, int targetTagId, CancellationToken ct)
     {
         var sourceIds = sources.Select(s => s.Id).ToList();
         // A join, not a lookup per tag, which reads every rule each time.
         var withRule = (await db.TagReplacementRules
+            .Where(r => r.MatchMode == TagMatchMode.CaseInsensitive)
             .Join(db.Tags.Where(t => sourceIds.Contains(t.Id)), r => DbText.NoCase(r.SourceValue), t => t.Name, (r, t) => t.Id)
             .ToListAsync(ct)).ToHashSet();
         // On SQLite two sources' names can differ only in the case of a non-ASCII letter. One rule matches both.

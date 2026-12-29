@@ -64,11 +64,11 @@ public sealed class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, Cl
             return TagOperationResult.Fail("Target tag not found.");
         }
 
-        // The DB unique index on (SourceValue, MatchMode) only catches exact literal duplicates
-        // (SQLite's default collation is case-sensitive) — check case-insensitively here too so a
-        // CaseInsensitive-mode rule can't be duplicated by casing alone, mirroring ActorService's
-        // AddAliasAsync collision checks. NOCASE rather than ToUpper(), which SQLite only applies to ASCII.
-        var duplicate = await db.TagReplacementRules.AnyAsync(r => r.MatchMode == matchMode && DbText.NoCase(r.SourceValue) == trimmed, ct);
+        // The DB unique index on (SourceValue, MatchMode) only catches exact literal duplicates, which is
+        // right for an exact rule: one in another case matches other names. A case-insensitive one can't
+        // be duplicated by casing alone. NOCASE rather than ToUpper(), which SQLite only applies to ASCII.
+        var duplicate = await db.TagReplacementRules.AnyAsync(r => r.MatchMode == matchMode
+            && (r.SourceValue == trimmed || (matchMode == TagMatchMode.CaseInsensitive && DbText.NoCase(r.SourceValue) == trimmed)), ct);
         if (duplicate)
         {
             return TagOperationResult.Fail($"A rule for \"{trimmed}\" already exists.");
@@ -125,7 +125,9 @@ public sealed class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, Cl
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var duplicate = await db.IgnoredTags.AnyAsync(i => i.MatchMode == matchMode && DbText.NoCase(i.Value) == trimmed, ct);
+        // See AddReplacementRuleAsync.
+        var duplicate = await db.IgnoredTags.AnyAsync(i => i.MatchMode == matchMode
+            && (i.Value == trimmed || (matchMode == TagMatchMode.CaseInsensitive && DbText.NoCase(i.Value) == trimmed)), ct);
         if (duplicate)
         {
             return OperationResult.Fail($"\"{trimmed}\" is already on the ignore list.");

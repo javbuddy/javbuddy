@@ -354,7 +354,7 @@ public static class TagNormalization
         var context = await LoadContextAsync(db, ct);
         var candidateIds = context.KnownTags
             .Where(t => context.Ignored.Any(i => Matches(i.Value, i.MatchMode, t.Name))
-                || context.Rules.Any(r => Matches(r.SourceValue, r.MatchMode, t.Name)))
+                || (FindRule(t.Name, context.Rules) is { } rule && rule.TargetTagId != t.Id))
             .Select(t => t.Id)
             .ToList();
         if (candidateIds.Count == 0) return;
@@ -834,6 +834,8 @@ public static class TagNormalization
         context.Ignored.Any(i => Matches(i.Value, i.MatchMode, raw))
         || (context.AutoIgnoreNonLatin && TagScriptDetector.ContainsNonLatinScript(raw));
 
+    /// <summary>The rule for a name: an exact one before a case-insensitive one, then the oldest, which is the order
+    /// <see cref="LoadContextAsync"/> reads them in.</summary>
     private static TagReplacementRule? FindRule(string raw, List<TagReplacementRule> rules) =>
         rules.FirstOrDefault(r => Matches(r.SourceValue, r.MatchMode, raw));
 
@@ -877,7 +879,8 @@ public static class TagNormalization
         var settings = await db.TagSettings.ReadSingleRowAsync(ct);
         return new NormalizationContext(
             await db.IgnoredTags.AsNoTracking().ToListAsync(ct),
-            await db.TagReplacementRules.AsNoTracking().Include(r => r.TargetTag).ThenInclude(t => t.ParentTag).ToListAsync(ct),
+            await db.TagReplacementRules.AsNoTracking().Include(r => r.TargetTag).ThenInclude(t => t.ParentTag)
+                .OrderByDescending(r => r.MatchMode == TagMatchMode.Exact).ThenBy(r => r.Id).ToListAsync(ct),
             await db.Tags.Include(t => t.ParentTag).ToListAsync(ct),
             settings?.AutoIgnoreNonLatinTags ?? false);
     }

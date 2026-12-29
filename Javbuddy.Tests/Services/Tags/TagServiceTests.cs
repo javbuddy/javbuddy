@@ -462,8 +462,8 @@ public class TagServiceTests
             db.Tags.AddRange(sourceOne, sourceTwo, sourceThree, target);
             await db.SaveChangesAsync();
 
-            // A pre-existing rule for "leaked" (any target) means no new rule is created for it.
-            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "leaked", MatchMode = TagMatchMode.Exact, TargetTagId = target.Id });
+            // A pre-existing case-insensitive rule for "leaked" (any target) means no new rule is created for it.
+            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "leaked", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id });
             await db.SaveChangesAsync();
 
             sourceOneId = sourceOne.Id;
