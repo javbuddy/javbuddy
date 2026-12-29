@@ -130,7 +130,8 @@ public sealed class JavinizerDestinationAccessService(IJavinizerClient javinizer
             .. JavinizerEnvConfig.GetDestinationAliases(configuration)
                 .Select(a => new DestinationAccessPath(DestinationAccessPathKind.Destination, a.Name, a.Path)),
             .. mappings
-                .Where(m => !string.IsNullOrWhiteSpace(m.JavinizerPrefix))
+                // A mapping of the root says nothing about which folders are used, and javinizer-go ignores a root it is told to allow.
+                .Where(m => !string.IsNullOrWhiteSpace(m.JavinizerPrefix) && !DestinationAccessChecker.IsFilesystemRoot(m.JavinizerPrefix))
                 .Select(m => new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, m.QBittorrentPrefix, m.JavinizerPrefix))
         ];
         if (paths.Count == 0)

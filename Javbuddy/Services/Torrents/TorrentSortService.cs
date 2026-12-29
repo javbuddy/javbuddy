@@ -36,6 +36,8 @@ public sealed record TorrentCleanupPreviewResult(bool Success, string? ResolvedP
 /// later.</summary>
 public sealed record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bool NeedsAcknowledgement = false, bool CanRetry = false) : OperationResult(Success, ErrorMessage)
 {
+    public const string UnexpectedErrorMessage = "Something went wrong while checking or deleting it. The server log has the details.";
+
     public static TorrentCleanupResult NotNow(string message) => new(false, message, CanRetry: true);
 }
 
@@ -76,7 +78,8 @@ public interface ITorrentSortService
     /// noticing (a restart, javinizer-go out of reach, or a wait that timed out). Goes on where the last pass ended.</summary>
     Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct = default);
 
-    /// <summary>Deletes the downloads that were to be deleted after sorting and have reached their seeding goal by now. One that
+    /// <summary>Deletes the downloads that were to be deleted after sorting and have reached their seeding goal by now, or have
+    /// none and couldn't be deleted right after their sort. One that
     /// can't be deleted safely is kept, with the reason. One that couldn't be checked is tried again later, after a growing
     /// delay (<see cref="TorrentSyncMemory"/>).</summary>
     Task DeleteSeededTorrentsAsync(CancellationToken ct = default);
@@ -558,7 +561,7 @@ public sealed class TorrentSortService(
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Deleting torrent download {TorrentDownloadId} after seeding failed", download.Id);
-                result = TorrentCleanupResult.NotNow("Something went wrong while checking or deleting it. The server log has the details.");
+                result = TorrentCleanupResult.NotNow(TorrentCleanupResult.UnexpectedErrorMessage);
             }
 
             if (result.Success) continue;

@@ -33,6 +33,27 @@ public class PathMappingServiceTests
         Assert.Equal(@"D:\scratch\javbuddy", updated.AppPrefix);
     }
 
+    [Theory]
+    [InlineData("/", "/data", "/downloads/x", "/data/downloads/x")]
+    [InlineData("/downloads", "/", "/downloads/x", "/x")]
+    [InlineData("/downloads", "/", "/downloads", "/")]
+    [InlineData("/", "/", "/downloads/x", "/downloads/x")]
+    [InlineData("/", "/data", "/", "/data/")]
+    [InlineData("/", "/data", "/films/x", "/scratch/x")] // the longer prefix wins
+    [InlineData("/", "/data", @"D:\films\x", @"D:\films\x")]
+    public async Task TheRoot_WorksAsAPrefix_OnEitherSide(string qBittorrentPrefix, string otherPrefix, string path, string expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
+        await service.AddAsync("/films", "/scratch", "/scratch");
+        var added = await service.AddAsync("/placeholder", "/placeholder", null);
+        await service.UpdateAsync(added.Id, qBittorrentPrefix, otherPrefix, otherPrefix);
+
+        Assert.Equal(expected, await service.TranslateAsync(path));
+        Assert.Equal(expected, await service.TranslateToAppPathAsync(path));
+        Assert.Contains(await service.GetAllAsync(), m => m.QBittorrentPrefix == qBittorrentPrefix && m.JavinizerPrefix == otherPrefix && m.AppPrefix == otherPrefix);
+    }
+
     [Fact]
     public async Task UpdateAsync_BlankAppPrefix_ClearsIt()
     {

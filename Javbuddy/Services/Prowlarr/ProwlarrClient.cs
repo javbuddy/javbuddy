@@ -20,6 +20,9 @@ public interface IProwlarrClient
 {
     Task<string?> GetBaseUrlAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
+
+    /// <summary>The releases Prowlarr's indexers have for the query, without usenet ones, which Javbuddy can't grab. Can take
+    /// up to <see cref="ProwlarrClient.SearchTimeout"/>.</summary>
     Task<ProwlarrSearchResult> SearchAsync(string query, CancellationToken ct = default);
     Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
@@ -52,7 +55,8 @@ public static class ProwlarrEnvConfig
 public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, TimeProvider timeProvider)
     : ApiClientBase<ProwlarrSettings>(httpClientFactory, dbFactory, configuration, ProwlarrEnvConfig.Fields, ProwlarrEnvConfig.HasRequiredFields), IProwlarrClient
 {
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+    /// <summary>Prowlarr answers only when its slowest indexer has, so a shorter one would lose what the others found.</summary>
+    public static readonly TimeSpan SearchTimeout = TimeSpan.FromMinutes(2);
 
     protected override string ServiceName => "Prowlarr";
 
@@ -64,9 +68,11 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
             return new ProwlarrSearchResult(false, null, "Prowlarr is not configured. Set a base URL and API key in Settings.");
         }
 
-        return await ExecuteAsync(RequestTimeout, ct,
+        return await ExecuteAsync(SearchTimeout, ct,
             async (client, token) =>
             {
+                // Its own limit of 100 seconds would come first.
+                client.Timeout = Timeout.InfiniteTimeSpan;
                 var url = CombineUrl(settings.BaseUrl!, "/api/v1/search") + $"?query={Uri.EscapeDataString(query)}&type=search";
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Add("X-Api-Key", settings.ApiKey);
@@ -80,7 +86,7 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
                 }
 
                 var releases = await response.Content.ReadFromJsonAsync<List<ReleaseResourceDto>>(cancellationToken: token);
-                return new ProwlarrSearchResult(true, releases ?? new List<ReleaseResourceDto>(), null);
+                return new ProwlarrSearchResult(true, [.. (releases ?? []).Where(r => !IsUsenet(r.Protocol))], null);
             },
             message => new ProwlarrSearchResult(false, null, message));
     }
@@ -92,11 +98,13 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
 
         return await ExecuteAsync<IReadOnlyList<string>>(TimeSpan.FromSeconds(10), ct,
             async (client, token) => [.. (await GetIndexersAsync(settings, client, token) ?? [])
-                .Where(i => !string.IsNullOrWhiteSpace(i.Name) && !string.Equals(i.Protocol, "usenet", StringComparison.OrdinalIgnoreCase))
+                .Where(i => !string.IsNullOrWhiteSpace(i.Name) && !IsUsenet(i.Protocol))
                 .Select(i => i.Name!)
                 .Order(StringComparer.OrdinalIgnoreCase)],
             _ => []);
     }
+
+    private static bool IsUsenet(string? protocol) => string.Equals(protocol, "usenet", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Null when Prowlarr refused.</summary>
     private static async Task<List<ProwlarrIndexerDto>?> GetIndexersAsync(ProwlarrSettings settings, HttpClient client, CancellationToken ct)

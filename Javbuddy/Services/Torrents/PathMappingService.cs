@@ -168,13 +168,18 @@ public sealed class PathMappingService(IDbContextFactory<AppDbContext> dbFactory
             if (best is null || pair.Source.Length > best.Value.Source.Length) best = pair;
         }
 
-        return best is null ? null : best.Value.Target + path[best.Value.Source.Length..];
+        if (best is null) return null;
+
+        // The root ("/") is the only prefix that ends in a separator, which is also the one the rest starts with.
+        var translated = best.Value.Target.TrimEnd('/', '\\') + path[best.Value.Source.TrimEnd('/', '\\').Length..];
+        return translated.Length == 0 ? best.Value.Target : translated;
     }
 
     /// <summary>Whether path is prefix itself or inside it, matched on a path-segment boundary.</summary>
     internal static bool IsUnderPrefix(string path, string? prefix)
     {
         if (string.IsNullOrEmpty(prefix)) return false;
+        if (prefix is "/" or "\\") return path.StartsWith(prefix, StringComparison.Ordinal);
         var isSegmentMatch = path.Length == prefix.Length || (prefix.Length < path.Length && path[prefix.Length] is '/' or '\\');
         return isSegmentMatch && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
@@ -193,5 +198,10 @@ public sealed class PathMappingService(IDbContextFactory<AppDbContext> dbFactory
         return parent.Length == 0 ? null : parent;
     }
 
-    private static string TrimTrailingSlashes(string value) => value.TrimEnd('/', '\\');
+    /// <summary>The root stays "/": without it, nothing would be left to match.</summary>
+    private static string TrimTrailingSlashes(string value)
+    {
+        var trimmed = value.TrimEnd('/', '\\');
+        return trimmed.Length == 0 && value.Length > 0 ? value[..1] : trimmed;
+    }
 }

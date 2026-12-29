@@ -2143,7 +2143,7 @@ public sealed class TorrentSortServiceTests : IDisposable
         // Its clock stands still, so the finished activity stays listed.
         var activities = TestServices.TaskActivityTracker(timeProvider: new FakeTimeProvider());
         using var worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, Substitute.For<IVrMergeJobTracker>(), new SortQueueSignal(),
-            activities, TestServices.TorrentChangeNotifier(), new DatabaseMaintenanceGate(), NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
+            activities, TestServices.TorrentChangeNotifier(), new TorrentSyncMemory(), new DatabaseMaintenanceGate(), NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
 
         Assert.True(await worker.RunNextAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
 

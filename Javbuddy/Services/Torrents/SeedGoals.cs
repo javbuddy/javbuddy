@@ -28,9 +28,10 @@ public static class SeedGoals
     /// <summary>With a ratio and days, the first one reached counts.</summary>
     public static bool IsReached(TorrentDownload download) => !HasGoal(download) || Progress(download) >= 1;
 
-    /// <summary>Sorted, still in qBittorrent and not done: the goal isn't reached, or the download is about to be deleted.</summary>
+    /// <summary>Sorted, still in qBittorrent and not done: the goal isn't reached, or the download is about to be deleted, which
+    /// one without a goal is when it couldn't be deleted right after its sort.</summary>
     public static bool IsSeeding(TorrentDownload download) =>
-        download is { SortedAt: not null, RemovedFromClientAt: null } && HasGoal(download) && (!IsReached(download) || download.DeleteWhenSeeded);
+        download is { SortedAt: not null, RemovedFromClientAt: null } && (!IsReached(download) || download.DeleteWhenSeeded);
 
     /// <summary>From 0 to 1.</summary>
     public static double Progress(TorrentDownload download)

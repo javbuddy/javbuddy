@@ -294,7 +294,7 @@ public sealed class SortQueueService(
         if (updated == 0)
         {
             updated = await db.TorrentDownloads
-                .Where(d => d.Id == torrentDownloadId && d.SortedAt != null && d.RemovedFromClientAt == null && (d.SeedRatio != null || d.SeedDays != null)
+                .Where(d => d.Id == torrentDownloadId && d.SortedAt != null && d.RemovedFromClientAt == null && (d.SeedRatio != null || d.SeedDays != null || d.DeleteWhenSeeded)
                     && !db.QueuedSorts.Any(s => s.TorrentDownloadId == d.Id && s.Stage != SortStage.Sorted))
                 .ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, deleteAfterwards), ct);
         }

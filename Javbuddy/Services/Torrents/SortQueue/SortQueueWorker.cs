@@ -18,6 +18,7 @@ public sealed class SortQueueWorker(
     SortQueueSignal signal,
     TaskActivityTracker activities,
     TorrentChangeNotifier changeNotifier,
+    TorrentSyncMemory syncMemory,
     DatabaseMaintenanceGate maintenanceGate,
     ILogger<SortQueueWorker> logger,
     TimeProvider timeProvider) : BackgroundService
@@ -285,17 +286,30 @@ public sealed class SortQueueWorker(
 
         if (delete)
         {
+            TorrentCleanupResult result;
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
-                var result = await scope.ServiceProvider.GetRequiredService<ITorrentSortService>().CleanupSourceAsync(sort.TorrentDownloadId, ct: ct);
-                if (!result.Success) keptReason = result.ErrorMessage ?? "The download couldn't be deleted.";
+                result = await scope.ServiceProvider.GetRequiredService<ITorrentSortService>().CleanupSourceAsync(sort.TorrentDownloadId, ct: ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 // The movie is sorted, so this isn't a failed sort.
                 logger.LogWarning(ex, "Deleting torrent download {TorrentDownloadId} after sorting failed", sort.TorrentDownloadId);
-                keptReason = $"The download couldn't be deleted: {ex.Message}";
+                result = TorrentCleanupResult.NotNow(TorrentCleanupResult.UnexpectedErrorMessage);
+            }
+
+            var reason = result.ErrorMessage ?? "The download couldn't be deleted.";
+            if (!result.Success && result.CanRetry)
+            {
+                // The sync with qBittorrent tries again, but not at once: the reason comes first.
+                syncMemory.PostponeDeletion(sort.TorrentDownloadId, reason, timeProvider.GetUtcNow().UtcDateTime);
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
+                await db.TorrentDownloads.Where(d => d.Id == sort.TorrentDownloadId).ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, true), ct);
+            }
+            else if (!result.Success)
+            {
+                keptReason = reason;
             }
         }
 

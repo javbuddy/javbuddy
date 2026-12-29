@@ -43,7 +43,16 @@ else
 
 @if (SeedGoals.IsSeeding(Torrent) && !Step.CleanupSucceeded)
 {
-    <p class="text-muted sort-seeding">Still seeding: @SeedGoals.DescribeProgress(Torrent). The download is @(Torrent.DeleteWhenSeeded ? "deleted" : "kept") after that.</p>
+    <p class="text-muted sort-seeding">
+        @if (SeedGoals.HasGoal(Torrent))
+        {
+            <text>Still seeding: @SeedGoals.DescribeProgress(Torrent). The download is @(Torrent.DeleteWhenSeeded ? "deleted" : "kept") after that.</text>
+        }
+        else
+        {
+            <text>The download couldn't be deleted yet. Javbuddy tries again by itself; the Queue page says why.</text>
+        }
+    </p>
 }
 @if (KeptReason is not null)
 {
