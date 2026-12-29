@@ -121,6 +121,17 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.DoesNotContain("System.", messages[0].GetString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("take=abc", "take", "take must be a whole number; \"abc\" isn't.")]
+    [InlineData("skip=1.5", "skip", "skip must be a whole number; \"1.5\" isn't.")]
+    [InlineData("favorite=maybe", "favorite", "favorite must be true or false; \"maybe\" isn't.")]
+    public async Task AQueryValueOfTheWrongType_SaysWhatTheParameterTakes(string query, string field, string message)
+    {
+        var problem = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies?{query}")).ProblemAsync(HttpStatusCode.BadRequest);
+
+        Assert.Equal(message, problem.GetProperty("errors").GetProperty(field)[0].GetString());
+    }
+
     [Fact]
     public async Task ABodyThatIsntJson_Is415ProblemDetails()
     {

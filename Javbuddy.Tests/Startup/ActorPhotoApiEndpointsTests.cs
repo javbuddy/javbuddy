@@ -211,6 +211,22 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", badAlbum)).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("Noboundary", "multipart/form-data", "--x\r\n")]
+    [InlineData("Cutoff", "multipart/form-data; boundary=x", "--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.png\"\r\n\r\ncut off")]
+    [InlineData("Cutoffboundary", "multipart/form-data; boundary=x", "--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.png\"\r\n\r\ncut off\r\n--x-")]
+    public async Task AddPhotos_AMalformedForm_Is400_AndAddsNothing(string kind, string contentType, string body)
+    {
+        var actor = await SeedActorAsync($"Gallery{kind}");
+        using var content = new ByteArrayContent(Encoding.ASCII.GetBytes(body));
+        content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+
+        var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/actors/{actor.Id}/photos", content)).ProblemAsync(HttpStatusCode.BadRequest);
+
+        Assert.StartsWith("The form couldn't be read", problem.GetProperty("errors").GetProperty("")[0].GetString(), StringComparison.Ordinal);
+        Assert.Empty((await GalleryAsync(actor.Id)).Photos);
+    }
+
     private static MultipartFormDataContent WithText(MultipartFormDataContent form, params (string Field, string Value)[] fields)
     {
         foreach (var (field, value) in fields)

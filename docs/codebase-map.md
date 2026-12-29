@@ -110,7 +110,7 @@ One row per product area.
 | `MovieFilterTypes.cs` | via `MovieFilterOptionsTests.cs` |
 | `MovieGallery.razor` | `MovieGalleryTests.cs` |
 | `MoviePosterGrid.razor` | `MoviePosterGridTests.cs` |
-| `MovieRangeFilters.razor` | no test |
+| `MovieRangeFilters.razor` | `MovieRangeFiltersTests.cs` |
 | `MovieTagsEditor.razor` | `MovieTagsEditorTests.cs` |
 | `MultiSelectFilterGroup.razor` | `MultiSelectFilterGroupTests.cs` |
 | `MultiSelectOption.cs` | via `MultiSelectFilterGroupTests.cs` |

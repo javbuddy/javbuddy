@@ -125,6 +125,8 @@ Conventions:
 - **Writing metadata to an `.nfo` no longer overwrites an edit made at the same moment.** If the file changed after Javbuddy read it, Javbuddy now reads it again before it writes. It also keeps Windows line endings, which became Unix ones. (#687)
 - **Torrent sort says when a video is of a type the library doesn't recognize.** An `.iso`, `.m2ts` or `.flv` file could be sorted into the library, where the movie then had no video. The Files step now warns about it, and automatic sorting leaves such a download to you. Torrent sort also takes `.m4v` and `.webm` files for videos now, as the library already did. (#687)
 - **Merging an actor into one with an uploaded portrait works when both have a portrait.** If the other actor's portrait came from your library or a website, the merge always stopped with "The actor or one of their movies was changed elsewhere in the meantime", and nothing was merged. The uploaded portrait of the actor you merge into now stays, and the other one is removed. (#680)
+- **An upload over the API that is cut off or malformed answers 400 instead of 500.** This is a `multipart/form-data` body for an actor's photos or portrait that ends before or within its closing boundary; the 400 says that the form is cut off or malformed. (#680)
+- **The API says what an optional query parameter takes.** `GET /api/v1/movies?take=abc` answered a 400 saying only "take must be a valid value"; it now says "a whole number", and "true or false" for `?favorite=maybe`. The same goes for every other optional number, flag or date in an address. (#680)
 
 ### Security
 
