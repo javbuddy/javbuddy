@@ -10,7 +10,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 namespace Javbuddy.Tests.Startup;
@@ -107,10 +106,7 @@ public sealed class MaintenanceAnswersTests(MaintenanceAnswersTests.App factory)
     public async Task DuringMaintenance_AnMcpToolSaysSo()
     {
         var id = await SeedMovieAsync("MNT-003");
-        await using var transport = new HttpClientTransport(
-            new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
-            factory.CreateApiClient(), ownsHttpClient: true);
-        await using var mcp = await McpClient.CreateAsync(transport);
+        await using var mcp = await factory.ConnectMcpAsync();
         using var vacuum = await factory.Services.GetRequiredService<DatabaseMaintenanceGate>().EnterExclusiveAsync();
         await using var held = HoldWriteLock();
 

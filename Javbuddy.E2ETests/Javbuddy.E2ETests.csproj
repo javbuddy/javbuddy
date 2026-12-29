@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- The isolation settings shared with the unit tests' ApiAppFactory, so the two can't drift. -->
     <Compile Include="..\Javbuddy.Tests\TestSupport\IsolatedAppSettings.cs" Link="Fixtures\IsolatedAppSettings.cs" />
+    <!-- The unit tests' polling helper, for what a page gives nothing to wait for. -->
+    <Compile Include="..\Javbuddy.Tests\TestSupport\Poll.cs" Link="Support\Poll.cs" />
   </ItemGroup>
 
   <ItemGroup>

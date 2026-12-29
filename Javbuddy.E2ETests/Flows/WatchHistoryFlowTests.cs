@@ -3,6 +3,7 @@ using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
 using Javbuddy.Services.Playback;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -46,7 +47,7 @@ public class WatchHistoryFlowTests
             await Expect(page.Locator("video.video-player-video")).ToHaveCountAsync(0);
 
             var playbacks = db.MoviePlaybacks.AsNoTracking().Where(p => p.MovieId == movie.Id);
-            for (var i = 0; i < 50 && !await playbacks.AnyAsync(); i++) await Task.Delay(100);
+            await Poll.UntilAsync(() => playbacks.AnyAsync(), intervalMs: 100);
             Assert.InRange((await playbacks.SingleAsync()).SecondsPlayed, position - 0.8, position + 0.3);
             // The open movie page shows it without a reload.
             await Expect(page.Locator(".movie-detail-badge-watched")).ToContainTextAsync("Watched once");
@@ -131,7 +132,7 @@ public class WatchHistoryFlowTests
         try
         {
             await PlayClipAsync();
-            for (var i = 0; i < 50 && !await playbacks.AnyAsync(); i++) await Task.Delay(100);
+            await Poll.UntilAsync(() => playbacks.AnyAsync(), intervalMs: 100);
             var playback = await playbacks.SingleAsync();
             Assert.Equal((PlaybackKind.Highlight, highlight.Id, 1), (playback.Kind, playback.HighlightId, playback.ClipSeconds));
             // More than the clip is long, and than half the movie, which would make a play of the movie itself.
@@ -145,7 +146,7 @@ public class WatchHistoryFlowTests
 
             await page.GotoInteractiveAsync("/settings/ui");
             await page.GetByLabel("Record what is watched").UncheckAsync();
-            for (var i = 0; i < 50 && !await db.WatchHistorySettings.AnyAsync(s => !s.Enabled); i++) await Task.Delay(100);
+            await Poll.UntilAsync(() => db.WatchHistorySettings.AnyAsync(s => !s.Enabled), intervalMs: 100);
             await PlayClipAsync();
             await page.GotoInteractiveAsync("/system/statistics?view=watched");
             await Expect(page.GetByRole(AriaRole.Tab, new() { Name = "Overview" })).ToHaveAttributeAsync("aria-selected", "true");

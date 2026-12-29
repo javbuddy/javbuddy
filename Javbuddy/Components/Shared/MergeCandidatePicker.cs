@@ -9,12 +9,14 @@ namespace Javbuddy.Components.Shared;
 /// <param name="load">Looks the candidates up for the search text, which is empty when the dialog opens.</param>
 /// <param name="preselect">Whether a candidate is a sure enough target to pick by itself: asked of the first one, when none is
 /// picked yet.</param>
+/// <param name="time">The clock the search's debounce runs on.</param>
 public sealed class MergeCandidatePicker<TCandidate>(
     Func<bool> hasSource,
     Func<string, CancellationToken, Task<IReadOnlyList<TCandidate>>> load,
-    Func<TCandidate, bool> preselect) : IDisposable where TCandidate : class
+    Func<TCandidate, bool> preselect,
+    TimeProvider time) : IDisposable where TCandidate : class
 {
-    private readonly Debouncer searchDebouncer = new();
+    private readonly Debouncer searchDebouncer = new(time);
     private bool isSearching;
 
     /// <summary>The search text.</summary>

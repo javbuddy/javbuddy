@@ -23,6 +23,7 @@ public class MovieTagsEditorTests : BunitContext
         nfoSync.CheckMovieNfoConflictAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ci => new ActorNfoConflictCheckResult(ci.ArgAt<int>(0), "", false, null));
         tagService = TestServices.TagService(factory, nfoSync);
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<ITagService>(tagService);
         Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
 

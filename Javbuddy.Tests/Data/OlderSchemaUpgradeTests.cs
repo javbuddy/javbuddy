@@ -2,7 +2,6 @@ using System.Reflection;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
-using Javbuddy.Tests.Services.Backups;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -22,14 +21,14 @@ public sealed class OlderSchemaUpgradeTests : IDisposable
 
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-older-schema-");
     private readonly BackupLocation location;
-    private readonly BackupTestEnvironment.FileDbFactory factory;
+    private readonly SqliteFileFactory factory;
 
     public OlderSchemaUpgradeTests()
     {
         var path = Path.Combine(root.FullName, "Javbuddy.db");
         // Unpooled, so that nothing has to clear the process-wide pools and the class can run next to others.
         location = new BackupLocation(Path.Combine(root.FullName, "backups"), path, $"Data Source={path};Pooling=False");
-        factory = new BackupTestEnvironment.FileDbFactory(location.ConnectionString);
+        factory = new SqliteFileFactory(location.ConnectionString, new SqlitePragmaInterceptor());
     }
 
     [SqliteTheory]
@@ -94,7 +93,7 @@ public sealed class OlderSchemaUpgradeTests : IDisposable
     /// <summary>Every schema but the current one. The first is 0.1.0's.</summary>
     public static TheoryData<string> OlderSqliteSchemas()
     {
-        using var db = new BackupTestEnvironment.FileDbFactory("Data Source=:memory:").CreateDbContext();
+        using var db = new SqliteFileFactory("Data Source=:memory:").CreateDbContext();
         return [.. db.Database.GetMigrations().SkipLast(1)];
     }
 

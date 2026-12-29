@@ -22,6 +22,7 @@ public class MovieActorsEditorTests : BunitContext
 
     public MovieActorsEditorTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
         Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
         Services.AddSingleton(actorService);

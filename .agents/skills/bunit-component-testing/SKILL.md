@@ -5,7 +5,7 @@ description: Use when testing Javbuddy Razor components with bUnit. Covers proje
 
 # bUnit Component Testing (Javbuddy)
 
-`AGENTS.md`'s Testing section requires a bUnit test for every non-trivial new shared component (`Components/Shared/`) and is the default for component-level testing generally — E2E/Playwright is reserved for the handful of flows that need a real browser/SignalR circuit (see `docs/feature-workflow.md` step 5). This skill covers the real patterns already used across `Javbuddy.Tests/Components/`, not generic bUnit documentation — see `Javbuddy.Tests/Components/Layout/NavMenuTests.cs` and `Javbuddy.Tests/Components/Pages/ActorMissingFilterTests.cs` for full worked examples.
+`AGENTS.md`'s Testing section requires a bUnit test for every non-trivial new shared component (`Components/Shared/`) and is the default for component-level testing generally — E2E/Playwright is reserved for what needs a real browser/SignalR circuit (see `docs/feature-workflow.md` step 5). This skill covers the real patterns already used across `Javbuddy.Tests/Components/`, not generic bUnit documentation — see `Javbuddy.Tests/Components/Layout/NavMenuTests.cs` and `Javbuddy.Tests/Components/Pages/ActorMissingFilterTests.cs` for full worked examples.
 
 ## When to Use This Skill
 

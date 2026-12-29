@@ -22,6 +22,7 @@ public class ActorTagsEditorTests : BunitContext
             .Returns([new ActorTagListItem(Blonde, "Blonde", 0), new ActorTagListItem(Brunette, "Brunette", 0), new ActorTagListItem(Tattoo, "Tattoo", 0)]);
         service.SetAsync(Arg.Any<ActorTagLevel>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(ActorTagResult.Ok(true));
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(service);
         Services.AddSingleton(Substitute.For<ITagService>());
     }

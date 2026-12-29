@@ -43,6 +43,7 @@ public class SortMetadataEditorTests : BunitContext
         lookup.GetTopTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
         sortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(new JavinizerSourcesResult(true, [], null));
         sortService.GetScrapersAsync(default).ReturnsForAnyArgs(new JavinizerScrapersResult(true, [], null));
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(lookup);
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(Substitute.For<ITagService>());

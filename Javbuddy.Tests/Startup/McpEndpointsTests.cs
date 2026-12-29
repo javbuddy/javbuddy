@@ -191,20 +191,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         }
     }
 
-    private async Task<McpClient> ConnectAsync(ApiAppFactory app)
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(app.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            app.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-    }
+    private static Task<McpClient> ConnectAsync(ApiAppFactory app) => app.ConnectMcpAsync();
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
@@ -1424,20 +1411,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         factory.ResetDownloadClients();
     }
 
-    private async Task<McpClient> ConnectAsync()
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            factory.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-    }
+    private Task<McpClient> ConnectAsync() => factory.ConnectMcpAsync();
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {

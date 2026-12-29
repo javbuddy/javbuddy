@@ -7,7 +7,6 @@ using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
-using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -444,20 +443,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         factory.Filmography.GetFilmographyAsync(default, default!, default, default).ReturnsForAnyArgs(new ActorFilmographyResult(true, 1, [row]));
     }
 
-    private async Task<McpClient> ConnectAsync()
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            factory.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-    }
+    private Task<McpClient> ConnectAsync() => factory.ConnectMcpAsync();
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {

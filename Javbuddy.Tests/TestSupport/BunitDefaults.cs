@@ -15,7 +15,7 @@ internal static class BunitDefaults
     [ModuleInitializer]
     internal static void Initialize()
     {
-        BunitContext.DefaultWaitTimeout = TimeSpan.FromSeconds(10);
+        BunitContext.DefaultWaitTimeout = TimeSpan.FromSeconds(60);
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;

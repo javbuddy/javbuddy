@@ -7,6 +7,7 @@
 @typeparam TItem
 @implements IDisposable
 @inject ILogger<SearchAddBox<TItem>> Logger
+@inject TimeProvider Time
 
 <div class="search-add @(Compact ? "search-add-compact" : null) @ClassPrefix" tabindex="-1" @ref="root">
     <input type="text" class="search-add-input @(ClassPrefix)-input" placeholder="@Placeholder" aria-label="@Placeholder" value="@query" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" @ref="input" />
@@ -54,7 +55,9 @@
     private ElementReference root;
     private ElementReference input;
 
-    private readonly Debouncer debouncer = new();
+    private Debouncer debouncer = null!;
+
+    protected override void OnInitialized() => debouncer = new Debouncer(Time);
 
     private async Task OnInputAsync(ChangeEventArgs e)
     {

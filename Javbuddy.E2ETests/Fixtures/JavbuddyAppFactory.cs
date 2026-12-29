@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.E2ETests.Fixtures;
@@ -35,7 +34,7 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
 
     // WebApplicationFactory defaults to (and static-web-asset serving of blazor.web.js etc. only
     // works under) the "Development" environment, which loads a developer's own gitignored
-    // appsettings.Development.json; IsolatedAppSettings neutralizes it without changing environment.
+    // appsettings.Development.json; IsolatedAppSettings drops it without changing environment.
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // The app keeps only a few disconnected circuits, for 30 seconds. The pages earlier tests closed can take all of
@@ -48,9 +47,6 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
-
-        // Again on top of the blanks IsolatedAppSettings puts over array settings.
-        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(IntegrationSettings.Select(s => KeyValuePair.Create(s.Key, (string?)s.Value))));
     }
 
     protected override void Dispose(bool disposing)

@@ -2,10 +2,8 @@ using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
-using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Client;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Startup;
@@ -97,16 +95,7 @@ public sealed class CatalogStatusApiTests(FakeCatalogApiAppFactory factory) : IC
     public async Task EveryMcpTool_GivesTheSameStatusForACode()
     {
         await SeedAsync();
-        await using var client = await McpClient.CreateAsync(new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            factory.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true));
+        await using var client = await factory.ConnectMcpAsync();
         async Task<JsonElement> CallAsync(string tool, Dictionary<string, object?> args)
         {
             var result = await client.CallToolAsync(tool, args);

@@ -24,7 +24,8 @@ public sealed class ServiceRegistrationTests : IDisposable
 
     public void Dispose()
     {
-        SqliteConnection.ClearAllPools();
+        // Only its own pool, not every test's: this class runs next to others.
+        using (var own = new SqliteConnection($"Data Source={Path.Combine(root, "javbuddy.db")}")) SqliteConnection.ClearPool(own);
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 

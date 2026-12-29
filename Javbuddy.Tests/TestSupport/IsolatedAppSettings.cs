@@ -1,5 +1,8 @@
+using Javbuddy.Startup;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
 
 namespace Javbuddy.Tests.TestSupport;
 
@@ -10,48 +13,36 @@ namespace Javbuddy.Tests.TestSupport;
 /// root) or next to the database.</summary>
 internal static class IsolatedAppSettings
 {
-    // Blank means "not configured" for each of these.
-    private static readonly string[] BlankKeys =
+    // What the app reads while it registers its services, before a test host can take a configuration source away.
+    // Blank means "not configured" for each of these. A setting read later needs no entry here.
+    private static readonly string[] KeysReadAtRegistration =
     [
-        "Javinizer:BaseUrl",
-        "Javinizer:ExternalUrl",
-        "Javinizer:ApiKey",
-        "Javinizer:ApiToken",
-        "Prowlarr:BaseUrl",
-        "Prowlarr:ExternalUrl",
-        "Prowlarr:ApiKey",
-        "Jellyfin:Enabled",
-        "Jellyfin:BaseUrl",
-        "Jellyfin:ExternalUrl",
-        "Jellyfin:ApiKey",
-        "QBittorrent:BaseUrl",
-        "QBittorrent:ExternalUrl",
-        "QBittorrent:ApiKey",
-        "QBittorrent:Category",
-        "ChallengeSolver:BaseUrl",
-        "ChallengeSolver:MaxTimeoutMs",
-        "FlareSolverr:BaseUrl",
-        "FlareSolverr:MaxTimeoutMs",
         "Api:Key",
         "Mcp:Key",
         "Mcp:Enabled",
         "Mcp:AllowDestructive",
-        "PathMapping:AppPrefix",
-        "PathMapping:JavinizerPrefix",
-        "PathMapping:QBittorrentPrefix",
-        "R18Dev:Enabled",
-        "R18Dev:DumpSourceOverride",
-        "DeoVr:Enabled",
-        "AllowedHosts",
+        ForwardedHeadersSetup.EnabledKey,
+        ForwardedHeadersSetup.FrameworkEnabledKey,
+        "ImageUpload:MaxSizeMb",
+        "ImageUpload:MaxBatchFiles",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     ];
 
-    private static readonly string[] ArrayKeys = ["LocalLibrary:RootPaths", "Javinizer:DestinationAliases"];
+    private static readonly string[] HostPrefixes = ["ASPNETCORE_", "DOTNET_"];
 
-    /// <summary>Puts the database and every folder the app writes to under <paramref name="root"/> and blanks the
-    /// integrations and keys. A later <c>UseSetting</c> wins, so a factory sets what it needs after calling this.</summary>
+    // Where the machine has its tools, not how the developer set the app up.
+    private static readonly string[] KeptKeys = ["Ffmpeg:Path", "Ffmpeg:ProbePath"];
+
+    /// <summary>Puts the database and every folder the app writes to under <paramref name="root"/> and drops the
+    /// developer's own settings. A later <c>UseSetting</c> wins, so a factory sets what it needs after calling this.</summary>
     public static void Apply(IWebHostBuilder builder, string root)
     {
         Directory.CreateDirectory(root);
+        foreach (var key in SettingsInHostVariables(Environment.GetEnvironmentVariables().Keys.Cast<string>()))
+        {
+            builder.UseSetting(key, "");
+        }
         builder.UseSetting("Database:Provider", "Sqlite");
         builder.UseSetting("ConnectionStrings:Default", $"Data Source={Path.Combine(root, "javbuddy.db")}");
         builder.UseSetting("Data:Path", root);
@@ -60,22 +51,35 @@ internal static class IsolatedAppSettings
         builder.UseSetting("Backup:Path", Path.Combine(root, "backups"));
         builder.UseSetting("DataProtection:KeysPath", Path.Combine(root, "keys"));
 
-        foreach (var key in BlankKeys)
+        foreach (var key in KeysReadAtRegistration)
         {
             builder.UseSetting(key, "");
         }
 
-        // Array settings bind as child keys ("...:0", "...:0:Name"), which UseSetting on the parent can't remove.
         builder.ConfigureAppConfiguration((context, config) =>
         {
-            var childOverrides = ArrayKeys
-                .SelectMany(key => context.Configuration.GetSection(key).AsEnumerable())
-                .Where(entry => entry.Value is not null)
-                .ToDictionary(entry => entry.Key, _ => (string?)"");
-            if (childOverrides.Count > 0)
+            var kept = KeptKeys.Select(key => KeyValuePair.Create(key, context.Configuration[key])).Where(s => s.Value is not null).ToList();
+            foreach (var source in config.Sources.Where(IsTheDevelopers).ToList())
             {
-                config.AddInMemoryCollection(childOverrides);
+                config.Sources.Remove(source);
             }
+            config.AddInMemoryCollection(kept);
         });
     }
+
+    /// <summary>The app settings among the variables with a host prefix, such as <c>ASPNETCORE_WatchHistory__Enabled</c>. The test
+    /// host passes those on as command line arguments, like its own settings, so they can only be blanked by name. The host's
+    /// own variables (<c>ASPNETCORE_ENVIRONMENT</c>, <c>ASPNETCORE_URLS</c>, …) stay: they have no section.</summary>
+    internal static IEnumerable<string> SettingsInHostVariables(IEnumerable<string> variables) =>
+        from variable in variables
+        from prefix in HostPrefixes
+        where variable.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+        let key = variable[prefix.Length..].Replace("__", ":", StringComparison.Ordinal)
+        where key.Contains(':') || key.Equals("AllowedHosts", StringComparison.OrdinalIgnoreCase)
+        where !KeptKeys.Contains(key, StringComparer.OrdinalIgnoreCase)
+        select key;
+
+    // The environment, and every settings file (user secrets too) but the one the app ships with.
+    private static bool IsTheDevelopers(IConfigurationSource source) =>
+        source is EnvironmentVariablesConfigurationSource or JsonConfigurationSource { Path: not "appsettings.json" };
 }

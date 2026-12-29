@@ -1531,7 +1531,6 @@ public class LocalLibraryClientTests
         await factory.AddAsync(movie);
         var movieId = movie.Id;
 
-        await Task.Delay(10); // ensure a distinct, later last-write time than the baseline above
         await File.WriteAllTextAsync(nfoPath, string.Format(SampleNfo, "Edited Title On Disk"));
 
         var client = CreateClientFor(factory, root);
@@ -1662,7 +1661,6 @@ public class LocalLibraryClientTests
         await client.SyncImagesSignatureAsync(movieId); // establishes the baseline
         var baselineSignature = factory.CreateDbContext().Movies.Single(m => m.Id == movieId).MediaImagesSignature;
 
-        await Task.Delay(10);
         await File.WriteAllTextAsync(posterPath, "a completely different, longer replacement poster");
 
         await client.SyncImagesSignatureAsync(movieId);

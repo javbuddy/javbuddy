@@ -12,7 +12,11 @@ namespace Javbuddy.Tests.Components.Pages.ActorDetailSections;
 
 public class ActorMergeModalTests : BunitContext
 {
-    public ActorMergeModalTests() => JSInterop.AllowModalShell();
+    public ActorMergeModalTests()
+    {
+        JSInterop.AllowModalShell();
+        Services.AddSingleton(TimeProvider.System);
+    }
 
     [Fact]
     public void Modal_WhenShowFalse_RendersNothing()
@@ -234,6 +238,8 @@ public class ActorMergeModalTests : BunitContext
     [Fact]
     public async Task TypingQuickly_SearchesOnceWithTheFinalText()
     {
+        var time = new SignalingFakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
         var actorService = Substitute.For<IActorService>();
         var mergeService = Substitute.For<IActorMergeService>();
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
@@ -244,9 +250,11 @@ public class ActorMergeModalTests : BunitContext
         var cut = Render<ActorMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
         var input = cut.Find("input[type=text]");
 
-        await Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "m" }),
+        var typing = Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "m" }),
             input.InputAsync(new ChangeEventArgs { Value = "mi" }),
             input.InputAsync(new ChangeEventArgs { Value = "mik" }));
+        await time.PauseTypingAsync(keystrokes: 3);
+        await typing;
 
         await mergeService.Received(1).GetMergeCandidatesAsync(1, "mik", Arg.Any<CancellationToken>());
         await mergeService.DidNotReceive().GetMergeCandidatesAsync(1, "m", Arg.Any<CancellationToken>());

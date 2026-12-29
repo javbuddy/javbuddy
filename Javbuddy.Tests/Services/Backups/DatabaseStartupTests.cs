@@ -73,7 +73,7 @@ public sealed class DatabaseStartupTests : IDisposable
         var location = new BackupLocation(
             Path.Combine(root.FullName, "backups"), Path.Combine(root.FullName, "Javbuddy.db"),
             $"Data Source={Path.Combine(root.FullName, "Javbuddy.db")}");
-        var factory = new BackupTestEnvironment.FileDbFactory(location.ConnectionString);
+        var factory = new SqliteFileFactory(location.ConnectionString, new SqlitePragmaInterceptor());
 
         Assert.True(await DatabaseStartup.PrepareAsync(factory, location, time, NullLogger.Instance));
 
@@ -582,7 +582,7 @@ public sealed class DatabaseStartupTests : IDisposable
         using var env = new BackupTestEnvironment();
         var backup = await env.Service.CreateAsync(BackupKind.Manual);
         Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
-        var unopenable = new BackupTestEnvironment.FileDbFactory($"Data Source={Path.Combine(root.FullName, "missing", "x.db")}");
+        var unopenable = new SqliteFileFactory($"Data Source={Path.Combine(root.FullName, "missing", "x.db")}", new SqlitePragmaInterceptor());
         var logger = new ListLogger<DatabaseStartupTests>();
 
         Assert.False(await DatabaseStartup.PrepareAsync(unopenable, env.Location, env.Time, logger));

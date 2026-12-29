@@ -18,6 +18,8 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class MovieTagsTests : InteractiveBunitContext
 {
+    public MovieTagsTests() => Services.AddSingleton(TimeProvider.System);
+
     private static TagLibraryPassLauncher NewPassLauncher() =>
         new(TestServices.BackgroundJobRunner(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
             new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System));

@@ -26,6 +26,7 @@ public class ActorTagPillsTests : BunitContext
         service.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Library);
         service.SetAsync(Arg.Any<ActorTagLevel>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(ActorTagResult.Ok(true));
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(service);
         Services.AddSingleton(Substitute.For<ITagService>());
     }

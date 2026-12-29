@@ -23,6 +23,7 @@ public class VideoPlayerModalTests : BunitContext
 
     public VideoPlayerModalTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(jellyfinClient);
         Services.AddSingleton(streamService);
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());

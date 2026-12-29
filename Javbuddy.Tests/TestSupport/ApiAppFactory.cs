@@ -1,6 +1,8 @@
+using Javbuddy.Startup;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using ModelContextProtocol.Client;
 
 namespace Javbuddy.Tests.TestSupport;
 
@@ -31,6 +33,28 @@ public class ApiAppFactory : WebApplicationFactory<Program>
             builder.UseSetting("ConnectionStrings:Default", postgresConnectionString);
         }
         builder.UseSetting("Api:Key", ConfiguredKey);
+    }
+
+    /// <summary>Connects an MCP client with <see cref="Key"/>, for every test that calls a tool. By default the client gives
+    /// its first request ("server/discover") 5 seconds, which a cold host on a busy machine overshoots; the client then reads
+    /// the server's answer to the request it gave up on ("499") as a failed connect. So only one long limit applies here,
+    /// short enough that a real hang fails its test before CI's --blame-hang-timeout (5 minutes) ends the whole run.</summary>
+    public async Task<McpClient> ConnectMcpAsync()
+    {
+        var limit = TimeSpan.FromMinutes(2);
+        var http = CreateClient();
+        http.Timeout = limit;
+        var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(Server.BaseAddress, McpEndpoints.Route),
+                TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = Key },
+            },
+            http,
+            loggerFactory: null,
+            ownsHttpClient: true);
+        return await McpClient.CreateAsync(transport, new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, InitializationTimeout = limit });
     }
 
     protected override void Dispose(bool disposing)
