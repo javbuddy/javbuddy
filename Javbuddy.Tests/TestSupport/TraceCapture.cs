@@ -24,7 +24,8 @@ public sealed class TraceCapture : IDisposable
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
             {
-                if (activity.Source.Name != ParentSourceName && activity.TraceId == parent!.TraceId) stopped.Enqueue(activity);
+                // Null until the constructor is done, while a test running in parallel can already end a span here.
+                if (activity.Source.Name != ParentSourceName && activity.TraceId == parent?.TraceId) stopped.Enqueue(activity);
             },
         };
         ActivitySource.AddActivityListener(listener);
