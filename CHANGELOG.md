@@ -150,6 +150,7 @@ Conventions:
 - **Release searches leave out usenet results.** Javbuddy downloads with qBittorrent, so grabbing one always failed. This also applies to the API and MCP. (#686)
 - **A path mapping can use `/` as a prefix.** It was saved as an empty prefix and ignored. If you have such a mapping under **Settings > Connections**, its field is empty: enter `/` again and save. (#686)
 - **A new or deleted r18.dev dump takes effect at once.** For a short time after an import, or after deleting the dump and importing it again, Javbuddy could still show releases from the old one. (#683)
+- **The page of an actor with hundreds of movies loads much faster on PostgreSQL.** Loading the whole filmography took over half a second for an actor with about 500 movies, and longer the more movies there were. SQLite was not affected. (#670)
 
 ### Security
 
