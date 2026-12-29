@@ -1,4 +1,5 @@
 using Javbuddy.Components.Pages.MovieDetailSections;
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
@@ -261,8 +262,8 @@ public class ActorPlaceholderTests
         var result = await merges.MergeAsync(placeholderId, targetId);
 
         Assert.True(result.Success);
-        await images.Received(transfers).TransferImagesAsync(placeholderId, targetId, Arg.Any<CancellationToken>());
-        await images.Received(discards).DeleteAllForActorAsync(placeholderId, Arg.Any<CancellationToken>());
+        await images.Received(transfers).TransferImagesAsync(Arg.Any<AppDbContext>(), placeholderId, targetId, Arg.Any<CancellationToken>());
+        await images.Received(discards).RemoveAllForActorAsync(Arg.Any<AppDbContext>(), placeholderId, Arg.Any<CancellationToken>());
     }
 
     [Fact]

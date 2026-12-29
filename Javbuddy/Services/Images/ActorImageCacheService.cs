@@ -49,14 +49,29 @@ public interface IActorImageCacheService
     /// WebP files and database records so standard movie .actors resolution or remote thumbnail fallback resumes.</summary>
     Task<bool> DeleteCustomImageAsync(int actorId, CancellationToken ct = default);
 
-    Task DeleteAllForActorAsync(int actorId, CancellationToken ct = default);
+    /// <summary>Marks the rows of all the actor's images as deleted on <paramref name="db"/>, for the caller to save with the
+    /// rest of its change. Once that succeeded, pass the result to <see cref="DeleteFilesAsync"/>.</summary>
+    Task<DiscardedActorImages> RemoveAllForActorAsync(AppDbContext db, int actorId, CancellationToken ct = default);
 
-    /// <summary>Transfers cached and custom images from a source actor to a target canonical actor during a merge,
-    /// cleaning up conflicting or redundant on-disk files and database records.</summary>
-    Task TransferImagesAsync(int sourceActorId, int targetActorId, CancellationToken ct = default);
+    /// <summary>Moves the images of a source actor to a target canonical actor during a merge, on <paramref name="db"/>, and
+    /// marks the rows of conflicting or redundant ones as deleted. As with <see cref="RemoveAllForActorAsync"/>, the caller
+    /// saves, and then deletes the files.</summary>
+    Task<DiscardedActorImages> TransferImagesAsync(AppDbContext db, int sourceActorId, int targetActorId, CancellationToken ct = default);
+
+    /// <summary>Deletes the files of images whose rows are gone. Only call it after that was saved: a stored original can't
+    /// be made again, while a file left behind is swept later.</summary>
+    Task DeleteFilesAsync(DiscardedActorImages discarded);
 
     /// <summary>Downloads and validates an external image from a remote URL for preview and cropping.</summary>
     Task<ActorImageDownloadResult> DownloadImageFromUrlAsync(string url, CancellationToken ct = default);
+}
+
+/// <summary>The files to delete once the rows of discarded actor images are gone.</summary>
+/// <param name="Cached">Storage ids in the image cache.</param>
+/// <param name="Originals">The stored originals that no remaining portrait or photo uses.</param>
+public sealed record DiscardedActorImages(IReadOnlyList<Guid> Cached, IReadOnlyList<(Guid Id, string? Extension)> Originals)
+{
+    public static DiscardedActorImages None { get; } = new([], []);
 }
 
 public sealed record ActorImageDownloadResult(
@@ -512,47 +527,50 @@ public sealed class ActorImageCacheService(
 
         if (customImages.Count == 0) return false;
 
-        db.ActorImages.RemoveRange(customImages);
+        var discarded = await DiscardAsync(db, customImages, ct);
         await db.SaveChangesAsync(ct);
-        await DeleteFilesAsync(customImages);
+        await DeleteFilesAsync(discarded);
         return true;
     }
 
-    public async Task DeleteAllForActorAsync(int actorId, CancellationToken ct = default)
+    public async Task<DiscardedActorImages> RemoveAllForActorAsync(AppDbContext db, int actorId, CancellationToken ct = default) =>
+        await DiscardAsync(db, await db.ActorImages.Where(image => image.ActorId == actorId).ToListAsync(ct), ct);
+
+    public async Task DeleteFilesAsync(DiscardedActorImages discarded)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var images = await db.ActorImages.Where(image => image.ActorId == actorId).ToListAsync(ct);
+        foreach (var storageId in discarded.Cached) TryDeleteStorageFile(storageId);
+        foreach (var (id, extension) in discarded.Originals) await DeleteSourceAsync(id, extension);
+    }
+
+    /// <summary>Marks the rows as deleted and lists their files. An original is only listed when nothing else points at it: the
+    /// thumb and full rows of one portrait share theirs, and a merge can keep just one of the two.</summary>
+    private static async Task<DiscardedActorImages> DiscardAsync(AppDbContext db, IReadOnlyCollection<ActorImage> images, CancellationToken ct)
+    {
+        if (images.Count == 0) return DiscardedActorImages.None;
+
+        var ids = images.Select(image => image.Id).ToList();
+        var originals = images.Where(image => image.SourceStorageId is not null).DistinctBy(image => image.SourceStorageId).ToList();
+        var originalIds = originals.Select(image => image.SourceStorageId).ToList();
+        var used = (await db.ActorImages.Where(image => !ids.Contains(image.Id) && originalIds.Contains(image.SourceStorageId)).Select(image => image.SourceStorageId).ToListAsync(ct))
+            .Concat(await db.ActorPhotos.Where(photo => originalIds.Contains(photo.SourceStorageId)).Select(photo => photo.SourceStorageId).ToListAsync(ct))
+            .ToHashSet();
+
         db.ActorImages.RemoveRange(images);
-        await db.SaveChangesAsync(ct);
-        await DeleteFilesAsync(images);
+        return new DiscardedActorImages(
+            [.. images.Select(image => image.StorageId)],
+            [.. originals.Where(image => !used.Contains(image.SourceStorageId)).Select(image => (image.SourceStorageId!.Value, image.SourceExtension))]);
     }
 
-    /// <summary>Only once the rows are gone: a stored original can't be made again, so a save that fails must leave it.</summary>
-    private async Task DeleteFilesAsync(IEnumerable<ActorImage> deletedImages)
+    public async Task<DiscardedActorImages> TransferImagesAsync(AppDbContext db, int sourceActorId, int targetActorId, CancellationToken ct = default)
     {
-        foreach (var image in deletedImages)
-        {
-            TryDeleteStorageFile(image.StorageId);
-            if (image.SourceStorageId is { } sourceStorageId) await DeleteSourceAsync(sourceStorageId, image.SourceExtension);
-        }
-    }
+        if (sourceActorId == targetActorId) return DiscardedActorImages.None;
 
-    public async Task TransferImagesAsync(int sourceActorId, int targetActorId, CancellationToken ct = default)
-    {
-        if (sourceActorId == targetActorId) return;
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var sourceImages = await db.ActorImages.Where(a => a.ActorId == sourceActorId).ToListAsync(ct);
-        if (sourceImages.Count == 0) return;
+        if (sourceImages.Count == 0) return DiscardedActorImages.None;
 
         var targetImages = await db.ActorImages.Where(a => a.ActorId == targetActorId).ToListAsync(ct);
-        var discardedSources = new List<(Guid Id, string? Extension)>();
-        void Discard(ActorImage image)
-        {
-            TryDeleteStorageFile(image.StorageId);
-            if (image.SourceStorageId is { } sourceId) discardedSources.Add((sourceId, image.SourceExtension));
-            db.ActorImages.Remove(image);
-        }
+        // A set: a row of the target's superseded by a custom image is still found by the second pass below.
+        var discarded = new HashSet<ActorImage>();
         var targetHasCustom = targetImages.Any(a => a.SourceMovieCode == SourceMovieCodeCustom);
         var sourceHasCustom = sourceImages.Any(a => a.SourceMovieCode == SourceMovieCodeCustom);
 
@@ -563,7 +581,7 @@ public sealed class ActorImageCacheService(
                 // Target's custom images take precedence; discard source's custom images
                 foreach (var img in sourceImages.Where(a => a.SourceMovieCode == SourceMovieCodeCustom))
                 {
-                    Discard(img);
+                    discarded.Add(img);
                 }
             }
             else
@@ -571,7 +589,7 @@ public sealed class ActorImageCacheService(
                 // Source's custom images supersede target's existing non-custom images
                 foreach (var targetImg in targetImages)
                 {
-                    Discard(targetImg);
+                    discarded.Add(targetImg);
                 }
                 foreach (var img in sourceImages.Where(a => a.SourceMovieCode == SourceMovieCodeCustom))
                 {
@@ -597,30 +615,18 @@ public sealed class ActorImageCacheService(
             else if (targetMatch.SourceMovieCode == SourceMovieCodeRemote && srcImg.SourceMovieCode != SourceMovieCodeRemote)
             {
                 // Source's local movie image supersedes target's remote fallback image
-                Discard(targetMatch);
+                discarded.Add(targetMatch);
                 targetNonCustomImages.Remove(targetMatch);
                 srcImg.ActorId = targetActorId;
                 targetNonCustomImages.Add(srcImg);
             }
             else
             {
-                Discard(srcImg);
+                discarded.Add(srcImg);
             }
         }
 
-        await db.SaveChangesAsync(ct);
-
-        // A removed row's stored original is only deleted once nothing else points at it: the thumb and full rows
-        // of one portrait share a source, and the gallery's photos keep their own.
-        foreach (var (sourceId, extension) in discardedSources.DistinctBy(source => source.Id))
-        {
-            if (await db.ActorImages.AnyAsync(image => image.SourceStorageId == sourceId, ct)
-                || await db.ActorPhotos.AnyAsync(photo => photo.SourceStorageId == sourceId, ct))
-            {
-                continue;
-            }
-            await DeleteSourceAsync(sourceId, extension);
-        }
+        return await DiscardAsync(db, discarded, ct);
     }
 
     public async Task<(string? ThumbPath, string? FullPath)> DownloadAndCacheRemoteImageAsync(

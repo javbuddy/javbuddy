@@ -1003,8 +1003,17 @@ public class ActorPhotoServiceTests : IDisposable
 
         public void PurgeStaging() => staged.Clear();
 
-        public Task<byte[]?> ReadAsync(Guid storageId, string? extension, CancellationToken ct = default) =>
-            Task.FromResult(files.GetValueOrDefault(storageId));
+        public int Reads { get; private set; }
+
+        /// <summary>Awaited by every read of an original.</summary>
+        public Task ReadGate { get; set; } = Task.CompletedTask;
+
+        public async Task<byte[]?> ReadAsync(Guid storageId, string? extension, CancellationToken ct = default)
+        {
+            Reads++;
+            await ReadGate;
+            return files.GetValueOrDefault(storageId);
+        }
 
         public Task DeleteAsync(Guid storageId, string? extension, CancellationToken ct = default)
         {
@@ -1025,6 +1034,116 @@ public class ActorPhotoServiceTests : IDisposable
 
         public IAsyncEnumerable<StoredActorImageSource> ListAsync(CancellationToken ct = default) =>
             files.Keys.Select(id => new StoredActorImageSource(id, ".jpg", DateTimeOffset.UnixEpoch)).ToAsyncEnumerable();
+    }
+
+    private async Task<(ActorPhotoService Service, InMemoryDataStore Store, ActorPhoto Photo)> UploadOneAsync(
+        TestDbContextFactory factory, IImageCacheMaintenanceService? cacheMaintenance = null)
+    {
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
+        var store = new InMemoryDataStore();
+        var service = CreateService(factory, store, cacheMaintenance: cacheMaintenance);
+        Assert.True((await service.UploadAsync(actorId, [TestImages.Png(300, 200, SKColors.Red)], albumId: null)).Success);
+        await using var db = await factory.CreateDbContextAsync();
+        return (service, store, await db.ActorPhotos.AsNoTracking().SingleAsync());
+    }
+
+    [Fact]
+    public async Task GetImageAsync_ForThumbAndFullAtOnce_ConvertsOnce()
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, store, photo) = await UploadOneAsync(factory);
+        var gate = new TaskCompletionSource();
+        store.ReadGate = gate.Task;
+
+        var thumb = service.GetImageAsync(photo.Id, ActorImageCacheService.VariantThumb);
+        var full = service.GetImageAsync(photo.Id, ActorImageCacheService.VariantFull);
+        gate.SetResult();
+
+        Assert.Equal(StoragePath(photo.ThumbStorageId), (await thumb).FilePath);
+        Assert.Equal(StoragePath(photo.FullStorageId), (await full).FilePath);
+        Assert.Equal(1, store.Reads);
+    }
+
+    [Fact]
+    public async Task GetImageAsync_WhenTheViewerLeavesWhileTheFilesAreWritten_LeavesNoPartialFile()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cts = new CancellationTokenSource();
+        var maintenance = Substitute.For<IImageCacheMaintenanceService>();
+        // Reported after each file, so this is between the thumb and the full image.
+        maintenance.When(m => m.ReportWritten(Arg.Any<long>())).Do(_ => cts.Cancel());
+        var (service, store, photo) = await UploadOneAsync(factory, maintenance);
+
+        // The viewer may still get the image, when it was done before the cancellation reached them.
+        await Record.ExceptionAsync(() => service.GetImageAsync(photo.Id, ActorImageCacheService.VariantFull, cts.Token));
+
+        Assert.True(cts.IsCancellationRequested);
+        // Joins the conversion if it is still running.
+        var (thumb, full) = await service.GetOrCreateBothAsync(photo.Id);
+        Assert.Equal(1, store.Reads);
+        Assert.False(WebPFile.IsTruncated(thumb!));
+        Assert.False(WebPFile.IsTruncated(full!));
+        Assert.Equal(new[] { thumb!, full! }.Order(), Directory.GetFiles(cacheRoot).Order());
+    }
+
+    [Fact]
+    public async Task GetOrCreateBothAsync_ReplacesAFileInOneStep_SoAnOpenReaderKeepsTheWholeOldOne()
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, _, photo) = await UploadOneAsync(factory);
+        byte[] old = [.. Enumerable.Repeat((byte)1, 64 * 1024)];
+        Directory.CreateDirectory(cacheRoot);
+        await File.WriteAllBytesAsync(StoragePath(photo.ThumbStorageId), old);
+
+        await using var reader = new FileStream(StoragePath(photo.ThumbStorageId), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        await service.GetOrCreateBothAsync(photo.Id);
+
+        using var read = new MemoryStream();
+        await reader.CopyToAsync(read);
+        Assert.Equal(old, read.ToArray());
+        Assert.NotEqual(old, await File.ReadAllBytesAsync(StoragePath(photo.ThumbStorageId)));
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 40)]
+    [InlineData(false, 0)]
+    [InlineData(false, 40)]
+    public async Task GetOrRepairBothAsync_ConvertsATruncatedFileAgain(bool thumb, int bytesLeft)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, store, photo) = await UploadOneAsync(factory);
+        await service.GetOrCreateBothAsync(photo.Id);
+        var path = StoragePath(thumb ? photo.ThumbStorageId : photo.FullStorageId);
+        var whole = await File.ReadAllBytesAsync(path);
+        await File.WriteAllBytesAsync(path, whole[..bytesLeft]);
+
+        await service.GetOrRepairBothAsync(photo.Id);
+        await service.GetOrRepairBothAsync(photo.Id);
+
+        Assert.Equal(whole, await File.ReadAllBytesAsync(path));
+        // The upload's first conversion and the repair; the second run finds nothing to do.
+        Assert.Equal(2, store.Reads);
+    }
+
+    [Theory]
+    [InlineData(true)] // the only stored copy was made from the truncated file
+    [InlineData(false)]
+    public async Task GetOrRepairBothAsync_WithoutAUsableOriginal_KeepsTheTruncatedFile(bool hasTruncatedCopy)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, store, photo) = await UploadOneAsync(factory);
+        await service.GetOrCreateBothAsync(photo.Id);
+        var path = StoragePath(photo.FullStorageId);
+        var truncated = (await File.ReadAllBytesAsync(path))[..40];
+        await File.WriteAllBytesAsync(path, truncated);
+        await store.DeleteAsync(photo.SourceStorageId!.Value, photo.SourceExtension);
+        if (hasTruncatedCopy) await store.WriteAsync(photo.SourceStorageId.Value, truncated);
+
+        var (thumbPath, fullPath) = await service.GetOrRepairBothAsync(photo.Id);
+
+        Assert.Equal((StoragePath(photo.ThumbStorageId), path), (thumbPath, fullPath));
+        Assert.Equal(truncated, await File.ReadAllBytesAsync(path));
     }
 
     // API-8 and API-12 (#293): the API checks and answers with these instead of reading the whole gallery.

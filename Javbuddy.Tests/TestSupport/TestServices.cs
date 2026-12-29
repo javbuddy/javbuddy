@@ -131,7 +131,8 @@ public static class TestServices
         ImageUploadSettings? uploadSettings = null,
         IImageCacheMaintenanceService? cacheMaintenance = null,
         IFfmpegClient? ffmpeg = null,
-        ILogger<ActorPhotoService>? logger = null) =>
+        ILogger<ActorPhotoService>? logger = null,
+        InFlightImageConversions? inFlightConversions = null) =>
         new(
             dbFactory,
             imageCache,
@@ -139,6 +140,7 @@ public static class TestServices
             uploadSettings ?? ImageUploadSettings.Default,
             cacheMaintenance ?? Substitute.For<IImageCacheMaintenanceService>(),
             ffmpeg ?? StandIns.NoFfmpeg(),
+            inFlightConversions ?? new InFlightImageConversions(),
             logger ?? NullLogger<ActorPhotoService>.Instance,
             TimeProvider.System);
 

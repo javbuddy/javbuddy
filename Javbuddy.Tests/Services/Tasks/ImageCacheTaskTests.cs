@@ -82,7 +82,7 @@ public class ImageCacheTaskTests
         if (actorPhotoService is null)
         {
             actorPhotoService = Substitute.For<IActorPhotoService>();
-            actorPhotoService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            actorPhotoService.GetOrRepairBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
                 .Returns(((string?)null, (string?)null));
         }
 
@@ -356,15 +356,33 @@ public class ImageCacheTaskTests
         }
 
         var photoService = Substitute.For<IActorPhotoService>();
-        photoService.GetOrCreateBothAsync(photoId, Arg.Any<CancellationToken>())
+        photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>())
             .Returns(("/path/thumb.webp", "/path/full.webp"));
         var task = CreateTask(factory, cache, actorPhotoService: photoService);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
-        await photoService.Received(1).GetOrCreateBothAsync(photoId, Arg.Any<CancellationToken>());
+        await photoService.Received(1).GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>());
         Assert.Contains("1 photos", summary);
         Assert.Contains("2 images cached/up to date", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_ConvertsATruncatedPhotoFileAgain_FromItsOriginal()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache();
+        var store = TestServices.ActorImageDataStore();
+        var photos = TestServices.ActorPhotoService(factory, cache, store);
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Someone" })).Id;
+        var photoId = (await photos.UploadAsync(actorId, [TestImages.Png(300, 200, SKColors.Red)], albumId: null)).PhotoIds.Single();
+        var full = (await photos.GetOrCreateBothAsync(photoId)).FullPath!;
+        var whole = await File.ReadAllBytesAsync(full);
+        await File.WriteAllBytesAsync(full, whole[..(whole.Length / 2)]);
+
+        await CreateTask(factory, cache, actorPhotoService: photos, dataStore: store).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Equal(whole, await File.ReadAllBytesAsync(full));
     }
 
     [Fact]
@@ -385,7 +403,7 @@ public class ImageCacheTaskTests
         }
 
         var photoService = Substitute.For<IActorPhotoService>();
-        photoService.GetOrCreateBothAsync(photoId, Arg.Any<CancellationToken>())
+        photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>())
             .Returns<(string?, string?)>(_ => throw new IOException("Disk failure"));
         var task = CreateTask(factory, cache, actorPhotoService: photoService);
 

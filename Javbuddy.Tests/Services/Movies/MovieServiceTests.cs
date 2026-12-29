@@ -517,7 +517,7 @@ public class MovieServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)] // the save also loses to another one, so it starts over
-    public async Task DeleteAsync_WithoutFiles_CancelledOnceThePerformersImagesGo_StillDeletesTheRecord(bool losesARace)
+    public async Task DeleteAsync_WithoutFiles_CancelledOnceItIsBeingSaved_StillDeletesTheRecordAndThePerformersImages(bool losesARace)
     {
         var race = new BeforeNextSave();
         using var factory = new TestDbContextFactory(race);
@@ -525,7 +525,7 @@ public class MovieServiceTests
         var movieId = await AddMovieAsync(factory, "ABC-123");
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Unidentified 1", LastName = "ABC-123", PlaceholderMovieId = movieId })).Id;
         var photos = Substitute.For<IActorPhotoService>();
-        photos.When(p => p.DeleteAllForActorAsync(actorId, Arg.Any<CancellationToken>())).Do(_ => cts.Cancel());
+        photos.When(p => p.ListForDeletionAsync(Arg.Any<AppDbContext>(), actorId, Arg.Any<CancellationToken>())).Do(_ => cts.Cancel());
         var images = Substitute.For<IActorImageCacheService>();
         if (losesARace) race.Do(() => throw new MovieConflictException([movieId]));
 
@@ -533,7 +533,8 @@ public class MovieServiceTests
 
         Assert.True(cts.IsCancellationRequested);
         Assert.True(result.Success, result.ErrorMessage);
-        await images.Received().DeleteAllForActorAsync(actorId, CancellationToken.None);
+        await images.Received().RemoveAllForActorAsync(Arg.Any<AppDbContext>(), actorId, CancellationToken.None);
+        await images.ReceivedWithAnyArgs(1).DeleteFilesAsync(default!);
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.False(await readDb.Movies.AnyAsync());
         Assert.False(await readDb.Actors.AnyAsync());

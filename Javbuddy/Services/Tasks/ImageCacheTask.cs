@@ -27,6 +27,8 @@ namespace Javbuddy.Services.Tasks;
 ///    IDeoVrTimelineService) are built here too, so DeoVR's list and seek bar don't wait on conversions.
 /// 2. Caches every tracked Actor's image the same way (unchanged from ActorImageCacheTask — see
 ///    IActorImageCacheService).
+///    Actor photos too; one whose cached file was cut off while it was written (which older versions could leave behind) is
+///    converted again from its original (see IActorPhotoService.GetOrRepairBothAsync).
 /// 3. One combined cleanup pass: prunes CachedImages rows (movies no longer tracked, or an
 ///    extrafanart index beyond a still-live folder's current count) and ActorImages rows (actors
 ///    no longer tracked), then sweeps the whole cache directory for any file neither table
@@ -395,7 +397,7 @@ public sealed class ImageCacheTask(
         TryCacheAsync(
             async () =>
             {
-                var (thumb, full) = await actorPhotoService.GetOrCreateBothAsync(photoId, ct);
+                var (thumb, full) = await actorPhotoService.GetOrRepairBothAsync(photoId, ct);
                 return thumb is not null || full is not null ? true : null;
             },
             ex => logger.LogWarning(ex, "Failed to cache photo {PhotoId} — skipping", photoId));

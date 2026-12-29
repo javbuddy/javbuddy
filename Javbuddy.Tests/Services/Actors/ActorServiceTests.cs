@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
@@ -726,7 +727,7 @@ public class ActorServiceTests
         Assert.Equal(targetId, result.Actor.Id);
 
         // Verify image cache transfer was invoked
-        await imageCacheService.Received(1).TransferImagesAsync(sourceId, targetId, Arg.Any<CancellationToken>());
+        await imageCacheService.Received(1).TransferImagesAsync(Arg.Any<AppDbContext>(), sourceId, targetId, Arg.Any<CancellationToken>());
 
         await using (var db = await factory.CreateDbContextAsync())
         {

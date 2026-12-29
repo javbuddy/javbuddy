@@ -790,14 +790,18 @@ public sealed class ActorService(
         var tracked = await db.Actors.FindAsync([id], ct);
         if (tracked is not null)
         {
-            await actorPhotoService.DeleteAllForActorAsync(id, ct);
-            await imageCacheService.DeleteAllForActorAsync(id, ct);
             // The links are cascade-deleted with the actor, so the movies they covered are read first.
             var syncScopeBefore = tracked.IsPlaceholder
                 ? null
                 : await MovieActorAssociation.CaptureScopeAsync(db, [id], ct);
+            var photos = await actorPhotoService.ListForDeletionAsync(db, id, ct);
+            var portraits = await imageCacheService.RemoveAllForActorAsync(db, id, ct);
             db.Actors.Remove(tracked);
             await db.SaveChangesAsync(ct);
+
+            // Only once the actor is gone, so a delete that fails leaves them their images.
+            await actorPhotoService.DeleteFilesAsync(photos);
+            await imageCacheService.DeleteFilesAsync(portraits);
 
             // A placeholder was never in any movie's cast text, so there is nothing to re-sync.
             if (tracked.IsPlaceholder)
