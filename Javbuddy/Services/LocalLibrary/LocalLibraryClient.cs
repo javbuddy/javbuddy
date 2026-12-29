@@ -75,6 +75,16 @@ public sealed class LocalLibraryClient(
             return new LocalLookupResult(false, null, null, "No local folder found for this code.");
         }
 
+        try
+        {
+            MovieFolderFiles.EnsureReadable(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Read on, it would be a folder without an .nfo, images or videos.
+            return new LocalLookupResult(false, null, null, MovieFolderFiles.UnreadableMessage, FolderUnreadable: true);
+        }
+
         var nfoPath = MovieFolderFiles.FindNfoFile(folder, code);
         LocalMovieMetadata metadata;
         if (nfoPath is null)

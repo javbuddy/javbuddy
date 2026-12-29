@@ -2277,4 +2277,33 @@ public class NfoSyncServiceTests
 
         Assert.Empty(library.ReceivedCalls());
     }
+
+    [Fact]
+    public async Task DetectAllMovieConflictsAsync_FolderIsOffline_KeepsItsMoviesConflicts_LookingForOfflineFoldersOnce()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(
+        [
+            .. new[] { ("ABC-001", "vr"), ("ABC-002", "vr/Studio"), ("ABC-003", "flat") }.Select(m => new Movie
+            {
+                Code = m.Item1, Status = MovieStatus.Got, LocalRootPath = "/media", LocalGroupFolder = m.Item2, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "Title",
+            }),
+        ]);
+        var folders = StandIns.NoLocalLibrary();
+        folders.SetUnreachableFolders("/media/vr");
+        var service = new NfoSyncService(factory, new LocalNfoStore(folders, NullLogger<LocalNfoStore>.Instance), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+
+        var result = await service.DetectAllMovieConflictsAsync();
+
+        Assert.Equal(["ABC-001", "ABC-002"], result.Conflicts.Select(c => c.MovieCode));
+        await folders.Received(1).GetUnreachableFoldersAsync(Arg.Any<CancellationToken>());
+        await folders.DidNotReceive().GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>());
+        await using var db = await factory.CreateDbContextAsync();
+        var movies = await db.Movies.OrderBy(m => m.Code).ToListAsync();
+        Assert.Equal([NfoDriftKind.ExternalEdit, NfoDriftKind.ExternalEdit, NfoDriftKind.None], movies.Select(m => m.NfoDriftKind));
+
+        // One movie at a time, the same.
+        Assert.True((await service.CheckMovieNfoConflictAsync(movies[0].Id)).HasConflict);
+        Assert.False((await service.CheckMovieNfoConflictAsync(movies[2].Id)).HasConflict);
+    }
 }

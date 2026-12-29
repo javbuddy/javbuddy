@@ -10,7 +10,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 
 - **AI disclosure.** This project was created 100% with AI.
 - **Adult content.** Javbuddy manages collections of adult videos and pulls metadata and cover images from adult-content sources. It is for adults only and ships no media. You are responsible for what you add to your library and for following the law where you live. Download only what you are allowed to.
-- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`).
+- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`). To open it under a name of your own, such as `jav.example.com`, list the name in [`AllowedHosts`](docs/configuration.md#host-names).
 - **Docker only.** Docker is the only supported way to run it. Anything else, including native hosting on Windows or macOS, is best effort.
 - **Browser support.** It has been tested only on Chromium on desktop.
 
@@ -177,4 +177,4 @@ For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security pol
 
 Javbuddy is released under the [MIT License](LICENSE). The Docker image also contains FFmpeg (LGPL-2.1+), BusyBox (GPL-2.0) and other third-party components under their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which is also in the image at `/usr/share/licenses/javbuddy/`.
 
-The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License.
+The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License. [Studio logos](THIRD-PARTY-NOTICES.md#studio-logos) lists where each one comes from and how an owner can have one removed.

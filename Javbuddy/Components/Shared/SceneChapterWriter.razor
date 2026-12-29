@@ -1,5 +1,6 @@
 @using Javbuddy.Services.VideoRepair
 @inject ISceneChapterWriteService ChapterWriter
+@inject ILogger<SceneChapterWriter> Logger
 @implements IDisposable
 
 @* "Write chapters to file" for the scene editor: an explicit confirmation step that
@@ -64,7 +65,7 @@
 
     protected override void OnInitialized()
     {
-        follower = new VideoJobFollower(InvokeAsync);
+        follower = new VideoJobFollower(InvokeAsync, Logger);
         // Reattach to a write that's still running (e.g. the player was closed and reopened).
         if (ChapterWriter.GetRunningJob(MovieId) is { } job)
         {

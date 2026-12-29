@@ -17,7 +17,7 @@ docker compose logs javbuddy              # everything so far
 docker compose logs -f --since 1h javbuddy
 ```
 
-The level is the standard .NET one. The default is `Information` (ASP.NET Core and EF Core at `Warning`). To see more, set it in the environment and restart:
+The level is the standard .NET one. The default is `Information` (ASP.NET Core, EF Core and outgoing HTTP calls at `Warning`). To see more, set it in the environment and restart:
 
 ```yaml
 environment:
@@ -26,7 +26,7 @@ environment:
   Logging__LogLevel__System.Net.Http.HttpClient: Information
 ```
 
-Startup problems (a setting that doesn't parse, a database from a newer version, a failed pre-upgrade backup) are logged as warnings or errors at the start. Docker keeps container logs without a size limit under its default `json-file` driver. The repository's [`docker-compose.yml`](../docker-compose.yml) limits them to 3 files of 10 MB. The compose examples in the README, [Getting started](getting-started.md) and [Configuration](configuration.md) don't; if you started from one of those, or wrote your own, set `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}` on the service so they don't fill the disk.
+Startup problems (a setting that doesn't parse, a database that can't be opened or is from a newer version, a failed pre-upgrade backup) are logged as warnings or errors at the start. Docker keeps container logs without a size limit under its default `json-file` driver. The repository's [`docker-compose.yml`](../docker-compose.yml) limits them to 3 files of 10 MB. The compose examples in the README, [Getting started](getting-started.md) and [Configuration](configuration.md) don't; if you started from one of those, or wrote your own, set `logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}` on the service so they don't fill the disk.
 
 ## Health and metrics
 
@@ -34,7 +34,7 @@ Startup problems (a setting that doesn't parse, a database from a newer version,
 - `/healthz/ready`: 200 only when the database answers; 503 otherwise, including when it takes longer than 3 seconds.
 - `/metrics`: Prometheus metrics, including Javbuddy's own series (see [Metrics](configuration.md#metrics-prometheus)).
 
-None of the three needs a login, so don't publish them beyond where you trust (see [Reverse proxy](reverse-proxy.md#behind-an-authenticating-proxy)). Point your orchestrator or uptime monitor at `/healthz/ready`.
+None of the three needs a login, so don't publish them beyond where you trust (see [Reverse proxy](reverse-proxy.md#behind-an-authenticating-proxy)). Point your orchestrator or uptime monitor at `/healthz/ready`. Like every address of Javbuddy, they answer a 400 to a host name it doesn't know: an IP address, a name without a dot (`javbuddy:8080`) and a full Kubernetes name (`javbuddy.<namespace>.svc.cluster.local`) work, while `javbuddy.<namespace>`, `javbuddy.<namespace>.svc` or a domain of your own goes in [`AllowedHosts`](configuration.md#host-names).
 
 ## Database maintenance
 

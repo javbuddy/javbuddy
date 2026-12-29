@@ -21,17 +21,13 @@ public static class MovieVersionParser
     private static readonly char[] TrimChars = ['-', '_', '.', ' ', '[', ']', '(', ')'];
 
     /// <summary>Discovers all video files in a movie's folder, excluding sidecar trailers and
-    /// in-progress video repair and VR merge staging files.</summary>
+    /// in-progress video repair and VR merge staging files. None for a folder that can't be read, so a caller that acts on
+    /// there being none lists the folder itself and uses <see cref="SelectVideoFiles"/>.</summary>
     public static List<string> FindVideoFiles(string folder)
     {
         try
         {
-            return Directory.EnumerateFiles(folder)
-                .Where(f => VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                .Where(f => !HasTrailerName(f))
-                .Where(f => !IsStagingFile(Path.GetFileName(f)))
-                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            return SelectVideoFiles(Directory.EnumerateFiles(folder));
         }
         catch (IOException)
         {
@@ -42,6 +38,15 @@ public static class MovieVersionParser
             return [];
         }
     }
+
+    /// <summary>The files among these that are the movie's videos, sorted; see <see cref="FindVideoFiles"/>.</summary>
+    public static List<string> SelectVideoFiles(IEnumerable<string> files) =>
+        files
+            .Where(f => VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+            .Where(f => !HasTrailerName(f))
+            .Where(f => !IsStagingFile(Path.GetFileName(f)))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>Whether a video file is named as a trailer ("ABC-123-trailer.mp4") rather than as the movie itself.</summary>
     public static bool HasTrailerName(string path) =>

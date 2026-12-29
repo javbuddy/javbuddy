@@ -45,6 +45,8 @@ An `.nfo` that can't be read (damaged, empty, still being written, or without re
 
 A **Got** movie whose folder is gone goes back to **Wanted** at the next rescan. That doesn't happen while its library folder can't be read: when the folder is missing, or when it is empty although Javbuddy has movies in it, as the mount folder of an unmounted drive is. This also covers a folder inside it that held movies and is now empty, such as a drive mounted at `/media/vr` in the library folder `/media`. The movies are then left as they are, and **Library Import** and a movie's **Refresh → Rescan** say so. The same goes for a folder you emptied on purpose, so use **Mark as Wanted** on its movies, or delete them in Javbuddy.
 
+A folder Javbuddy has no permission to read says nothing about the movies in it. While there is one in the library, movies in it stay as they are and no other movie goes back to **Wanted** either, since it may have been moved in there. The rescan's result says how many folders it couldn't read, and the log names them.
+
 Up to 0.17.0 a rescan added such a folder twice: as `ABCD-123`, and as a second movie with the whole folder name as its code. Javbuddy doesn't remove those second movies. To clean up, open the one you don't want and delete it with **Delete files from disk** left unchecked, because both use the same folder. It isn't added again.
 
 If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go, or use **Edit Metadata**.

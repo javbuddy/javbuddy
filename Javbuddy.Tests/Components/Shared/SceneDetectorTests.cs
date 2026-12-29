@@ -70,6 +70,43 @@ public class SceneDetectorTests : BunitContext
     }
 
     [Fact]
+    public void ADatabaseErrorWhileScanning_DoesNotLeaveThePanelRunning()
+    {
+        var done = new TaskCompletionSource<VideoRepairResult>();
+        detection.StartAsync(7, Arg.Any<CancellationToken>()).Returns(new VideoRepairJob
+        {
+            StartedAt = DateTime.UtcNow,
+            Kind = VideoFileJobKind.Detection,
+            MovieId = 7,
+            FileName = "ABC-123.mp4",
+            Task = done.Task,
+        });
+        // Reads: the first render, a tick that fails, then the final one, which fails once too.
+        var reads = 0;
+        detection.GetSuggestionsAsync(7, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            switch (Interlocked.Increment(ref reads))
+            {
+                case 1:
+                    return Array.Empty<SceneSuggestionItem>();
+                case 2:
+                    done.SetResult(VideoRepairResult.Ok("x"));
+                    throw new InvalidOperationException("database is locked");
+                case 3:
+                    throw new InvalidOperationException("database is locked");
+                default:
+                    return Two;
+            }
+        });
+        var cut = RenderDetector();
+
+        cut.Find(".scene-detector-start-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-detector-item").Count), TimeSpan.FromSeconds(10));
+        Assert.Empty(cut.FindAll(".scene-detector-status"));
+    }
+
+    [Fact]
     public void NothingFound_SaysSo()
     {
         detection.StartAsync(7, Arg.Any<CancellationToken>()).Returns(new VideoRepairJob

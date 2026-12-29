@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
@@ -7,7 +8,9 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -26,6 +29,9 @@ public class LibraryRescanTaskTests
         client.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(anyRootReachable);
         client.SetUnreachableFolders();
         client.ListMovieFoldersAsync(Arg.Any<CancellationToken>()).Returns((folderCodes ?? []).Select(c => new LibraryMovieFolder(c, null)).ToList());
+        // Import looks into a new folder before adding its movie; any folder that exists will do.
+        client.ResolveMovieFolderPathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ci => folderCodes?.Contains(ci.ArgAt<string>(0)) == true ? Path.GetTempPath() : null);
         client.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(ci => metadataLookup?.Invoke(ci.ArgAt<string>(0)) ?? new LocalLookupResult(false, null, null, null));
         client.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -1096,5 +1102,280 @@ public class LibraryRescanTaskTests
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.True(notified);
+    }
+
+    private static async Task<(string? Summary, List<string> Warnings)> RescanAsync(TestDbContextFactory factory, params TempDirectory[] libraries)
+    {
+        var client = CreateRealClient(factory, libraries);
+        var logger = new ListLogger<LibraryRescanTask>();
+        var nfoSync = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+        var summary = await TestServices.LibraryRescanTask(factory, client, client, client, logger, nfoSync).RunAsync(CancellationToken.None, NoopProgress);
+        return (summary, [.. logger.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message)]);
+    }
+
+    /// <summary>CONV-3: with wrong permissions the run said "0 new movies imported" without a hint, or added a movie without files.</summary>
+    [Fact]
+    public async Task RunAsync_FoldersThatCannotBeRead_AreCountedAndLogged_AndNotImported()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "GHI-789", "GHI-789.mp4");
+        var movie = AddFolder(library, "ABC-123", "ABC-123.mp4");
+        var studio = library.AddMovieFolder("Studio");
+        AddFolder(library, "Studio/DEF-456", "DEF-456.mp4");
+        library.AddMovieFolder("Listed only");
+        var listedOnly = AddFolder(library, "Listed only/JKL-012", "JKL-012.mp4");
+        // Not worth a word: every ext4 drive has one that only root can read.
+        var lostAndFound = library.AddMovieFolder("lost+found");
+
+        using (new RestrictedFolder(movie, UnixFileMode.None))
+        using (new RestrictedFolder(studio, UnixFileMode.None))
+        using (new RestrictedFolder(Path.GetDirectoryName(listedOnly)!, UnixFileMode.UserRead))
+        using (new RestrictedFolder(lostAndFound, UnixFileMode.None))
+        {
+            var (summary, warnings) = await RescanAsync(factory, library);
+
+            Assert.Contains("1 new movie(s) imported", summary);
+            Assert.Contains("3 folders couldn't be read", summary);
+            Assert.Equal(3, warnings.Count);
+            Assert.Single(warnings, w => w.Contains($"{movie} couldn't be read", StringComparison.Ordinal));
+            Assert.Single(warnings, w => w.Contains($"{studio} couldn't be read", StringComparison.Ordinal));
+            Assert.Single(warnings, w => w.Contains($"{Path.GetDirectoryName(listedOnly)} couldn't be read", StringComparison.Ordinal));
+            await using var db = await factory.CreateDbContextAsync();
+            Assert.Equal(["GHI-789"], await db.Movies.Select(m => m.Code).ToListAsync());
+        }
+
+        var (after, none) = await RescanAsync(factory, library);
+
+        Assert.Contains("3 new movie(s) imported", after);
+        Assert.DoesNotContain("couldn't be read", after);
+        Assert.Empty(none);
+    }
+
+    /// <summary>Every step used to take the folder for an empty one.</summary>
+    [Theory]
+    [InlineData(UnixFileMode.None)]
+    [InlineData(UnixFileMode.UserRead)]
+    public async Task RunAsync_TrackedMoviesFolderCannotBeRead_ChangesNothingOfIt_AndSaysSo(UnixFileMode mode)
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        var got = AddFolder(library, "ABC-123", "ABC-123.mp4", "ABC-123-trailer.mp4", "ABC-123.srt", "ABC-123.nfo", "poster.jpg");
+        await RescanAsync(factory, library);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = await db.Movies.SingleAsync();
+            movie.MetaTitle = "Edited in Javbuddy";
+            await db.SaveChangesAsync();
+        }
+        await RescanAsync(factory, library);
+        var before = await ReadAsync();
+        Assert.True(before.MediaHasSubtitleFile && before.MediaHasTrailerFile);
+        Assert.NotNull(before.MediaNfoLastWriteUtc);
+        Assert.NotEqual(NfoDriftKind.None, before.NfoDriftKind);
+        Assert.StartsWith("poster:5:", before.MediaImagesSignature);
+        var wanted = AddFolder(library, "DEF-456", "DEF-456.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "DEF-456", Status = MovieStatus.Missing });
+
+        using (new RestrictedFolder(got, mode))
+        using (new RestrictedFolder(wanted, mode))
+        {
+            var (summary, warnings) = await RescanAsync(factory, library);
+
+            var movie = await ReadAsync();
+            Assert.Equal(MovieStatus.Got, movie.Status);
+            Assert.Equal(before.MovieFiles.Select(f => (f.Id, f.FileName)), movie.MovieFiles.Select(f => (f.Id, f.FileName)));
+            Assert.Equal(
+                (before.MediaHasSubtitleFile, before.MediaHasTrailerFile, before.MediaNfoLastWriteUtc, before.MediaImagesSignature),
+                (movie.MediaHasSubtitleFile, movie.MediaHasTrailerFile, movie.MediaNfoLastWriteUtc, movie.MediaImagesSignature));
+            Assert.Equal((before.NfoDriftKind, before.NfoConflictDetails, before.MetaTitle), (movie.NfoDriftKind, movie.NfoConflictDetails, movie.MetaTitle));
+            await using var db = await factory.CreateDbContextAsync();
+            Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync(m => m.Code == "DEF-456")).Status);
+            Assert.Contains("MediaInfo for 0/1 Got movies", summary);
+            Assert.Contains("folder contents for 0/1 Got movies", summary);
+            Assert.Contains("1 .nfo conflict(s) detected", summary);
+            Assert.Contains("2 folders couldn't be read", summary);
+            Assert.Equal(2, warnings.Count);
+        }
+
+        async Task<Movie> ReadAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            return await db.Movies.AsNoTracking().Include(m => m.MovieFiles).SingleAsync(m => m.Code == "ABC-123");
+        }
+    }
+
+    /// <summary>A movie that isn't found may have been moved into the folder the scan can't look into.</summary>
+    [Fact]
+    public async Task RunAsync_MovieMovedIntoAFolderThatCannotBeRead_IsNotReverted()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "GHI-789", "GHI-789.mp4");
+        var movie = AddFolder(library, "ABC-123", "ABC-123.mp4");
+        await RescanAsync(factory, library);
+        var studio = library.AddMovieFolder("Studio");
+        Directory.Move(movie, Path.Combine(studio, "ABC-123"));
+        // Never counts: every ext4 drive has one that only root can read.
+        var lostAndFound = library.AddMovieFolder("lost+found");
+
+        using var noAccess = new RestrictedFolder(lostAndFound, UnixFileMode.None);
+        using (new RestrictedFolder(studio, UnixFileMode.None))
+        {
+            var (summary, warnings) = await RescanAsync(factory, library);
+
+            Assert.Contains("0 movie(s) reverted to Wanted", summary);
+            Assert.Contains("1 movie(s) not found but left as they are, since a folder that couldn't be read may hold them", summary);
+            Assert.Contains($"{studio} couldn't be read", Assert.Single(warnings));
+            Assert.Equal((MovieStatus.Got, 1), await ReadAsync());
+        }
+
+        Directory.Delete(studio, recursive: true);
+        var (after, _) = await RescanAsync(factory, library);
+
+        Assert.Contains("1 movie(s) reverted to Wanted", after);
+        Assert.DoesNotContain("left as they are", after);
+        Assert.Equal((MovieStatus.Missing, 0), await ReadAsync());
+
+        async Task<(MovieStatus, int)> ReadAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var read = await db.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Code == "ABC-123");
+            return (read.Status, read.MovieFiles.Count);
+        }
+    }
+
+    /// <summary>The library folder itself or one inside it: called "missing, or empty" before, which sent people looking for an
+    /// unmounted drive.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("Studio")]
+    public async Task RunAsync_FolderWithTrackedMoviesCannotBeRead_IsReportedAsUnreadable(string group)
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        library.AddMovieFolder("Studio");
+        AddFolder(library, "Studio/ABC-123", "ABC-123.mp4");
+        await RescanAsync(factory, library);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            (await db.Movies.SingleAsync()).NfoDriftKind = NfoDriftKind.ExternalEdit;
+            await db.SaveChangesAsync();
+        }
+        var folder = Path.Combine(library.Path, group).TrimEnd('/');
+
+        using (new RestrictedFolder(folder, UnixFileMode.None))
+        {
+            var (summary, warnings) = await RescanAsync(factory, library);
+
+            Assert.Contains("1 folder couldn't be read (the log names it)", summary);
+            Assert.DoesNotContain("missing, or empty", summary);
+            Assert.StartsWith($"Library folder {folder} couldn't be read", Assert.Single(warnings));
+            await using var db = await factory.CreateDbContextAsync();
+            var movie = await db.Movies.Include(m => m.MovieFiles).SingleAsync();
+            Assert.Equal((MovieStatus.Got, 1, NfoDriftKind.ExternalEdit), (movie.Status, movie.MovieFiles.Count, movie.NfoDriftKind));
+        }
+    }
+
+    /// <summary>An unmounted drive takes the .nfo files along; what the last look at them found still stands.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_OneRootIsOffline_KeepsItsMoviesNfoConflicts(bool mountFolderStays)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var mounted = new TempDirectory();
+        using var unmounted = new TempDirectory();
+        AddFolder(mounted, "ABC-001", "ABC-001.mp4");
+        AddFolder(unmounted, "ABC-123", "ABC-123.mp4", "ABC-123.nfo");
+        await RescanAsync(factory, mounted, unmounted);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await foreach (var movie in db.Movies.AsAsyncEnumerable()) (movie.NfoDriftKind, movie.NfoConflictDetails) = (NfoDriftKind.ExternalEdit, "Title");
+            await db.SaveChangesAsync();
+        }
+        Directory.Delete(unmounted.Path, recursive: true);
+        if (mountFolderStays) Directory.CreateDirectory(unmounted.Path);
+
+        var (summary, _) = await RescanAsync(factory, mounted, unmounted);
+
+        Assert.Contains("1 .nfo conflict(s) detected", summary);
+        Assert.Contains("movies in an unreachable library folder left as they are", summary);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var movies = await verifyDb.Movies.OrderBy(m => m.Code).ToListAsync();
+        // ABC-001's folder is there and has no .nfo.
+        Assert.Equal(
+            [("ABC-001", NfoDriftKind.None, null), ("ABC-123", NfoDriftKind.ExternalEdit, "Title")],
+            movies.Select(m => (m.Code, m.NfoDriftKind, m.NfoConflictDetails)));
+    }
+
+    /// <summary>The folder can be read again, and the kept folder listing has expired, between looking for the movie and asking
+    /// which folders couldn't be read.</summary>
+    [Fact]
+    public async Task RunAsync_FolderCannotBeReadOnlyWhileItsMovieIsLookedFor_DoesNotRevertIt()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "GHI-789", "GHI-789.mp4");
+        AddFolder(library, "Studio/ABC-123", "ABC-123.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = library.Path, LocalGroupFolder = "" });
+        var time = new FakeTimeProvider();
+        var roots = TestConfig.Of(("LocalLibrary:RootPaths:0", library.Path));
+        var real = new TestLocalLibrary(factory, roots, TestServices.LibraryFolderIndexCache(time), Substitute.For<IMediaInfoProber>());
+        using var noAccess = new RestrictedFolder(Path.Combine(library.Path, "Studio"), UnixFileMode.None);
+        var folders = Substitute.For<ILibraryFolderResolver>();
+        folders.AnyRootReachableAsync(default).ReturnsForAnyArgs(_ => real.AnyRootReachableAsync());
+        folders.GetUnreachableFoldersAsync(Arg.Any<CancellationToken>()).Returns(_ => real.GetUnreachableFoldersAsync());
+        folders.GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>())
+            .Returns(ci => real.GetUnreachableFoldersAsync(ci.Arg<IReadOnlyCollection<MovieLocation>>()));
+        folders.ListMovieFoldersAsync(default).ReturnsForAnyArgs(_ => real.ListMovieFoldersAsync());
+        folders.ListUnreadableFoldersAsync(default).ReturnsForAnyArgs(_ => real.ListUnreadableFoldersAsync());
+        folders.HoldFolderIndexes().Returns(_ => real.HoldFolderIndexes());
+        folders.When(f => f.ForgetFolderIndexes()).Do(_ => real.ForgetFolderIndexes());
+        folders.ResolveMovieFolderPathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async ci =>
+        {
+            var found = await real.ResolveMovieFolderPathAsync(ci.Arg<string>());
+            if (ci.Arg<string>() == "ABC-123")
+            {
+                noAccess.Dispose();
+                time.Advance(LibraryFolderIndexCache.Lifetime);
+            }
+            return found;
+        });
+
+        var summary = await TestServices.LibraryRescanTask(factory, folders, real, real, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Contains("1 movie(s) not found but left as they are", summary);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Code == "ABC-123")).Status);
+    }
+
+    /// <summary>Made by a NAS or a Mac, and often not readable for anyone else: they would keep every deleted movie Got.</summary>
+    [Theory]
+    [InlineData("@Recycle")]
+    [InlineData("@Recently-Snapshot")]
+    [InlineData("#snapshot")]
+    [InlineData("Network Trash Folder")]
+    [InlineData("Temporary Items")]
+    public async Task RunAsync_SystemFolderCannotBeRead_StillRevertsADeletedMovie(string name)
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "GHI-789", "GHI-789.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = library.Path, LocalGroupFolder = "" });
+
+        using (new RestrictedFolder(library.AddMovieFolder(name), UnixFileMode.None))
+        {
+            var (summary, warnings) = await RescanAsync(factory, library);
+
+            Assert.Contains("1 movie(s) reverted to Wanted", summary);
+            Assert.Empty(warnings);
+        }
     }
 }

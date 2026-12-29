@@ -467,6 +467,46 @@ public class MovieRescanServiceTests
         Assert.Equal((MovieStatus.Got, 9999L, root), (kept.Status, kept.LocalFileSizeBytes, kept.LocalRootPath));
     }
 
+    /// <summary>The movie's own folder, the one above it, or one it was moved into since.</summary>
+    [Theory]
+    [InlineData("Studio/ABC-123", "Studio", "Studio/ABC-123", false)]
+    [InlineData("Studio/ABC-123", "Studio", "Studio", true)]
+    [InlineData("Studio/ABC-123", "", "Studio", true)]
+    public async Task RescanAsync_FolderCannotBeRead_LeavesTheMovieAlone_AndSaysSo(string onDisk, string recordedGroup, string restricted, bool filesNotFound)
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = new TestDbContextFactory();
+        using var library = new TempDirectory();
+        library.AddMovieFolder("ABC-999");
+        library.AddMovieFolder(onDisk);
+        File.WriteAllText(Path.Combine(library.Path, onDisk, "ABC-123.mp4"), "video");
+        var movieId = (await factory.AddAsync(new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            LocalFileSizeBytes = 9999,
+            LocalRootPath = library.Path,
+            LocalGroupFolder = recordedGroup,
+            MediaImagesSignature = "poster:5:1",
+            MovieFiles = { new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true } },
+        })).Id;
+
+        MovieRescanResult result;
+        using (new RestrictedFolder(Path.Combine(library.Path, restricted), UnixFileMode.None))
+        {
+            result = await CreateService(factory, localLibraryClient: TestLocalLibrary.Over(factory, library.Path)).RescanAsync(movieId);
+        }
+
+        Assert.Contains("couldn't be read", result.Message);
+        Assert.DoesNotContain("missing, or empty", result.Message);
+        Assert.Equal(filesNotFound, result.Message!.Contains("Mark as Wanted", StringComparison.Ordinal));
+        Assert.True(result.LibraryUnreachable);
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.Include(m => m.MovieFiles).SingleAsync();
+        Assert.Equal((MovieStatus.Got, 9999L, "poster:5:1"), (movie.Status, movie.LocalFileSizeBytes, movie.MediaImagesSignature));
+        Assert.Single(movie.MovieFiles);
+    }
+
     // MOVIES-1: the drive is mounted at "vr" inside the root, where another movie is still found.
     [Theory]
     [InlineData("vr", "vr", MovieStatus.Got)]

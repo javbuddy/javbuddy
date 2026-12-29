@@ -293,6 +293,22 @@ public class ScheduledTaskRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_TaskThatLoggedItsFailureItself_CountsAsFailedWithoutAnotherLogLine()
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        using var factory = new TestDbContextFactory();
+        var logger = new ListLogger<ScheduledTaskRunner>();
+        var task = new FakeTask("quietly-failing-task", (_, _) => throw new ScheduledTaskFailureLoggedException("down"), recordRunHistory: false);
+
+        await TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(TimeProvider.System), logger).RunAsync(task, CancellationToken.None);
+
+        Assert.Empty(logger.Entries);
+        var run = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_runs_total");
+        Assert.Equal("failed", run.Tags["outcome"]);
+    }
+
+    [Fact]
     public async Task CleanUpOrphanedRunsAsync_TerminatesUnfinishedRunsAndNotifies()
     {
         using var factory = new TestDbContextFactory();

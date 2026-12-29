@@ -13,3 +13,5 @@ Include what you found, how to reproduce it, and the version or commit you teste
 ## What to keep in mind
 
 Javbuddy has no login of its own. It is meant to run on a network you trust, or behind a reverse proxy that adds authentication. Anyone who can reach it can read and change the library, and can use it to make requests to the services it's configured with (javinizer-go, Prowlarr, qBittorrent, Jellyfin). Reports that boil down to "there is no authentication" are known and not treated as vulnerabilities.
+
+A trusted network doesn't keep out a web page you open: it can point its own name at Javbuddy's address (DNS rebinding) and act through your browser. Javbuddy therefore refuses host names it doesn't know. It always answers to IP addresses and local names; list any other name in [`AllowedHosts`](docs/configuration.md#host-names), and don't set it to `*` unless a proxy with a login is the only way in.

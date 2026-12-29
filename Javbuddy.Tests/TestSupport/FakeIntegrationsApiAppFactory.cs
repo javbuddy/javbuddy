@@ -48,9 +48,9 @@ public class FakeIntegrationsApiAppFactory : ApiAppFactory
 
         QBittorrent.ClearSubstitute();
         QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
-        QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
-        QBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
-        QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
+        QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.WithoutSettings());
+        QBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.WithoutSettings());
+        QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.WithoutSettings());
         QBittorrent.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent is not configured."));
         QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false));
     }

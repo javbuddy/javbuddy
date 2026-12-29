@@ -81,6 +81,8 @@ public sealed class MovieRescanService(
             var trickplayQueued = false;
             // The movie is Got, but its files couldn't be looked for, so it was left as it is.
             var libraryUnreachable = false;
+            // Set along with it when that is because this library folder can't be read.
+            string? unreadableFolder = null;
 
             // Raw genre-name list captured alongside whichever of steps 1/2 actually applies fresh
             // metadata this run, so step 3's TagNormalization call can resolve Tags directly from it
@@ -165,7 +167,7 @@ public sealed class MovieRescanService(
                 // queues a missing set regardless, retrying one that failed earlier.
                 trickplayQueued = await trickplayTrigger.OnRescanAsync(movieId, ct);
             }
-            else
+            else if (!local.FolderUnreadable)
             {
                 var anyRootReachable = await folderResolver.AnyRootReachableAsync(ct);
                 await MovieConcurrency.RetryAsync(async () =>
@@ -178,10 +180,13 @@ public sealed class MovieRescanService(
                     if (movie is { Status: MovieStatus.Missing, LocalRootPath: null, LocalFileSizeBytes: null, MediaVideoFileName: null, MovieFiles.Count: 0 }) return;
 
                     // A movie that may sit in an offline folder isn't known to be gone — leave it alone.
-                    var unreachableFolders = new UnreachableFolders(await folderResolver.GetUnreachableFoldersAsync([new MovieLocation(code, movie.LocalRootPath, movie.LocalGroupFolder)], ct));
+                    var unreachablePaths = await folderResolver.GetUnreachableFoldersAsync([new MovieLocation(code, movie.LocalRootPath, movie.LocalGroupFolder)], ct);
+                    var unreachableFolders = new UnreachableFolders(unreachablePaths);
                     if (!anyRootReachable || unreachableFolders.MayHide(movie.LocalRootPath, movie.LocalGroupFolder))
                     {
                         libraryUnreachable = movie.Status == MovieStatus.Got && unreachableFolders.Any;
+                        unreadableFolder = (await folderResolver.ListUnreadableFoldersAsync(ct))
+                            .Find(folder => unreachablePaths.Any(path => UnreachableFolders.IsSameFolder(path, folder)));
                         return;
                     }
 
@@ -189,6 +194,14 @@ public sealed class MovieRescanService(
                     // The kept folder listing can be older than that.
                     folderResolver.ForgetFolderIndexes();
                     if (!string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(code, ct))) return;
+
+                    // It may have been moved into a folder that can't be looked into.
+                    if ((await folderResolver.ListUnreadableFoldersAsync(ct)).FirstOrDefault() is { } unreadable)
+                    {
+                        libraryUnreachable = movie.Status == MovieStatus.Got;
+                        unreadableFolder = unreadable;
+                        return;
+                    }
 
                     if (movie.Status == MovieStatus.Got)
                     {
@@ -293,9 +306,14 @@ public sealed class MovieRescanService(
             movieChangeNotifier.NotifyChanged();
 
             var message = "Rescan completed.";
+            if (local.FolderUnreadable)
+            {
+                message += $" The folder of {code} couldn't be read, so what Javbuddy knows of its files was kept. Check that the user Javbuddy runs as may read it.";
+            }
             if (libraryUnreachable)
             {
-                message += $" The movie stays Got, although its files weren't found: a library folder isn't reachable ({UnreachableFolders.Reason}). If you deleted the files, use Mark as Wanted.";
+                var reason = unreadableFolder is null ? $"a library folder isn't reachable ({UnreachableFolders.Reason})" : $"the library folder {unreadableFolder} couldn't be read";
+                message += $" The movie stays Got, although its files weren't found: {reason}. If you deleted the files, use Mark as Wanted.";
             }
             if (nfoReadError is not null)
             {
@@ -319,7 +337,7 @@ public sealed class MovieRescanService(
                 JellyfinLinked: jellyfinLinked,
                 TrickplayQueued: trickplayQueued,
                 JellyfinLinkCleared: jellyfinLinkCleared,
-                LibraryUnreachable: libraryUnreachable,
+                LibraryUnreachable: libraryUnreachable || local.FolderUnreadable,
                 NfoUnreadable: nfoReadError is not null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

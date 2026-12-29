@@ -42,6 +42,7 @@ internal static class IsolatedAppSettings
         "R18Dev:Enabled",
         "R18Dev:DumpSourceOverride",
         "DeoVr:Enabled",
+        "AllowedHosts",
     ];
 
     private static readonly string[] ArrayKeys = ["LocalLibrary:RootPaths", "Javinizer:DestinationAliases"];

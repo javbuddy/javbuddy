@@ -1,5 +1,6 @@
 @using Javbuddy.Services.VideoRepair
 @inject ISceneDetectionService Detection
+@inject ILogger<SceneDetector> Logger
 @implements IDisposable
 
 @* Suggested scene boundaries from FFmpeg signal detection: start a scan, follow it,
@@ -92,7 +93,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        follower = new VideoJobFollower(InvokeAsync);
+        follower = new VideoJobFollower(InvokeAsync, Logger);
         await LoadSuggestionsAsync();
         if (Detection.GetRunningJob(MovieId) is { } job)
         {
@@ -154,16 +155,20 @@
             onFinished: async error =>
             {
                 runningJob = null;
-                await LoadSuggestionsAsync();
-                if (error is not null)
+                if (error is not null) Show(error, isError: true);
+                try
                 {
-                    Show(error, isError: true);
+                    await LoadSuggestionsAsync();
+                    if (error is null && suggestions.Count == 0 && !foundDuringScan)
+                    {
+                        Show("No new scene boundaries found.", isError: false);
+                    }
                 }
-                else if (suggestions.Count == 0 && !foundDuringScan)
+                finally
                 {
-                    Show("No new scene boundaries found.", isError: false);
+                    // Also when the list can't be read: the scan is over either way.
+                    StateHasChanged();
                 }
-                StateHasChanged();
             });
     }
 

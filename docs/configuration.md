@@ -286,6 +286,27 @@ It overrides the **Enable DeoVR** setting of **Settings > DeoVR**, which then sh
 |---|---|---|---|
 | `DeoVr:Enabled` | `DeoVr__Enabled` | `false` | Serves the `/deovr` JSON API for the DeoVR player. Off, every `/deovr` route answers 404. |
 
+### Host names
+
+Javbuddy only answers requests for a host name it knows. Otherwise a web page on the internet could point its own name at Javbuddy's address (DNS rebinding) and use Javbuddy through your browser. Everything else gets a 400 that says what to set, and a warning in the log for each of the first 20 names.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `AllowedHosts` | `AllowedHosts` (separated by semicolons) or `AllowedHosts__0`, `__1`, … | *(none)* | Host names Javbuddy answers to besides the ones below, without `https://` or a path. `*.example.com` stands for every subdomain, `*` for every name, which turns the protection off. |
+
+- **Always accepted:** IP addresses, `localhost`, names without a dot, and names ending in `.local`, `.lan`, `.home`, `.internal`, `.home.arpa`, `.localhost` or `.localdomain`.
+- **Any other name needs listing**, such as `jav.example.com`, `nas.fritz.box` or a Tailscale `….ts.net` name, also when it comes through a reverse proxy.
+- **In Kubernetes**, probes (which ask the pod's IP address), the service name `javbuddy` and the full `javbuddy.<namespace>.svc.cluster.local` work. `javbuddy.<namespace>` and `javbuddy.<namespace>.svc` don't: list the one you use, for example for Prometheus.
+- The name that counts is the one in the request's `Host` header, whatever port or `X-Forwarded-Host` comes with it.
+- A change takes effect after a restart.
+
+```yaml
+services:
+  javbuddy:
+    environment:
+      AllowedHosts: "jav.example.com"
+```
+
 ### Reverse proxy (forwarded headers)
 
 Javbuddy is served from the root of a host only; there is no sub-path (URL base) setting. Behind a reverse proxy it reads `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` from a trusted proxy, by default any loopback or private-network address. The nginx, Caddy and Traefik setup is in [Reverse proxy](reverse-proxy.md).
@@ -519,7 +540,7 @@ The `task` label is the task's fixed slug, the same one the [API](#public-api) u
 
 #### Task run outcomes
 
-A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
+A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. qBittorrent Sync, which keeps no history, is `failed` each minute that qBittorrent is set up but doesn't answer or refuses the API key, and `succeeded` when qBittorrent isn't set up. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
 
 A run is counted when it ends, so like any counter the counts start again from zero when Javbuddy restarts. A run left unfinished by a crash, a kill or a power cut is counted as `interrupted` once, at the next start, and adds nothing to the duration histogram. That count is already there at the first scrape after the start, so `increase()` can miss it; `javbuddy_scheduled_task_runs_total{outcome="interrupted"} > 0` finds it until the next restart. Two kinds of run cut off by a crash aren't counted: one of a task that no longer exists in the version that starts, and one of qBittorrent Sync, which keeps no history. A run cut off by a normal shutdown is counted by the process that is stopping, so a scrape will rarely see it; the task history still lists it. Marking a stuck run as failed on System > Tasks isn't counted.
 

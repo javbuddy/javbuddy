@@ -2,6 +2,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
+using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -17,7 +18,7 @@ public class AppSettingsTests
         "Logging:LogLevel:Default",
         "Logging:LogLevel:Microsoft.AspNetCore",
         "Logging:LogLevel:Microsoft.EntityFrameworkCore",
-        "AllowedHosts",
+        "Logging:LogLevel:System.Net.Http.HttpClient",
         "ReloadStaticAssetsAtRuntime",
         "Database:Provider",
         "ConnectionStrings:Default",
@@ -34,6 +35,10 @@ public class AppSettingsTests
 
         Assert.Empty(keys.Except(AllowedKeys, StringComparer.OrdinalIgnoreCase));
     }
+
+    /// <summary>A shipped <c>*</c> would read as the user's own choice and turn the host name check off.</summary>
+    [Fact]
+    public void ShippedAppSettings_LeavesAllowedHostsToTheUser() => Assert.False(new HostNameRules(LoadShipped()).IsConfigured);
 
     [Fact]
     public void ShippedAppSettings_LeavesNoIntegrationLockedByEnvironment()
