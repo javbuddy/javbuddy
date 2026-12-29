@@ -277,4 +277,20 @@ public class SystemBackupsTests : InteractiveBunitContext
 
         Assert.Contains("A restore is staged", cut.Find(".alert-warning").TextContent);
     }
+
+    [Theory]
+    [InlineData(false, "Could not reload the list of backups: database is locked")]
+    [InlineData(true, "The operation failed: disk full")]
+    public void AListThatCantBeReloaded_SaysWhy_ButNotOverTheActionsOwnError(bool actionFails, string expected)
+    {
+        backups.CreateAsync(BackupKind.Manual, Arg.Any<CancellationToken>())
+            .Returns(_ => actionFails ? throw new IOException("disk full") : Entry("javbuddy-manual-20261103-040000.zip", BackupKind.Manual, 3));
+        var cut = Render<SystemBackups>();
+        backups.ListAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<BackupEntry>>(new InvalidOperationException("database is locked")));
+
+        cut.Find("#backup-now").Click();
+
+        Assert.Equal(expected, cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find("#backup-now").HasAttribute("disabled"));
+    }
 }

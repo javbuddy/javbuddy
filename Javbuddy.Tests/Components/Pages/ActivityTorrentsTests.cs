@@ -7,6 +7,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -362,5 +363,53 @@ public class ActivityTorrentsTests : BunitContext
         Nav.NavigateTo("/activity/queue");
 
         cut.WaitForAssertion(() => Assert.Empty(Saves()));
+    }
+
+    [Fact]
+    public async Task ACodeThatCantBeSuggested_SaysWhy_AndTheFormStays()
+    {
+        List(Item("u", "x"));
+        takeover.SuggestCodeFromFilesAsync("u", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<ActivityTorrents>();
+
+        await cut.Find("button.activity-sort-link").ClickAsync();
+
+        Assert.Equal("Couldn't suggest a code: database is locked", cut.Find(".text-danger").TextContent);
+        Assert.Single(cut.FindAll(".activity-takeover-form"));
+    }
+
+    [Fact]
+    public async Task Refresh_ThatThrows_SaysWhy_AndReleasesTheButton()
+    {
+        List(Item("u", "x"));
+        var cut = Render<ActivityTorrents>();
+        takeover.ListAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        await cut.Find("button[aria-label=Refresh]").ClickAsync();
+
+        Assert.Equal("Could not refresh the torrents: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find("button[aria-label=Refresh]").HasAttribute("disabled"));
+
+        List(Item("u", "x"));
+        await cut.Find("button[aria-label=Refresh]").ClickAsync();
+        Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Fact]
+    public async Task ARefreshOvertakenByANewerLoad_ThatFailsLate_ShowsNothing()
+    {
+        List(Item("u", "x"));
+        var cut = Render<ActivityTorrents>();
+        var first = new TaskCompletionSource<ClientTorrentList>();
+        takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(first.Task, Task.FromResult(new ClientTorrentList(true, null, [Item("n", "newer")])));
+        cut.Find("button[aria-label=Refresh]").Click();
+        Services.GetRequiredService<TorrentChangeNotifier>().NotifyChanged();
+        cut.WaitForAssertion(() => Assert.Equal(["newer"], RowNames(cut)));
+
+        await cut.InvokeAsync(() => first.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Equal(["newer"], RowNames(cut));
+        Assert.False(Renderer.UnhandledException.IsCompleted);
     }
 }

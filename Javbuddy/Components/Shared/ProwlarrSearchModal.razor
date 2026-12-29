@@ -4,6 +4,7 @@
 @inject IProwlarrClient ProwlarrClient
 @inject ITorrentGrabService TorrentGrabService
 @inject IMovieAddService MovieAddService
+@inject ILogger<ProwlarrSearchModal> Logger
 @implements IDisposable
 
 @if (Show && !string.IsNullOrWhiteSpace(SearchCode))
@@ -201,6 +202,7 @@ else
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            Logger.LogError(ex, "Searching Prowlarr for {Code} failed", code);
             searchError = ex.Message;
         }
         finally
@@ -271,6 +273,7 @@ else
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Grabbing a release for {Code} failed", code);
             ShowGrabError(code, release, ex.Message);
         }
         finally

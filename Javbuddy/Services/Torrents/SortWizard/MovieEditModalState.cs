@@ -30,7 +30,8 @@ public sealed class MovieEditModalState(
     IDbContextFactory<AppDbContext> dbFactory,
     ISortEditorLookupService lookup,
     TimeProvider time,
-    Func<CancellationToken, Task> refreshJobData)
+    Func<CancellationToken, Task> refreshJobData,
+    ILogger logger)
 {
     /// <summary>Set by the page to put unsaved edits it kept through a long disconnect over the opened result: takes the
     /// result's values and returns what to edit, the same instance when there are no edits.</summary>
@@ -232,7 +233,8 @@ public sealed class MovieEditModalState(
     }
 
     /// <summary>Debounced (500 ms) organize preview of the unsaved buffer. Each call supersedes the
-    /// previous one: a response from an older call is discarded even when it arrives last.</summary>
+    /// previous one: a response from an older call is discarded even when it arrives last. A failure only sets
+    /// <see cref="LivePreviewError"/>, so the editor needn't wait for this.</summary>
     public async Task SchedulePreviewAsync()
     {
         if (EditingResultId is null || EditingMovie is null) return;
@@ -254,9 +256,16 @@ public sealed class MovieEditModalState(
             LivePreview = result.Success ? result.Data : null;
             LivePreviewError = result.Success ? null : result.ErrorMessage ?? "Preview failed.";
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex) when (ex.InnerException is not TimeoutException)
         {
             return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Previewing the edited metadata of torrent download {TorrentDownloadId} failed", session.TorrentDownloadId);
+            if (generation != previewGeneration) return;
+            LivePreview = null;
+            LivePreviewError = ex.Message;
         }
         finally
         {
@@ -271,21 +280,36 @@ public sealed class MovieEditModalState(
 
     /// <summary>Loads provenance for the open result: the field-to-source map from the job result,
     /// each source's raw values and the enabled scrapers. Failures only set
-    /// <see cref="SourcesError"/>; editing keeps working.</summary>
+    /// <see cref="SourcesError"/>, so the editor needn't wait for this and editing keeps working.</summary>
     public async Task LoadSourcesAsync(BatchFileResultDto? result, CancellationToken ct = default)
     {
         if (EditingResultId is null) return;
         var generation = editGeneration;
-        fieldSources = SortSourceHelper.ParseSources(result?.FieldSources);
-        actressSources = SortSourceHelper.ParseSources(result?.ActressSources);
-        var sourcesTask = torrentSortService.GetResultSourcesAsync(session.TorrentDownloadId, EditingResultId, ct);
-        var scrapersTask = torrentSortService.GetScrapersAsync(ct);
-        var sources = await sourcesTask;
-        var scrapers = await scrapersTask;
-        if (generation != editGeneration) return;
-        Sources = sources.Results ?? [];
-        Scrapers = scrapers.Scrapers?.Where(s => s.Enabled).ToList() ?? [];
-        SourcesError = !sources.Success ? sources.ErrorMessage : !scrapers.Success ? scrapers.ErrorMessage : null;
+        try
+        {
+            fieldSources = SortSourceHelper.ParseSources(result?.FieldSources);
+            actressSources = SortSourceHelper.ParseSources(result?.ActressSources);
+            var sourcesTask = torrentSortService.GetResultSourcesAsync(session.TorrentDownloadId, EditingResultId, ct);
+            var scrapersTask = torrentSortService.GetScrapersAsync(ct);
+            // Both, so a failure of the second isn't lost when the first fails too.
+            await Task.WhenAll(sourcesTask, scrapersTask);
+            var sources = await sourcesTask;
+            var scrapers = await scrapersTask;
+            if (generation != editGeneration) return;
+            Sources = sources.Results ?? [];
+            Scrapers = scrapers.Scrapers?.Where(s => s.Enabled).ToList() ?? [];
+            SourcesError = !sources.Success ? sources.ErrorMessage : !scrapers.Success ? scrapers.ErrorMessage : null;
+        }
+        catch (OperationCanceledException ex) when (ex.InnerException is not TimeoutException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Loading the metadata sources of torrent download {TorrentDownloadId} failed", session.TorrentDownloadId);
+            if (generation != editGeneration) return;
+            SourcesError = $"Could not load the sources: {ex.Message}";
+        }
         session.NotifyStateChanged();
     }
 

@@ -24,6 +24,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -1101,6 +1102,32 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Contains("lookup exploded", cut.Find(".alert-danger").TextContent);
         var button = cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Add to Library"));
         Assert.False(button.HasAttribute("disabled"));
+    }
+
+    // The movie has replaced the preview by the time the reload fails, so the page says it, not the preview.
+    [Fact]
+    public async Task PreviewMovie_WhoseReloadFailsAfterAdding_SaysThatItWasAdded()
+    {
+        var dumpStore = Substitute.For<IR18DevDumpStore>();
+        dumpStore.GetMovieByCodeAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(new R18DevMovieDetail("MGMJ-077", "Preview Title", null, "Preview Description", null, 120,
+                null, null, null, null, null, null, [], [], null, [], []));
+        using var factory = SetUpServices(r18DevDumpStore: dumpStore);
+        await factory.AddAsync(new R18DevSettings { Enabled = true });
+        Services.GetRequiredService<IMovieAddService>().AddAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                var movie = new Movie { Code = "MGMJ-077" };
+                factory.Add(movie);
+                return new MovieAddResult(movie, true, null);
+            });
+        history.GetMovieAsync(default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
+
+        await cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Add to Library")).ClickAsync();
+
+        cut.WaitForAssertion(() => Assert.Contains("MGMJ-077 was added to the library, but the page could not be reloaded: database is locked", cut.Find(".alert-warning").TextContent));
+        Assert.False(Renderer.UnhandledException.IsCompleted);
     }
 
     [Fact]

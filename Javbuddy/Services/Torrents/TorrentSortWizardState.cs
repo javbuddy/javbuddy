@@ -39,7 +39,8 @@ public sealed class TorrentSortWizardState
         TimeProvider timeProvider,
         ISortEditorLookupService sortEditorLookup,
         SortReadinessTracker readiness,
-        IAutomaticSortSettingsService automaticSort)
+        IAutomaticSortSettingsService automaticSort,
+        ILogger<TorrentSortWizardState> logger)
     {
         this.torrentSortService = torrentSortService;
         this.pathMappingService = pathMappingService;
@@ -52,9 +53,9 @@ public sealed class TorrentSortWizardState
         Lookup = new LookupStep(Session, torrentSortService, timeProvider, Result.ReloadAsync);
         Files = new FilesStep(Session, torrentSortService, planService, Lookup.StartPolling);
         Review = new ReviewStep(Session, torrentSortService, Result.ReloadAsync);
-        EditModal = new MovieEditModalState(Session, torrentSortService, dbFactory, sortEditorLookup, timeProvider, Review.RefreshJobDataAsync);
+        EditModal = new MovieEditModalState(Session, torrentSortService, dbFactory, sortEditorLookup, timeProvider, Review.RefreshJobDataAsync, logger);
         Queued = new QueuedSortStep(Session, sortQueue, vrMergeJobTracker, ReloadJobAsync);
-        Cleanup = new CleanupStep(Session, torrentSortService);
+        Cleanup = new CleanupStep(Session, torrentSortService, logger);
     }
 
     public WizardSession Session { get; }

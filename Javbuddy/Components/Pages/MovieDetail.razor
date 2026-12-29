@@ -48,7 +48,7 @@ else if (movie is null && preview is not null)
                          Related="related"
                          BackHref="@BackHref"
                          BackLabel="@BackLabel"
-                         OnAdded="ReloadAllAsync"
+                         OnAdded="ReloadAfterAddAsync"
                          OnSearchRequested="() => OpenDialog(MovieDetailDialog.PreviewSearch)" />
     <ProwlarrSearchModal Code="@preview.DvdId" Show="IsOpen(MovieDetailDialog.PreviewSearch)" OnClose="() => CloseDialog(MovieDetailDialog.PreviewSearch)" OnMovieAdded="OnPreviewMovieAdded" />
 }
@@ -158,7 +158,7 @@ else
                    Show="@(IsOpen(MovieDetailDialog.NfoEditor) || IsOpen(MovieDetailDialog.NfoConflictReview))"
                    ConflictReview="IsOpen(MovieDetailDialog.NfoConflictReview)"
                    LoadingChanged="@(v => loadingRawNfo = v)"
-                   OnConflictResolved="ReloadAllAsync"
+                   OnConflictResolved="ReloadAfterConflictAsync"
                    OnClose="CloseNfoEditor" />
 
         <MediaInfoModal Movie="movie" Show="IsOpen(MovieDetailDialog.MediaInfo)" OnClose="() => CloseDialog(MovieDetailDialog.MediaInfo)" />
@@ -479,6 +479,26 @@ else
     private string BackdropFullUrl() => $"/image-cache/{Uri.EscapeDataString(movie!.Code)}/fanart/full";
 
 
+    // The editor has closed by now, so a failed reload shows on the page.
+    private Task ReloadAfterConflictAsync() => UiGuard.RunAsync(ReloadAllAsync, Logger, e =>
+    {
+        if (e is not null) OnNotice(new MovieNotice(e, IsWarning: true));
+    }, "The .nfo conflict was resolved, but the page could not be reloaded");
+
+    // The preview says why the reload failed, unless the movie has already replaced it: then this page has to.
+    private async Task ReloadAfterAddAsync()
+    {
+        try
+        {
+            await ReloadAllAsync();
+        }
+        catch (Exception ex) when (movie is not null && ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Reloading the page after adding {Code} failed", movie.Code);
+            OnNotice(new MovieNotice($"{movie.Code} was added to the library, but the page could not be reloaded: {ex.Message}", IsWarning: true));
+        }
+    }
+
     private Task ReloadAllAsync() => LoadAsync(MovieParts.All);
 
     private async Task LoadAsync(MovieParts parts)
@@ -718,21 +738,14 @@ else
     }
 
     // The player reports its last seconds only after it closed, so the badge can't be refreshed on closing it.
-    private void OnPlaybackFinished(int movieId) => _ = InvokeAsync(async () =>
+    private void OnPlaybackFinished(int movieId) => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         if (movie?.Id != movieId) return;
-        try
-        {
-            var history = await PlaybackHistory.GetMovieAsync(movieId);
-            if (movie?.Id != movieId) return;
-            watched = history;
-            StateHasChanged();
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Could not refresh what was watched of movie {MovieId}", movieId);
-        }
-    });
+        var history = await PlaybackHistory.GetMovieAsync(movieId);
+        if (movie?.Id != movieId) return;
+        watched = history;
+        StateHasChanged();
+    }, Logger, "Refreshing what was watched of the movie");
 
     private Task OnStillsSavedAsync() => imagesSection?.ReloadAsync() ?? Task.CompletedTask;
 

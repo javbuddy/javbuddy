@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject INfoSyncService NfoSyncService
+@inject ILogger<ActorNfoSyncModal> Logger
 
 @if (Show && Actor is not null)
 {
@@ -209,42 +210,22 @@
     {
         if (Actor is null) return;
         isLoading = true;
-        errorMessage = null;
-
-        try
-        {
-            previewResult = await NfoSyncService.PreviewSyncActorAsync(Actor.Id);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to load preview: {ex.Message}";
-        }
-        finally
-        {
-            isLoading = false;
-        }
+        await UiGuard.RunAsync(async () => previewResult = await NfoSyncService.PreviewSyncActorAsync(Actor.Id),
+            Logger, e => errorMessage = e, "Failed to load preview");
+        isLoading = false;
     }
 
     private async Task RunSyncAsync()
     {
         if (Actor is null || isSyncing) return;
         isSyncing = true;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             syncResult = await NfoSyncService.SyncActorAsync(Actor.Id);
             // Reload preview to show refreshed status
             previewResult = await NfoSyncService.PreviewSyncActorAsync(Actor.Id);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to synchronize .nfo files: {ex.Message}";
-        }
-        finally
-        {
-            isSyncing = false;
-        }
+        }, Logger, e => errorMessage = e, "Failed to synchronize .nfo files");
+        isSyncing = false;
     }
 
     private async Task CloseAsync()

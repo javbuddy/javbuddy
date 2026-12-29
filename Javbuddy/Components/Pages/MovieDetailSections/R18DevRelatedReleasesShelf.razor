@@ -4,6 +4,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.R18Dev
 @inject IMovieAddService MovieAddService
+@inject ILogger<R18DevRelatedReleasesShelf> Logger
 
 @if (rows.Count > 0 && Related.Series is { } series)
 {
@@ -68,20 +69,12 @@
     private async Task AddAsync(string code)
     {
         if (!addingCodes.Add(code)) return;
-        addError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await MovieAddService.AddAsync(code);
             ApplyAdded(result.Movie);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            addError = $"Couldn't add {code}: {ex.Message}";
-        }
-        finally
-        {
-            addingCodes.Remove(code);
-        }
+        }, Logger, e => addError = e, $"Couldn't add {code}");
+        addingCodes.Remove(code);
     }
 
     private void ApplyAdded(Movie movie) => rows = R18DevReleaseMatcher.ApplyAddedMovie(rows, movie);

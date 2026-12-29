@@ -409,6 +409,7 @@
         {
             busy = false;
         }
-        await ReloadAsync();
+        // Why the action itself failed matters more than a list that is out of date.
+        await UiGuard.RunAsync(ReloadAsync, Logger, e => error ??= e, "Could not reload the list of backups");
     }
 }

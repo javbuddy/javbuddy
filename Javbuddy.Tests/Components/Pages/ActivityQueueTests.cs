@@ -404,4 +404,32 @@ public class ActivityQueueTests : InteractiveBunitContext
         cut.Find(".queue-row-delete input").Change(true);
         sortQueue.Received(1).SetDeleteAfterwardsAsync(download.Id, true, Arg.Any<CancellationToken>());
     }
+
+    // Each sort reloads the list, so a row can be gone by its turn, e.g. removed in another tab.
+    [Fact]
+    public async Task SortSelected_SkipsADownloadThatLeftTheListMeanwhile()
+    {
+        using var factory = SetUpServices();
+        var downloads = new[] { "j1", "j2", "j3" }.Select(job => SeedTorrent(factory, TorrentDownloadStatus.Completed, code: $"ABCD-{job}", jobId: job)).ToList();
+        foreach (var download in downloads) tracker.Set(download.Id, new SortReadiness(download.JavinizerBatchJobId!, SortReadinessState.Ready, []));
+        var sorted = new List<int>();
+        readiness.SortAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (sorted.Count == 0)
+            {
+                using var db = factory.CreateDbContext();
+                db.TorrentDownloads.Where(t => t.JavinizerBatchJobId == "j2").ExecuteDelete();
+            }
+            sorted.Add(call.Arg<int>());
+            return OperationResult.Ok();
+        });
+        var cut = Render<ActivityQueue>();
+        await cut.Find("input[aria-label='Select all: Ready to sort']").ChangeAsync(new ChangeEventArgs { Value = true });
+
+        await Button(cut, "Sort 3 selected").ClickAsync();
+
+        Assert.Equal(new[] { downloads[0].Id, downloads[2].Id }.Order(), sorted.Order());
+        Assert.Empty(cut.FindAll("div.alert-danger"));
+        Assert.DoesNotContain("Checking…", cut.Markup);
+    }
 }

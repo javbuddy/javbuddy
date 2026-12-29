@@ -4,6 +4,7 @@
    with them. Size and format of a local file are checked here, before any bytes are read; a URL import is
    delegated to the caller's FetchAsync because each dialog's service owns its own download rules.
    A picker that is gone (its dialog was closed, or shows another image by now) raises nothing more. *@
+@inject ILogger<ImageSourcePicker> Logger
 @implements IDisposable
 
 <UploadDropzone OnChange="HandleFileSelected">
@@ -95,20 +96,25 @@
             return;
         }
 
-        try
+        string? error = null;
+        await UiGuard.RunAsync(async () =>
         {
-            using var stream = file.OpenReadStream(UploadSettings.MaxSizeBytes);
-            // Read straight into one buffer of the file's size, rather than a growing stream copied out again.
-            var bytes = new byte[file.Size];
-            await stream.ReadExactlyAsync(bytes);
-            if (disposed) return;
-            var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-            await OnPicked.InvokeAsync(new PickedImage(bytes, contentType));
-        }
-        catch (Exception ex)
-        {
-            if (!disposed) await OnError.InvokeAsync($"Error loading image: {ex.Message}");
-        }
+            try
+            {
+                using var stream = file.OpenReadStream(UploadSettings.MaxSizeBytes);
+                // Read straight into one buffer of the file's size, rather than a growing stream copied out again.
+                var bytes = new byte[file.Size];
+                await stream.ReadExactlyAsync(bytes);
+                if (disposed) return;
+                var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
+                await OnPicked.InvokeAsync(new PickedImage(bytes, contentType));
+            }
+            catch (Exception) when (disposed)
+            {
+                // Closing the dialog or leaving the page ends the upload.
+            }
+        }, Logger, e => error = e, "Error loading image");
+        if (error is not null && !disposed) await OnError.InvokeAsync(error);
     }
 
     private async Task HandleUrlKeyDown(KeyboardEventArgs e)
@@ -127,15 +133,9 @@
         await OnFetchingChanged.InvokeAsync(true);
         await OnError.InvokeAsync(null);
 
-        FetchResult result;
-        try
-        {
-            result = await FetchAsync(imageUrlInput);
-        }
-        catch (Exception ex)
-        {
-            result = new(null, null, $"Error downloading image: {ex.Message}");
-        }
+        var result = new FetchResult(null, null, null);
+        await UiGuard.RunAsync(async () => result = await FetchAsync(imageUrlInput),
+            Logger, e => result = result with { ErrorMessage = e }, "Error downloading image");
 
         if (disposed) return;
         // Before OnPicked, which makes the dialog show the image in this picker's place.

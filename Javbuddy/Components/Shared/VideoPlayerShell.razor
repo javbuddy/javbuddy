@@ -429,6 +429,7 @@
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Loading the video stream of movie #{MovieId} failed", movieId);
             error = $"Error loading video stream: {ex.Message}";
         }
 
@@ -533,6 +534,7 @@
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Loading another version of movie #{MovieId} failed", movieId);
             if (Overtaken()) return;
             errorMessage = $"Error loading video stream: {ex.Message}";
             return;

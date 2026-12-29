@@ -96,4 +96,14 @@ public class MoviePreviewSectionTests : BunitContext
         Assert.Equal("/", new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath);
         Assert.Equal(series, filterState.PendingAt(Services.GetRequiredService<NavigationManager>())!.CatalogSeries);
     }
+
+    [Fact]
+    public async Task APageThatFailsToReloadAfterAdding_SaysThatTheReleaseWasAdded()
+    {
+        var cut = RenderSection(p => p.Add(x => x.OnAdded, () => throw new InvalidOperationException("database is locked")));
+
+        await cut.FindAll(".page-toolbar-btn").First(b => b.TextContent.Contains("Add to Library")).ClickAsync();
+
+        Assert.Equal("MIDE-001 was added to the library, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+    }
 }

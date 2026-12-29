@@ -18,7 +18,8 @@ public interface IActorImportService
 public sealed class ActorImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
-    TimeProvider timeProvider) : IActorImportService
+    TimeProvider timeProvider,
+    ILogger<ActorImportService> logger) : IActorImportService
 {
     public async Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)
     {
@@ -190,6 +191,7 @@ public sealed class ActorImportService(
         }
         catch (Exception ex)
         {
+            logger.LogWarning(ex, "Saving the minnano-av.com image of actor #{ActorId} failed", actorId);
             return $"The image from minnano-av.com could not be saved: {ex.Message}";
         }
 

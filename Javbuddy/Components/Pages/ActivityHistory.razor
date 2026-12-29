@@ -314,22 +314,14 @@ else
     {
         if (busy) return;
         busy = true;
-        error = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await DeletedMovies.PurgeAsync(pendingMovie?.Id);
             await LoadAsync();
-        }
-        catch (Exception ex)
-        {
-            error = $"Couldn't purge deletion history: {ex.Message}";
-        }
-        finally
-        {
-            confirmPurge = false;
-            pendingMovie = null;
-            busy = false;
-        }
+        }, Logger, e => error = e, "Couldn't purge deletion history");
+        confirmPurge = false;
+        pendingMovie = null;
+        busy = false;
     }
 
     private void OnChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>

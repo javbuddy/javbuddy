@@ -2,6 +2,7 @@
 @using Microsoft.Extensions.DependencyInjection
 @inject IMovieCoverCropService CoverCropService
 @inject IJSRuntime JS
+@inject ILogger<MovieCoverCropModal> Logger
 @implements IAsyncDisposable
 
 @if (Show)
@@ -219,6 +220,7 @@
             }
             catch (JSException ex)
             {
+                Logger.LogError(ex, "Could not initialize the cover cropper");
                 if (!IsGone()) errorMessage = $"Could not initialize cropper: {ex.Message}";
             }
             finally
@@ -245,8 +247,7 @@
     {
         var request = ++imageRequest;
         loadingSource = true;
-        errorMessage = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var sourcesDto = await CoverCropService.GetCropSourcesAsync(Code);
             if (request != imageRequest) return;
@@ -263,15 +264,14 @@
             {
                 activeTab = "upload";
             }
-        }
-        catch (Exception ex)
-        {
-            if (request == imageRequest) errorMessage = $"Error discovering image sources: {ex.Message}";
-        }
-        finally
-        {
-            if (request == imageRequest) loadingSource = false;
-        }
+        }, Logger, e => SetErrorOf(request, e), "Error discovering image sources");
+        if (request == imageRequest) loadingSource = false;
+    }
+
+    // A fetch the dialog no longer waits for still logs its failure, but shows nothing.
+    private void SetErrorOf(int request, string? message)
+    {
+        if (request == imageRequest) errorMessage = message;
     }
 
     private async Task SelectSourceTabAsync(string tabKey)
@@ -297,26 +297,19 @@
         if (request == imageRequest) loadingSource = false;
     }
 
-    private async Task LoadImageFromSourceKeyAsync(string sourceKey, int request)
+    private Task LoadImageFromSourceKeyAsync(string sourceKey, int request) => UiGuard.RunAsync(async () =>
     {
-        try
+        var bytes = await CoverCropService.GetSourceBytesAsync(Code, sourceKey);
+        if (request != imageRequest) return;
+        if (bytes is { Length: > 0 })
         {
-            var bytes = await CoverCropService.GetSourceBytesAsync(Code, sourceKey);
-            if (request != imageRequest) return;
-            if (bytes is { Length: > 0 })
-            {
-                LoadSelectedImage(bytes, "image/jpeg");
-            }
-            else
-            {
-                errorMessage = "Could not load image bytes for the selected source.";
-            }
+            LoadSelectedImage(bytes, "image/jpeg");
         }
-        catch (Exception ex)
+        else
         {
-            if (request == imageRequest) errorMessage = $"Error loading source image: {ex.Message}";
+            errorMessage = "Could not load image bytes for the selected source.";
         }
-    }
+    }, Logger, e => SetErrorOf(request, e), "Error loading source image");
 
     private static readonly CropToolbar.RatioPreset[] ratios =
     [
@@ -436,35 +429,33 @@
     {
         if (selectedImageBytes is null || !cropper.IsLoaded) return;
         saving = true;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            var cropRect = await cropper.GetCropRectAsync();
-            if (cropRect is null)
+            try
             {
-                errorMessage = "The image is still loading. Try again in a moment.";
-                return;
-            }
-            var straighten = await ReadStraightenAsync();
-            var result = await CoverCropService.SaveCroppedCoverAsync(Code, selectedImageBytes, cropRect, straighten);
-            if (!result.Success)
-            {
-                errorMessage = result.ErrorMessage ?? "Failed to save cropped cover.";
-                return;
-            }
+                var cropRect = await cropper.GetCropRectAsync();
+                if (cropRect is null)
+                {
+                    errorMessage = "The image is still loading. Try again in a moment.";
+                    return;
+                }
+                var straighten = await ReadStraightenAsync();
+                var result = await CoverCropService.SaveCroppedCoverAsync(Code, selectedImageBytes, cropRect, straighten);
+                if (!result.Success)
+                {
+                    errorMessage = result.ErrorMessage ?? "Failed to save cropped cover.";
+                    return;
+                }
 
-            await OnCoverChanged.InvokeAsync(result);
-            await CloseAsync();
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to save cover: {ex.Message}";
-        }
-        finally
-        {
-            saving = false;
-        }
+                await OnCoverChanged.InvokeAsync(result);
+                await CloseAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page was left; nothing went wrong.
+            }
+        }, Logger, e => errorMessage = e, "Failed to save cover");
+        saving = false;
     }
 
     private async Task CloseAsync()

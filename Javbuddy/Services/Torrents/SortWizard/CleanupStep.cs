@@ -4,7 +4,7 @@ namespace Javbuddy.Services.Torrents.SortWizard;
 
 /// <summary>The Result section once the movie is sorted: previewing and confirming deletion of the
 /// source download folder after a successful organize.</summary>
-public sealed class CleanupStep(WizardSession session, ITorrentSortService torrentSortService)
+public sealed class CleanupStep(WizardSession session, ITorrentSortService torrentSortService, ILogger logger)
 {
     /// <summary>Set once the Done step has asked the service whether deleting is safe.</summary>
     public bool EligibilityChecked { get; private set; }
@@ -26,6 +26,7 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.LogError(ex, "Checking whether the files of torrent download {TorrentDownloadId} can be deleted failed", session.TorrentDownloadId);
             CleanupBlockedReason = $"Couldn't verify the movie is in your library: {ex.Message}";
         }
         finally

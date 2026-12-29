@@ -11,6 +11,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -229,5 +230,63 @@ public class ActorMissingTests : InteractiveBunitContext
 
         await cut.InvokeAsync(() => second.SetResult(new ActorFilmographyResult(false, 0, [])));
         cut.WaitForAssertion(() => Assert.Contains("hasn't been imported yet", cut.Markup));
+    }
+
+    private static readonly InvalidOperationException Locked = new("database is locked");
+
+    private IActorFilmographyService SetUpFilmography(TestDbContextFactory factory)
+    {
+        factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
+        var filmography = Substitute.For<IActorFilmographyService>();
+        filmography.GetFilmographyAsync(default, default!, default).ReturnsForAnyArgs(new ActorFilmographyResult(true, 1, []));
+        Services.AddSingleton(filmography);
+        return filmography;
+    }
+
+    [Fact]
+    public void AFilmographyThatCantBeLoaded_SaysWhy_NotThatTheDumpIsMissing()
+    {
+        using var factory = SetUpServices();
+        SetUpFilmography(factory).GetFilmographyAsync(default, default!, default).ThrowsAsyncForAnyArgs(Locked);
+
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the missing movies: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("hasn't been imported yet", cut.Markup);
+        Assert.Empty(cut.FindAll(".missing-loading-state"));
+    }
+
+    [Fact]
+    public void ANameThatCantBeSaved_SaysWhy_AndReleasesTheButton()
+    {
+        using var factory = SetUpServices();
+        var filmography = SetUpFilmography(factory);
+        filmography.SaveR18DevNameAsync(default, default).ThrowsAsyncForAnyArgs(Locked);
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+
+        cut.WaitForElement(".r18dev-name-override button").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not save the name: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.False(cut.Find(".r18dev-name-override button").HasAttribute("disabled"));
+        filmography.ReceivedWithAnyArgs(1).GetFilmographyAsync(default, default!, default);
+    }
+
+    // The save starts the load over; the failure of the load it replaced must not show over the new one's result.
+    [Fact]
+    public async Task AnOvertakenLoadThatFailsLate_ShowsNothing()
+    {
+        using var factory = SetUpServices();
+        var filmography = SetUpFilmography(factory);
+        var first = new TaskCompletionSource<ActorFilmographyResult>();
+        filmography.GetFilmographyAsync(default, default!, default).ReturnsForAnyArgs(first.Task, Task.FromResult(new ActorFilmographyResult(true, 1, [])));
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+        cut.WaitForElement(".r18dev-name-override button").Click();
+        cut.WaitForAssertion(() => Assert.Contains("No filmography found", cut.Markup));
+
+        await cut.InvokeAsync(() => first.SetException(Locked));
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("No filmography found", cut.Markup);
     }
 }

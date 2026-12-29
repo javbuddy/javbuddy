@@ -75,6 +75,9 @@ Conventions:
 - **The .nfo editor asks before it throws away unsaved edits.** Esc, a click beside the editor and **Close** discarded them at once. (#664)
 - **An actor's Missing page no longer says that the r18.dev dump isn't imported while it is still loading.** This happened when you saved the r18.dev name before the list had loaded. (#664)
 - **Deleting or merging an actor no longer pulls you away from a page you have opened since.** When it finished, Javbuddy went to the list of actors, or to the merged one, even if you had already moved on. (#664)
+- **A failed action no longer takes the whole page down.** When the database or a file share didn't answer for a moment, some buttons replaced the page with "An unhandled error has occurred", for example when you filtered the **Scenes** wall or an actor's photos, saved the r18.dev name on an actor's **Missing** page, opened the history of an .nfo, a DeoVR group or the suggested code of a torrent, sorted a selection while one of its downloads left the queue, or applied metadata to a movie or added one from its preview. They now say what went wrong, and the page keeps working. (#663)
+- **Failures that said nothing are now shown.** This covers refreshing an actor's metadata, cancelling a task, deleting a photo under **Actors > Photos**, and the metadata editor's preview and sources in Torrent Sort. (#663)
+- **Errors shown in a dialog are now in the server log too.** Many of them, such as a failed cover crop, image import, Prowlarr grab or metadata fetch, only appeared on the page, so the log had nothing to attach to a bug report. (#663)
 
 ### Security
 

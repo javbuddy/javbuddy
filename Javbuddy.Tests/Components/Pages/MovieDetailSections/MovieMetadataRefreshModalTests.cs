@@ -231,4 +231,25 @@ public class MovieMetadataRefreshModalTests : BunitContext
         Assert.Contains("ABC-100 Already Has Code", titleField!.TextContent);
         Assert.DoesNotContain("ABC-100 ABC-100", titleField.TextContent);
     }
+
+    [Fact]
+    public async Task APageThatFailsToReloadAfterApplying_SaysThatTheMetadataWasApplied_AndKeepsTheModalOpen()
+    {
+        var movieService = Substitute.For<IMovieService>();
+        var scraped = CreateScrapedMovie();
+        movieService.FetchJavinizerMetadataAsync(1, Arg.Any<CancellationToken>()).Returns(new MovieMetadataFetchResult(true, null, scraped));
+        movieService.ApplyJavinizerMetadataAsync(1, scraped, Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        Services.AddSingleton(movieService);
+        var closed = false;
+        var cut = Render<MovieMetadataRefreshModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-100" })
+            .Add(x => x.OnApplied, () => throw new InvalidOperationException("database is locked"))
+            .Add(x => x.OnClose, () => closed = true));
+
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Apply Selected")).ClickAsync();
+
+        Assert.Equal("The metadata was applied, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(closed);
+    }
 }

@@ -428,28 +428,11 @@ else
 
     // Raised by TorrentChangeNotifier whenever a torrent is grabbed, its status changes, or it's
     // removed — refreshes just the downloading-indicator set, not the whole movie list.
-    private void OnTorrentsChangedElsewhere()
+    private void OnTorrentsChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
-        _ = InvokeAsync(async () =>
-        {
-            try
-            {
-                await LoadDownloadingCodesAsync();
-                StateHasChanged();
-            }
-            catch (Exception ex)
-            {
-                // This callback's Task is discarded (`_ =`) by design — MovieChangeNotifier.Changed
-                // is a plain event, not something the caller awaits — so an exception here would
-                // otherwise vanish as an unobserved task exception: no crash, but also no retry and
-                // no visible sign anything went wrong, permanently missing every refresh after the
-                // first transient failure (e.g. a momentary SQLite lock from a concurrent write)
-                // until the page is manually reloaded. Log it and let the *next* notification try
-                // again normally instead.
-                Logger.LogError(ex, "Failed to refresh downloading-torrent indicators after a cross-tab change notification.");
-            }
-        });
-    }
+        await LoadDownloadingCodesAsync();
+        StateHasChanged();
+    }, Logger, "Refreshing the downloading indicators");
 
     private async Task LoadDownloadingCodesAsync()
     {
@@ -478,30 +461,15 @@ else
     // movie(s) — e.g. Add New or Library Import running in another tab — so this already-open
     // grid picks it up without the user needing to refresh. Runs off this component's own
     // synchronization context, so it has to marshal back via InvokeAsync before touching state.
-    private void OnMoviesChangedElsewhere()
+    private void OnMoviesChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
-        _ = InvokeAsync(async () =>
-        {
-            try
-            {
-                // Marshaled onto this circuit's own sync context (not done on the notifier's raw
-                // background thread) so it's properly serialized against MovieGridWindow.EnsureAsync's
-                // own dispatched reads/writes of its data version — see EnsureAsync's comment on why a
-                // racy, cross-thread bump could let a stale window-slide merge slip through.
-                window.MarkDataChanged();
-                await RunLibraryReloadAsync();
-            }
-            catch (Exception ex)
-            {
-                // See OnTorrentsChangedElsewhere's comment — same discarded-Task hazard, but here
-                // it's the one that matters most: this is exactly what's supposed to make a newly
-                // added/discovered movie show up on an already-open Movies grid without a manual
-                // reload, so a swallowed exception here reads as "auto-refresh only works once" —
-                // it silently stops working forever after the first failure with no visible error.
-                Logger.LogError(ex, "Failed to refresh the movie grid after a cross-tab change notification.");
-            }
-        });
-    }
+        // Marshaled onto this circuit's own sync context (not done on the notifier's raw
+        // background thread) so it's properly serialized against MovieGridWindow.EnsureAsync's
+        // own dispatched reads/writes of its data version — see EnsureAsync's comment on why a
+        // racy, cross-thread bump could let a stale window-slide merge slip through.
+        window.MarkDataChanged();
+        await RunLibraryReloadAsync();
+    }, Logger, "Refreshing the movie grid");
 
     private async Task RunLibraryReloadAsync()
     {

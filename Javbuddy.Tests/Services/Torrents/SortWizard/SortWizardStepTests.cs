@@ -9,6 +9,7 @@ using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Services.Torrents.SortWizard;
 
@@ -364,4 +365,19 @@ public sealed class SortWizardStepTests
     private static SortActorConflict Conflict(string name) => new(1, "ABCD-123", "ABCD-123", IsIdentity: false, name, "Known", []);
 
     private static QueuedSort Sort(SortStage stage) => new() { TorrentDownloadId = 7, Destination = "/media", Stage = stage };
+
+    [Fact]
+    public async Task Cleanup_WhenTheCheckFails_IsBlocked_AndLogsWhy()
+    {
+        var service = Substitute.For<ITorrentSortService>();
+        service.CheckCleanupAllowedAsync(default).ThrowsAsyncForAnyArgs(new IOException("share is offline"));
+        var logger = new ListLogger<CleanupStep>();
+        var step = new CleanupStep(TestServices.WizardSession(), service, logger);
+
+        await step.EnsureEligibilityCheckedAsync();
+
+        Assert.False(step.CleanupAllowed);
+        Assert.Contains("share is offline", step.CleanupBlockedReason);
+        Assert.IsType<IOException>(Assert.Single(logger.Entries).Exception);
+    }
 }

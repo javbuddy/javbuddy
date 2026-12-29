@@ -2,6 +2,7 @@
 @using Javbuddy.Services.R18Dev
 @inject IR18DevReleaseBrowseService BrowseService
 @inject IMovieAddService MovieAddService
+@inject ILogger<MovieReleasesBrowser> Logger
 @implements IDisposable
 
 @if (loading)
@@ -245,20 +246,12 @@ else
     private async Task AddAsync(string code)
     {
         if (!addingCodes.Add(code)) return;
-        addError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await MovieAddService.AddAsync(code);
             await ApplyAddedAsync(result.Movie);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            addError = $"Couldn't add {code}: {ex.Message}";
-        }
-        finally
-        {
-            addingCodes.Remove(code);
-        }
+        }, Logger, e => addError = e, $"Couldn't add {code}");
+        addingCodes.Remove(code);
     }
 
     // The card flips to its new status in place, and the per-status counts are recounted.

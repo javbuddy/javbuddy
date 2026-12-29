@@ -31,10 +31,15 @@
             @ViewButton(WallView.Highlights, "highlights", "Highlights")
             @ViewButton(WallView.Apexes, "apexes", "Apexes")
         </div>
-        <span class="scene-wall-count">@if (loaded) { @($"{total} {Noun(total)}") } else { <Skeleton Width="5rem" /> }</span>
+        <span class="scene-wall-count">@if (loaded) { @($"{total} {Noun(total)}") } else if (!windowFailed) { <Skeleton Width="5rem" /> }</span>
         @* Every clip the filters match, one after another in the clip player. *@
         <PlayAllButtons Disabled="@(!CanPlayAll)" Noun="@Noun(1)" OnPlay="PlayAllAsync" />
     </div>
+
+    @if (error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
 
     @if (options is null)
     {
@@ -153,20 +158,23 @@
 
     @if (!loaded)
     {
-        @* Still loading: empty cards where the wall's go, not the empty message. *@
-        <div class="scene-wall-grid" aria-busy="true">
-            @for (var i = 0; i < LoadingCardCount; i++)
-            {
-                <div class="scene-wall-loading-card">
-                    <div class="scene-wall-loading-media"></div>
-                    <div class="scene-wall-loading-body">
-                        <Skeleton Width="70%" Height="1.125rem" />
-                        <Skeleton Width="90%" />
-                        <Skeleton Width="50%" />
+        @* Still loading: empty cards where the wall's go, not the empty message. After a failure only the error above. *@
+        @if (!windowFailed)
+        {
+            <div class="scene-wall-grid" aria-busy="true">
+                @for (var i = 0; i < LoadingCardCount; i++)
+                {
+                    <div class="scene-wall-loading-card">
+                        <div class="scene-wall-loading-media"></div>
+                        <div class="scene-wall-loading-body">
+                            <Skeleton Width="70%" Height="1.125rem" />
+                            <Skeleton Width="90%" />
+                            <Skeleton Width="50%" />
+                        </div>
                     </div>
-                </div>
-            }
-        </div>
+                }
+            </div>
+        }
     }
     else if (total == 0)
     {
@@ -243,6 +251,12 @@
     private List<ApexWallCard> apexCards = [];
     // Bumped by every reload, so a window still loading for the old filters is dropped when it lands.
     private int windowGeneration;
+    // The same for the filter options.
+    private int optionsGeneration;
+    // The last load failed, so the options are still the old ones, or the cards are missing. A click on the view's
+    // button tries again.
+    private bool optionsFailed;
+    private bool windowFailed;
     // Last column count the grid reported, to keep windowStart on a row boundary.
     private int columns = 1;
     private VirtualizedGrid? grid;
@@ -279,6 +293,7 @@
     private int randomSeed = Random.Shared.Next(1, int.MaxValue);
     private bool loading;
     private bool disposed;
+    private string? error;
     private readonly ToolbarMenus menus = new();
     private readonly Debouncer textDebouncer = new();
     // A backfill raises Generated once per clip asset, often several a second for one movie: those reloads of the
@@ -469,8 +484,7 @@
     {
         if (loadedView is { } view && view != CurrentView)
         {
-            await ReloadOptionsAsync();
-            await ReloadAsync();
+            await LoadViewAsync();
         }
     }
 
@@ -547,12 +561,37 @@
         actorAttributes, apexOnly, [.. apexTagFilter], [.. actorTagFilter], matchAllTags, matchAllActorTags, matchAllApexTags,
         [.. contentTypeFilter], neverWatched, watched));
 
-    private async Task FiltersChangedAsync()
+    /// <param name="reloadOptions">Also reload what the filters offer: Show hidden scenes changed it.</param>
+    private async Task FiltersChangedAsync(bool reloadOptions = false)
     {
-        DropLoneMatchAll();
-        await SaveViewStateAsync();
-        await ReloadAsync();
+        error = null;
+        var overtaken = (reloadOptions || optionsFailed) && !await ReloadOptionsAsync();
+        await UiGuard.RunAsync(async () =>
+        {
+            DropLoneMatchAll();
+            await SaveViewStateAsync();
+            if (!overtaken) await ReloadAsync();
+        }, Logger, KeepFirstError, "Could not apply the filters");
     }
+
+    private async Task LoadViewAsync()
+    {
+        error = null;
+        windowFailed = false;
+        if (loadedView != CurrentView)
+        {
+            // The old view's total says nothing about this one, nor does a window still loading for it.
+            windowGeneration++;
+            loadedView = CurrentView;
+            loaded = false;
+            total = 0;
+        }
+        if (!await ReloadOptionsAsync()) return;
+        await UiGuard.RunAsync(() => ReloadAsync(), Logger, KeepFirstError, $"Could not load the {Noun(2)}");
+    }
+
+    // The cards load even if the options failed, and must not clear that error.
+    private void KeepFirstError(string? message) => error ??= message;
 
     // Match-all is off for a selection of fewer than two, where its checkbox is hidden, so it isn't left
     // on unseen to apply again once a second value is picked. Reset relies on this too: it turns off
@@ -619,19 +658,38 @@
         return FiltersChangedAsync();
     }
 
-    private async Task ToggleShowHiddenAsync()
+    private Task ToggleShowHiddenAsync()
     {
         showHidden = !showHidden;
-        await ReloadOptionsAsync();
-        await FiltersChangedAsync();
+        return FiltersChangedAsync(reloadOptions: true);
     }
 
     /// <summary>Reloads the filter options for the current view and showHidden. A selected value the
     /// new options don't offer stays selected but isn't applied, so it applies again once a view or
-    /// the hidden toggle offers it.</summary>
-    private async Task ReloadOptionsAsync()
+    /// the hidden toggle offers it. A failure is shown and leaves the old options.</summary>
+    /// <returns>False when a newer reload replaced this one, which then loads the cards too.</returns>
+    private async Task<bool> ReloadOptionsAsync()
     {
-        options = await LoadOptionsAsync(showHidden);
+        var generation = ++optionsGeneration;
+        await UiGuard.RunAsync(async () =>
+        {
+            try
+            {
+                var latest = await LoadOptionsAsync(showHidden);
+                if (generation != optionsGeneration) return;
+                options = latest;
+                optionsFailed = false;
+            }
+            catch (Exception) when (generation != optionsGeneration)
+            {
+            }
+        }, Logger, e =>
+        {
+            if (e is null) return;
+            error = e;
+            optionsFailed = true;
+        }, "Could not load the filter options");
+        return generation == optionsGeneration;
     }
 
     private Task<SceneWallOptions> LoadOptionsAsync(bool includeHidden) => CurrentView switch
@@ -664,11 +722,7 @@
         textFilter = "";
         textDebouncer.Cancel();
         menus.Close();
-        if (hadHidden)
-        {
-            await ReloadOptionsAsync();
-        }
-        await FiltersChangedAsync();
+        await FiltersChangedAsync(reloadOptions: hadHidden);
     }
 
     private Task SetActorAttributesAsync(ActorAttributeSelection edited)
@@ -721,9 +775,19 @@
         windowStart = 0;
         loadedView = CurrentView;
         loading = true;
+        windowFailed = false;
         try
         {
             await LoadWindowAsync(0, InitialWindowSize);
+        }
+        catch (Exception) when (generation != windowGeneration)
+        {
+            // A newer reload replaced this one, so its failure doesn't matter any more.
+        }
+        catch (Exception)
+        {
+            windowFailed = true;
+            throw;
         }
         finally
         {
@@ -804,7 +868,11 @@
     /// a link or reload opens the same view. Filters carry over; the options are reloaded for the new view.</summary>
     private async Task SwitchViewAsync(WallView view)
     {
-        if (view == CurrentView) return;
+        if (view == CurrentView)
+        {
+            if (optionsFailed || windowFailed) await LoadViewAsync();
+            return;
+        }
         View = view switch
         {
             WallView.Highlights => "highlights",
@@ -812,8 +880,7 @@
             _ => null,
         };
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", View));
-        await ReloadOptionsAsync();
-        await ReloadAsync();
+        await LoadViewAsync();
     }
 
     // Refresh the loaded window when one of its movies got new screenshots/previews.
@@ -854,7 +921,7 @@
     // Every clip the current filters match, not just the loaded cards, in the wall's order or shuffled. Read as a
     // light playlist, not as cards. Clips of movies without a local video file are left out: the player would stop
     // on its error there.
-    private async Task PlayAllAsync(bool shuffle)
+    private Task PlayAllAsync(bool shuffle) => UiGuard.RunAsync(async () =>
     {
         var view = CurrentView; // read once: the view can change while the playlist loads
         var clips = (view switch
@@ -874,7 +941,7 @@
         if (shuffle) Random.Shared.Shuffle(clips);
         playlist = new Playlist<PlayerClip>(clips);
         playingClip = playlist.Current;
-    }
+    }, Logger, e => error = e, "Could not load the clips to play");
 
     // A clip's end or Next: the playlist's next clip, or closing after the last (or a single clip).
     private void NextClip()

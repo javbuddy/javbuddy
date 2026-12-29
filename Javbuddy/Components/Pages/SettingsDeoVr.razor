@@ -148,7 +148,7 @@ else
                                         OnResetFilters="() => UpdateAsync(editor.Filter.Clear)" />
 
                     <p class="deovr-match-count">
-                        @(matchCount is null ? "Counting…" : $"{matchCount} Got movie{(matchCount == 1 ? "" : "s")} with a local file match.")
+                        @(countFailed ? "The matching movies could not be counted." : matchCount is null ? "Counting…" : $"{matchCount} Got movie{(matchCount == 1 ? "" : "s")} with a local file match.")
                     </p>
 
                     @if (editorError is not null)
@@ -193,6 +193,7 @@ else
     private string? countedFilter;
     private int countVersion;
     private string? editorError;
+    private bool countFailed;
     private DeoVrGroupDefinition? deleting;
     private bool busy;
 
@@ -288,8 +289,12 @@ else
     private async Task OpenEditorAsync(GroupEditor next)
     {
         // The options don't depend on the group's filter, so they're read once per editor rather than on every change.
-        summary = await GridQuery.GetLibraryOptionsAsync();
-        actorOptions = await GridQuery.GetActorOptionsWithFilesAsync();
+        if (!await UiGuard.RunAsync(async () =>
+        {
+            summary = await GridQuery.GetLibraryOptionsAsync();
+            actorOptions = await GridQuery.GetActorOptionsWithFilesAsync();
+        }, Logger, e => groupsError = e, "Could not open the group")) return;
+
         next.Apply(unsavedGroup.Load(next.ToInput()));
         editor = next;
         editorError = null;
@@ -328,8 +333,16 @@ else
         countedFilter = JsonSerializer.Serialize(filter);
         matchCount = null;
         var version = ++countVersion;
-        var count = await GridQuery.CountWithFilesAsync(filter);
-        if (version == countVersion) matchCount = count;
+        await UiGuard.RunAsync(async () =>
+        {
+            var count = await GridQuery.CountWithFilesAsync(filter);
+            if (version == countVersion) matchCount = count;
+        }, Logger, e =>
+        {
+            if (version != countVersion) return;
+            editorError = e;
+            countFailed = e is not null;
+        }, "Could not count the movies");
     }
 
     private async Task SaveGroupAsync()

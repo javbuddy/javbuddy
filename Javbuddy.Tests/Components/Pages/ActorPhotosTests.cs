@@ -765,5 +765,83 @@ public class ActorPhotosTests : BunitContext
 
         Assert.False(Renderer.UnhandledException.IsCompleted);
     }
-}
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeleteThatFails_SaysWhy_InTheViewerToo_AndKeepsThePhoto(bool throws)
+    {
+        ServePhotos([new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow)]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        photoService.DeletePhotoAsync(101, 1, Arg.Any<CancellationToken>())
+            .Returns(_ => throws ? throw new InvalidOperationException("database is locked") : OperationResult.Fail("Photo not found."));
+        var cut = Render<ActorPhotos>();
+        cut.Find(".actor-photo-tile").Click();
+        cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click();
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        var expected = throws ? "Could not delete the photo: database is locked" : "Photo not found.";
+        Assert.Equal(expected, cut.Find(".gallery-topbar-actions [role=alert]").TextContent);
+        Assert.Equal(expected, cut.Find(".action-error-notice span").TextContent);
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+        Assert.False(cut.Find(".gallery-topbar-actions button.btn-outline-danger").HasAttribute("disabled"));
+        Assert.Single(cut.FindAll(".actor-photo-tile"));
+    }
+
+    [Fact]
+    public async Task ADeleteWhoseReloadFails_SaysThatThePhotoIsGone()
+    {
+        ServePhotos([new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow)]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => new List<ActorWithPhotoCountSummary>(), _ => throw new InvalidOperationException("database is locked"));
+        photoService.DeletePhotoAsync(101, 1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var cut = Render<ActorPhotos>();
+        cut.Find(".actor-photo-tile").Click();
+        cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click();
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("The photo was deleted, but the list of actors could not be reloaded: database is locked", cut.Find(".action-error-notice span").TextContent);
+        Assert.Empty(cut.FindAll(".actor-photo-tile"));
+    }
+
+    [Fact]
+    public async Task AFilterThatFails_SaysWhy()
+    {
+        ServePhotos([new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow)]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        var cut = Render<ActorPhotos>();
+        photoService.GetGlobalPhotosAsync(Arg.Any<GlobalPhotoFilter>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<GlobalActorPhotoItem>>(new InvalidOperationException("database is locked")));
+
+        cut.FindAll("button").First(b => b.TextContent.Contains("Filter", StringComparison.Ordinal)).Click();
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Favorites only").ClickAsync();
+
+        Assert.Equal("Could not load the photos: database is locked", cut.Find(".action-error-notice span").TextContent);
+    }
+
+    [Fact]
+    public async Task AnOvertakenFilterThatFailsLate_ShowsNothing()
+    {
+        ServePhotos([new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow)]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorWithPhotoCountSummary>());
+        var cut = Render<ActorPhotos>();
+        var first = new TaskCompletionSource<IReadOnlyList<GlobalActorPhotoItem>>();
+        IReadOnlyList<GlobalActorPhotoItem> found = [new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow)];
+        photoService.GetGlobalPhotosAsync(Arg.Any<GlobalPhotoFilter>(), Arg.Any<CancellationToken>()).Returns(first.Task, Task.FromResult(found));
+        void ToggleFavorites()
+        {
+            cut.FindAll("button").First(b => b.TextContent.Contains("Filter", StringComparison.Ordinal)).Click();
+            cut.FindAll("button").First(b => b.TextContent.Contains("Favorites only", StringComparison.Ordinal)).Click();
+        }
+        ToggleFavorites();
+        ToggleFavorites();
+
+        await cut.InvokeAsync(() => first.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.Empty(cut.FindAll(".action-error-notice"));
+        Assert.Single(cut.FindAll(".actor-photo-tile"));
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+    }
+}

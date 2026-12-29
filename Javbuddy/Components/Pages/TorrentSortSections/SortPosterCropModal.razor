@@ -1,5 +1,6 @@
 @inject ITorrentSortService SortService
 @inject IJSRuntime JS
+@inject ILogger<SortPosterCropModal> Logger
 @implements IAsyncDisposable
 
 @* The sort metadata editor's manual poster crop: a 2:3 box over the full-size
@@ -101,20 +102,11 @@
         cropperStarted = false;
         StateHasChanged();
 
-        PosterCropSource? loaded;
-        string? error;
-        try
-        {
-            (loaded, error) = await SortService.GetPosterCropSourceAsync(TorrentDownloadId, MovieId);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            (loaded, error) = (null, $"Could not load the full-size poster: {ex.Message}");
-        }
-        finally
-        {
-            loading = false;
-        }
+        PosterCropSource? loaded = null;
+        string? error = null;
+        await UiGuard.RunAsync(async () => (loaded, error) = await SortService.GetPosterCropSourceAsync(TorrentDownloadId, MovieId),
+            Logger, e => error = e, "Could not load the full-size poster");
+        loading = false;
         if (loaded is null)
         {
             errorMessage = error ?? "Could not load the full-size poster.";
@@ -144,6 +136,7 @@
         }
         catch (JSException ex)
         {
+            Logger.LogError(ex, "Could not start the poster cropper");
             errorMessage = $"Could not start the cropper: {ex.Message}";
             StateHasChanged();
         }
@@ -153,37 +146,37 @@
     {
         if (source is null || !cropper.IsLoaded) return;
         saving = true;
-        errorMessage = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            var rect = await cropper.GetCropRectAsync();
-            if (rect is null)
+            try
             {
-                errorMessage = "The image is still loading. Try again in a moment.";
-                return;
-            }
-            var result = await SortService.CropPosterAsync(TorrentDownloadId, ResultId, rect, source.Width, source.Height);
-            if (!result.Success)
-            {
-                errorMessage = result.ErrorMessage ?? "Could not save the crop.";
-                return;
-            }
+                var rect = await cropper.GetCropRectAsync();
+                if (rect is null)
+                {
+                    errorMessage = "The image is still loading. Try again in a moment.";
+                    return;
+                }
+                var result = await SortService.CropPosterAsync(TorrentDownloadId, ResultId, rect, source.Width, source.Height);
+                if (!result.Success)
+                {
+                    errorMessage = result.ErrorMessage ?? "Could not save the crop.";
+                    return;
+                }
 
-            await OnCropped.InvokeAsync();
-            await CloseAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-            // The circuit is gone; nothing left to update.
-        }
-        catch (JSException ex)
-        {
-            errorMessage = $"Could not read the crop box: {ex.Message}";
-        }
-        finally
-        {
-            saving = false;
-        }
+                await OnCropped.InvokeAsync();
+                await CloseAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit is gone; nothing left to update.
+            }
+            catch (JSException ex)
+            {
+                Logger.LogError(ex, "Could not read the poster's crop box");
+                errorMessage = $"Could not read the crop box: {ex.Message}";
+            }
+        }, Logger, e => errorMessage = e, "Could not save the crop");
+        saving = false;
     }
 
     /// <summary>Called from JS when the browser can't decode the poster.</summary>

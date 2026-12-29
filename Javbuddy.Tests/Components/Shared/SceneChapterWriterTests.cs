@@ -100,4 +100,22 @@ public class SceneChapterWriterTests : BunitContext
 
         Assert.Contains("Writing chapters into ABC-123.mp4", RenderWriter().Find(".scene-chapter-writer-status").TextContent);
     }
+
+    [Theory]
+    [InlineData(true, "Could not read the file's chapters: share is offline")]
+    [InlineData(false, "Could not start writing the chapters: share is offline")]
+    public void AFailureThatIsNoRefusal_SaysWhy_AndReleasesTheButton(bool planFails, string expected)
+    {
+        var offline = new IOException("share is offline");
+        if (planFails) writer.GetPlanAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(offline);
+        else writer.GetPlanAsync(7, Arg.Any<CancellationToken>()).Returns(new ChapterWritePlanResult(Plan));
+        writer.StartAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(offline);
+        var cut = RenderWriter();
+
+        cut.Find(".scene-chapter-writer-open-btn").Click();
+        if (!planFails) cut.Find(".scene-chapter-writer-confirm-btn").Click();
+
+        Assert.Equal(expected, cut.Find(".scene-editor-error").TextContent);
+        Assert.All(cut.FindAll("button"), b => Assert.False(b.HasAttribute("disabled")));
+    }
 }

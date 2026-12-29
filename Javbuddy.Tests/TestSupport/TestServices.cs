@@ -108,7 +108,7 @@ public static class TestServices
             TimeProvider.System);
 
     public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null) =>
-        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), TimeProvider.System);
+        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), TimeProvider.System, NullLogger<ActorImportService>.Instance);
 
     public static ActorMergeService ActorMergeService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -760,7 +760,8 @@ public static class TestServices
         TimeProvider? timeProvider = null,
         ISortEditorLookupService? sortEditorLookup = null,
         SortReadinessTracker? readiness = null,
-        IAutomaticSortSettingsService? automaticSort = null) =>
+        IAutomaticSortSettingsService? automaticSort = null,
+        ILogger<TorrentSortWizardState>? logger = null) =>
         new(
             torrentSortService,
             planService ?? SortPageFixture.CreatePlanService(),
@@ -774,7 +775,8 @@ public static class TestServices
             timeProvider ?? TimeProvider.System,
             sortEditorLookup ?? NullSortEditorLookup.Instance,
             readiness ?? SortReadinessTracker(),
-            automaticSort ?? new AutomaticSortSettingsService(dbFactory, configuration ?? TestConfig.Empty, TestServices.TorrentChangeNotifier()));
+            automaticSort ?? new AutomaticSortSettingsService(dbFactory, configuration ?? TestConfig.Empty, TestServices.TorrentChangeNotifier()),
+            logger ?? NullLogger<TorrentSortWizardState>.Instance);
 
     public static SortReadinessTracker SortReadinessTracker() => new(NullLogger<SortReadinessTracker>.Instance);
 

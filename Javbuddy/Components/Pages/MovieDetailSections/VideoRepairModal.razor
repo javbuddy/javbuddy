@@ -206,23 +206,14 @@
         if (selectedCandidate is null || IsRunning) return;
 
         starting = true;
-        errorMessage = null;
         successMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var job = await RepairService.StartRepairJobAsync(Movie.Id, selectedCandidate.MovieFileId);
             StartPolling();
             MonitorJob(job);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Could not start repair: {ex.Message}";
-        }
-        finally
-        {
-            starting = false;
-        }
+        }, Logger, e => errorMessage = e, "Could not start repair");
+        starting = false;
     }
 
     private void MonitorJob(VideoRepairJob job)
@@ -247,7 +238,11 @@
                 {
                     successMessage = "Video repaired successfully! Presentation timestamps and container headers have been fixed.";
                     errorMessage = null;
-                    await OnRepaired.InvokeAsync();
+                    // The file is repaired by now, so a page that fails to reload gets a message of its own.
+                    await UiGuard.RunAsync(() => OnRepaired.InvokeAsync(), Logger, e =>
+                    {
+                        if (IsStillFor(job)) errorMessage = e;
+                    }, "The video was repaired, but the page could not be reloaded");
                 }
                 else
                 {
@@ -268,6 +263,7 @@
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Repairing a video of movie #{MovieId} failed", job.MovieId);
             await InvokeAsync(() =>
             {
                 if (!IsStillFor(job)) return;
@@ -289,10 +285,11 @@
     private void StartPolling()
     {
         pollTimer?.Dispose();
-        pollTimer = new System.Threading.Timer(_ =>
+        pollTimer = new System.Threading.Timer(_ => UiGuard.Dispatch(InvokeAsync, () =>
         {
-            InvokeAsync(StateHasChanged);
-        }, null, 500, 500);
+            StateHasChanged();
+            return Task.CompletedTask;
+        }, Logger, "Showing the repair progress"), null, 500, 500);
     }
 
     private void StopPolling()

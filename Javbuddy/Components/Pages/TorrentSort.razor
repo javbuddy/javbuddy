@@ -202,20 +202,8 @@ else
     }
 
     // The sort queue says so when the download gets to its next stage, and another tab when it looked up the movie again.
-    private void OnTorrentsChangedElsewhere() => _ = InvokeAsync(async () =>
-    {
-        try
-        {
-            await State.RefreshAsync(closed.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Reading the sort queue for torrent download {TorrentDownloadId} failed", TorrentDownloadId);
-        }
-    });
+    private void OnTorrentsChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, () => State.RefreshAsync(closed.Token),
+        Logger, "Reading the sort queue for the download");
 
     private async Task FollowMergeAsync()
     {
@@ -232,7 +220,11 @@ else
         }
     }
 
-    private void OnStateChanged() => InvokeAsync(StateHasChanged);
+    private void OnStateChanged() => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        StateHasChanged();
+        return Task.CompletedTask;
+    }, Logger, "Showing the sort's progress");
 
     public async ValueTask DisposeAsync()
     {
