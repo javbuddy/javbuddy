@@ -968,6 +968,22 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task GetMergeCandidatesAsync_SuggestsATagBehindTheFiftyMostUsed()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Tag { Name = "Solowork" };
+        var movie = new Movie { Code = "ABC-001" };
+        await factory.AddRangeAsync(source, new Tag { Name = "Solo" }, movie);
+        await factory.AddRangeAsync([.. Enumerable.Range(1, 60).Select(i => new Tag { Name = $"Used{i:00}", MovieTags = { new MovieTag { MovieId = movie.Id } } })]);
+
+        var candidates = await CreateService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(50, candidates.Count);
+        Assert.Equal(("Solo", true), (candidates[0].Name, candidates[0].IsSuggested));
+        Assert.Equal(Enumerable.Range(1, 49).Select(i => $"Used{i:00}"), candidates.Skip(1).Select(c => c.Name));
+    }
+
+    [Fact]
     public async Task CreateTagAsync_WithParent_Succeeds()
     {
         using var factory = new TestDbContextFactory();

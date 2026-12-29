@@ -140,6 +140,7 @@ Conventions:
 - **A half-filled path mapping is reported.** With only some of the `PathMapping__*` variables set, Javbuddy ignored them without a word. The log now names the missing variable at startup. (#685)
 - **Scheduled tasks run again after the system clock was wrong.** A task that ran while the clock was ahead, for example by a year, didn't run again on its own until that date. Such a run no longer counts, also not for the button on Library Import and the metric for a task's last success. (#685)
 - **A new installation no longer starts its log with warnings about migrations.** With SQLite, six lines said that the database could be left "in a partially applied state". Nothing was wrong: a new database has nothing to lose, and an existing one is backed up before every upgrade. (#685)
+- **Merging suggests the likely duplicate in a large library too.** The merge dialog only looked at the first 50 actors by last name, or at the 50 most used tags, so a duplicate beyond those was never suggested. It now looks at all of them. An actor with the same full name comes first and is already selected when the dialog opens. One who only shares a first or last name is still suggested, but no longer selected for you: pick the target yourself. (#668)
 
 ### Security
 

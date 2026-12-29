@@ -37,8 +37,8 @@ public class ActorMergeModalTests : BunitContext
         var mergeService = Substitute.For<IActorMergeService>();
         var candidates = new List<ActorMergeCandidate>
         {
-            new(2, "Mikami Yua", "三上悠亜", "みかみ ゆあ", 5, false, true),
-            new(3, "Yui Hatano", "波多野結衣", null, 12, true, false)
+            new(2, "Mikami Yua", "三上悠亜", "みかみ ゆあ", 5, false, true, true),
+            new(3, "Yui Hatano", "波多野結衣", null, 12, true, false, false)
         };
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(candidates);
@@ -70,14 +70,39 @@ public class ActorMergeModalTests : BunitContext
     }
 
     [Fact]
+    public async Task Modal_PreselectsNobody_WhenTheSuggestedActorOnlySharesOneName()
+    {
+        var mergeService = Substitute.For<IActorMergeService>();
+        mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns([new ActorMergeCandidate(2, "Zaizen Yua", null, null, 30, false, IsSuggested: true, IsFullNameMatch: false)]);
+        Services.AddSingleton(Substitute.For<IActorService>());
+        Services.AddSingleton(mergeService);
+
+        var cut = Render<ActorMergeModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
+
+        // Still marked, but the user has to pick.
+        Assert.Contains("Suggested", cut.Find(".candidate-item").TextContent);
+        Assert.Equal("false", cut.Find(".candidate-item").GetAttribute("aria-pressed"));
+        Assert.Contains("Select an actor", cut.Find(".target-card-placeholder").TextContent);
+        Assert.True(cut.Find(".modal-shell-footer .btn-danger").HasAttribute("disabled"));
+
+        await cut.InvokeAsync(() => cut.Find(".candidate-item").Click());
+
+        Assert.False(cut.Find(".modal-shell-footer .btn-danger").HasAttribute("disabled"));
+        Assert.Contains("Merge into Zaizen Yua", cut.Find(".modal-shell-footer .btn-danger").TextContent);
+    }
+
+    [Fact]
     public async Task SelectingCandidate_UpdatesTargetAndPreview()
     {
         var actorService = Substitute.For<IActorService>();
         var mergeService = Substitute.For<IActorMergeService>();
         var candidates = new List<ActorMergeCandidate>
         {
-            new(2, "Target One", null, null, 1, false, false),
-            new(3, "Target Two", null, null, 8, false, false)
+            new(2, "Target One", null, null, 1, false, false, false),
+            new(3, "Target Two", null, null, 8, false, false, false)
         };
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(candidates);
@@ -110,7 +135,7 @@ public class ActorMergeModalTests : BunitContext
         var targetActor = new Actor { Id = 2, FirstName = "Canonical", LastName = "Target" };
         var candidates = new List<ActorMergeCandidate>
         {
-            new(2, "Target Canonical", null, null, 3, false, true)
+            new(2, "Target Canonical", null, null, 3, false, true, true)
         };
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(candidates);
@@ -141,8 +166,8 @@ public class ActorMergeModalTests : BunitContext
         var mergeService = Substitute.For<IActorMergeService>();
         var candidates = new List<ActorMergeCandidate>
         {
-            new(2, "Target Imaged", null, null, 5, true, true),
-            new(3, "Target NoImage", null, null, 2, false, false)
+            new(2, "Target Imaged", null, null, 5, true, true, true),
+            new(3, "Target NoImage", null, null, 2, false, false, false)
         };
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(candidates);
@@ -183,7 +208,7 @@ public class ActorMergeModalTests : BunitContext
         var targetActor = new Actor { Id = 2, FirstName = "Canonical", LastName = "Target" };
         var candidates = new List<ActorMergeCandidate>
         {
-            new(2, "Target Canonical", null, null, 3, false, true)
+            new(2, "Target Canonical", null, null, 3, false, true, true)
         };
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(candidates);
@@ -212,7 +237,7 @@ public class ActorMergeModalTests : BunitContext
         var actorService = Substitute.For<IActorService>();
         var mergeService = Substitute.For<IActorMergeService>();
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(new List<ActorMergeCandidate> { new(2, "Mikami Yua", null, null, 5, false, false) });
+            .Returns(new List<ActorMergeCandidate> { new(2, "Mikami Yua", null, null, 5, false, false, false) });
         Services.AddSingleton(actorService);
         Services.AddSingleton(mergeService);
 
@@ -236,7 +261,7 @@ public class ActorMergeModalTests : BunitContext
         var initial = new TaskCompletionSource<IReadOnlyList<ActorMergeCandidate>>();
         mergeService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).Returns(initial.Task);
         mergeService.GetMergeCandidatesAsync(1, "new", Arg.Any<CancellationToken>())
-            .Returns(new List<ActorMergeCandidate> { new(3, "Newer Result", null, null, 1, false, false) });
+            .Returns(new List<ActorMergeCandidate> { new(3, "Newer Result", null, null, 1, false, false, false) });
         Services.AddSingleton(actorService);
         Services.AddSingleton(mergeService);
 
@@ -244,7 +269,7 @@ public class ActorMergeModalTests : BunitContext
         await cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "new" });
         Assert.Contains("Newer Result", cut.Find(".candidate-list").TextContent);
 
-        initial.SetResult(new List<ActorMergeCandidate> { new(2, "Older Result", null, null, 1, false, false) });
+        initial.SetResult(new List<ActorMergeCandidate> { new(2, "Older Result", null, null, 1, false, false, false) });
         await cut.InvokeAsync(() => { });
 
         Assert.Contains("Newer Result", cut.Find(".candidate-list").TextContent);
@@ -279,7 +304,7 @@ public class ActorMergeModalTests : BunitContext
         var actorService = Substitute.For<IActorService>();
         var mergeService = Substitute.For<IActorMergeService>();
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns([new ActorMergeCandidate(2, "Target Canonical", null, null, 3, false, true)]);
+            .Returns([new ActorMergeCandidate(2, "Target Canonical", null, null, 3, false, true, true)]);
         mergeService.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ActorOperationResult.Ok(new Actor { Id = 2, FirstName = "Canonical", LastName = "Target" }));
         Services.AddSingleton(actorService);
@@ -330,7 +355,7 @@ public class ActorMergeModalTests : BunitContext
         Assert.Equal(5, cut.FindAll(".candidate-item-skeleton").Count);
         Assert.DoesNotContain("No candidate actors found.", cut.Markup);
 
-        pending.SetResult([new ActorMergeCandidate(2, "Mikami Yua", null, null, 5, false, true)]);
+        pending.SetResult([new ActorMergeCandidate(2, "Mikami Yua", null, null, 5, false, true, true)]);
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".candidate-item")));
         Assert.Contains("MY", cut.Find(".source-card .actor-card-avatar").TextContent);
@@ -344,7 +369,7 @@ public class ActorMergeModalTests : BunitContext
     {
         var mergeService = Substitute.For<IActorMergeService>();
         mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns([new ActorMergeCandidate(2, "Target Canonical", null, null, 3, false, true)]);
+            .Returns([new ActorMergeCandidate(2, "Target Canonical", null, null, 3, false, true, true)]);
         mergeService.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(mergeService);
@@ -370,7 +395,7 @@ public class ActorMergeModalTests : BunitContext
         if (imageLookupFails) actorService.HasImageAsync(1, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
         var mergeService = Substitute.For<IActorMergeService>();
         mergeService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
-        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false)]);
+        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false, false)]);
         Services.AddSingleton(actorService);
         Services.AddSingleton(mergeService);
 
@@ -392,7 +417,7 @@ public class ActorMergeModalTests : BunitContext
         var opening = new TaskCompletionSource<IReadOnlyList<ActorMergeCandidate>>();
         var mergeService = Substitute.For<IActorMergeService>();
         mergeService.GetMergeCandidatesAsync(1, "", Arg.Any<CancellationToken>()).Returns(opening.Task);
-        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false)]);
+        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false, false)]);
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(mergeService);
         var cut = Render<ActorMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
@@ -412,7 +437,7 @@ public class ActorMergeModalTests : BunitContext
         var actorService = Substitute.For<IActorService>();
         actorService.HasImageAsync(1, Arg.Any<CancellationToken>()).Returns(image.Task);
         var mergeService = Substitute.For<IActorMergeService>();
-        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false)]);
+        mergeService.GetMergeCandidatesAsync(1, "yui", Arg.Any<CancellationToken>()).Returns([new ActorMergeCandidate(2, "Yui Hatano", null, null, 3, false, false, false)]);
         Services.AddSingleton(actorService);
         Services.AddSingleton(mergeService);
         var cut = Render<ActorMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
