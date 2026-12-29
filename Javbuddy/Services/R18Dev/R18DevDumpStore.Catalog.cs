@@ -308,11 +308,7 @@ public sealed partial class R18DevDumpStore
 
     private async Task<SqliteConnection> OpenReadOnlyAsync(CancellationToken ct)
     {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = R18DevDumpPaths.GetDbPath(configuration),
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString());
+        var connection = R18DevDumpPaths.CreateReadConnection(R18DevDumpPaths.GetDbPath(configuration));
         await connection.OpenAsync(ct);
         return connection;
     }

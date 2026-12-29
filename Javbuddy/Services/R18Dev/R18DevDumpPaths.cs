@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Microsoft.Data.Sqlite;
 
 namespace Javbuddy.Services.R18Dev;
 
@@ -17,5 +18,22 @@ public static class R18DevDumpPaths
         }
 
         return Path.Combine(DataDirectory.Resolve(configuration), "Javbuddy.r18dev.db");
+    }
+
+    /// <summary>A closed connection for reading the dump. Every pooled reader comes from here: pools are kept per
+    /// connection string, so <see cref="ClearReadPool"/> only reaches connections made with this one.</summary>
+    public static SqliteConnection CreateReadConnection(string dbPath) => new(new SqliteConnectionStringBuilder
+    {
+        DataSource = dbPath,
+        Mode = SqliteOpenMode.ReadOnly,
+    }.ToString());
+
+    /// <summary>Closes the readers' idle connections (not those of other databases, unlike ClearAllPools), and the busy ones
+    /// once they're done. A pooled connection keeps the file it opened, so without this a read would still see a dump that
+    /// has been deleted or replaced.</summary>
+    public static void ClearReadPool(string dbPath)
+    {
+        using var connection = CreateReadConnection(dbPath);
+        SqliteConnection.ClearPool(connection);
     }
 }

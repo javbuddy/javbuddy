@@ -76,7 +76,45 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await (await factory.CreateApiClient().PostAsync("/api/v1/actors", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("""{"firstName":"Rin, Mei","lastName":"Actchars"}""")]
+    [InlineData("""{"firstName":"Rin","lastName":"Actchars；Mei"}""")]
+    public async Task Create_ACommaOrASemicolon_Is422(string json)
+    {
+        var problem = await (await factory.CreateApiClient().PostAsync("/api/v1/actors", Body(json))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+
+        Assert.Contains("can't contain a comma or a semicolon", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Create_ASlashInTheName_Is201_AndTheActorsPageOpens()
+    {
+        var client = factory.CreateApiClient();
+
+        var actor = await (await client.PostAsync("/api/v1/actors", Body("""{"firstName":"Rin/Mei","lastName":"Actslash"}"""))).JsonAsync(HttpStatusCode.Created);
+
+        var webUrl = actor.GetProperty("webUrl").GetString()!;
+        Assert.Equal("/actors/Actslash%20Rin%2FMei", webUrl);
+        foreach (var page in new[] { webUrl, $"{webUrl}/edit" })
+        {
+            Assert.Contains("Actslash Rin/Mei · Javbuddy</title>", await client.GetStringAsync(page));
+        }
+    }
+
     // ---- PATCH /actors/{id} ----
+
+    [Fact]
+    public async Task Patch_ACommaInANewName_Is422_ButAnActorWhoHasOneCanStillBeChanged()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Rin, Mei", LastName = "Actoldchars" });
+        var client = factory.CreateApiClient();
+
+        await (await client.PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"lastName":"Actoldchars, Two"}"""))).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+        var json = await (await client.PatchAsync($"/api/v1/actors/{actor.Id}", Body("""{"heightCm":160}"""))).JsonAsync();
+
+        Assert.Equal("Actoldchars Rin, Mei", json.GetProperty("name").GetString());
+        Assert.Equal(160, json.GetProperty("heightCm").GetInt32());
+    }
 
     [Fact]
     public async Task Patch_ChangesOnlyTheFieldsSent_AndKeepsTheDatedCupSizes()

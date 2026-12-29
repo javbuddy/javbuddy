@@ -124,6 +124,36 @@ public class SortMetadataEditorTests : BunitContext
         Assert.Empty(cut.FindAll(".sme-untracked-form"));
     }
 
+    [Theory]
+    [InlineData("Rin, Mei", "Aoi", "")]
+    [InlineData("Rin", "Aoi；Mei", "")]
+    [InlineData("", "", "葵、空")]
+    public void UntrackedForm_ANameWithACommaOrASemicolon_IsRefusedInTheForm_AndKeepsWhatWasTyped(string first, string last, string japanese)
+    {
+        var state = Open(new MovieViewDto { Id = "A" });
+        var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
+        void Submit(string firstName, string lastName, string japaneseName)
+        {
+            cut.FindAll(".sme-untracked-form input")[0].Change(firstName);
+            cut.FindAll(".sme-untracked-form input")[1].Change(lastName);
+            cut.FindAll(".sme-untracked-form input")[2].Change(japaneseName);
+            cut.Find(".sme-untracked-form").Submit();
+        }
+
+        cut.Find(".sme-untracked-toggle").Click();
+        Submit(first, last, japanese);
+
+        Assert.Contains("can't contain a comma or a semicolon", cut.Find(".sme-untracked-form [role=alert]").TextContent);
+        Assert.Empty(state.EditingMovie!.Actresses!);
+        Assert.Equal([first, last, japanese], cut.FindAll(".sme-untracked-form input").Select(i => i.GetAttribute("value") ?? ""));
+
+        // Next to another name, the Japanese one isn't what the cast lists.
+        Submit("Sora", "Aoi", "葵、空");
+        Assert.Single(state.EditingMovie!.Actresses!);
+        cut.Find(".sme-untracked-toggle").Click();
+        Assert.Empty(cut.FindAll(".sme-untracked-form [role=alert]"));
+    }
+
     [Fact]
     public void UntrackedForm_BlankNames_AddsNothing()
     {

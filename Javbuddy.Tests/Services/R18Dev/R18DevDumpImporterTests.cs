@@ -132,6 +132,18 @@ public class R18DevDumpImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportAsync_OverADumpThatWasRead_IsWhatTheNextReadSees()
+    {
+        var store = new R18DevDumpStore(TestConfig.Of(("ConnectionStrings:Default", $"Data Source={Path.Combine(tempDir, "Test.db")}")));
+        Assert.True((await ImportTextAsync(DumpWithVideos(1))).Success);
+        Assert.Null(await store.GetMovieByCodeAsync("ABC-2"));
+
+        Assert.True((await ImportTextAsync(DumpWithVideos(2))).Success);
+
+        Assert.NotNull(await store.GetMovieByCodeAsync("ABC-2"));
+    }
+
+    [Fact]
     public async Task ImportAsync_DetectsGzipByContent_WhenTheFinalUrlHasNoExtension()
     {
         var compressed = new MemoryStream();

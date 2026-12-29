@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
 
-/// <summary>The four queue-ordering options's Cleanup review flow offers.</summary>
+/// <summary>The four queue orders the Cleanup review flow offers.</summary>
 public enum CleanupOrder
 {
     Random,
@@ -33,9 +33,8 @@ public enum CleanupMode
 public sealed record CleanupActorItem(string Name, int? ActorId, bool HasImage, bool IsPlaceholder = false);
 
 /// <summary>One tag on the review card. ParentName is set for a subtag; NeedsReview marks a tag not
-/// yet approved in the tag library.</summary>
-/// <summary>IsImplicit: the movie only has the tag because one of its scenes, highlights or apexes carries it
-///, so it can't be removed here.</summary>
+/// yet approved in the tag library. IsImplicit: the movie only has the tag because one of its scenes, highlights or
+/// apexes carries it, so it can't be removed here.</summary>
 public sealed record CleanupTagItem(int Id, string Name, string? ParentName, bool NeedsReview, bool IsImplicit = false);
 
 public interface IMovieCleanupService
@@ -47,12 +46,11 @@ public interface IMovieCleanupService
     /// scoped to movies linked to that actor and the favorite-actor exclusion is
     /// skipped — the user picked that actor on purpose, so a favorited actor (or a collab with
     /// one) must still be reviewable. <see cref="CleanupMode.Review"/> skips it too.
-    /// With <paramref name="unreviewedOnly"/> true (the default for Review mode —)
+    /// With <paramref name="unreviewedOnly"/> true (the default for Review mode)
     /// the queue contains only movies whose <c>LastReviewedAt</c> is null.</summary>
     Task<List<int>> BuildQueueAsync(CleanupOrder order, int? actorId = null, CleanupMode mode = CleanupMode.Cleanup, bool unreviewedOnly = false, CancellationToken ct = default);
 
-    /// <summary>Loads one queued movie for its review card, or null if it no longer exists
-    ///.</summary>
+    /// <summary>Loads one queued movie for its review card, or null if it no longer exists.</summary>
     Task<Movie?> GetQueueMovieAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Resolves the actresses/actors for a movie (from linked MovieActors and MetaActresses),
@@ -67,7 +65,7 @@ public interface IMovieCleanupService
 
     /// <summary>Reads the movie's tags from its real MovieTag/Tag links (not the MetaGenres string
     /// cache, so each has an ID to add/remove by), ordered like Movie Detail's Genres section
-    /// (parent name or own name, then name) —.</summary>
+    /// (parent name or own name, then name).</summary>
     Task<List<CleanupTagItem>> GetMovieTagsAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Deletes the movie's entire on-disk folder (not just its video file — poster,
@@ -434,10 +432,6 @@ public sealed class MovieCleanupService(
         return movies;
     }
 
-    /// <summary>The queue's eligibility rules (Status == Got, not blacklisted, not currently snoozed),
-    /// scoped to <paramref name="actorId"/> when given. Only the unscoped Cleanup queue also drops movies
-    /// with a favorited linked actor here (its MetaActresses counterpart is
-    /// <see cref="ApplyFavoriteExclusionAsync"/>).</summary>
     /// <summary>The queue's eligibility rules (Status == Got, not blacklisted, not currently snoozed),
     /// scoped to <paramref name="actorId"/> when given. Only the unscoped Cleanup queue also drops movies
     /// with a favorited linked actor here (its MetaActresses counterpart is

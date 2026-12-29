@@ -26,6 +26,20 @@ public class PublicAddressGuardTests
     [InlineData("ff02::1")]
     [InlineData("::ffff:192.168.1.10")]
     [InlineData("::ffff:127.0.0.1")]
+    [InlineData("192.0.0.1")]
+    [InlineData("192.0.0.255")]
+    [InlineData("198.18.0.1")]
+    [InlineData("198.19.255.255")]
+    [InlineData("64:ff9b::192.168.1.10")]
+    [InlineData("64:ff9b::7f00:1")]
+    [InlineData("64:ff9b::198.18.0.1")]
+    [InlineData("64:ff9b:1::c0a8:10a")]
+    [InlineData("64:ff9b:1:ffff::808:808")]
+    [InlineData("::127.0.0.1")]
+    [InlineData("::192.168.1.10")]
+    [InlineData("::8.8.8.8")]
+    [InlineData("2002:c0a8:10a::1")]
+    [InlineData("2002:7f00:1::")]
     public void IsPublic_InternalAddresses_AreBlocked(string address)
     {
         Assert.False(PublicAddressGuard.IsPublic(IPAddress.Parse(address)));
@@ -39,6 +53,12 @@ public class PublicAddressGuardTests
     [InlineData("93.184.216.34")]
     [InlineData("2606:4700::1111")]
     [InlineData("::ffff:8.8.8.8")]
+    [InlineData("192.0.1.1")]
+    [InlineData("198.17.255.255")]
+    [InlineData("198.20.0.1")]
+    [InlineData("64:ff9b::8.8.8.8")]
+    [InlineData("64:ff9b:2::1")]
+    [InlineData("2002:808:808::1")]
     public void IsPublic_PublicAddresses_AreAllowed(string address)
     {
         Assert.True(PublicAddressGuard.IsPublic(IPAddress.Parse(address)));

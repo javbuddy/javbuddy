@@ -215,7 +215,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `ActorService.cs` / `ActorMergeService.cs` / `ActorImportService.cs` | Actor edits, aliases, placeholders, search and the Actors list's cards; merging one actor into another and its suggested targets; creating or enriching an actor from minnano-av.com. `ActorEdits` holds the retry on a lost race the three share |
 | `ActorPhotoService.cs` | Actor gallery albums/photos, storage lifecycle, and portrait promotion |
 | `ActorPhotoMedia.cs` / `PhotoFileNameOrder.cs` | Tells what a gallery upload is (still, animated image, video clip) from its bytes; the file-name order a batch is uploaded in |
-| `ActorDisplayName.cs` / `JapaneseTextHelper.cs` / `ActorPhysicalAttributesHelper.cs` | How an actor's name is shown and split ("Last First", an unidentified performer's label); kanji/kana detection; age, cup-size history and birth-date formatting |
+| `ActorDisplayName.cs` / `JapaneseTextHelper.cs` / `ActorPhysicalAttributesHelper.cs` | How an actor's name is shown and split ("Last First", an unidentified performer's label), and the characters a new one can't have; kanji/kana detection; age, cup-size history and birth-date formatting |
 | `PlaceholderActorCleanup.cs` | Removes the portraits and gallery photos of a movie's unidentified performers with the movie: the rows in the same save, the files after it |
 | `ByteSizeFormatter.cs` / `DurationFormatter.cs` | Format byte counts, and an elapsed time as `hh:mm:ss` (with days), for display |
 | `CodeNormalization.cs` | Normalize JAV codes (`ABCD-123` ↔ `ABCD123`) |

@@ -16,7 +16,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("", CreateAsync)
             .WithSummary("Add an actor by name")
-            .WithDescription("Movies whose cast already credits the name are linked to the new actor. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor.")
+            .WithDescription("Movies whose cast already credits the name are linked to the new actor. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor. A name with a comma or a semicolon is a 422.")
             .Produces<ActorDetail>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -24,7 +24,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPatch("/{id:int}", PatchAsync)
             .WithSummary("Change some of the actor's profile: only the fields sent change, null clears one")
-            .WithDescription("cupSize is a capital letter A–K. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo is rewritten. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor.")
+            .WithDescription("cupSize is a capital letter A–K. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo is rewritten. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor. A new first or last name with a comma or a semicolon is a 422.")
             .Accepts<ActorPatch>("application/json")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()

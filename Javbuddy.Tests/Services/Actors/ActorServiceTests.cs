@@ -1301,6 +1301,68 @@ public class ActorServiceTests
         Assert.False(result.Success);
     }
 
+    [Theory]
+    [InlineData("Sora, Mina", null)]
+    [InlineData("Sora", "Aoi，Mina")]
+    [InlineData("葵、空", null)]
+    [InlineData("Sora; Mina", null)]
+    [InlineData("Sora", "Aoi；Mina")]
+    public async Task CreateAsync_RefusesACommaOrASemicolon(string firstName, string? lastName)
+    {
+        using var factory = new TestDbContextFactory();
+
+        var result = await TestServices.ActorService(factory).CreateAsync(firstName, lastName);
+
+        Assert.False(result.Success);
+        Assert.Null(result.DuplicateOfId);
+        Assert.Contains("can't contain a comma or a semicolon", result.ErrorMessage);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(0, await db.Actors.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("Sora, Mina", "Aoi")]
+    [InlineData("Sora", "Aoi；Mina")]
+    public async Task UpdateAsync_RefusesRenamingToACommaOrASemicolon(string firstName, string lastName)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Sora", LastName = "Aoi" };
+        await factory.AddAsync(actor);
+        var service = TestServices.ActorService(factory);
+        var model = ActorUpdateModel.From((await service.GetByIdAsync(actor.Id))!);
+        (model.FirstName, model.LastName) = (firstName, lastName);
+
+        var result = await service.UpdateAsync(model);
+
+        Assert.False(result.Success);
+        Assert.Contains("can't contain a comma or a semicolon", result.ErrorMessage);
+        Assert.Equal("Aoi Sora", (await service.GetByIdAsync(actor.Id))!.DisplayName);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StillEditsAnActorWhoAlreadyHasAComma()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Sora; Mina", LastName = "Aoi, Rin" };
+        await factory.AddAsync(actor);
+        var service = TestServices.ActorService(factory);
+        var model = ActorUpdateModel.From((await service.GetByIdAsync(actor.Id))!);
+
+        model.HeightCm = 160;
+        Assert.True((await service.UpdateAsync(model)).Success);
+
+        // Only the part that changes is checked, so the name can also be corrected one part at a time.
+        model.FirstName = "Sora";
+        Assert.True((await service.UpdateAsync(model)).Success);
+        var saved = (await service.GetByIdAsync(actor.Id))!;
+        Assert.Equal(("Aoi, Rin Sora", 160), (saved.DisplayName, saved.HeightCm));
+
+        model.LastName = "Aoi, Mei";
+        Assert.False((await service.UpdateAsync(model)).Success);
+        model.LastName = "Aoi";
+        Assert.True((await service.UpdateAsync(model)).Success);
+    }
+
     [Fact]
     public async Task AddAliasAsync_ReturnsFail_WhenAliasIsEmptyOrWhitespace()
     {

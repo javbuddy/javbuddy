@@ -14,6 +14,19 @@ namespace Javbuddy.Tests.Services.Actors;
 public class ActorServiceMinnanoAvTests
 {
     [Fact]
+    public async Task ImportOrEnrichFromMinnanoAvAsync_NewNameWithAComma_IsRefusedWithTheReason()
+    {
+        using var dbFactory = new TestDbContextFactory();
+
+        var result = await TestServices.ActorImportService(dbFactory).ImportOrEnrichFromMinnanoAvAsync(new MinnanoAvPerformerDetail { Name = "葵、空" });
+
+        Assert.False(result.Success);
+        Assert.Contains("can't contain a comma or a semicolon", result.ErrorMessage);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Assert.False(await db.Actors.AnyAsync());
+    }
+
+    [Fact]
     public async Task ImportOrEnrichFromMinnanoAvAsync_EnrichesExistingActor()
     {
         using var dbFactory = new TestDbContextFactory();

@@ -48,6 +48,8 @@ Conventions:
 - **An actor's Missing page finds the right performer more often, and says when its list is a guess.** When their movies have several performers, Javbuddy now also compares the actor's Japanese name and aliases with r18.dev. If no name fits, or a name fits several performers, it lists the releases of the one credited on most of the actor's movies, not those of every co-star, unless several are credited equally often. A note then names whose releases you see, so you can enter the right r18.dev name. The API's and MCP's missing releases of an actor use the same list, without the note. (#641)
 - **Search finds a movie however its code is written, and an actor by any of their names.** `SSNI081`, `ssni 081` and `SSNI-0081` now find SSNI-081 in the header search and in the text filter of the Movies page and of DeoVR groups, and in the API's and MCP's search and movie filters. The header search, `GET /api/v1/search` and MCP's `search_library` also find an actor by first and last name in either order, Japanese name or alias. (#635)
 - **The API reference lists the values, limits and defaults of what you can send.** `/api/docs` and the OpenAPI document now give the values `sort`, `status` and the like take, the largest `take` and `skip`, the longest names and lists, and what applies when you leave something out. They also say which addresses in an answer are relative to your server. What the API accepts hasn't changed; a client you generate from the document may now check these before it sends a request. (#628)
+- **Breaking (API, MCP): an actor's new name can't contain a comma or a semicolon.** These characters, and their full-width forms `，`, `、` and `；`, stand between the names of different people, so such an actor looked like several and could lose the link to their movies. The pages for adding and editing an actor now say so, `POST /actors` and `PATCH /actors/{id}` answer a 422, and the MCP tool `update_actor` an error. If your script sends such a `firstName` or `lastName`, take the character out first. Actors who already have such a name keep it, and everything else about them can still be edited. (#683)
+- **Importing actors skips a name with a comma or a semicolon.** The import lists it under the actors it could not import, with the reason, and adding a cast member as an actor says why too. Movies crediting such a name are still added and rescanned as before. An untracked performer with such a name can't be added to the cast while sorting either. (#683)
 
 ### Fixed
 
@@ -146,6 +148,7 @@ Conventions:
 - **One slow indexer no longer hides every Prowlarr result.** A search gave up after 30 seconds, although Prowlarr answers only once its slowest indexer has. It now waits up to 2 minutes, also in the API and for AI assistants (MCP). If a reverse proxy or client in between gives up sooner, raise its limit. (#686)
 - **Release searches leave out usenet results.** Javbuddy downloads with qBittorrent, so grabbing one always failed. This also applies to the API and MCP. (#686)
 - **A path mapping can use `/` as a prefix.** It was saved as an empty prefix and ignored. If you have such a mapping under **Settings > Connections**, its field is empty: enter `/` again and save. (#686)
+- **A new or deleted r18.dev dump takes effect at once.** For a short time after an import, or after deleting the dump and importing it again, Javbuddy could still show releases from the old one. (#683)
 
 ### Security
 
@@ -156,6 +159,7 @@ Conventions:
 - **A request with a wrong key can no longer write its own lines into the log.** The path in the warning is now escaped and cut to 200 characters. (#647)
 - **The docs say plainly who can get at your keys, and how to keep Javbuddy off the network.** [SECURITY.md](SECURITY.md) explains that anyone who can open Javbuddy can also get the saved keys of Prowlarr, qBittorrent and the other services. The compose examples show the port setting for a proxy on the same host, and the [reverse proxy guide](docs/reverse-proxy.md#https-only-hsts) says what the HTTPS-only header does to other services on the same host name. (#647)
 - **Addresses from metadata are checked before they are used.** The link to a trailer and the redirect to a cover only go to `http` and `https` addresses, and a page read from minnano-av.com can't make Javbuddy request a page from another server. A mirror on a private address still works. (#687)
+- **Downloading an image from an address refuses more kinds of non-public addresses.** These are `192.0.0.0/24`, `198.18.0.0/15`, `64:ff9b:1::/48` and `::/96`. An IPv6 address that stands for an IPv4 one (`64:ff9b::/96` and `2002::/16`) is refused when that IPv4 address isn't public. (#683)
 
 ## [0.21.0] - 2026-12-28
 

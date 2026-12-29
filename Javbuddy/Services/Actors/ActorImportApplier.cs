@@ -30,7 +30,7 @@ public sealed record ImportSelection(
 
 /// <summary>The source-independent half of importing actor metadata: writing the ticked fields onto an
 /// existing actor or onto a newly created one. Matching, naming a new actor and photos stay with the
-/// source-specific import in <see cref="ActorService"/>.</summary>
+/// source-specific import in <see cref="ActorImportService"/>.</summary>
 public static class ActorImportApplier
 {
     /// <summary>Overwrites the ticked fields that the source has a value for and adds any aliases the

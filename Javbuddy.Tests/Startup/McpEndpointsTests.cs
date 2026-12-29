@@ -900,6 +900,18 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task UpdateActor_ToANameWithAComma_IsRefusedWithTheReason()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Rin", LastName = "Mcpactorchars" });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["firstName"] = "Rin, Mei" });
+
+        Assert.True(result.IsError);
+        Assert.Contains("can't contain a comma or a semicolon", Text(result));
+    }
+
+    [Fact]
     public async Task ActorAliases_AddThenRemove_ByTheIdTheActorLists()
     {
         var actor = await SeedAsync(new Actor { FirstName = "Ali", LastName = "Mcpalias" });

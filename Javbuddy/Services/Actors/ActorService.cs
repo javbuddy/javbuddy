@@ -303,6 +303,16 @@ public sealed class ActorService(
             ? ActorDisplayName.Placeholder(firstName, lastName)
             : ActorDisplayName.Format(firstName, lastName);
 
+        // Only a name this edit changes is checked, so an actor who already has such a name can still be edited. A
+        // placeholder's label is never part of a cast.
+        if (!actor.IsPlaceholder
+            && ActorDisplayName.RefuseNameSeparators(
+                firstName != actor.FirstName ? firstName : null,
+                lastName != actor.LastName ? lastName : null) is { } refusal)
+        {
+            return ActorOperationResult.Fail(refusal);
+        }
+
         var duplicateId = await db.Actors
             .Where(a => a.Id != model.Id && a.FirstName == firstName && a.LastName == lastName)
             .Select(a => (int?)a.Id)
@@ -576,6 +586,11 @@ public sealed class ActorService(
         }
 
         var last = lastName.TrimToNull();
+        if (ActorDisplayName.RefuseNameSeparators(first, last) is { } refusal)
+        {
+            return ActorOperationResult.Fail(refusal);
+        }
+
         var actor = new Actor { FirstName = first, LastName = last };
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);

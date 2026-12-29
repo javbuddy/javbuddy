@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Images;
 
 /// <summary>Resolves a (code, role, index, variant) request to a cached WebP file on disk,
 /// converting on demand the first time it's asked for. Shared by the /image-cache serving
-/// endpoint (Program.cs) and ImageCacheTask's bulk background scan, so there's exactly one
+/// endpoint (MediaEndpoints) and ImageCacheTask's bulk background scan, so there's exactly one
 /// place that decides "is this cache entry still fresh" and "how do we convert/store one".</summary>
 public interface ILocalImageCacheService
 {
