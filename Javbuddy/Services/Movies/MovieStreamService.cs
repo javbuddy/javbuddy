@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Movies;
 
 /// <summary>Resolves the local video file the player streams for a movie, so playback
-/// works without Jellyfin. The movie's main file (see MovieVideoFiles) or one of its versions
-///, and only when it lies inside a configured library root — the stream endpoint never takes a path from the request.</summary>
+/// works without Jellyfin. The movie's main file (see MovieVideoFiles) or one of its versions,
+/// and only when it lies inside a configured library root — the stream endpoint never takes a path from the request.</summary>
 public interface IMovieStreamService
 {
     /// <summary>Full path of the movie's main local video file, or null when there's none or it

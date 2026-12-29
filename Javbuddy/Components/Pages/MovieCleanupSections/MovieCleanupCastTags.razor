@@ -165,8 +165,7 @@
 
     /// <summary>Runs one cast edit against the movie, records it for the session summary
     /// if it succeeded, then re-reads its cast text: the card's Movie is loaded once
-    /// when the card comes up, so it would otherwise keep showing the pre-edit MetaActresses
-    ///.</summary>
+    /// when the card comes up, so it would otherwise keep showing the pre-edit MetaActresses.</summary>
     private Task ApplyCastEditAsync(Func<int, Task<OperationResult>> edit, Func<int, Task> record) => UiGuard.RunAsync(async () =>
     {
         var movie = Movie;

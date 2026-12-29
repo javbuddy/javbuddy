@@ -523,8 +523,8 @@ export function bindTransport({ root, video, classPrefix, playBtn, muteBtn, volu
 // bottom `controlsStripPx`, where native controls sit) and the video's own fullscreen request all
 // toggle `container`, so the controls under the video stay visible. `root` gets `fullscreenClass`
 // while it's fullscreen. Focus moves into `container` for that time, and leaving it hands focus back
-// to whatever had it — the player's Esc-to-close handler (VideoPlayerShell.razor.js) listens on the backdrop
-//. `dispose` is the host's own, called when `root` is found to have left the page without it. Returns the teardown. Also
+// to whatever had it — the player's Esc-to-close handler (VideoPlayerShell.razor.js) listens on the backdrop.
+// `dispose` is the host's own, called when `root` is found to have left the page without it. Returns the teardown. Also
 // used by ClipControls.razor.js.
 export function bindFullscreen(root, container, video, button, fullscreenClass, controlsStripPx, dispose) {
     const isFullscreen = () => document.fullscreenElement === container;

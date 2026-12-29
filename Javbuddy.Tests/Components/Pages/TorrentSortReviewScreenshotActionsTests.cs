@@ -12,8 +12,8 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-/// <summary>Covers TorrentSort.razor's Match section's screenshot hover-icon actions
-/// The poster/fanart/delete buttons
+/// <summary>Covers TorrentSort.razor's Match section's screenshot hover-icon actions:
+/// the poster/fanart/delete buttons
 /// rendered via MovieGallery's ThumbOverlay/ThumbBadge parameters, wired to
 /// TorrentSortWizardState.SetPosterFromScreenshotAsync/SetCoverFromScreenshotAsync/
 /// RemoveScreenshotAsync.</summary>

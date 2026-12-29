@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Scenes;
 
-/// <summary>A movie's apex marker as shown in the apex list, on the timeline and on Movie Detail
-///. Tags are library tags, ordered by name.</summary>
+/// <summary>A movie's apex marker as shown in the apex list, on the timeline and on Movie Detail.
+/// Tags are library tags, ordered by name.</summary>
 public sealed record ApexItem(int Id, int Position, double Seconds, IReadOnlyList<SceneTagItem> Tags)
 {
     /// <summary>Marked as a favorite.</summary>
@@ -94,8 +94,8 @@ public interface IMovieApexService
     /// <summary>The lead-in and tail an apex without its own plays with.</summary>
     Task<ApexWindow> GetDefaultWindowAsync(CancellationToken ct = default);
 
-    /// <summary>Adds an apex with actorIds as its own actors; none (null or empty) means it inherits them
-    ///. Actors must be in the movie's cast. Its tags roll up to the movie through ClipTagSync.
+    /// <summary>Adds an apex with actorIds as its own actors; none (null or empty) means it inherits them.
+    /// Actors must be in the movie's cast. Its tags roll up to the movie through ClipTagSync.
     /// window sets its own lead-in/tail; null uses the defaults. groupWithPrevious opts into grouping
     /// with the preceding apex; it takes effect while their windows overlap.</summary>
     Task<ApexOperationResult> AddApexAsync(int movieId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool groupWithPrevious = false, CancellationToken ct = default);

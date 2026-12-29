@@ -1,7 +1,7 @@
 namespace Javbuddy.Services.Scenes;
 
-/// <summary>The "Mei — Creampie, Squirt" label of an untitled apex or highlight
-/// The actor names, then the tag names.</summary>
+/// <summary>The "Mei — Creampie, Squirt" label of an untitled apex or highlight:
+/// the actor names, then the tag names.</summary>
 public static class ActorTagLabel
 {
     /// <summary>The label, or null when there are neither actors nor tags.</summary>

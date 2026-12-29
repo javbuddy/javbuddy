@@ -12,7 +12,7 @@ public sealed record ClipRollupResult(
     IReadOnlyDictionary<int, IReadOnlyList<ImplicitTag>> RedundantScenes,
     IReadOnlyDictionary<int, IReadOnlyList<ImplicitTag>> RedundantHighlights);
 
-/// <summary>Pure roll-up of tags from apexes and highlights to the highlights and scenes around them
+/// <summary>Pure roll-up of tags from apexes and highlights to the highlights and scenes around them.
 /// Computed from times each time, never stored. An apex rolls up into every highlight
 /// whose [start, end) holds it and into the scene whose effective range holds it; a highlight into
 /// every scene its range overlaps. Only the children's explicit tags count (not transitive), and a tag

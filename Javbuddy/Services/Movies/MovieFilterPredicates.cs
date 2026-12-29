@@ -135,8 +135,8 @@ public static class MovieFilterPredicates
     public static IQueryable<Movie> WhereNfoDriftKinds(IQueryable<Movie> query, IReadOnlyCollection<NfoDriftKind>? kinds) =>
         kinds is { Count: > 0 } ? query.Where(m => kinds.Contains(m.NfoDriftKind)) : query;
 
-    /// <summary>Matched via the canonical Tags/MovieTags relation, not a MetaGenres substring check
-    ///. Supports hierarchy rollup: a parent tag matches movies tagged with any of its
+    /// <summary>Matched via the canonical Tags/MovieTags relation, not a MetaGenres substring check.
+    /// Supports hierarchy rollup: a parent tag matches movies tagged with any of its
     /// subtags, and "Parent##Subtag" or the bare subtag name matches directly. A movie matches any
     /// selected genre, or with <paramref name="matchAll"/> every one of them.</summary>
     public static IQueryable<Movie> WhereGenres(IQueryable<Movie> query, IReadOnlyCollection<string>? genres, bool matchAll = false)

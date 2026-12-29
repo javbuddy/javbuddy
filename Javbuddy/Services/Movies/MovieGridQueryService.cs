@@ -142,8 +142,8 @@ public interface IMovieGridQueryService
     Task<List<MovieActorOption>> GetActorOptionsWithFilesAsync(CancellationToken ct = default);
 
     /// <summary>One window of the movies marked Missing, sorted by release date (undated counts as oldest,
-    /// ties by insertion order), plus how many there are in all — the Missing page's virtualized list
-    ///. Only the columns it renders or the grab needs (Id, Code, title, studio, release date,
+    /// ties by insertion order), plus how many there are in all — the Missing page's virtualized list.
+    /// Only the columns it renders or the grab needs (Id, Code, title, studio, release date,
     /// whether metadata was fetched), untracked — a full row's description and media columns were most of
     /// the page's memory.</summary>
     Task<MissingMoviesPage> GetMissingPageAsync(bool sortDescending, int skip, int take, CancellationToken ct = default);

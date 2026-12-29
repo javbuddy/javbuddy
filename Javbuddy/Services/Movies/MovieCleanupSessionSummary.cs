@@ -4,8 +4,8 @@ namespace Javbuddy.Services.Movies;
 /// movies it was added to or removed from.</summary>
 public sealed record CleanupEditTally(string Name, int MovieCount);
 
-/// <summary>End-of-session statistics and categorized movie lists for the Cleanup review flow
-///. Derived purely from a session's recorded decisions and card edits.</summary>
+/// <summary>End-of-session statistics and categorized movie lists for the Cleanup review flow.
+/// Derived purely from a session's recorded decisions and card edits.</summary>
 public sealed record MovieCleanupSessionSummary(
     IReadOnlyList<CleanupDecision> Deleted,
     IReadOnlyList<CleanupDecision> Snoozed,

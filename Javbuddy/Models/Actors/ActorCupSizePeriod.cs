@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
-/// <summary>The cup size an actor had from <see cref="EffectiveFrom"/> until the next period starts
-///. Movie filters resolve an actress's cup by the movie's release date: the latest
+/// <summary>The cup size an actor had from <see cref="EffectiveFrom"/> until the next period starts.
+/// Movie filters resolve an actress's cup by the movie's release date: the latest
 /// period starting on or before it wins; before the first period, or without a release date,
 /// <see cref="Actor.CupSize"/> applies.</summary>
 public sealed class ActorCupSizePeriod

@@ -28,8 +28,7 @@ public interface IImageCacheMaintenanceService
 }
 
 /// <summary>Cache footprint split into WebP still images (posters, fanart, actor photos,
-/// screenshots), WebM scene/highlight hover previews and JPEG DeoVR timeline mosaics
-///.</summary>
+/// screenshots), WebM scene/highlight hover previews and JPEG DeoVR timeline mosaics.</summary>
 public sealed record ImageCacheStats(int MovieImageRows, int ActorImageRows, int StillImageFileCount, long StillImageBytes, int PreviewFileCount, long PreviewBytes,
     int TimelineFileCount = 0, long TimelineBytes = 0)
 {

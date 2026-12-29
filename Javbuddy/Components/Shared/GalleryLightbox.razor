@@ -135,8 +135,8 @@
 
     protected override void OnParametersSet()
     {
-        // "Original" mode persists across navigation until toggled off or the viewer closes
-        //, so a newly shown image still has its own original to load — re-arm the
+        // "Original" mode persists across navigation until toggled off or the viewer closes,
+        // so a newly shown image still has its own original to load — re-arm the
         // loading indicator even though the toggle itself doesn't change.
         if (previousIndex is { } previous && previous != Index)
         {

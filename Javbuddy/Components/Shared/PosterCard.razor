@@ -118,8 +118,8 @@
     [Parameter] public string? EndCornerBadge { get; set; }
 
     /// <summary>When set, renders a heart toggle over the poster's top-left corner (filled when
-    /// true) that invokes <see cref="OnToggleFavorite"/> — Movies.razor's favorite toggle
-    ///. Null renders nothing, as for ActorMissing.razor.</summary>
+    /// true) that invokes <see cref="OnToggleFavorite"/> — Movies.razor's favorite toggle.
+    /// Null renders nothing, as for ActorMissing.razor.</summary>
     [Parameter] public bool? IsFavorite { get; set; }
 
     [Parameter] public EventCallback OnToggleFavorite { get; set; }

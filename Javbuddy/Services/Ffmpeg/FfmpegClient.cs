@@ -74,8 +74,8 @@ public interface IFfmpegClient
     /// ffmpeg reports it.</summary>
     Task<FfmpegSceneSignals?> DetectSceneSignalsAsync(string inputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, IFfmpegSceneSignalSink? sink = null, CancellationToken ct = default);
 
-    /// <summary>Writes the video's trickplay tile sheets as 0.webp, 1.webp, … into outputDirectory
-    ///. Decodes the whole file (or its keyframes).</summary>
+    /// <summary>Writes the video's trickplay tile sheets as 0.webp, 1.webp, … into outputDirectory.
+    /// Decodes the whole file (or its keyframes).</summary>
     Task<FfmpegRunResult> GenerateTrickplayAsync(string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 }
 
@@ -701,8 +701,8 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
     // Measured on scene media and trickplay sheets.
     private const string WebpScaleOptions = "flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt601:out_range=tv";
 
-    // A real video codec carries its colour tags in the stream, so the preview stays BT.709
-    //. setparams tags every frame: -colorspace and friends on the encoder lose to an
+    // A real video codec carries its colour tags in the stream, so the preview stays BT.709.
+    // setparams tags every frame: -colorspace and friends on the encoder lose to an
     // untagged source's frame properties, leaving primaries and transfer "unknown" in the file.
     private const string VideoScaleOptions = "flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv";
     private const string Bt709Tags = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";

@@ -5,8 +5,8 @@ namespace Javbuddy.Services.DeoVr;
 
 /// <summary>DeoVR's timeline (seek-bar) preview, built from a movie's trickplay set:
 /// one 4096x4096 JPEG holding a 12x21 grid of 341x195 frames, row by row from the top left, spaced
-/// evenly over the whole video — the layout of DeoVR's own <c>timelinePreview</c> mosaics
-///. Each frame is the trickplay thumbnail nearest its time, stretched to 341x195 as
+/// evenly over the whole video — the layout of DeoVR's own <c>timelinePreview</c> mosaics.
+/// Each frame is the trickplay thumbnail nearest its time, stretched to 341x195 as
 /// DeoVR's are (a side-by-side VR set is already cropped to the left eye).</summary>
 public static class DeoVrTimeline
 {

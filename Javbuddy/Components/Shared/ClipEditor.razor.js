@@ -2,9 +2,9 @@ import { whileAttached } from '../../js/attached-listener.js';
 import { isShortcutBlocked } from './ScrubBar.razor.js';
 
 // Player access for ClipEditor and the scene timeline: reading the video's
-// current time for "Set from player", seeking to a scene, playing just a highlight's clip
-//, and the editor's playhead shortcuts (Review mode's scene keys, extended to
-// highlights and apexes in).
+// current time for "Set from player", seeking to a scene, playing just a highlight's clip,
+// and the editor's playhead shortcuts (Review mode's scene keys, extended to
+// highlights and apexes).
 
 export function currentTime(selector) {
     const video = document.querySelector(selector);

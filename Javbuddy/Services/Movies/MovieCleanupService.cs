@@ -120,8 +120,8 @@ public interface IMovieCleanupService
     /// summary. The session stays tracked — and resumable as a summary — until it is discarded.</summary>
     MovieCleanupSession? EndSession();
 
-    /// <summary>Records a successful tag add/remove on a review card for the session summary
-    ///, snapshotting the tag's name ("Parent › Child" for a subtag).</summary>
+    /// <summary>Records a successful tag add/remove on a review card for the session summary,
+    /// snapshotting the tag's name ("Parent › Child" for a subtag).</summary>
     Task RecordTagEditAsync(int movieId, int tagId, bool added, CancellationToken ct = default);
 
     /// <summary>Records a successful cast add/remove of a linked actor on a review card for the

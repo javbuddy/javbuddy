@@ -176,8 +176,8 @@
     /// main file when null.</summary>
     [Parameter] public int? FileId { get; set; }
 
-    /// <summary>Whether the header offers the movie's other versions to switch to mid-playback
-    ///, shown when it has more than one.</summary>
+    /// <summary>Whether the header offers the movie's other versions to switch to mid-playback,
+    /// shown when it has more than one.</summary>
     [Parameter] public bool ShowVersions { get; set; }
 
     [Parameter] public string? ExternalWebUrl { get; set; }
@@ -212,8 +212,8 @@
     /// <summary>The clip that is played, for the watch history; the movie itself when null.</summary>
     [Parameter] public PlaybackTarget? Clip { get; set; }
 
-    /// <summary>Whether the scrub bar is drawn, without thumbnails, when there's no trickplay
-    ///; it takes DurationSeconds, or the video's own length when that's unknown.</summary>
+    /// <summary>Whether the scrub bar is drawn, without thumbnails, when there's no trickplay;
+    /// it takes DurationSeconds, or the video's own length when that's unknown.</summary>
     [Parameter] public bool ShowTimeline { get; set; }
 
     [Parameter] public IReadOnlyList<Javbuddy.Services.Scenes.SceneItem>? Scenes { get; set; }

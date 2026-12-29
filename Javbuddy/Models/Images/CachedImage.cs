@@ -46,8 +46,8 @@ public sealed class CachedImage
     [StringLength(2000)]
     public string? SourceUrl { get; set; }
 
-    /// <summary>Set only for a scene screenshot/preview (Role "scene", Index = Scene.Id,
-    ///) or a highlight's (Role "highlight", Index = MovieHighlight.Id):
+    /// <summary>Set only for a scene screenshot/preview (Role "scene", Index = Scene.Id),
+    /// a highlight's (Role "highlight", Index = MovieHighlight.Id) or an apex's (Role "apex", Index = MovieApex.Id):
     /// the start, in milliseconds, the media was generated for. One whose start has since moved no
     /// longer matches, so its media is regenerated.</summary>
     public long? SceneStartMs { get; set; }

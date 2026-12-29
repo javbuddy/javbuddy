@@ -7,8 +7,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tags;
 
-/// <summary>Tag merges and library normalization keep clip tags and the movie's FromClips flags in step
-///.</summary>
+/// <summary>Tag merges and library normalization keep clip tags and the movie's FromClips flags in step.</summary>
 public class ClipTagMaintenanceTests
 {
     private sealed record Seeded(int MovieId, int SceneId, int HighlightId, int ApexId, Dictionary<string, int> TagIds);

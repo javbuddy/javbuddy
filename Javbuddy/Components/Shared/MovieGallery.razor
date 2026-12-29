@@ -133,8 +133,8 @@
 
         previousOpenRequestKey = OpenRequestKey;
 
-        // The caller can remove images while the viewer is open (Movie Detail's delete,
-        //): stay on the same position — now the next image — or on the new last one,
+        // The caller can remove images while the viewer is open (Movie Detail's delete):
+        // stay on the same position — now the next image — or on the new last one,
         // and close once nothing is left.
         if (galleryOpen && galleryIndex >= ThumbUrls.Count)
         {

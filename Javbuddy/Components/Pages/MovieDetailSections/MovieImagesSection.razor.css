@@ -1,6 +1,6 @@
 /* The section chrome (heading, action button) is DetailSection. */
-/* Shown instead of the gallery when the movie has a local folder but no extrafanart yet
-; opens the Add Images modal. */
+/* Shown instead of the gallery when the movie has a local folder but no extrafanart yet;
+   opens the Add Images modal. */
 .movie-images-empty {
     display: flex;
     flex-direction: column;
