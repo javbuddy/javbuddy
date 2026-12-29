@@ -26,7 +26,8 @@ public interface IMovieBulkEditService
 {
     /// <summary>Applies <paramref name="edit"/> to each movie. Idempotent per movie: a status or favorite flag it
     /// already has, a tag it already has as its own, or a tag it doesn't have as its own counts as done. Tags change
-    /// through <see cref="ITagService"/>, as on Movie Detail. <see cref="MovieChangeNotifier"/> is told once, at the
+    /// through <see cref="ITagService"/>, as on Movie Detail, except that the .nfo checks run in the background.
+    /// <see cref="MovieChangeNotifier"/> is told once, at the
     /// end, when anything changed.</summary>
     Task<MovieBulkEditOutcome> ApplyAsync(IReadOnlyList<int> movieIds, MovieBulkEdit edit, CancellationToken ct = default);
 }
@@ -81,40 +82,16 @@ public sealed class MovieBulkEditService(
             return (loaded, anySet);
         });
 
-        // The movies' own (explicit) links to the tags being added or removed; a clip-only link counts as absent.
-        var ownTags = tagIds.Count == 0
-            ? []
-            : (await db.MovieTags.AsNoTracking()
-                .Where(mt => mt.IsExplicit && movies.Keys.Contains(mt.MovieId) && tagIds.Contains(mt.TagId))
-                .Select(mt => new { mt.MovieId, mt.TagId })
-                .ToListAsync(ct))
-                .Select(mt => (mt.MovieId, mt.TagId))
-                .ToHashSet();
+        var tagEdits = tagIds.Count == 0
+            ? new Dictionary<int, MovieTagsEditResult>()
+            : await tags.EditMovieTagsAsync([.. movies.Keys], addTagIds, removeTagIds, ct);
+        changed |= tagEdits.Values.Any(r => r.Changed);
 
-        var results = new List<MovieBulkEditResult>(ids.Count);
-        foreach (var id in ids)
+        var results = ids.Select(id =>
         {
-            if (!movies.ContainsKey(id))
-            {
-                results.Add(new MovieBulkEditResult(id, false, "Movie not found."));
-                continue;
-            }
-
-            var errors = new List<string>();
-            foreach (var tagId in addTagIds.Where(t => !ownTags.Contains((id, t))))
-            {
-                var added = await tags.AddTagToMovieAsync(id, tagId, ct);
-                if (added.Success) changed = true;
-                else errors.Add(added.ErrorMessage ?? $"Couldn't add \"{knownTags[tagId].Name}\".");
-            }
-            foreach (var tagId in removeTagIds.Where(t => ownTags.Contains((id, t))))
-            {
-                var removed = await tags.RemoveTagFromMovieAsync(id, tagId, ct);
-                if (removed.Success) changed = true;
-                else errors.Add(removed.ErrorMessage ?? $"Couldn't remove \"{knownTags[tagId].Name}\".");
-            }
-            results.Add(errors.Count == 0 ? new MovieBulkEditResult(id, true) : new MovieBulkEditResult(id, false, string.Join(" ", errors)));
-        }
+            var error = movies.ContainsKey(id) ? tagEdits.GetValueOrDefault(id)?.ErrorMessage : "Movie not found.";
+            return new MovieBulkEditResult(id, error is null, error);
+        }).ToList();
 
         if (changed)
         {

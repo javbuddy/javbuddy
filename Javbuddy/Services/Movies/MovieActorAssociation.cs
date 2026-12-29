@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
@@ -88,7 +89,7 @@ public static class MovieActorAssociation
         }
     }
 
-    /// <summary>More actors than this and a scoped sync would run more name searches than one library-wide
+    /// <summary>More actors than this and a scoped sync would look for more names than one library-wide
     /// pass costs, so <see cref="SynchronizeActorsAsync"/> falls back to <see cref="SynchronizeAllAsync"/>.</summary>
     private const int MaxScopedActors = 25;
 
@@ -137,13 +138,23 @@ public static class MovieActorAssociation
         {
             names.UnionWith(before.Names);
         }
-        foreach (var compactName in names.Select(name => name.CompactName()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            movieIds.UnionWith(await MoviesNaming(db, compactName).Select(movie => movie.Id).ToListAsync(ct));
-        }
+        movieIds.UnionWith(await MoviesNamingAnyAsync(db, names, ct));
 
         await db.SaveDerivedAsync(async again =>
             await ResolveMoviesAsync(db, again is null ? actors : await LoadActorIndexAsync(db, ct), again ?? movieIds, ct), ct);
+    }
+
+    /// <summary>The movies whose cast text contains one of the names, ignoring case and spaces: read once and looked through
+    /// here, since a search by the database reads the whole table for every name. Looser than the matching itself, which the
+    /// caller does.</summary>
+    private static async Task<IEnumerable<int>> MoviesNamingAnyAsync(AppDbContext db, IEnumerable<string> names, CancellationToken ct)
+    {
+        var compactNames = names.Select(name => name.CompactName()).Where(name => name.Length > 0).ToArray();
+        if (compactNames.Length == 0) return [];
+
+        var casts = await db.Movies.Where(movie => movie.MetaActresses != null).Select(movie => new { movie.Id, movie.MetaActresses }).ToListAsync(ct);
+        var anyName = SearchValues.Create(compactNames, StringComparison.OrdinalIgnoreCase);
+        return casts.Where(movie => movie.MetaActresses!.CompactName().AsSpan().ContainsAny(anyName)).Select(movie => movie.Id);
     }
 
     /// <summary>How many movies credit exactly <paramref name="name"/> (ignoring case): those whose credit a sync would

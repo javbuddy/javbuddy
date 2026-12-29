@@ -29,6 +29,9 @@ public sealed record TagOperationResult(bool Success, string? ErrorMessage = nul
     public static TagOperationResult Duplicate(int existingTagId, string error) => new(false, error, null) { DuplicateOfId = existingTagId };
 }
 
+/// <summary>What an edit of a movie's own tags did: whether it changed the movie, and what of it couldn't be applied.</summary>
+public sealed record MovieTagsEditResult(bool Changed, string? ErrorMessage = null);
+
 public sealed record TagListItem(
     int Id,
     string Name,
@@ -69,6 +72,9 @@ public interface ITagService
     /// given.</summary>
     Task<IReadOnlyList<int>> GetUnknownActorTagIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
+    /// <summary>Those of <paramref name="ids"/> that name no tag at all, once each, in the order given.</summary>
+    Task<IReadOnlyList<int>> GetUnknownTagIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
+
     /// <summary>One tag as <see cref="GetTagsAsync"/> lists it, with its counts; null when there's no such tag or it's
     /// an actor tag (which the list leaves out).</summary>
     Task<TagListItem?> GetTagItemAsync(int id, CancellationToken ct = default);
@@ -89,6 +95,13 @@ public interface ITagService
     Task<TagOperationResult> AddTagToMovieAsync(int movieId, int tagId, CancellationToken ct = default);
     Task<OperationResult> RemoveTagFromMovieAsync(int movieId, int tagId, CancellationToken ct = default);
 
+    /// <summary>Adds and removes tags on many movies, with a result per distinct movie id. A tag a movie already has as
+    /// its own, or doesn't have as its own, counts as done. A movie's tags and its genre text are saved together, a chunk of
+    /// movies at a time: cancelled halfway, each movie is either done or untouched. The .nfo checks run in the
+    /// background.</summary>
+    Task<IReadOnlyDictionary<int, MovieTagsEditResult>> EditMovieTagsAsync(
+        IReadOnlyCollection<int> movieIds, IReadOnlyCollection<int> addTagIds, IReadOnlyCollection<int> removeTagIds, CancellationToken ct = default);
+
     /// <summary>Removes the tag from the movie and from every scene, highlight and apex of the
     /// movie that carries it, so a tag the movie only has through its clips goes too.</summary>
     Task<OperationResult> RemoveTagFromMovieAndClipsAsync(int movieId, int tagId, CancellationToken ct = default);
@@ -101,6 +114,9 @@ public interface ITagService
 public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue driftChecks, ClipActorRefreshSignal clipActors, TimeProvider timeProvider) : ITagService
 {
     private const string ActorTagsCannotMerge = "Actor tags can't be merged.";
+
+    /// <summary>Movies per chunk of <see cref="EditMovieTagsAsync"/>, and so per hold of the catalog lock.</summary>
+    private const int MovieTagsChunkSize = 50;
 
     public async Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default)
     {
@@ -122,6 +138,13 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var known = await db.Tags.Where(t => t.IsActorTag && ids.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
+        return [.. ids.Except(known)];
+    }
+
+    public async Task<IReadOnlyList<int>> GetUnknownTagIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var known = await db.Tags.Where(t => ids.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
         return [.. ids.Except(known)];
     }
 
@@ -344,12 +367,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             tag.ParentTagId = null;
         }
 
-        await db.SaveChangesAsync(ct);
-
         var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
-        await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-
-        driftChecks.Enqueue(movieIds);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -381,26 +401,36 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return TagOperationResult.Fail("Tag not found.");
         }
 
+        var allAffectedTagIds = new List<int> { tagId };
+        allAffectedTagIds.AddRange(tag.Subtags.Select(s => s.Id));
+        var movieIds = await db.MovieTags.Where(mt => allAffectedTagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
+
         tag.Name = trimmed;
         tag.NeedsReview = false;
         try
         {
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             return await DuplicateNameAsync(db, trimmed, exceptTagId: tagId, ct);
         }
 
-        var allAffectedTagIds = new List<int> { tagId };
-        allAffectedTagIds.AddRange(tag.Subtags.Select(s => s.Id));
-
-        var movieIds = await db.MovieTags.Where(mt => allAffectedTagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
-        await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-
-        driftChecks.Enqueue(movieIds);
+        await SyncGenresAsync(db, movieIds);
 
         return TagOperationResult.Ok(tag);
+    }
+
+    /// <summary>The second half of an edit of a tag, once the tag and its links are saved: the genre text of the movies it
+    /// was or is on, and their .nfo check, in the background since a big tag can be on most of the library. From the first
+    /// save on such an edit can't be cancelled, so that save takes no token either: cancelled during the commit, it could be
+    /// stored and still throw. Needs the catalog lock held since before that save.</summary>
+    private async Task SyncGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds)
+    {
+        // A merge tracks every link it moved, and each of the saves to come would look through them all.
+        db.ChangeTracker.Clear();
+        await TagNormalization.SyncMetaGenresAsync(db, movieIds);
+        driftChecks.Enqueue(movieIds);
     }
 
     /// <summary>The refusal for a name another writer took between the check and the save, naming that tag.</summary>
@@ -509,6 +539,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             db.MovieTags.Remove(link);
             MergeMovieTagInto(db, targetLinks, link, target.Id);
         }
+        await AddMoviesOfSubtagsAsync(db, [source], affectedMovieIds, ct);
 
         await RepointClipTagsAsync(db, [source.Id], target.Id, ct);
 
@@ -539,11 +570,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
         target.NeedsReview = false;
         db.Tags.Remove(source);
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
-
-        driftChecks.Enqueue(affectedMovieIds);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, affectedMovieIds);
 
         return TagOperationResult.Ok(target);
     }
@@ -562,12 +590,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
         var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
         db.Tags.Remove(tag);
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-
-        // After the save, in the background: a big tag can be on hundreds of movies.
-        driftChecks.Enqueue(movieIds);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -592,11 +616,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
         var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
         db.Tags.Remove(tag);
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-
-        driftChecks.Enqueue(movieIds);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -653,11 +674,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             db.Tags.Remove(tag);
         }
 
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
-
-        driftChecks.Enqueue(affectedMovieIds);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, affectedMovieIds);
 
         return tagsToIgnore.Count;
     }
@@ -685,6 +703,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var affectedMovieIds = new HashSet<int>(targetLinks.Keys);
         var sourceLinksByTag = (await db.MovieTags.Where(mt => loadedSourceIds.Contains(mt.TagId)).ToListAsync(ct))
             .ToLookup(mt => mt.TagId);
+        await AddMoviesOfSubtagsAsync(db, sources, affectedMovieIds, ct);
         await RepointClipTagsAsync(db, loadedSourceIds, target.Id, ct);
 
         // Every rule this merge can read or re-point, loaded once: rules targeting a source or the
@@ -766,11 +785,8 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             db.Tags.Remove(source);
         }
 
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
-
-        driftChecks.Enqueue(affectedMovieIds);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, affectedMovieIds);
 
         return TagOperationResult.Ok(target);
     }
@@ -808,7 +824,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         }
         if (tag.IsActorTag)
         {
-            return TagOperationResult.Fail($"\"{tag.Name}\" is an actor tag: add it to an actor in the movie, not to the movie.");
+            return TagOperationResult.Fail(IsAnActorTag(tag));
         }
 
         var existing = await db.MovieTags.FirstOrDefaultAsync(mt => mt.MovieId == movieId && mt.TagId == tagId, ct);
@@ -817,18 +833,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return TagOperationResult.Fail($"\"{tag.Name}\" is already on this movie.");
         }
 
-        // A tag the movie only has through its clips becomes its own as well.
-        if (existing is not null)
-        {
-            existing.IsExplicit = true;
-        }
-        else
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = tagId });
-        }
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        AddOwnTag(db, movieId, tag, existing);
+        await db.SaveChangesAsync(CancellationToken.None); // see SyncGenresAsync
+        await TagNormalization.SyncMetaGenresAsync(db, [movieId]);
         catalog.Dispose();
 
         // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
@@ -856,21 +863,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return OperationResult.Fail("Tag is not on this movie.");
         }
 
-        // While a scene, highlight or apex still carries it, the movie keeps it as a clip-only tag. An actor tag's
-        // link is one an earlier version left (clips never give one now), so it just goes.
-        if (link.FromClips && !link.Tag.IsActorTag)
-        {
-            link.IsExplicit = false;
-            // Only the movie's own tag passes down; adding it again starts with the toggle off.
-            link.PropagatesDown = false;
-        }
-        else
-        {
-            db.MovieTags.Remove(link);
-        }
-        await db.SaveChangesAsync(ct);
-
-        await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        RemoveOwnTag(db, link);
+        await db.SaveChangesAsync(CancellationToken.None); // see SyncGenresAsync
+        await TagNormalization.SyncMetaGenresAsync(db, [movieId]);
         catalog.Dispose();
 
         // See AddTagToMovieAsync's matching comment: re-check .nfo drift immediately instead of
@@ -878,6 +873,127 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
+    }
+
+    private static string IsAnActorTag(Tag tag) => $"\"{tag.Name}\" is an actor tag: add it to an actor in the movie, not to the movie.";
+
+    /// <summary>Makes the tag the movie's own, also when the movie so far only has it through its clips
+    /// (<paramref name="link"/>). Returns the movie's link to it.</summary>
+    private static MovieTag AddOwnTag(AppDbContext db, int movieId, Tag tag, MovieTag? link)
+    {
+        if (link is null)
+        {
+            link = new MovieTag { MovieId = movieId, TagId = tag.Id, Tag = tag };
+            db.MovieTags.Add(link);
+        }
+        link.IsExplicit = true;
+        return link;
+    }
+
+    /// <summary>Takes the movie's own tag off it; its <see cref="MovieTag.Tag"/> has to be loaded. While a scene, highlight
+    /// or apex still carries it, the movie keeps it as a clip-only tag. An actor tag's link is one an earlier version left
+    /// (clips never give one now), so it just goes. Returns whether the link went.</summary>
+    private static bool RemoveOwnTag(AppDbContext db, MovieTag link)
+    {
+        if (link.FromClips && !link.Tag.IsActorTag)
+        {
+            link.IsExplicit = false;
+            // Only the movie's own tag passes down; adding it again starts with the toggle off.
+            link.PropagatesDown = false;
+            return false;
+        }
+        db.MovieTags.Remove(link);
+        return true;
+    }
+
+    public async Task<IReadOnlyDictionary<int, MovieTagsEditResult>> EditMovieTagsAsync(
+        IReadOnlyCollection<int> movieIds, IReadOnlyCollection<int> addTagIds, IReadOnlyCollection<int> removeTagIds, CancellationToken ct = default)
+    {
+        var results = new Dictionary<int, MovieTagsEditResult>();
+        foreach (var chunk in movieIds.Distinct().Order().Chunk(MovieTagsChunkSize))
+        {
+            // Released in between, so another tag edit or an import doesn't wait for all of them. Nothing read under one
+            // hold is used under the next.
+            using (await TagNormalization.LockCatalogAsync(ct))
+            {
+                await EditMovieTagsAsync(chunk, addTagIds, removeTagIds, results, ct);
+            }
+            var changed = chunk.Where(id => results[id].Changed).ToList();
+            if (changed.Count > 0) driftChecks.Enqueue(changed);
+        }
+        return results;
+    }
+
+    /// <summary>One chunk, in one save, and again for the movies that were changed elsewhere since they were read.</summary>
+    private async Task EditMovieTagsAsync(
+        IReadOnlyList<int> movieIds, IReadOnlyCollection<int> addTagIds, IReadOnlyCollection<int> removeTagIds, Dictionary<int, MovieTagsEditResult> results, CancellationToken ct)
+    {
+        for (var tries = 1; movieIds.Count > 0; tries++)
+        {
+            if (tries > MovieConcurrency.MaxAttempts)
+            {
+                foreach (var id in movieIds) results[id] = new MovieTagsEditResult(false, OperationResult.ChangedElsewhereMessage);
+                return;
+            }
+
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            foreach (var (id, result) in await ApplyMovieTagsAsync(db, movieIds, addTagIds, removeTagIds, ct)) results[id] = result;
+            try
+            {
+                movieIds = await db.SaveSkippingConflictsAsync(ct);
+            }
+            // A movie deleted meanwhile (its new link may be sent before its own update finds it gone), or a link changed by a
+            // writer that didn't raise the movie's version. Nothing was saved.
+            catch (DbUpdateException ex) when (MovieVersioning.MayBeLostRace(ex) || DbConstraintErrors.IsMissingReference(ex))
+            {
+            }
+        }
+    }
+
+    /// <summary>Changes the movies' tags and genre text on <paramref name="db"/>; the caller saves.</summary>
+    private static async Task<Dictionary<int, MovieTagsEditResult>> ApplyMovieTagsAsync(
+        AppDbContext db, IReadOnlyList<int> movieIds, IReadOnlyCollection<int> addTagIds, IReadOnlyCollection<int> removeTagIds, CancellationToken ct)
+    {
+        // Tracked, so a changed link raises the movie's version, and read before the links; see AddTagToMovieCoreAsync.
+        var movies = await db.Movies.Where(m => movieIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
+        var tags = await db.Tags.Include(t => t.ParentTag).Where(t => addTagIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        var linksByMovie = (await db.MovieTags.Include(mt => mt.Tag).ThenInclude(t => t.ParentTag).Where(mt => movieIds.Contains(mt.MovieId)).ToListAsync(ct))
+            .ToLookup(mt => mt.MovieId);
+
+        var results = new Dictionary<int, MovieTagsEditResult>();
+        foreach (var movieId in movieIds)
+        {
+            if (!movies.TryGetValue(movieId, out var movie))
+            {
+                results[movieId] = new MovieTagsEditResult(false, "Movie not found.");
+                continue;
+            }
+
+            var links = linksByMovie[movieId].ToDictionary(mt => mt.TagId);
+            var errors = new List<string>();
+            var changed = false;
+            foreach (var tagId in addTagIds)
+            {
+                var link = links.GetValueOrDefault(tagId);
+                if (link is { IsExplicit: true }) continue;
+                if (!tags.TryGetValue(tagId, out var tag)) errors.Add("Tag not found.");
+                else if (tag.IsActorTag) errors.Add(IsAnActorTag(tag));
+                else
+                {
+                    links[tagId] = AddOwnTag(db, movieId, tag, link);
+                    changed = true;
+                }
+            }
+            foreach (var tagId in removeTagIds)
+            {
+                if (links.GetValueOrDefault(tagId) is not { IsExplicit: true } link) continue;
+                if (RemoveOwnTag(db, link)) links.Remove(tagId);
+                changed = true;
+            }
+            if (changed) movie.MetaGenres = TagNormalization.FormatGenres(links.Values.Select(l => l.Tag));
+            results[movieId] = new MovieTagsEditResult(changed, errors.Count > 0 ? string.Join(" ", errors) : null);
+        }
+        return results;
     }
 
     public async Task<OperationResult> RemoveTagFromMovieAndClipsAsync(int movieId, int tagId, CancellationToken ct = default)
@@ -901,22 +1017,31 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
                 .ExecuteUpdateAsync(s => s.SetProperty(mt => mt.IsExplicit, false).SetProperty(mt => mt.PropagatesDown, false), ct);
             // ExecuteDelete/Update bypass ClipActorStaleInterceptor: what the clips inherit may have changed.
             await ClipActorStale.MarkAsync(db, movieId, ct);
-            await transaction.CommitAsync(ct);
+            await transaction.CommitAsync(CancellationToken.None);
         }
         clipActors.Signal();
 
         // Then let the roll-up delete the now-unreferenced row. After the commit, not inside it: ClipTagSync waits for
         // other refreshes of its own, and one of them may be waiting for this transaction's write lock.
-        await ClipTagSync.RefreshAsync(db, movieId, ct);
+        await ClipTagSync.RefreshAsync(db, movieId, CancellationToken.None);
         // The roll-up only touches a link whose clip flag changes, so a tag the movie had only as its own (no clip
         // carried it) would be left as a link with neither flag.
-        await db.MovieTags.Where(mt => mt.MovieId == movieId && mt.TagId == tagId && !mt.IsExplicit && !mt.FromClips).ExecuteDeleteAsync(ct);
+        await db.MovieTags.Where(mt => mt.MovieId == movieId && mt.TagId == tagId && !mt.IsExplicit && !mt.FromClips).ExecuteDeleteAsync(CancellationToken.None);
 
-        await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        await TagNormalization.SyncMetaGenresAsync(db, [movieId]);
         catalog.Dispose();
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
+    }
+
+    /// <summary>A movie's genre text names a subtag with its parent, which a merge of the parent changes, and a movie with
+    /// the subtag usually doesn't have the parent as well.</summary>
+    private static async Task AddMoviesOfSubtagsAsync(AppDbContext db, IEnumerable<Tag> sources, HashSet<int> movieIds, CancellationToken ct)
+    {
+        var subtagIds = sources.SelectMany(s => s.Subtags).Select(s => s.Id).ToList();
+        if (subtagIds.Count == 0) return;
+        movieIds.UnionWith(await db.MovieTags.Where(mt => subtagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct));
     }
 
     /// <summary>Moves a merged-away source tag's movie link onto the target: ORs its flags into the

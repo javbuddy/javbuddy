@@ -101,6 +101,7 @@ int movieCount, maxMovieId;
 string sampleCode, sampleActorRoute;
 int sampleActorId, clipMovieId, busyActorId, photoActorId, twinActorId, aliasActorId, topTagId;
 string topTagName, topStudio;
+List<int> bulkTagIds;
 List<int> pageOfMovies;
 List<int> batchOfMovies;
 await using (var db = CreateContext())
@@ -124,6 +125,8 @@ await using (var db = CreateContext())
     aliasActorId = await db.ActorAliases.GroupBy(a => a.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     topTagId = await db.MovieTags.GroupBy(t => t.TagId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     topTagName = await db.Tags.Where(t => t.Id == topTagId).Select(t => t.Name).FirstAsync();
+    // On none of those movies, so taking them off again leaves the library as it was.
+    bulkTagIds = await db.Tags.Where(t => !t.IsActorTag && !t.MovieTags.Any(mt => batchOfMovies.Contains(mt.MovieId))).OrderBy(t => t.Id).Select(t => t.Id).Take(5).ToListAsync();
     topStudio = (await db.Movies.Where(m => m.MetaStudio != null).GroupBy(m => m.MetaStudio).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync())!;
 }
 Log($"Library: {movieCount:N0} movies. Iterations per scenario: {options.Iterations} (after {options.Warmup} warm-up).");
@@ -153,6 +156,7 @@ var search = Service<ISearchService>();
 var detail = Service<IMovieDetailQueryService>();
 var actors = Service<IActorService>();
 var tags = Service<ITagService>();
+var bulkEdits = Service<IMovieBulkEditService>();
 var scenes = Service<ISceneWallQueryService>();
 var clips = Service<IMovieClipService>();
 var movieScenes = Service<IMovieSceneService>();
@@ -240,6 +244,16 @@ var scenarios = new List<(string Name, Func<Task> Run)>
 };
 
 var writeCounter = 0;
+Task ToggleNextFavoriteAsync() => ToggleFavoriteAsync(1 + Interlocked.Increment(ref writeCounter) % maxMovieId);
+async Task ToggleFavoriteAsync(int id)
+{
+    await using var db = CreateContext();
+    if (await db.Movies.FirstOrDefaultAsync(m => m.Id == id) is { } movie)
+    {
+        movie.IsFavorite = !movie.IsFavorite;
+        await db.SaveChangesAsync();
+    }
+}
 var writes = new List<(string Name, Func<Task> Run)>
 {
     ("Write: image cache pair upsert", async () =>
@@ -248,16 +262,7 @@ var writes = new List<(string Name, Func<Task> Run)>
         await using var db = CreateContext();
         await db.UpsertCachedImagePairAsync($"BENCH-{n % 500:D3}", "poster", 0, Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow, 1, DateTime.UtcNow);
     }),
-    ("Write: toggle favorite (tracked)", async () =>
-    {
-        var id = 1 + Interlocked.Increment(ref writeCounter) % maxMovieId;
-        await using var db = CreateContext();
-        if (await db.Movies.FirstOrDefaultAsync(m => m.Id == id) is { } movie)
-        {
-            movie.IsFavorite = !movie.IsFavorite;
-            await db.SaveChangesAsync();
-        }
-    }),
+    ("Write: toggle favorite (tracked)", ToggleNextFavoriteAsync),
     ("Write: add + delete tag", async () =>
     {
         var n = Interlocked.Increment(ref writeCounter);
@@ -290,7 +295,15 @@ var heavyWrites = new List<(string Name, Func<Task> Run)>
         }
         await actors.RemoveAliasAsync(aliasActorId, aliasId);
     }),
+    ("Heavy write: add 5 tags to 500 movies, take them off again (bulk edit)", async () =>
+    {
+        var added = await bulkEdits.ApplyAsync(batchOfMovies, new MovieBulkEdit(AddTagIds: bulkTagIds));
+        var removed = await bulkEdits.ApplyAsync(batchOfMovies, new MovieBulkEdit(RemoveTagIds: bulkTagIds));
+        if (added.Results.Concat(removed.Results).FirstOrDefault(r => !r.Success) is { } failed) throw new InvalidOperationException(failed.ErrorMessage);
+    }),
 };
+const string BlockingScenario = "Blocking: toggle favorites while the most used tag is renamed";
+var measureBlocking = options.Only is null || Regex.IsMatch(BlockingScenario, options.Only, RegexOptions.IgnoreCase);
 
 if (options.Only is { } only)
 {
@@ -316,6 +329,33 @@ foreach (var (name, run, heavy) in scenarios.Concat(writes).Select(s => (s.Name,
     }
 }
 Log("");
+
+// What a heavy write costs everyone else: a save every few milliseconds while it runs, and how long each took. Not without a
+// pause: each save of a movie the rename is about to write makes it start that chunk again.
+if (measureBlocking)
+{
+    var waits = new List<double>();
+    var renames = Stopwatch.StartNew();
+    for (var round = 0; round < 3; round++)
+    {
+        var renaming = Task.Run(async () =>
+        {
+            await tags.RenameAsync(topTagId, topTagName + " renamed");
+            await tags.RenameAsync(topTagId, topTagName);
+        });
+        while (!renaming.IsCompleted)
+        {
+            // All over the library, as users edit.
+            var id = 1 + (int)(waits.Count * 7919L % maxMovieId);
+            waits.AddRange(await TimeAsync(() => ToggleFavoriteAsync(id), 0, 1));
+            await Task.Delay(20);
+        }
+        await renaming;
+    }
+    Log($"{BlockingScenario}: {waits.Count} saves, p50 {Percentile(waits, 0.5):F1} ms, p95 {Percentile(waits, 0.95):F1} ms, slowest {waits.Max():F0} ms; a rename took {renames.Elapsed.TotalMilliseconds / 6:F0} ms");
+    Log("");
+}
+
 if (options.ScenariosOnly)
 {
     contentRoot.Delete(recursive: true);

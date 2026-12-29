@@ -321,7 +321,8 @@ public sealed class ActorMergeService(
         // 5. Remove source actor (ActorAliases cascades delete)
         db.Actors.Remove(source);
 
-        await db.SaveChangesAsync(ct);
+        // From here on until the casts are saved it can't be cancelled, as every edit of an actor's names (see ActorService).
+        await db.SaveChangesAsync(CancellationToken.None);
 
         // Files are only deleted once the merge is saved, so a failed merge leaves both actors as they were.
         await imageCacheService.DeleteFilesAsync(discardedImages);
@@ -332,12 +333,12 @@ public sealed class ActorMergeService(
             await db.SaveDerivedAsync(async _ =>
             {
                 // Read again only after a conflict; until then it's the tracked movie.
-                if (await db.Movies.FindAsync([placeholderMovie.Id], ct) is { } movie) await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-            }, ct);
+                if (await db.Movies.FindAsync(placeholderMovie.Id) is { } movie) await MovieActorAssociation.SynchronizeAsync(db, movie, CancellationToken.None);
+            }, CancellationToken.None);
         }
         else
         {
-            await MovieActorAssociation.SynchronizeActorsAsync(db, [target.Id], syncScopeBefore, ct);
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [target.Id], syncScopeBefore, CancellationToken.None);
         }
 
         // The movie's cast text now names the target, which its .nfo may not: flag the drift now, as adding an actor does.

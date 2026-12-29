@@ -217,6 +217,25 @@ public sealed class TagLibraryPassInterleavingTests
         Assert.Contains("Old", await library.TagNamesAsync());
     }
 
+    /// <summary>The genre text names a subtag with its parent, so it changes when the pass prunes that parent.</summary>
+    [Fact]
+    public async Task PruningATag_RewritesTheGenresOfMoviesWithItsSubtags()
+    {
+        using var library = await Library.SeedAsync();
+        await library.SaveAsync(db => db.Movies.Add(new Movie
+        {
+            Code = "SUB-1",
+            MetaGenres = "Old##Older",
+            MovieTags = { new MovieTag { Tag = new Tag { Name = "Older", ParentTagId = library.Tag("Old") } } },
+        }));
+
+        await library.ApplyAsync();
+
+        Assert.DoesNotContain("Old", await library.TagNamesAsync());
+        Assert.Equal([null], await library.ReadAsync(db => db.Tags.Where(t => t.Name == "Older").Select(t => t.ParentTagId)));
+        Assert.Equal(["Older"], await library.ReadAsync(db => db.Movies.Where(m => m.Code == "SUB-1").Select(m => m.MetaGenres)));
+    }
+
     /// <summary>Pruning first moves the tag's subtags to the top level. A tag that stays after all must keep them.</summary>
     [Fact]
     public async Task APassThatFailsWhilePruning_LeavesTheSubtagsWhereTheyWere()

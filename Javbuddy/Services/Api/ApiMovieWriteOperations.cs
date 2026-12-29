@@ -244,16 +244,9 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>The first of <paramref name="ids"/> that names no tag at all, or null. Actor tags exist, so they pass:
-    /// the service refuses those with its own reason. One primary-key read per distinct id: a bulk edit names a few
-    /// tags, and listing every tag would count each one's movies and scenes.</summary>
-    public static async Task<int?> FirstUnknownTagAsync(IReadOnlyCollection<int> ids, ITagService tags, CancellationToken ct)
-    {
-        foreach (var id in ids.Distinct())
-        {
-            if (await tags.GetByIdAsync(id, ct) is null) return id;
-        }
-        return null;
-    }
+    /// the service refuses those with its own reason.</summary>
+    public static async Task<int?> FirstUnknownTagAsync(IReadOnlyCollection<int> ids, ITagService tags, CancellationToken ct) =>
+        ids.Count > 0 && await tags.GetUnknownTagIdsAsync(ids, ct) is [var first, ..] ? first : null;
 
     /// <summary>Runs <paramref name="write"/> on an existing movie and answers the movie afterwards. The movie is checked
     /// first, then <paramref name="secondaryNotFound"/> (an unknown actor or tag the write names), so neither unknown id

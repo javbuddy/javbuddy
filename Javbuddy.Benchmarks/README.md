@@ -78,7 +78,8 @@ Neither profile is a measurement of real libraries. They are two plausible shape
 
 - With `--seed`: how long migrating the empty database and seeding took.
 - p50, p95 and mean latency for each read and write scenario, and its round trips: the commands it sends plus its commits. On a networked database each one costs the network latency once more.
-- The same for the heavy writes: edits that touch a large part of the library (renaming the most used tag, changing the names of the actor with the most aliases). They take seconds, so they run three times at most and are not part of the mixed load.
+- The same for the heavy writes: edits that touch a large part of the library (renaming the most used tag, changing the names of the actor with the most aliases, a bulk edit of 500 movies). They take seconds, so they run three times at most and are not part of the mixed load.
+- How long small saves take while the most used tag is being renamed (`--only Blocking`): the slowest one is how long that rename keeps the rest of the app waiting.
 - The concurrent mixed load, first a mix of all the read scenarios, then a mix of the write scenarios: operations per second, p95 latency and errors.
 - How long a backup snapshot takes (on Postgres, copying the database into the portable SQLite file a backup zip holds).
 - With `--restore-from`: how long restoring that backup into Postgres takes. This is the same path as moving an existing SQLite library to Postgres.

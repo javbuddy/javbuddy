@@ -186,10 +186,12 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
         }
         tag.IsActorTag = isActorTag;
         if (isActorTag) tag.NeedsReview = false;
-        await db.SaveChangesAsync(ct);
+        // From here on it can't be cancelled, and forgets the removed links, as the edits in TagService (SyncGenresAsync).
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.ChangeTracker.Clear();
         if (movieIds.Count > 0)
         {
-            await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
+            await TagNormalization.SyncMetaGenresAsync(db, movieIds);
 
             // After the save, in the background: a big tag can be on hundreds of movies.
             driftChecks.Enqueue(movieIds);
