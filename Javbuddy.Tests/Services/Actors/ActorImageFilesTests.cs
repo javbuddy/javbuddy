@@ -145,32 +145,61 @@ public sealed class ActorImageFilesTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)] // the target's own portrait stays, the source's goes
-    [InlineData(false)] // the source's uploaded portrait replaces one from the library
-    public async Task MergingActors_DeletesTheRedundantPortraitOnlyOnceItIsSaved(bool targetHasUploadedPortrait)
+    // The target's uploaded portrait stays, whatever the source has.
+    [InlineData(ActorImageCacheService.SourceMovieCodeCustom, ActorImageCacheService.SourceMovieCodeCustom, true)]
+    [InlineData("ABC-123", ActorImageCacheService.SourceMovieCodeCustom, true)]
+    [InlineData(ActorImageCacheService.SourceMovieCodeRemote, ActorImageCacheService.SourceMovieCodeCustom, true)]
+    // The source's uploaded portrait replaces any other.
+    [InlineData(ActorImageCacheService.SourceMovieCodeCustom, "ABC-123", false)]
+    [InlineData(ActorImageCacheService.SourceMovieCodeCustom, ActorImageCacheService.SourceMovieCodeRemote, false)]
+    public async Task MergingActors_DeletesTheRedundantPortraitOnlyOnceItIsSaved(string sourcePortrait, string targetPortrait, bool keepsTheTargets)
     {
         var source = await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" });
         var target = await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano (2)" });
-        await AddPortraitAsync(source.Id);
-        await AddPortraitAsync(target.Id);
+        await AddPortraitAsync(source.Id, sourcePortrait);
+        await AddPortraitAsync(target.Id, targetPortrait);
         await AddPhotoAsync(source.Id);
-        if (!targetHasUploadedPortrait)
-        {
-            await using var db = await factory.CreateDbContextAsync();
-            await db.ActorImages.Where(image => image.ActorId == target.Id).ExecuteUpdateAsync(set => set.SetProperty(image => image.SourceMovieCode, "ABC-123"));
-        }
-        var kept = await PortraitAsync(targetHasUploadedPortrait ? target.Id : source.Id);
+        var kept = await PortraitAsync(keepsTheTargets ? target.Id : source.Id);
         var service = TestServices.ActorMergeService(factory, images);
 
         await AssertKeepsEverythingAsync(() => service.MergeAsync(source.Id, target.Id), FailWhenDeleting<Actor>);
-        Assert.True((await service.MergeAsync(source.Id, target.Id)).Success);
+        var merged = await service.MergeAsync(source.Id, target.Id);
+        Assert.True(merged.Success, merged.ErrorMessage);
 
         Assert.Equal(kept, await PortraitAsync(target.Id));
+        await AssertOnlyReferencedFilesAsync();
         var after = await StateAsync();
         // A thumb and a full image each for the portrait and the photo, and their two originals.
         Assert.Equal((4, 2), (after.Cached.Count, after.Originals.Count));
         Assert.All(after.Images.Concat(after.Photos), row => Assert.StartsWith($"{target.Id} ", row));
         Assert.Equal((2, 1), (after.Images.Count, after.Photos.Count));
+    }
+
+    [Theory]
+    [InlineData(ActorImageCacheService.SourceMovieCodeCustom)]
+    [InlineData("ABC-123")]
+    public async Task MergingActors_KeepsTheOriginalOfADiscardedPortraitThatAGalleryPhotoUses(string sourcePortrait)
+    {
+        var source = await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" });
+        var target = await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano (2)" });
+        await AddPortraitAsync(source.Id, sourcePortrait);
+        await AddPortraitAsync(target.Id);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var portrait = await db.ActorImages.FirstAsync(image => image.ActorId == source.Id);
+            db.ActorPhotos.Add(new ActorPhoto { ActorId = source.Id, SourceStorageId = portrait.SourceStorageId!.Value, SourceExtension = portrait.SourceExtension });
+            await db.SaveChangesAsync();
+        }
+        var before = await StateAsync();
+        var kept = await PortraitAsync(target.Id);
+
+        var merged = await TestServices.ActorMergeService(factory, images).MergeAsync(source.Id, target.Id);
+        Assert.True(merged.Success, merged.ErrorMessage);
+
+        Assert.Equal(kept, await PortraitAsync(target.Id));
+        var after = await StateAsync();
+        Assert.Equal(before.Originals, after.Originals);
+        Assert.Equal((2, 2, 1), (after.Cached.Count, after.Images.Count, after.Photos.Count));
     }
 
     [Fact]
@@ -207,8 +236,27 @@ public sealed class ActorImageFilesTests : IDisposable
 
     private static bool IsDeleting<T>(AppDbContext db) where T : class => db.ChangeTracker.Entries<T>().Any(entry => entry.State == EntityState.Deleted);
 
-    private async Task AddPortraitAsync(int actorId) =>
+    /// <param name="actorId">Who gets it.</param>
+    /// <param name="from">Where it came from: uploaded, a URL, or the code of the movie in the library.</param>
+    private async Task AddPortraitAsync(int actorId, string from = ActorImageCacheService.SourceMovieCodeCustom)
+    {
         Assert.NotNull((await images.SaveCustomImageAsync(actorId, TestImages.Png(40, 60, SKColors.Red))).FullPath);
+        await using var db = await factory.CreateDbContextAsync();
+        await db.ActorImages.Where(image => image.ActorId == actorId).ExecuteUpdateAsync(set => set.SetProperty(image => image.SourceMovieCode, from));
+    }
+
+    private async Task AssertOnlyReferencedFilesAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var portraits = await db.ActorImages.AsNoTracking().ToListAsync();
+        var gallery = await db.ActorPhotos.AsNoTracking().ToListAsync();
+        var cached = portraits.Select(image => image.StorageId).Concat(gallery.SelectMany(photo => new[] { photo.ThumbStorageId, photo.FullStorageId }));
+        var originals = portraits.Select(image => image.SourceStorageId!.Value).Concat(gallery.Select(photo => photo.SourceStorageId!.Value)).Distinct().ToList();
+        var state = await StateAsync();
+        Assert.Equal(cached.Select(cache.GetStoragePath).Order(), state.Cached);
+        Assert.Equal(originals.Count, state.Originals.Count);
+        Assert.All(originals, id => Assert.Contains(state.Originals, key => key.Contains(id.ToString("N"), StringComparison.OrdinalIgnoreCase)));
+    }
 
     private async Task AddPhotoAsync(int actorId)
     {

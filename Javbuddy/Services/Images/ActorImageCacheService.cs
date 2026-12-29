@@ -569,33 +569,17 @@ public sealed class ActorImageCacheService(
         if (sourceImages.Count == 0) return DiscardedActorImages.None;
 
         var targetImages = await db.ActorImages.Where(a => a.ActorId == targetActorId).ToListAsync(ct);
+        // The target's uploaded portrait wins over anything the source has, which must not move over: an actor has one row per variant.
+        if (targetImages.Any(a => a.SourceMovieCode == SourceMovieCodeCustom)) return await DiscardAsync(db, sourceImages, ct);
+
         // A set: a row of the target's superseded by a custom image is still found by the second pass below.
         var discarded = new HashSet<ActorImage>();
-        var targetHasCustom = targetImages.Any(a => a.SourceMovieCode == SourceMovieCodeCustom);
-        var sourceHasCustom = sourceImages.Any(a => a.SourceMovieCode == SourceMovieCodeCustom);
-
-        if (sourceHasCustom)
+        var sourceCustomImages = sourceImages.Where(a => a.SourceMovieCode == SourceMovieCodeCustom).ToList();
+        if (sourceCustomImages.Count > 0)
         {
-            if (targetHasCustom)
-            {
-                // Target's custom images take precedence; discard source's custom images
-                foreach (var img in sourceImages.Where(a => a.SourceMovieCode == SourceMovieCodeCustom))
-                {
-                    discarded.Add(img);
-                }
-            }
-            else
-            {
-                // Source's custom images supersede target's existing non-custom images
-                foreach (var targetImg in targetImages)
-                {
-                    discarded.Add(targetImg);
-                }
-                foreach (var img in sourceImages.Where(a => a.SourceMovieCode == SourceMovieCodeCustom))
-                {
-                    img.ActorId = targetActorId;
-                }
-            }
+            // Source's custom images supersede target's existing non-custom images
+            discarded.UnionWith(targetImages);
+            foreach (var img in sourceCustomImages) img.ActorId = targetActorId;
         }
 
         // Handle remaining non-custom source images
