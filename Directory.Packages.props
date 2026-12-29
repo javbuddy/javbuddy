@@ -15,7 +15,9 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
-    <!-- Transitive via BlazorMonaco -> Components.Web 10.0.0; pinned to clear NU1903 (GHSA-rqwp-67g9-2w53). -->
+    <!-- Only the test, E2E and benchmark projects resolve this, through Components.Web (from bunit and BlazorMonaco); the
+         app gets it from the ASP.NET Core framework, so it isn't in its lock file. Pinned to keep those projects off the
+         vulnerable 10.0.0 (NU1903, GHSA-rqwp-67g9-2w53). -->
     <PackageVersion Include="Microsoft.Extensions.Validation" Version="11.0.1" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />

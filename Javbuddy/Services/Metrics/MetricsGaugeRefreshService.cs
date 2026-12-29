@@ -147,8 +147,9 @@ public sealed class MetricsGaugeRefreshService(
                 // retired or renamed task doesn't keep a frozen series.
                 var slugByName = scope.ServiceProvider.GetServices<IScheduledTask>().ToDictionary(t => t.Name, t => t.Slug);
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
+                var latestEnd = ScheduledTaskSchedule.LatestCountedEnd(timeProvider.GetUtcNow().UtcDateTime);
                 var lastSuccesses = await db.ScheduledTaskRuns
-                    .Where(r => r.Success && r.EndedAt != null)
+                    .Where(r => r.Success && r.EndedAt <= latestEnd)
                     .GroupBy(r => r.TaskName)
                     .Select(g => new { Task = g.Key, EndedAt = g.Max(r => r.EndedAt) })
                     .ToListAsync(ct);

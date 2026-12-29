@@ -146,6 +146,22 @@ public class ConnectionStatusServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("/media/a;/media/b")]
+    [InlineData("[\"/media/a, b\",\"/media/c\"]")]
+    public async Task LocalLibrary_CountsRootPathsTheWayTheLibraryReadsThem(string rootPaths)
+    {
+        var (db, config, pathMappings) = SetUp();
+        using (db)
+        {
+            await db.AddAsync(new LocalLibrarySettings { RootPaths = rootPaths });
+
+            var status = await new ConnectionStatusService(db, config, pathMappings).GetLocalLibraryStatusAsync();
+
+            Assert.Equal("2 root paths configured", status.Summary);
+        }
+    }
+
     [Fact]
     public async Task LocalLibraryWithRootPaths_IsConfigured()
     {

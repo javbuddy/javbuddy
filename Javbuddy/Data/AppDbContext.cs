@@ -281,8 +281,10 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        // Every column holding a movie code is NOCASE like Movie.Code, so a code written in one case is found and upserted
-        // in another (the cache upsert's ON CONFLICT uses this unique index).
+        // NOCASE like Movie.Code, so a code written in one case is found and upserted in another (the cache upsert's
+        // ON CONFLICT uses this unique index). So is every other movie code a query compares. TorrentDownloadMovie.MovieCode,
+        // MovieFileDeletion.Code and DeletedMovie.Code aren't: no query looks a row up by them (a deleted movie is found by
+        // its NormalizedCode), so compare them in memory, ignoring case.
         modelBuilder.Entity<CachedImage>(entity =>
         {
             FileTimestamp(entity.Property(c => c.SourceLastWriteUtc));

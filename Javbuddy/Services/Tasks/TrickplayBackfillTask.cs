@@ -6,8 +6,9 @@ namespace Javbuddy.Services.Tasks;
 
 /// <summary>Queues trickplay generation for every movie whose main video file has no
 /// trickplay yet, then deletes stored trickplay nothing uses any more. It only queues: generation
-/// runs in TrickplayQueue, one movie at a time, and a full library can take days — the scheduler
-/// runs tasks one after another, so waiting for it here would hold up every other task.
+/// runs in TrickplayQueue, one movie at a time, and a full library can take days. Waiting for it here
+/// would keep this run going all that time, and a task never has two runs at once, so movies added
+/// meanwhile wouldn't be queued and the cleanup wouldn't happen until it's done.
 ///
 /// Cleanup deletes a set when no movie has its code any more, or when its identity matches none of
 /// the movie's current files while the movie still has a local file (it was replaced). A movie

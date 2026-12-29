@@ -365,6 +365,28 @@ public class ScheduledTaskRunnerTests
     }
 
     [Fact]
+    public async Task PruneOldRunsAsync_KeepsTheNewestRealRuns_BehindOnesRecordedWhileTheClockWasAhead()
+    {
+        using var factory = new TestDbContextFactory();
+        var now = DateTime.UtcNow;
+        static ScheduledTaskRun Run(DateTime queuedAt, bool success) => new() { TaskName = "Backup", QueuedAt = queuedAt, EndedAt = queuedAt.AddMinutes(1), Success = success };
+        var older = Run(now.AddDays(-170), true);
+        var newestSuccess = Run(now.AddDays(-150), true);
+        var newestFinished = Run(now.AddDays(-120), false);
+        var ahead = Run(now.AddYears(1), true);
+        await factory.AddRangeAsync(older, newestSuccess, newestFinished, ahead);
+
+        var deleted = await CreateRunner(factory).PruneOldRunsAsync(TimeSpan.FromDays(90));
+
+        Assert.Equal(1, deleted);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(new[] { newestSuccess.Id, newestFinished.Id, ahead.Id }.Order(), await verify.ScheduledTaskRuns.Select(r => r.Id).OrderBy(i => i).ToListAsync());
+        // A task that runs every 180 days isn't due yet.
+        var (_, lastRuns) = await ScheduledTaskSchedule.LoadLastRunsAsync(verify, "Backup", now, CancellationToken.None);
+        Assert.False(ScheduledTaskSchedule.IsDue(lastRuns, now, now.AddYears(-1), TimeSpan.FromDays(180), runImmediatelyWhenNeverRun: true));
+    }
+
+    [Fact]
     public async Task PruneOldRunsAsync_DeletesOldFinishedRuns_ButKeepsEachTasksNewestAndRecentOnes()
     {
         using var factory = new TestDbContextFactory();

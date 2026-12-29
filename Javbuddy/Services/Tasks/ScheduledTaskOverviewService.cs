@@ -15,7 +15,8 @@ public sealed record ScheduledTaskRow(
 public sealed record ScheduledTaskOverview(
     IReadOnlyList<ScheduledTaskRow> Rows, IReadOnlyList<ScheduledTaskRun> History, bool CanCompactDatabase = false);
 
-/// <summary>A task's most recently queued run and its most recently finished one.</summary>
+/// <summary>A task's most recently queued run and its most recently finished one, leaving out a finished run dated in the
+/// future (<see cref="ScheduledTaskSchedule.LatestCountedEnd"/>), which would hide the one running now.</summary>
 public sealed record ScheduledTaskRunState(ScheduledTaskRun? Latest, ScheduledTaskRun? LastCompleted);
 
 public interface IScheduledTaskOverviewService
@@ -33,7 +34,8 @@ public interface IScheduledTaskOverviewService
 public sealed class ScheduledTaskOverviewService(
     IDbContextFactory<AppDbContext> dbFactory,
     IEnumerable<IScheduledTask> scheduledTasks,
-    ScheduledTaskRunTracker tracker) : IScheduledTaskOverviewService
+    ScheduledTaskRunTracker tracker,
+    TimeProvider timeProvider) : IScheduledTaskOverviewService
 {
     private const int HistoryLimit = 30;
 
@@ -46,7 +48,7 @@ public sealed class ScheduledTaskOverviewService(
         var baselines = await ScheduledTaskSchedule.LoadBaselinesAsync(db, ct);
         // One query for every task's last runs, not one or two per task: this reloads whenever a run starts or ends.
         var lastRunsByTask = await ScheduledTaskSchedule.LoadLastRunsAsync(
-            db, [.. visibleTasks.Where(t => t.RecordRunHistory).Select(t => t.Name)], ct);
+            db, [.. visibleTasks.Where(t => t.RecordRunHistory).Select(t => t.Name)], timeProvider.GetUtcNow().UtcDateTime, ct);
 
         var rows = new List<ScheduledTaskRow>();
         foreach (var task in visibleTasks)
@@ -105,15 +107,16 @@ public sealed class ScheduledTaskOverviewService(
 
     public async Task<ScheduledTaskRunState> GetRunStateAsync(string taskName, CancellationToken ct = default)
     {
+        var latestEnd = ScheduledTaskSchedule.LatestCountedEnd(timeProvider.GetUtcNow().UtcDateTime);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var latest = await db.ScheduledTaskRuns
             .AsNoTracking()
-            .Where(r => r.TaskName == taskName)
+            .Where(r => r.TaskName == taskName && (r.EndedAt == null || r.EndedAt <= latestEnd))
             .OrderByDescending(r => r.QueuedAt)
             .FirstOrDefaultAsync(ct);
         var lastCompleted = await db.ScheduledTaskRuns
             .AsNoTracking()
-            .Where(r => r.TaskName == taskName && r.EndedAt != null)
+            .Where(r => r.TaskName == taskName && r.EndedAt <= latestEnd)
             .OrderByDescending(r => r.EndedAt)
             .FirstOrDefaultAsync(ct);
         return new ScheduledTaskRunState(latest, lastCompleted);

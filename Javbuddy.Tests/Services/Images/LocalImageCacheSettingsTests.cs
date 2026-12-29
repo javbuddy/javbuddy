@@ -56,6 +56,18 @@ public class LocalImageCacheSettingsTests
     }
 
     [Theory]
+    [InlineData("876000")]
+    [InlineData("20000000")] // more years than have passed since year 1
+    [InlineData("1e300")]
+    public void AVeryLongTtl_NeverExpiresAnImage_AndNeverThrows(string hours)
+    {
+        var settings = ImageCacheSettings.FromConfiguration(TestConfig.Of(("ImageCache:TtlHours", hours)));
+        var now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        Assert.False(settings.IsExpired(now.AddYears(-20), now));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

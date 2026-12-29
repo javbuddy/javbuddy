@@ -35,7 +35,7 @@ Also in the repository:
 - `Performance` for performance work that is not clearly covered by a specific domain label.
 - `Security` for security issues and hardening work.
 
-The repository has no issue templates. In a bug report's body, say what happened and what you expected, and give the Javbuddy version, database provider (SQLite or PostgreSQL), image tag and the relevant log lines, without API keys or passwords.
+Bug reports on GitHub use the form `.github/ISSUE_TEMPLATE/bug_report.yml`; `gh issue create` skips it. In a bug report's body, say what happened and what you expected, and give the Javbuddy version, database provider (SQLite or PostgreSQL), image tag and the relevant log lines, without API keys or passwords.
 
 ## Common commands
 

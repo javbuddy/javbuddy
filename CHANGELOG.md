@@ -134,6 +134,11 @@ Conventions:
 - **Two scene edits at the same moment can no longer leave overlapping scenes.** This also goes for importing chapters, and for editing scenes while others are being removed from the video. (#684)
 - **Removing a tag from a scene that was deleted meanwhile says so.** It looked as if it had worked. If removing a tag fails halfway, nothing is changed. (#684)
 - **A short clip counts as watched when you close the tab.** What you had played since the last report, up to 15 seconds, was lost, so a short clip was often not recorded at all. It is now recorded after 3 seconds, and the rest when the tab closes, if your connection allows it. (#684)
+- **Settings with a number outside their range are reported at startup.** `ImageCache__QualityFull` and `ImageCache__QualityThumb` only take 1 to 100, but another number was silently moved to the nearest of the two. It is now ignored with a warning, as the docs say: if you set `ImageCache__QualityFull=150`, which counted as 100, set it to 100, or the default of 82 applies. More than 36500 days in `Backup__FrequencyDays` or `Backup__RetentionDays` still counts as 36500, now with a warning. (#685)
+- **A very large `Jellyfin__LinkSyncIntervalHours` or `ImageCache__TtlHours` no longer causes errors.** It could stop all scheduled tasks, or make cached images fail. Anything above 876000 hours (100 years) now counts as 876000, with a warning at startup. (#685)
+- **A half-filled path mapping is reported.** With only some of the `PathMapping__*` variables set, Javbuddy ignored them without a word. The log now names the missing variable at startup. (#685)
+- **Scheduled tasks run again after the system clock was wrong.** A task that ran while the clock was ahead, for example by a year, didn't run again on its own until that date. Such a run no longer counts, also not for the button on Library Import and the metric for a task's last success. (#685)
+- **A new installation no longer starts its log with warnings about migrations.** With SQLite, six lines said that the database could be left "in a partially applied state". Nothing was wrong: a new database has nothing to lose, and an existing one is backed up before every upgrade. (#685)
 
 ### Security
 

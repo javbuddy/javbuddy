@@ -27,13 +27,10 @@ public sealed record ImageCacheSettings(ImageCacheMode Mode, TimeSpan? Ttl, long
         return new ImageCacheSettings(mode, GetTtl(configuration), GetMaxSizeBytes(configuration));
     }
 
-    /// <summary><c>ImageCache:TtlHours</c>, or null (no expiry) when unset or not a positive number.</summary>
-    public static TimeSpan? GetTtl(IConfiguration configuration)
-    {
-        if (EnvConfig.GetDouble(configuration, "ImageCache:TtlHours", positive: true) is not { } hours) return null;
-        // Beyond TimeSpan's range is as good as no expiry.
-        return hours < TimeSpan.MaxValue.TotalHours ? TimeSpan.FromHours(hours) : null;
-    }
+    /// <summary><c>ImageCache:TtlHours</c>, at most <see cref="EnvConfig.MaxInterval"/> (a longer one
+    /// would reach back before the first date there is), or null (no expiry) when unset or not a positive number.</summary>
+    public static TimeSpan? GetTtl(IConfiguration configuration) =>
+        EnvConfig.GetInterval(configuration, "ImageCache:TtlHours", TimeSpan.FromHours, minimum: TimeSpan.Zero);
 
     /// <summary><c>ImageCache:MaxSizeMb</c> in bytes, or null (no limit) when unset or not a positive number.</summary>
     public static long? GetMaxSizeBytes(IConfiguration configuration) =>
@@ -61,7 +58,7 @@ public sealed record ImageCacheSettings(ImageCacheMode Mode, TimeSpan? Ttl, long
 
 /// <summary>Reads the local image cache root directory and WebP quality settings from environment
 /// variables / appsettings. Path falls back to a folder next to the app when unset; quality falls
-/// back to ImageConverter built-in defaults.</summary>
+/// back to ImageConverter built-in defaults when unset or not a whole number from 1 to 100.</summary>
 public static class LocalImageCacheEnvConfig
 {
     public static string? GetPath(IConfiguration configuration)
@@ -70,8 +67,8 @@ public static class LocalImageCacheEnvConfig
         return string.IsNullOrWhiteSpace(path) ? null : path;
     }
 
-    public static int GetQuality(IConfiguration configuration, string key, int defaultValue) =>
-        EnvConfig.GetInt(configuration, $"ImageCache:{key}") is { } value ? Math.Clamp(value, 1, 100) : defaultValue;
+    public static int? GetQuality(IConfiguration configuration, string key) =>
+        EnvConfig.GetInt(configuration, $"ImageCache:{key}", minimum: 1, maximum: 100);
 }
 
 /// <summary>Maps a cached image opaque StorageId to its sharded WebP location (a WebM video for a
@@ -211,9 +208,9 @@ public sealed class LocalImageCache(IConfiguration configuration, IWebHostEnviro
     public static string ResolveRootPath(IConfiguration configuration, string contentRootPath) =>
         LocalImageCacheEnvConfig.GetPath(configuration) ?? Path.Combine(contentRootPath, "cache");
 
-    public int QualityFull { get; } = LocalImageCacheEnvConfig.GetQuality(configuration, "QualityFull", ImageConverter.WebPQualityFull);
+    public int QualityFull { get; } = LocalImageCacheEnvConfig.GetQuality(configuration, "QualityFull") ?? ImageConverter.WebPQualityFull;
 
-    public int QualityThumb { get; } = LocalImageCacheEnvConfig.GetQuality(configuration, "QualityThumb", ImageConverter.WebPQualityThumb);
+    public int QualityThumb { get; } = LocalImageCacheEnvConfig.GetQuality(configuration, "QualityThumb") ?? ImageConverter.WebPQualityThumb;
 
     public ImageCacheSettings Settings { get; } = ImageCacheSettings.FromConfiguration(configuration);
 

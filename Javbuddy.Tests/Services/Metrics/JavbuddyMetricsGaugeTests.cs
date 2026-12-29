@@ -79,6 +79,22 @@ public class JavbuddyMetricsGaugeTests
     }
 
     [Fact]
+    public void ScheduledTaskLastSuccess_RecordedWhileTheClockWasAhead_IsReplacedByTheNextOne()
+    {
+        var time = new FakeTimeProvider(Now.AddYears(1));
+        using var metrics = new JavbuddyMetrics(time);
+        using var recorder = new MetricsRecorder(metrics);
+        metrics.RecordScheduledTaskSuccess("a", time.GetUtcNow().UtcDateTime);
+        time.AdjustTime(Now);
+        metrics.RecordScheduledTaskSuccess("a", Now.UtcDateTime);
+
+        recorder.SampleGauges();
+
+        var stamp = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds");
+        Assert.Equal(Now.ToUnixTimeSeconds(), (double)stamp.Value!);
+    }
+
+    [Fact]
     public void FfmpegGateGauges_ReportActiveAndQueuedPerGate_AndNoQueueForUngated()
     {
         using var metrics = TestServices.JavbuddyMetrics();

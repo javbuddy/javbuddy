@@ -158,6 +158,44 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARunRecordedWhileTheClockWasAhead_DoesNotHoldTheTaskBack()
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        await factory.AddRangeAsync(
+            new ScheduledTaskRun { TaskName = "Daily", QueuedAt = now.AddDays(-2), StartedAt = now.AddDays(-2), EndedAt = now.AddDays(-2), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
+            new ScheduledTaskRun { TaskName = "Daily", QueuedAt = now.AddYears(1), StartedAt = now.AddYears(1), EndedAt = now.AddYears(1), Success = true, Outcome = ScheduledTaskOutcome.Succeeded });
+        var daily = new CountingTask("Daily", TimeSpan.FromDays(1), runImmediately: false);
+        await StartAsync(daily);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.WaitForTimerAsync(); // the tick has decided about every task
+        await tracker.WaitUntilIdleAsync("Daily");
+
+        Assert.Equal(1, daily.Runs);
+    }
+
+    [Fact]
+    public async Task AFirstSeenTimeStoredWhileTheClockWasAhead_IsTakenAgain_AndAStaggeredOneIsKept()
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var staggered = now + ScheduledTaskSchedule.FirstRunStagger;
+        await factory.AddRangeAsync(
+            new ScheduledTaskBaseline { TaskName = "Ahead", FirstSeenAt = now.AddYears(1) },
+            new ScheduledTaskBaseline { TaskName = "Staggered", FirstSeenAt = staggered });
+        await StartAsync(
+            new CountingTask("Ahead", TimeSpan.FromDays(1), runImmediately: false),
+            new CountingTask("Staggered", TimeSpan.FromDays(1), runImmediately: false));
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.WaitForTimerAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        var seen = await db.ScheduledTaskBaselines.ToDictionaryAsync(b => b.TaskName, b => b.FirstSeenAt);
+        Assert.Equal(now + Minute, seen["Ahead"], TimeSpan.FromSeconds(1));
+        Assert.Equal(staggered, seen["Staggered"], TimeSpan.FromMicroseconds(1));
+    }
+
+    [Fact]
     public async Task TasksFirstSeenTogether_GetTheirFirstRunsStaggered_ExceptFrequentAndImmediateOnes()
     {
         await StartAsync(

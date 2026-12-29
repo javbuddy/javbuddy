@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 
 namespace Javbuddy.Services.Infrastructure;
 
@@ -22,10 +23,19 @@ public static class EnvConfig
         _ => null,
     };
 
-    /// <summary>A whole number, or null when unset, malformed or below <paramref name="minimum"/>.</summary>
-    public static int? GetInt(IConfiguration configuration, string key, int minimum = int.MinValue) =>
-        int.TryParse(configuration[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= minimum
+    /// <summary>A whole number, or null when unset, malformed or outside <paramref name="minimum"/> to
+    /// <paramref name="maximum"/>.</summary>
+    public static int? GetInt(IConfiguration configuration, string key, int minimum = int.MinValue, int maximum = int.MaxValue) =>
+        int.TryParse(configuration[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= minimum && value <= maximum
             ? value
+            : null;
+
+    /// <summary>A whole number, lowered to <paramref name="maximum"/>, or null when unset, malformed or below
+    /// <paramref name="minimum"/>. For a setting where a huge number means "as long as possible", so ignoring it would do
+    /// the opposite.</summary>
+    public static int? GetCappedInt(IConfiguration configuration, string key, int minimum, int maximum) =>
+        BigInteger.TryParse(configuration[key], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= minimum
+            ? (int)BigInteger.Min(value, maximum)
             : null;
 
     /// <summary>A finite number with a <c>.</c> decimal point, or null when unset or malformed (or not above zero
@@ -68,25 +78,26 @@ public static class EnvConfig
         return string.IsNullOrWhiteSpace(scalar) ? [] : parseScalar(scalar);
     }
 
+    /// <summary>The longest interval <see cref="GetInterval"/> returns (100 years). A much longer one doesn't fit in a date
+    /// when it's added to now or subtracted from it, which would stop the scheduler.</summary>
+    public static readonly TimeSpan MaxInterval = TimeSpan.FromDays(36500);
+
     /// <summary>A polling interval setting: a positive number in the unit <paramref name="fromValue"/> converts
-    /// (e.g. <c>TimeSpan.FromSeconds</c>), raised to <paramref name="minimum"/>. An unset, malformed or
-    /// non-positive value falls back to <paramref name="defaultInterval"/>.</summary>
-    public static TimeSpan GetInterval(IConfiguration configuration, string key, Func<double, TimeSpan> fromValue, TimeSpan defaultInterval, TimeSpan minimum)
+    /// (e.g. <c>TimeSpan.FromSeconds</c>), raised to <paramref name="minimum"/> and lowered to
+    /// <see cref="MaxInterval"/>. Null when unset, malformed or not positive.</summary>
+    public static TimeSpan? GetInterval(IConfiguration configuration, string key, Func<double, TimeSpan> fromValue, TimeSpan minimum)
     {
-        if (GetDouble(configuration, key, positive: true) is { } value)
+        if (GetDouble(configuration, key, positive: true) is not { } value) return null;
+
+        TimeSpan interval;
+        try
         {
-            TimeSpan interval;
-            try
-            {
-                interval = fromValue(value);
-            }
-            catch (OverflowException)
-            {
-                // Longer than TimeSpan can hold: unusable, like a malformed value.
-                return defaultInterval;
-            }
-            return interval < minimum ? minimum : interval;
+            interval = fromValue(value);
         }
-        return defaultInterval;
+        catch (OverflowException)
+        {
+            return MaxInterval;
+        }
+        return interval > MaxInterval ? MaxInterval : interval < minimum ? minimum : interval;
     }
 }

@@ -59,20 +59,19 @@ public class EnvConfigTests
         Assert.Empty(EnvConfig.GetList(TestConfig.Empty, "X:Names", _ => ["unused"]));
     }
 
-    private static readonly TimeSpan Default = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Minimum = TimeSpan.FromSeconds(10);
 
     [Fact]
     public void GetInterval_ConvertsThePositiveValueInTheGivenUnit()
     {
-        Assert.Equal(TimeSpan.FromMinutes(2), EnvConfig.GetInterval(TestConfig.Of(("X:Every", "120")), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
-        Assert.Equal(TimeSpan.FromHours(2), EnvConfig.GetInterval(TestConfig.Of(("X:Every", "2")), "X:Every", TimeSpan.FromHours, Default, Minimum));
+        Assert.Equal(TimeSpan.FromMinutes(2), EnvConfig.GetInterval(TestConfig.Of(("X:Every", "120")), "X:Every", TimeSpan.FromSeconds, Minimum));
+        Assert.Equal(TimeSpan.FromHours(2), EnvConfig.GetInterval(TestConfig.Of(("X:Every", "2")), "X:Every", TimeSpan.FromHours, Minimum));
     }
 
     [Fact]
     public void GetInterval_RaisesAValueBelowTheMinimum()
     {
-        Assert.Equal(Minimum, EnvConfig.GetInterval(TestConfig.Of(("X:Every", "1")), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
+        Assert.Equal(Minimum, EnvConfig.GetInterval(TestConfig.Of(("X:Every", "1")), "X:Every", TimeSpan.FromSeconds, Minimum));
     }
 
     [Theory]
@@ -81,9 +80,9 @@ public class EnvConfigTests
     [InlineData("abc")]
     [InlineData("0")]
     [InlineData("-5")]
-    public void GetInterval_FallsBackToTheDefaultWhenUnsetMalformedOrNotPositive(string? raw)
+    public void GetInterval_IsNullWhenUnsetMalformedOrNotPositive(string? raw)
     {
-        Assert.Equal(Default, EnvConfig.GetInterval(TestConfig.Of(("X:Every", raw)), "X:Every", TimeSpan.FromSeconds, Default, Minimum));
+        Assert.Null(EnvConfig.GetInterval(TestConfig.Of(("X:Every", raw)), "X:Every", TimeSpan.FromSeconds, Minimum));
     }
 
     [Theory]
@@ -95,6 +94,12 @@ public class EnvConfigTests
     [InlineData("0", null)]
     public void GetInt_ReadsAWholeNumberAtOrAboveTheMinimum(string raw, int? expected) =>
         Assert.Equal(expected, EnvConfig.GetInt(TestConfig.Of(("X:N", raw)), "X:N", minimum: 1));
+
+    [Theory]
+    [InlineData("100", 100)]
+    [InlineData("101", null)]
+    public void GetInt_IsNullAboveTheMaximum(string raw, int? expected) =>
+        Assert.Equal(expected, EnvConfig.GetInt(TestConfig.Of(("X:N", raw)), "X:N", minimum: 1, maximum: 100));
 
     [Theory]
     [InlineData("1.5", 1.5)]
@@ -117,7 +122,7 @@ public class EnvConfigTests
             var config = TestConfig.Of(("X:Hours", "1.5"), ("X:Count", "1.000"));
 
             Assert.Equal(1.5, EnvConfig.GetDouble(config, "X:Hours"));
-            Assert.Equal(TimeSpan.FromHours(1.5), EnvConfig.GetInterval(config, "X:Hours", TimeSpan.FromHours, Default, Minimum));
+            Assert.Equal(TimeSpan.FromHours(1.5), EnvConfig.GetInterval(config, "X:Hours", TimeSpan.FromHours, Minimum));
             // German thousands grouping isn't taken for a whole number either.
             Assert.Null(EnvConfig.GetInt(config, "X:Count"));
         }
@@ -139,7 +144,22 @@ public class EnvConfigTests
     public void GetEnum_ReadsADefinedMemberCaseInsensitively(string raw, Mode? expected) =>
         Assert.Equal(expected, EnvConfig.GetEnum<Mode>(TestConfig.Of(("X:Mode", raw)), "X:Mode"));
 
-    [Fact]
-    public void GetInterval_FallsBackToTheDefaultWhenTheValueOverflows() =>
-        Assert.Equal(Default, EnvConfig.GetInterval(TestConfig.Of(("X:Every", "1e300")), "X:Every", TimeSpan.FromHours, Default, Minimum));
+    [Theory]
+    [InlineData("875999", 875999)]
+    [InlineData("876001", 876000)] // over 100 years
+    [InlineData("99999999", 876000)] // fits in a TimeSpan, but not in a date when added to now
+    [InlineData("1e300", 876000)]
+    public void GetInterval_LowersAValueAboveTheMaximum(string raw, double expectedHours) =>
+        Assert.Equal(TimeSpan.FromHours(expectedHours), EnvConfig.GetInterval(TestConfig.Of(("X:Every", raw)), "X:Every", TimeSpan.FromHours, Minimum));
+
+    [Theory]
+    [InlineData("100", 100)]
+    [InlineData("101", 100)]
+    [InlineData("99999999999", 100)] // more than an int holds
+    [InlineData("0", null)]
+    [InlineData("-99999999999", null)]
+    [InlineData("1.5", null)]
+    [InlineData("", null)]
+    public void GetCappedInt_LowersAValueAboveTheMaximum_AndIgnoresOneBelowTheMinimum(string raw, int? expected) =>
+        Assert.Equal(expected, EnvConfig.GetCappedInt(TestConfig.Of(("X:N", raw)), "X:N", minimum: 1, maximum: 100));
 }

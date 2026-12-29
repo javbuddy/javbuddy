@@ -21,7 +21,8 @@ public sealed class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory
     // surprising for a long task like ImageCacheTask on a large library: it waits a full interval from when the
     // scheduler first saw it (plus an offset per task, so they don't all start together). That time is stored
     // (ScheduledTaskBaseline), so an app restarted more often than the interval still runs it eventually. A task that fell overdue while the app was off still catches up right after
-    // restart. Baselines never change once stored, so they're read once and kept here.
+    // restart. A stored baseline only changes when the system clock turns out to have been ahead, so they're read once
+    // and kept here.
     private readonly Dictionary<string, DateTime> baselines = new(StringComparer.Ordinal);
 
     // Old run history is pruned on the first tick and then daily, so a long-running instance doesn't keep it forever.
@@ -64,24 +65,34 @@ public sealed class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory
         }
     }
 
-    /// <summary>The stored first-seen time of each task, storing now for any task seen for the first time. A task
+    /// <summary>The stored first-seen time of each task, storing now for any task seen for the first time, and
+    /// for one whose stored time was taken while the system clock was ahead (it would wait until that date). A task
     /// whose time can't be read or stored (the database is busy) falls back to this process's start for this tick.</summary>
     private async Task<Func<string, DateTime>> EnsureBaselinesAsync(IDbContextFactory<AppDbContext> dbFactory, IReadOnlyList<IScheduledTask> tasks, CancellationToken ct)
     {
-        if (tasks.Any(t => !baselines.ContainsKey(t.Name)))
+        var now = time.GetUtcNow().UtcDateTime;
+        var latest = ScheduledTaskSchedule.LatestFirstSeen(tasks.Count, now);
+        bool NeedsBaseline(IScheduledTask task) => !baselines.TryGetValue(task.Name, out var firstSeen) || firstSeen > latest;
+
+        if (tasks.Any(NeedsBaseline))
         {
             try
             {
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 foreach (var (name, firstSeen) in await ScheduledTaskSchedule.LoadBaselinesAsync(db, ct)) baselines[name] = firstSeen;
 
-                var now = time.GetUtcNow().UtcDateTime;
-                var added = ScheduledTaskSchedule.NewBaselines(tasks.Where(t => !baselines.ContainsKey(t.Name)), now);
-                if (added.Count > 0)
+                var fresh = ScheduledTaskSchedule.NewBaselines(tasks.Where(NeedsBaseline), now);
+                if (fresh.Count > 0)
                 {
-                    db.ScheduledTaskBaselines.AddRange(added);
+                    var names = fresh.Select(b => b.TaskName).ToList();
+                    var stored = await db.ScheduledTaskBaselines.Where(b => names.Contains(b.TaskName)).ToDictionaryAsync(b => b.TaskName, StringComparer.Ordinal, ct);
+                    foreach (var baseline in fresh)
+                    {
+                        if (stored.TryGetValue(baseline.TaskName, out var existing)) existing.FirstSeenAt = baseline.FirstSeenAt;
+                        else db.ScheduledTaskBaselines.Add(baseline);
+                    }
                     await db.SaveChangesAsync(ct);
-                    foreach (var baseline in added) baselines[baseline.TaskName] = baseline.FirstSeenAt;
+                    foreach (var baseline in fresh) baselines[baseline.TaskName] = baseline.FirstSeenAt;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -131,14 +142,15 @@ public sealed class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory
                 // A task without run history has no row to read, so its in-memory last runs are all there is.
                 ScheduledTaskRun? lastFinishedRun = null;
                 var lastRuns = ScheduledTaskLastRuns.None;
+                var now = time.GetUtcNow().UtcDateTime;
                 if (task.RecordRunHistory)
                 {
                     await using var db = await dbFactory.CreateDbContextAsync(ct);
-                    (lastFinishedRun, lastRuns) = await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, ct);
+                    (lastFinishedRun, lastRuns) = await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, now, ct);
                 }
                 lastRuns = tracker.Merge(task.Name, lastRuns);
 
-                due = ScheduledTaskSchedule.IsDue(lastRuns, time.GetUtcNow().UtcDateTime, firstSeen(task.Name), ScheduledTaskSchedule.IntervalAfter(task, lastFinishedRun), task.RunImmediatelyWhenNeverRun);
+                due = ScheduledTaskSchedule.IsDue(lastRuns, now, firstSeen(task.Name), ScheduledTaskSchedule.IntervalAfter(task, lastFinishedRun), task.RunImmediatelyWhenNeverRun);
             }
 
             if (!due) continue;

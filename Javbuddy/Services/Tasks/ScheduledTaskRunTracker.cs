@@ -28,13 +28,15 @@ public sealed class ScheduledTaskRunTracker(TimeProvider timeProvider)
     public bool TryBegin(string taskName) =>
         running.TryAdd(taskName, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 
-    /// <summary>Releases the claim and records <paramref name="completion"/> as how the task last ran.</summary>
+    /// <summary>Releases the claim and records <paramref name="completion"/> as how the task last ran. It also replaces a
+    /// run that ended in the future: that one was recorded while the system clock was ahead.</summary>
     public void End(string taskName, ScheduledTaskCompletion completion)
     {
-        lastCompletion.AddOrUpdate(taskName, completion, (_, existing) => completion.EndedUtc > existing.EndedUtc ? completion : existing);
+        var latestEnd = LatestCountedEnd();
+        lastCompletion.AddOrUpdate(taskName, completion, (_, existing) => completion.EndedUtc > existing.EndedUtc || existing.EndedUtc > latestEnd ? completion : existing);
         if (completion.Outcome == ScheduledTaskOutcome.Succeeded)
         {
-            lastSuccess.AddOrUpdate(taskName, completion.EndedUtc, (_, existing) => completion.EndedUtc > existing ? completion.EndedUtc : existing);
+            lastSuccess.AddOrUpdate(taskName, completion.EndedUtc, (_, existing) => completion.EndedUtc > existing || existing > latestEnd ? completion.EndedUtc : existing);
         }
         Release(taskName);
     }
@@ -64,14 +66,18 @@ public sealed class ScheduledTaskRunTracker(TimeProvider timeProvider)
     public DateTime? GetLastSuccess(string taskName) =>
         lastSuccess.TryGetValue(taskName, out var value) ? value : null;
 
+    private DateTime LatestCountedEnd() => ScheduledTaskSchedule.LatestCountedEnd(timeProvider.GetUtcNow().UtcDateTime);
+
     /// <summary>The task's last runs from persisted history, brought up to date with what this process saw: a run
     /// that ended here after the newest one in the history (its final row update failed, or the task keeps no
-    /// history) is the newer one, and the history's latest run then the one before it.</summary>
+    /// history) is the newer one, and the history's latest run then the one before it. A run
+    /// this process recorded while the system clock was ahead is left out, as in the history.</summary>
     public ScheduledTaskLastRuns Merge(string taskName, ScheduledTaskLastRuns persisted)
     {
+        var latestEnd = LatestCountedEnd();
         var lastFinished = persisted.LastFinished;
         var previousOutcome = persisted.PreviousFinishedOutcome;
-        if (GetLastCompletion(taskName) is { } local && (lastFinished is null || local.EndedUtc > lastFinished.EndedUtc))
+        if (GetLastCompletion(taskName) is { } local && local.EndedUtc <= latestEnd && (lastFinished is null || local.EndedUtc > lastFinished.EndedUtc))
         {
             // On Postgres the stored end of the same run can trail the in-memory one by less than a microsecond; that
             // row isn't the run before this one.
@@ -83,7 +89,7 @@ public sealed class ScheduledTaskRunTracker(TimeProvider timeProvider)
         }
 
         var lastSuccessUtc = persisted.LastSuccessEndedUtc;
-        if (GetLastSuccess(taskName) is { } localSuccess && (lastSuccessUtc is null || localSuccess > lastSuccessUtc))
+        if (GetLastSuccess(taskName) is { } localSuccess && localSuccess <= latestEnd && (lastSuccessUtc is null || localSuccess > lastSuccessUtc))
         {
             lastSuccessUtc = localSuccess;
         }

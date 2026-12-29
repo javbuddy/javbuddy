@@ -42,10 +42,47 @@ public class ConfigurationDiagnosticsTests
     [InlineData("Backup:RetentionDays", "0")]
     [InlineData("ImageUpload:MaxBatchFiles", "-3")]
     [InlineData("ImageCache:QualityFull", "high")]
+    [InlineData("ImageCache:QualityFull", "101")]
+    [InlineData("ImageCache:QualityThumb", "0")]
     [InlineData("Jellyfin:LinkSyncIntervalHours", "six")]
     [InlineData("ApexPlayback:LeadInSeconds", "abc")]
     public void AValueItsReaderRejects_IsReported(string key, string value) =>
         Assert.Single(ConfigurationDiagnostics.FindProblems(TestConfig.Of((key, value))));
+
+    [Theory]
+    [InlineData("QBittorrentPrefix", "PathMapping__JavinizerPrefix")]
+    [InlineData("JavinizerPrefix", "PathMapping__QBittorrentPrefix")]
+    [InlineData("AppPrefix", "PathMapping__QBittorrentPrefix and PathMapping__JavinizerPrefix")]
+    public void AHalfSetPathMapping_GetsOneWarningNamingWhatIsMissing(string set, string missing)
+    {
+        var logger = new ListLogger<ConfigurationDiagnosticsTests>();
+
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(($"PathMapping:{set}", "/downloads")), logger);
+
+        var warning = Assert.Single(logger.Entries).Message;
+        Assert.Contains($"Ignoring PathMapping__{set}: a path mapping also needs {missing}.", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APathMappingWithBothRequiredPrefixes_OrNone_GetsNoWarning()
+    {
+        Assert.Empty(ConfigurationDiagnostics.FindPathMappingProblems(TestConfig.Empty));
+        Assert.Empty(ConfigurationDiagnostics.FindPathMappingProblems(TestConfig.Of(
+            ("PathMapping:QBittorrentPrefix", "/downloads"), ("PathMapping:JavinizerPrefix", "/data"))));
+    }
+
+    [Theory]
+    [InlineData("Backup:FrequencyDays", "36501", "36500")]
+    [InlineData("Backup:RetentionDays", "99999999999", "36500")]
+    [InlineData("ImageCache:TtlHours", "1e300", "876000")]
+    [InlineData("Jellyfin:LinkSyncIntervalHours", "999999", "876000")]
+    public void AValueAboveItsMaximum_IsReportedAsLowered_NotAsIgnored(string key, string value, string maximum)
+    {
+        var problem = Assert.Single(ConfigurationDiagnostics.FindProblems(TestConfig.Of((key, value))));
+
+        Assert.Equal($"{ConfigurationDiagnostics.EnvVarName(key)}=\"{value}\" is above the maximum, so {maximum} is used instead.", problem);
+        Assert.Empty(ConfigurationDiagnostics.FindProblems(TestConfig.Of((key, maximum))));
+    }
 
     [Fact]
     public void EveryTypedSetting_IsListedOnce() =>

@@ -15,7 +15,7 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 | javinizer-go, Prowlarr, Jellyfin, qBittorrent, challenge solver | `Javinizer__BaseUrl`/`ExternalUrl`/`ApiKey`, `Prowlarr__…`, `Jellyfin__Enabled`/`BaseUrl`/`ExternalUrl`/`ApiKey`, `QBittorrent__BaseUrl`/`ExternalUrl`/`ApiKey`/`Category`, `ChallengeSolver__BaseUrl`/`MaxTimeoutMs` | Per field |
 | Backups, automatic sorting, DeoVR, trickplay, new-movie artwork, apex playback, watch history, r18.dev, minnano-av.com | `Backup__*`, `AutomaticSorting__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `WatchHistory__Enabled`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
 | Local library roots | `LocalLibrary__RootPaths__0`, `__1`, … | The whole list: any entry set replaces the saved list |
-| Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once both prefixes are set, it replaces every mapping saved in the UI |
+| Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once the first two are set, it replaces every mapping saved in the UI. With only one of them it is ignored, and Javbuddy logs a warning at startup |
 | Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*` including `Mcp__Key`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
 
 > [!WARNING]
@@ -27,7 +27,9 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 - **Numbers** use a `.` as the decimal point (`ImageCache__TtlHours=1.5`) and no thousands separator, whatever the container's language or `LANG`.
 - **Choices** (`ImageCache__Mode`) take one of the listed names, in any case.
 
-A value that doesn't fit is ignored, and the setting's saved value or default applies instead. Javbuddy logs one warning per such variable at startup, naming it and what it accepts, e.g. `Ignoring ImageCache__Mode="localmovie": expected Disabled, Thumbnails, LocalMovies, AllMovies.`
+A value that doesn't fit, or a number outside the range given for its setting, is ignored, and the setting's saved value or default applies instead. Javbuddy logs one warning per such variable at startup, naming it and what it accepts, e.g. `Ignoring ImageCache__Mode="localmovie": expected Disabled, Thumbnails, LocalMovies, AllMovies.`
+
+A number of days or hours above its maximum isn't ignored but lowered to it, also with a warning: `Backup__FrequencyDays` and `Backup__RetentionDays` to 36500 days, `ImageCache__TtlHours` and `Jellyfin__LinkSyncIntervalHours` to 876000 hours (both 100 years).
 
 ## Environment Variable Syntax
 
@@ -215,7 +217,7 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 | `Jellyfin:BaseUrl` | `Jellyfin__BaseUrl` | *(none)* | Base URL of the Jellyfin instance (e.g. `http://jellyfin:8096`). |
 | `Jellyfin:ExternalUrl` | `Jellyfin__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `Jellyfin:ApiKey` | `Jellyfin__ApiKey` | *(none)* | API key created in Jellyfin Dashboard -> Advanced -> API Keys. |
-| `Jellyfin:LinkSyncIntervalHours` | `Jellyfin__LinkSyncIntervalHours` | `6` | Background interval in hours for linking movies you have and actors not yet linked to Jellyfin. One that Jellyfin doesn't have is looked up again after this interval, then after twice as long each time, up to 7 days. |
+| `Jellyfin:LinkSyncIntervalHours` | `Jellyfin__LinkSyncIntervalHours` | `6` | Background interval in hours (at most 876000) for linking movies you have and actors not yet linked to Jellyfin. A shorter one than 15 minutes (`0.25`) counts as 15 minutes. One that Jellyfin doesn't have is looked up again after this interval, then after twice as long each time, up to 7 days. |
 
 #### qBittorrent (Download Client)
 
@@ -418,7 +420,7 @@ Javbuddy converts and caches cover posters, fanart, extrafanart, and actor image
 |---|---|---|---|
 | `ImageCache:Path` | `ImageCache__Path` | `<ContentRoot>/cache` | Filesystem directory for sharded on-disk WebP cache files. Must be a dedicated directory (see below). |
 | `ImageCache:Mode` | `ImageCache__Mode` | `LocalMovies` | Caching policy. Options: `Disabled`, `Thumbnails`, `LocalMovies`, `AllMovies`. |
-| `ImageCache:TtlHours` | `ImageCache__TtlHours` | *(none / unlimited)* | Number of hours before cached images are deemed stale and re-fetched/re-generated. |
+| `ImageCache:TtlHours` | `ImageCache__TtlHours` | *(none / unlimited)* | Number of hours before cached images are deemed stale and re-fetched/re-generated (at most 876000). |
 | `ImageCache:MaxSizeMb` | `ImageCache__MaxSizeMb` | *(none / unlimited)* | Maximum cache directory size in MB. Over it, the least recently used files are evicted in the background until the cache is at 90% of the limit, so it can go over for a moment. Clips being exported (`clip-exports/`) don't count. |
 | `ImageCache:QualityFull` | `ImageCache__QualityFull` | `82` | WebP conversion quality for full-size images (1-100). |
 | `ImageCache:QualityThumb` | `ImageCache__QualityThumb` | `85` | WebP conversion quality for thumbnails (1-100). |

@@ -9,9 +9,6 @@ namespace Javbuddy.Services.DeoVr;
 /// overrides just its own Settings field.</summary>
 public static class DeoVrEnvConfig
 {
-    public static string? Get(IConfiguration configuration, string field) =>
-        configuration[$"DeoVr:{field}"] is { Length: > 0 } value ? value : null;
-
     public static bool? GetBool(IConfiguration configuration, string field) =>
         EnvConfig.GetBool(configuration, $"DeoVr:{field}");
 }
@@ -71,7 +68,6 @@ public sealed class DeoVrSettingsService(
         enabledCache.Invalidate();
     }
 
-    public bool IsSetByEnvironment(string field) => field == nameof(DeoVrSettings.Enabled)
-        ? EnabledFromEnvironment is not null
-        : DeoVrEnvConfig.Get(configuration, field) is not null;
+    public bool IsSetByEnvironment(string field) =>
+        field == nameof(DeoVrSettings.Enabled) && EnabledFromEnvironment is not null;
 }

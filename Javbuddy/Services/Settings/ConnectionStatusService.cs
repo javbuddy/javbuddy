@@ -89,7 +89,7 @@ public sealed class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFa
         var envConfigured = LocalLibraryEnvConfig.IsSet(configuration);
         var rootPathCount = envConfigured
             ? LocalLibraryEnvConfig.GetRootPaths(configuration).Count
-            : (db?.RootPaths ?? "").Split([',', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+            : LibraryFolderResolver.ParseRootPaths(db?.RootPaths).Count;
         var configured = rootPathCount > 0;
         return new ConnectionStatus("locallibrary", configured, envConfigured, configured ? $"{rootPathCount} root path{(rootPathCount == 1 ? "" : "s")} configured" : "Not configured");
     }
