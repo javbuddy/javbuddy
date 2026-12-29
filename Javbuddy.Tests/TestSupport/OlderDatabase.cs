@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Globalization;
 using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -121,6 +123,9 @@ public static class OlderDatabase
             _ when type == typeof(long) => 7L,
             _ when type == typeof(double) => 7.5,
             _ when type == typeof(bool) => true,
+            // Every start works this one out again from the code, so only the right key is kept.
+            _ when type == typeof(string) && property.Name == nameof(DeletedMovie.CanonicalKey) =>
+                CodeNormalization.GetCanonicalKey($"{nameof(DeletedMovie.Code)} of {property.DeclaringType.ShortName()}{(row == 0 ? "" : $" {row}")}"),
             _ when type == typeof(string) => $"{property.Name} of {property.DeclaringType.ShortName()}{(row == 0 ? "" : $" {row}")}",
             _ when type == typeof(DateTime) => Timestamp,
             _ when type == typeof(DateOnly) => DateOnly.FromDateTime(Timestamp),
