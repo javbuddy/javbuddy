@@ -1,9 +1,9 @@
 @using Javbuddy.Services.Infrastructure
 @using Javbuddy.Models
+@using Javbuddy.Components.Pages.MovieScenesSections
 @page "/movies/scenes"
 @using Javbuddy.Services.Playback
 @using Javbuddy.Services.SceneMedia
-@using System.Text.Json
 @inject ISceneWallQueryService SceneWall
 @inject ISceneMediaService SceneMedia
 @inject IHighlightMediaService HighlightMedia
@@ -19,8 +19,8 @@
 <PageTitle>Scenes · Javbuddy</PageTitle>
 
 @* Library-wide, Stash-style scene wall: every scene as a card, filterable by scene
-   tag, scene actor, studio and favorite. ?view=highlights switches it to highlight cards
-, filtered by their own actors and tags. Clicking a card plays just
+   tag, scene actor, studio and favorite. ?view=highlights switches it to highlight cards,
+   filtered by their own actors and tags. Clicking a card plays just
    that clip in the ClipPlayerModal over the wall; the card still links to Movie
    Detail's player (the deep link) for a ctrl/middle-click into a new tab. ?view=apexes shows a card
    per apex, and scene and highlight cards show how many apexes they contain. *@
@@ -42,7 +42,7 @@
         <div class="alert alert-danger" role="alert">@error</div>
     }
 
-    @if (options is null)
+    @if (filter.Options is null)
     {
         @* Still loading: the controls' frame (docs/ui-guidelines.md, "Loading states"). *@
         <div class="scene-wall-filters" aria-busy="true">
@@ -60,7 +60,7 @@
                    class="form-control form-control-sm w-auto scene-wall-search"
                    placeholder="@(CurrentView switch { WallView.Highlights => "Filter by highlight, code or title…", WallView.Apexes => "Filter by code or title…", _ => "Filter by scene, code or title…" })"
                    aria-label="@(CurrentView switch { WallView.Highlights => "Filter highlights", WallView.Apexes => "Filter apexes", _ => "Filter scenes" })"
-                   @bind:get="typedText"
+                   @bind:get="filter.TypedText"
                    @bind:set="HandleTextInput"
                    @bind:event="oninput" />
 
@@ -76,80 +76,80 @@
                                     ShowMenu="menus.IsOpen(ToolbarMenu.Filter)"
                                     MenuMinWidth="260px"
                                     OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))" OnClose="menus.Close">
-                    @if (options.Tags.Count > 0)
+                    @if (filter.Options.Tags.Count > 0)
                     {
                         <MultiSelectFilterGroup GroupLabel="Tag" Options="@TagOptions" Searchable="true"
-                                                 OnSelectAll="labels => SelectAllAsync(tagFilter, options.Tags, labels)"
-                                                 OnSelectNone="() => SelectNoneAsync(tagFilter, OfferedTagIds)"
-                                                 MatchAll="matchAllTags" OnMatchAllChanged="SetMatchAllTagsAsync" />
+                                                 OnSelectAll="labels => SelectAllAsync(filter.TagIds, filter.Options.Tags, labels)"
+                                                 OnSelectNone="() => SelectNoneAsync(filter.TagIds, filter.OfferedTagIds)"
+                                                 MatchAll="filter.MatchAllTags" OnMatchAllChanged="SetMatchAllTagsAsync" />
                     }
                     @* An apex's own tags are the Apex tag selection, so it carries over to the other views. *@
-                    @if (ApexesView && options.ApexTags.Count > 0)
+                    @if (ApexesView && filter.Options.ApexTags.Count > 0)
                     {
                         <MultiSelectFilterGroup GroupLabel="Tag" Options="@ApexTagOptions" Searchable="true"
-                                                 OnSelectAll="labels => SelectAllAsync(apexTagFilter, options.ApexTags, labels)"
-                                                 OnSelectNone="() => SelectNoneAsync(apexTagFilter, OfferedApexTagIds)"
-                                                 MatchAll="matchAllApexTags" OnMatchAllChanged="SetMatchAllApexTagsAsync" />
+                                                 OnSelectAll="labels => SelectAllAsync(filter.ApexTagIds, filter.Options.ApexTags, labels)"
+                                                 OnSelectNone="() => SelectNoneAsync(filter.ApexTagIds, filter.OfferedApexTagIds)"
+                                                 MatchAll="filter.MatchAllApexTags" OnMatchAllChanged="SetMatchAllApexTagsAsync" />
                     }
-                    @if (options.Actors.Count > 0 || options.ActorAttributes.HasAny || options.ActorTags.Count > 0)
+                    @if (filter.Options.Actors.Count > 0 || filter.Options.ActorAttributes.HasAny || filter.Options.ActorTags.Count > 0)
                     {
-                        <FilterSection Label="Actor" ActiveCount="@(AppliedActors.Count + AppliedActorTags.Count + AppliedActorAttributes.Count)">
-                            @if (options.Actors.Count > 0)
+                        <FilterSection Label="Actor" ActiveCount="@(filter.AppliedActors.Count + filter.AppliedActorTags.Count + filter.AppliedActorAttributes.Count)">
+                            @if (filter.Options.Actors.Count > 0)
                             {
                                 <MultiSelectFilterGroup GroupLabel="Name" Options="@ActorOptions" Searchable="true"
-                                                         OnSelectAll="labels => SelectAllAsync(actorFilter, options.Actors, labels)"
-                                                         OnSelectNone="() => SelectNoneAsync(actorFilter, OfferedActorIds)" />
+                                                         OnSelectAll="labels => SelectAllAsync(filter.ActorIds, filter.Options.Actors, labels)"
+                                                         OnSelectNone="() => SelectNoneAsync(filter.ActorIds, filter.OfferedActorIds)" />
                             }
-                            @if (options.ActorTags.Count > 0)
+                            @if (filter.Options.ActorTags.Count > 0)
                             {
                                 @* With Name selected, it is those actors who must have the tag. *@
                                 <MultiSelectFilterGroup GroupLabel="Actor tag" Options="@ActorTagOptions" Searchable="true"
-                                                         OnSelectAll="labels => SelectAllAsync(actorTagFilter, options.ActorTags, labels)"
-                                                         OnSelectNone="() => SelectNoneAsync(actorTagFilter, OfferedActorTagIds)"
-                                                         MatchAll="matchAllActorTags" OnMatchAllChanged="SetMatchAllActorTagsAsync" />
+                                                         OnSelectAll="labels => SelectAllAsync(filter.ActorTagIds, filter.Options.ActorTags, labels)"
+                                                         OnSelectNone="() => SelectNoneAsync(filter.ActorTagIds, filter.OfferedActorTagIds)"
+                                                         MatchAll="filter.MatchAllActorTags" OnMatchAllChanged="SetMatchAllActorTagsAsync" />
                             }
-                            <ActorAttributeFilters Options="options.ActorAttributes" Selection="AppliedActorAttributes" SelectionChanged="SetActorAttributesAsync" />
+                            <ActorAttributeFilters Options="filter.Options.ActorAttributes" Selection="filter.AppliedActorAttributes" SelectionChanged="SetActorAttributesAsync" />
                         </FilterSection>
                     }
-                    @if (options.Studios.Count > 0)
+                    @if (filter.Options.Studios.Count > 0)
                     {
                         <MultiSelectFilterGroup GroupLabel="Studio" Options="@StudioOptions" Searchable="true"
                                                  OnSelectAll="SelectAllStudiosAsync"
-                                                 OnSelectNone="() => SelectNoneAsync(studioFilter, OfferedStudios)" />
+                                                 OnSelectNone="() => SelectNoneAsync(filter.Studios, filter.OfferedStudios)" />
                     }
                     @* The parent movie's content type; always the same three values, so shown whatever the view offers. *@
                     <MultiSelectFilterGroup GroupLabel="Content Type" Options="@ContentTypeOptions" />
                     @* Clips whose range contains an apex, optionally one with a given tag. *@
                     @if (!ApexesView)
                     {
-                        <FilterSection Label="Apex" ActiveCount="@(AppliedApexTags.Count + (apexOnly ? 1 : 0))">
-                            <DropdownToggleItem Label="Contains an apex" Active="@(apexOnly)" Pressed="@(apexOnly)" Title="@($"Only {Noun(2)} containing an apex")" OnClick="ToggleApexOnlyAsync" />
-                            @if (options.ApexTags.Count > 0)
+                        <FilterSection Label="Apex" ActiveCount="@(filter.AppliedApexTags.Count + (filter.ApexOnly ? 1 : 0))">
+                            <DropdownToggleItem Label="Contains an apex" Active="@(filter.ApexOnly)" Pressed="@(filter.ApexOnly)" Title="@($"Only {Noun(2)} containing an apex")" OnClick="ToggleApexOnlyAsync" />
+                            @if (filter.Options.ApexTags.Count > 0)
                             {
                                 <MultiSelectFilterGroup GroupLabel="Apex tag" Options="@ApexTagOptions" Searchable="true"
-                                                         OnSelectAll="labels => SelectAllAsync(apexTagFilter, options.ApexTags, labels)"
-                                                         OnSelectNone="() => SelectNoneAsync(apexTagFilter, OfferedApexTagIds)"
-                                                         MatchAll="matchAllApexTags" OnMatchAllChanged="SetMatchAllApexTagsAsync" />
+                                                         OnSelectAll="labels => SelectAllAsync(filter.ApexTagIds, filter.Options.ApexTags, labels)"
+                                                         OnSelectNone="() => SelectNoneAsync(filter.ApexTagIds, filter.OfferedApexTagIds)"
+                                                         MatchAll="filter.MatchAllApexTags" OnMatchAllChanged="SetMatchAllApexTagsAsync" />
                             }
                         </FilterSection>
                     }
-                    <WatchedFilters HistoryOn="watchHistoryOn" Options="options.Watched" TimeUnit="min"
-                                    Selection="AppliedWatched" SelectionChanged="SetWatchedAsync"
-                                    Never="neverWatched" NeverChanged="SetNeverWatchedAsync" />
-                    <DropdownToggleItem Label="Favorites only" Active="@(favoritesOnly)" Pressed="@(favoritesOnly)" OnClick="ToggleFavoritesOnlyAsync" />
+                    <WatchedFilters HistoryOn="watchHistoryOn" Options="filter.Options.Watched" TimeUnit="min"
+                                    Selection="filter.AppliedWatched" SelectionChanged="SetWatchedAsync"
+                                    Never="filter.NeverWatched" NeverChanged="SetNeverWatchedAsync" />
+                    <DropdownToggleItem Label="Favorites only" Active="@(filter.FavoritesOnly)" Pressed="@(filter.FavoritesOnly)" OnClick="ToggleFavoritesOnlyAsync" />
                     @* Hiding a scene never hides a highlight or an apex. *@
                     @if (CurrentView == WallView.Scenes)
                     {
-                        <DropdownToggleItem Label="Show hidden scenes" Active="@(showHidden)" Pressed="@(showHidden)" Title="Also show scenes hidden from the overview, e.g. intros and outros" OnClick="ToggleShowHiddenAsync" />
+                        <DropdownToggleItem Label="Show hidden scenes" Active="@(filter.ShowHidden)" Pressed="@(filter.ShowHidden)" Title="Also show scenes hidden from the overview, e.g. intros and outros" OnClick="ToggleShowHiddenAsync" />
                     }
                 </DropdownMenuButton>
             </div>
 
             <div class="sort-dropdown-wrapper">
-                <DropdownMenuButton Label="@($"Sort: {SortLabel(sort)}")" Arrow="" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
+                <DropdownMenuButton Label="@($"Sort: {SortLabel(filter.Sort)}")" Arrow="" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
                     @foreach (var option in Sorts)
                     {
-                        <button type="button" class="sort-dropdown-item @(sort == option ? "active" : "")" @onclick="() => SelectSortAsync(option)">
+                        <button type="button" class="sort-dropdown-item @(filter.Sort == option ? "active" : "")" @onclick="() => SelectSortAsync(option)">
                             @SortLabel(option)
                         </button>
                     }
@@ -244,9 +244,8 @@
     // grid asks for whatever the viewport needs, and MaxWindowItems only backstops a bogus request.
     private const int InitialWindowSize = 48;
     private const int MaxWindowItems = 1000;
-    private const string ViewStateCookieName = "javbuddy-scenes-view";
 
-    private SceneWallOptions? options;
+    private readonly SceneWallFilterState filter = new();
     private bool loaded;
     // Empty cards shown while the wall loads: about a screen's worth.
     private const int LoadingCardCount = 12;
@@ -269,36 +268,7 @@
     private VirtualizedGrid? grid;
     // The view the cards and filter options were last loaded for; null until the first load.
     private WallView? loadedView;
-    // The full tag/actor/studio selection, kept (and remembered) across views; only the part the
-    // current view offers is applied.
-    private readonly HashSet<int> tagFilter = [];
-    private readonly HashSet<int> actorFilter = [];
-    private readonly HashSet<string> studioFilter = new(StringComparer.OrdinalIgnoreCase);
-    // The parent movie's content type; unlike the selections above, every view offers all of its values.
-    private readonly HashSet<MovieContentType> contentTypeFilter = [];
-    // Apex tags: the clips containing an apex with one, or in the Apexes view the apexes
-    // themselves. apexOnly keeps clips containing any apex; the Apexes view doesn't apply it.
-    private readonly HashSet<int> apexTagFilter = [];
-    // Actor tags ("blonde"): clips where an actor has one; with actors selected, one of those actors.
-    private readonly HashSet<int> actorTagFilter = [];
-    private bool apexOnly;
-    // Whether a clip needs every selected tag of that kind instead of any.
-    private bool matchAllTags;
-    private bool matchAllActorTags;
-    private bool matchAllApexTags;
-    // Actress attributes, kept like the selections above; AppliedActorAttributes is the
-    // part the current view's options still offer.
-    private ActorAttributeSelection actorAttributes = ActorAttributeSelection.Empty;
-    // The clip's own plays and time; AppliedWatched is the part within the current view's bounds.
-    private WatchedSelection watched = WatchedSelection.Empty;
-    private bool neverWatched;
     private bool watchHistoryOn;
-    private bool favoritesOnly;
-    private bool showHidden;
-    private string textFilter = "";
-    // What the search box holds; it becomes textFilter once typing pauses.
-    private string typedText = "";
-    private SceneWallSort sort = SceneWallSort.ReleaseDate;
     private int randomSeed = Random.Shared.Next(1, int.MaxValue);
     private bool loading;
     private bool disposed;
@@ -315,59 +285,6 @@
     private ClipPlaylist? playlist;
     // Why the player couldn't move on; shown in the player, which covers the page.
     private ClipPlayerModal.ClipPlayerError? playerError;
-
-    /// <summary>What the page remembers between visits, like the Movies page's
-    /// javbuddy-movies-view cookie. The random order's seed isn't kept, so a new visit reshuffles.</summary>
-    private sealed record ScenesViewState(
-        List<int>? TagIds = null,
-        List<int>? ActorIds = null,
-        List<string>? Studios = null,
-        bool FavoritesOnly = false,
-        string Text = "",
-        SceneWallSort Sort = SceneWallSort.ReleaseDate,
-        bool ShowHidden = false,
-        ActorAttributeSelection? ActorAttributes = null,
-        bool ApexOnly = false,
-        List<int>? ApexTagIds = null,
-        List<int>? ActorTagIds = null,
-        bool MatchAllTags = false,
-        bool MatchAllActorTags = false,
-        bool MatchAllApexTags = false,
-        List<MovieContentType>? ContentTypes = null,
-        bool NeverWatched = false,
-        WatchedSelection? Watched = null)
-    {
-        /// <summary>This state, without its longest lists when it is too long for a cookie. The browser would refuse it and
-        /// keep the previous one, bringing back filters the user has changed since.</summary>
-        public ScenesViewState ToFit()
-        {
-            var state = this;
-            while (!JsonCookieState.Fits(state))
-            {
-                var longest = new (int Length, ScenesViewState Without)[]
-                {
-                    (LengthOf(state.TagIds), state with { TagIds = null }),
-                    (LengthOf(state.ActorIds), state with { ActorIds = null }),
-                    (LengthOf(state.Studios), state with { Studios = null }),
-                    (LengthOf(state.ApexTagIds), state with { ApexTagIds = null }),
-                    (LengthOf(state.ActorTagIds), state with { ActorTagIds = null }),
-                    (state.Text.Length, state with { Text = "" }),
-                }.MaxBy(part => part.Length);
-                if (longest.Length == 0) break;
-                state = longest.Without;
-            }
-            return state;
-        }
-
-        private static int LengthOf<T>(List<T>? list) => list is { Count: > 0 } ? JsonSerializer.Serialize(list).Length : 0;
-    }
-
-    private enum WallView
-    {
-        Scenes,
-        Highlights,
-        Apexes,
-    }
 
     /// <summary>?view=highlights shows highlight cards instead of scene cards, ?view=apexes
     /// apex cards.</summary>
@@ -408,42 +325,6 @@
         _ => "scenes",
     };
 
-    private IEnumerable<int> OfferedTagIds => options?.Tags.Select(t => t.Id) ?? [];
-
-    private IEnumerable<int> OfferedActorIds => options?.Actors.Select(a => a.Id) ?? [];
-
-    private IEnumerable<string> OfferedStudios => options?.Studios ?? [];
-
-    private IEnumerable<int> OfferedApexTagIds => options?.ApexTags.Select(t => t.Id) ?? [];
-
-    private IEnumerable<int> OfferedActorTagIds => options?.ActorTags.Select(t => t.Id) ?? [];
-
-    private List<int> AppliedActorTags => [.. actorTagFilter.Intersect(OfferedActorTagIds)];
-
-    private List<int> AppliedApexTags => [.. apexTagFilter.Intersect(OfferedApexTagIds)];
-
-    private bool ShowsHidden => showHidden && CurrentView == WallView.Scenes;
-
-    private bool AppliesApexOnly => apexOnly && !ApexesView;
-
-    private List<int> AppliedTags => [.. tagFilter.Intersect(OfferedTagIds)];
-
-    private List<int> AppliedActors => [.. actorFilter.Intersect(OfferedActorIds)];
-
-    private List<string> AppliedStudios => [.. studioFilter.Intersect(OfferedStudios, StringComparer.OrdinalIgnoreCase)];
-
-    /// <summary>The remembered actress attributes cut down to what this view's options offer: cups nobody has
-    /// are dropped and ranges are pulled inside their bounds, so a stale selection can't narrow the wall
-    /// without showing as active.</summary>
-    private ActorAttributeSelection AppliedActorAttributes =>
-        options is null ? ActorAttributeSelection.Empty : MovieFilterOptions.NormalizeActorAttributes(actorAttributes, options.ActorAttributes);
-
-    private WatchedSelection AppliedWatched =>
-        options is null ? WatchedSelection.Empty : MovieFilterOptions.NormalizeWatched(watched, options.Watched);
-
-    private int ActiveFilterCount => AppliedTags.Count + AppliedActors.Count + AppliedActorTags.Count + AppliedStudios.Count + contentTypeFilter.Count + AppliedActorAttributes.Count + AppliedApexTags.Count
-        + AppliedWatched.Count + (neverWatched ? 1 : 0) + (favoritesOnly ? 1 : 0) + (ShowsHidden ? 1 : 0) + (AppliesApexOnly ? 1 : 0);
-
     private string EmptyText => CurrentView switch
     {
         WallView.Highlights => HasFilters ? "No highlights match these filters." : "No highlights yet. Add them from a movie's player (Movie Detail → Edit scenes) or in Review.",
@@ -451,40 +332,26 @@
         _ => HasFilters ? "No scenes match these filters." : "No scenes yet. Add them from a movie's player (Movie Detail → Edit scenes) or in Review.",
     };
 
-    private bool HasFilters => ActiveFilterCount > 0 || !string.IsNullOrWhiteSpace(textFilter);
+    private int ActiveFilterCount => filter.ActiveFilterCount(CurrentView);
 
-    private SceneWallFilter CurrentFilter => new(
-        AppliedTags is { Count: > 0 } tags ? tags : null,
-        AppliedActors is { Count: > 0 } actors ? actors : null,
-        AppliedStudios is { Count: > 0 } studios ? studios : null,
-        favoritesOnly,
-        textFilter.TrimToNull(),
-        ShowsHidden,
-        AppliedActorAttributes is { IsEmpty: false } attributes ? attributes : null,
-        AppliesApexOnly,
-        AppliedApexTags is { Count: > 0 } apexTags ? apexTags : null,
-        AppliedActorTags is { Count: > 0 } actorTags ? actorTags : null,
-        matchAllTags,
-        matchAllActorTags,
-        matchAllApexTags,
-        contentTypeFilter.Count > 0 ? [.. contentTypeFilter] : null,
-        NeverWatched: neverWatched,
-        Watched: AppliedWatched is { IsEmpty: false } applied ? applied : null);
+    private bool HasFilters => filter.HasFilters(CurrentView);
 
-    private IReadOnlyList<MultiSelectOption> TagOptions => IdOptions(options!.Tags, tagFilter);
+    private SceneWallFilter CurrentFilter => filter.ToFilter(CurrentView);
 
-    private IReadOnlyList<MultiSelectOption> ActorOptions => IdOptions(options!.Actors, actorFilter);
+    private IReadOnlyList<MultiSelectOption> TagOptions => IdOptions(filter.Options!.Tags, filter.TagIds);
 
-    private IReadOnlyList<MultiSelectOption> ActorTagOptions => IdOptions(options!.ActorTags, actorTagFilter, nestSubtags: true);
+    private IReadOnlyList<MultiSelectOption> ActorOptions => IdOptions(filter.Options!.Actors, filter.ActorIds);
 
-    private IReadOnlyList<MultiSelectOption> ApexTagOptions => IdOptions(options!.ApexTags, apexTagFilter);
+    private IReadOnlyList<MultiSelectOption> ActorTagOptions => IdOptions(filter.Options!.ActorTags, filter.ActorTagIds, nestSubtags: true);
 
-    private IReadOnlyList<MultiSelectOption> StudioOptions => options!.Studios
-        .Select(studio => new MultiSelectOption(studio, studioFilter.Contains(studio), EventCallback.Factory.Create(this, () => ToggleAsync(studioFilter, studio))))
+    private IReadOnlyList<MultiSelectOption> ApexTagOptions => IdOptions(filter.Options!.ApexTags, filter.ApexTagIds);
+
+    private IReadOnlyList<MultiSelectOption> StudioOptions => filter.Options!.Studios
+        .Select(studio => new MultiSelectOption(studio, filter.Studios.Contains(studio), EventCallback.Factory.Create(this, () => ToggleAsync(filter.Studios, studio))))
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> ContentTypeOptions => MovieFilterOptions.ContentTypes
-        .Select(type => new MultiSelectOption(MovieFilterOptions.ContentTypeLabel(type), contentTypeFilter.Contains(type), EventCallback.Factory.Create(this, () => ToggleAsync(contentTypeFilter, type))))
+        .Select(type => new MultiSelectOption(MovieFilterOptions.ContentTypeLabel(type), filter.ContentTypes.Contains(type), EventCallback.Factory.Create(this, () => ToggleAsync(filter.ContentTypes, type))))
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> IdOptions(IReadOnlyList<SceneWallOption> source, HashSet<int> selected, bool nestSubtags = false) => source
@@ -495,7 +362,7 @@
     // The watch history's sorts are hidden while it is off, but for the one in use.
     private IEnumerable<SceneWallSort> Sorts =>
         new[] { SceneWallSort.ReleaseDate, SceneWallSort.DateAdded, SceneWallSort.Plays, SceneWallSort.TimeWatched, SceneWallSort.LastWatched, SceneWallSort.Random }
-            .Where(s => watchHistoryOn || s == sort || s is not (SceneWallSort.Plays or SceneWallSort.TimeWatched or SceneWallSort.LastWatched));
+            .Where(s => watchHistoryOn || s == filter.Sort || s is not (SceneWallSort.Plays or SceneWallSort.TimeWatched or SceneWallSort.LastWatched));
 
     private static string SortLabel(SceneWallSort value) => value switch
     {
@@ -537,7 +404,7 @@
             await clipCardModule.BindAsync(JS, "bindHoverPreviews", () => [wallRef]);
             // The page can be left during any of these calls.
             if (disposed) return;
-            var json = await JS.InvokeAsync<string?>("lsJsonCookie.get", ViewStateCookieName);
+            var json = await JS.InvokeAsync<string?>("lsJsonCookie.get", ScenesViewState.CookieName);
             await ApplyViewStateAsync(json);
         }
         catch (JSDisconnectedException)
@@ -557,38 +424,14 @@
     {
         if (JsonCookieState.TryParse<ScenesViewState>(json) is not { } state) return;
 
-        // A tag or actor that is gone is dropped; one this view doesn't offer is kept, unapplied here.
-        // Without an answer they are all kept: what the view doesn't offer isn't applied anyway.
         ExistingFilterIds? existing = null;
         await UiGuard.RunAsync(async () => existing = await SceneWall.GetExistingFilterIdsAsync(
             [.. (state.TagIds ?? []).Union(state.ApexTagIds ?? []).Union(state.ActorTagIds ?? [])], [.. (state.ActorIds ?? []).Distinct()]),
             Logger, _ => { }, "Could not check the remembered filters");
-        bool TagExists(int id) => existing?.TagIds.Contains(id) ?? true;
-        tagFilter.UnionWith((state.TagIds ?? []).Where(TagExists));
-        apexTagFilter.UnionWith((state.ApexTagIds ?? []).Where(TagExists));
-        actorTagFilter.UnionWith((state.ActorTagIds ?? []).Where(TagExists));
-        actorFilter.UnionWith((state.ActorIds ?? []).Where(id => existing?.ActorIds.Contains(id) ?? true));
-        studioFilter.UnionWith(state.Studios ?? []);
-        showHidden = state.ShowHidden;
-        contentTypeFilter.UnionWith((state.ContentTypes ?? []).Where(Enum.IsDefined));
-        apexOnly = state.ApexOnly;
-        matchAllTags = state.MatchAllTags;
-        matchAllActorTags = state.MatchAllActorTags;
-        matchAllApexTags = state.MatchAllApexTags;
-        DropLoneMatchAll();
-        // Kept as remembered; AppliedActorAttributes drops what the view doesn't offer.
-        actorAttributes = state.ActorAttributes ?? ActorAttributeSelection.Empty;
-        watched = state.Watched ?? WatchedSelection.Empty;
-        neverWatched = state.NeverWatched;
-        favoritesOnly = state.FavoritesOnly;
-        textFilter = typedText = state.Text ?? "";
-        sort = Enum.IsDefined(state.Sort) ? state.Sort : SceneWallSort.ReleaseDate;
+        filter.Apply(state, existing);
     }
 
-    private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, new ScenesViewState(
-        [.. tagFilter], [.. actorFilter], [.. studioFilter], favoritesOnly, textFilter, sort, showHidden,
-        actorAttributes, apexOnly, [.. apexTagFilter], [.. actorTagFilter], matchAllTags, matchAllActorTags, matchAllApexTags,
-        [.. contentTypeFilter], neverWatched, watched).ToFit());
+    private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ScenesViewState.CookieName, filter.ToViewState().ToFit());
 
     /// <param name="reloadOptions">Also reload what the filters offer: Show hidden scenes changed it.</param>
     private async Task FiltersChangedAsync(bool reloadOptions = false)
@@ -597,7 +440,7 @@
         var overtaken = (reloadOptions || optionsFailed) && !await ReloadOptionsAsync();
         await UiGuard.RunAsync(async () =>
         {
-            DropLoneMatchAll();
+            filter.DropLoneMatchAll();
             await SaveViewStateAsync();
             if (!overtaken) await ReloadAsync();
         }, Logger, KeepFirstError, "Could not apply the filters");
@@ -623,31 +466,21 @@
     // The cards load even if the options failed, and must not clear that error.
     private void KeepFirstError(string? message) => error ??= message;
 
-    // Match-all is off for a selection of fewer than two, where its checkbox is hidden, so it isn't left
-    // on unseen to apply again once a second value is picked. Reset relies on this too: it turns off
-    // only the match-all of a selection it emptied, not one kept for the other view.
-    private void DropLoneMatchAll()
-    {
-        matchAllTags &= tagFilter.Count > 1;
-        matchAllActorTags &= actorTagFilter.Count > 1;
-        matchAllApexTags &= apexTagFilter.Count > 1;
-    }
-
     private Task SetMatchAllTagsAsync(bool value)
     {
-        matchAllTags = value;
+        filter.MatchAllTags = value;
         return FiltersChangedAsync();
     }
 
     private Task SetMatchAllActorTagsAsync(bool value)
     {
-        matchAllActorTags = value;
+        filter.MatchAllActorTags = value;
         return FiltersChangedAsync();
     }
 
     private Task SetMatchAllApexTagsAsync(bool value)
     {
-        matchAllApexTags = value;
+        filter.MatchAllApexTags = value;
         return FiltersChangedAsync();
     }
 
@@ -665,7 +498,7 @@
 
     private Task SelectAllStudiosAsync(IReadOnlyList<string> labels)
     {
-        studioFilter.UnionWith(labels);
+        filter.Studios.UnionWith(labels);
         return FiltersChangedAsync();
     }
 
@@ -678,23 +511,23 @@
 
     private Task ToggleFavoritesOnlyAsync()
     {
-        favoritesOnly = !favoritesOnly;
+        filter.FavoritesOnly = !filter.FavoritesOnly;
         return FiltersChangedAsync();
     }
 
     private Task ToggleApexOnlyAsync()
     {
-        apexOnly = !apexOnly;
+        filter.ApexOnly = !filter.ApexOnly;
         return FiltersChangedAsync();
     }
 
     private Task ToggleShowHiddenAsync()
     {
-        showHidden = !showHidden;
+        filter.ShowHidden = !filter.ShowHidden;
         return FiltersChangedAsync(reloadOptions: true);
     }
 
-    /// <summary>Reloads the filter options for the current view and showHidden. A selected value the
+    /// <summary>Reloads the filter options for the current view and <see cref="SceneWallFilterState.ShowHidden"/>. A selected value the
     /// new options don't offer stays selected but isn't applied, so it applies again once a view or
     /// the hidden toggle offers it. A failure is shown and leaves the old options.</summary>
     /// <returns>False when a newer reload replaced this one, which then loads the cards too.</returns>
@@ -705,9 +538,9 @@
         {
             try
             {
-                var latest = await LoadOptionsAsync(showHidden);
+                var latest = await LoadOptionsAsync(filter.ShowHidden);
                 if (generation != optionsGeneration) return;
-                options = latest;
+                filter.Options = latest;
                 optionsFailed = false;
             }
             catch (Exception) when (generation != optionsGeneration)
@@ -729,27 +562,9 @@
         _ => SceneWall.GetOptionsAsync(includeHidden),
     };
 
-    // Clears what this view applies: selections kept for the other view stay, and so
-    // do Show hidden scenes and Contains an apex in a view that doesn't offer them.
     private async Task ResetFiltersAsync()
     {
-        var hadHidden = ShowsHidden;
-        tagFilter.ExceptWith(OfferedTagIds);
-        actorFilter.ExceptWith(OfferedActorIds);
-        studioFilter.ExceptWith(OfferedStudios);
-        contentTypeFilter.Clear();
-        apexTagFilter.ExceptWith(OfferedApexTagIds);
-        actorTagFilter.ExceptWith(OfferedActorTagIds);
-        if (!ApexesView) apexOnly = false;
-        if (options is not null)
-        {
-            actorAttributes = MovieFilterOptions.MergeActorAttributes(actorAttributes, ActorAttributeSelection.Empty, options.ActorAttributes);
-            watched = MovieFilterOptions.MergeWatched(watched, WatchedSelection.Empty, options.Watched);
-        }
-        neverWatched = false;
-        favoritesOnly = false;
-        if (CurrentView == WallView.Scenes) showHidden = false;
-        textFilter = typedText = "";
+        var hadHidden = filter.Reset(CurrentView);
         textDebouncer.Cancel();
         menus.Close();
         await FiltersChangedAsync(reloadOptions: hadHidden);
@@ -757,29 +572,29 @@
 
     private Task SetActorAttributesAsync(ActorAttributeSelection edited)
     {
-        actorAttributes = MovieFilterOptions.MergeActorAttributes(actorAttributes, edited, options!.ActorAttributes);
+        filter.EditActorAttributes(edited);
         return FiltersChangedAsync();
     }
 
     private Task SetWatchedAsync(WatchedSelection edited)
     {
-        watched = MovieFilterOptions.MergeWatched(watched, edited, options!.Watched);
+        filter.EditWatched(edited);
         return FiltersChangedAsync();
     }
 
     private Task SetNeverWatchedAsync(bool never)
     {
-        neverWatched = never;
+        filter.NeverWatched = never;
         return FiltersChangedAsync();
     }
 
     // Debounced like MovieFilterToolbar's search box, so typing doesn't reload per keystroke.
     private async Task HandleTextInput(string? text)
     {
-        var value = typedText = text ?? "";
+        var value = filter.TypedText = text ?? "";
         await textDebouncer.RunAsync(_ =>
         {
-            textFilter = value;
+            filter.Text = value;
             return FiltersChangedAsync();
         });
     }
@@ -787,7 +602,7 @@
     private Task SelectSortAsync(SceneWallSort value)
     {
         menus.Close();
-        sort = value;
+        filter.Sort = value;
         return FiltersChangedAsync();
     }
 
@@ -795,7 +610,7 @@
     private async Task ReloadAsync(bool scrollToTop = true)
     {
         var generation = ++windowGeneration;
-        if (sort == SceneWallSort.Random)
+        if (filter.Sort == SceneWallSort.Random)
         {
             randomSeed = Random.Shared.Next(1, int.MaxValue);
         }
@@ -857,7 +672,7 @@
         var generation = windowGeneration;
         if (ApexesView)
         {
-            var page = await SceneWall.GetApexPageAsync(CurrentFilter, sort, randomSeed, skip, take);
+            var page = await SceneWall.GetApexPageAsync(CurrentFilter, filter.Sort, randomSeed, skip, take);
             if (generation != windowGeneration) return false;
             total = page.TotalCount;
             apexCards = [.. page.Cards];
@@ -868,7 +683,7 @@
         }
         else if (HighlightsView)
         {
-            var page = await SceneWall.GetHighlightPageAsync(CurrentFilter, sort, randomSeed, skip, take);
+            var page = await SceneWall.GetHighlightPageAsync(CurrentFilter, filter.Sort, randomSeed, skip, take);
             if (generation != windowGeneration) return false;
             total = page.TotalCount;
             highlightCards = [.. page.Cards];
@@ -879,7 +694,7 @@
         }
         else
         {
-            var page = await SceneWall.GetPageAsync(CurrentFilter, sort, randomSeed, skip, take);
+            var page = await SceneWall.GetPageAsync(CurrentFilter, filter.Sort, randomSeed, skip, take);
             if (generation != windowGeneration) return false;
             total = page.TotalCount;
             cards = [.. page.Cards];
@@ -960,7 +775,7 @@
             WallView.Apexes => PlayerClipKind.Apex,
             _ => PlayerClipKind.Scene,
         };
-        if (await ClipPlaylist.StartAsync(SceneWall, kind, CurrentFilter, sort, randomSeed, shuffle) is not { } started) return;
+        if (await ClipPlaylist.StartAsync(SceneWall, kind, CurrentFilter, filter.Sort, randomSeed, shuffle) is not { } started) return;
         playlist = started;
         playerError = null;
         playingClip = started.Current;

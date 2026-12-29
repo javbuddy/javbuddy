@@ -1,5 +1,6 @@
 @page "/actors/{RouteName}/missing"
 @using Javbuddy.Models
+@using Javbuddy.Components.Pages.ActorMissingSections
 @using Javbuddy.Services.R18Dev
 @inject IActorService ActorService
 @inject IR18DevSettingsService R18DevSettingsService
@@ -98,7 +99,7 @@ else
                        class="form-control form-control-sm w-auto"
                        style="min-width: 220px;"
                        placeholder="Filter by code or title…" aria-label="Filter movies"
-                       @bind:get="textFilter"
+                       @bind:get="filter.Text"
                        @bind:set="OnTextFilterInput"
                        @bind:event="oninput" />
 
@@ -108,14 +109,14 @@ else
                 }
 
                 <div class="sort-dropdown-wrapper">
-                    <DropdownMenuButton Label="@($"Filter{(ActiveFilterCount > 0 ? $" ({ActiveFilterCount})" : "")}")" Active="ActiveFilterCount > 0" ShowMenu="menus.IsOpen(ToolbarMenu.Filter)" MenuMinWidth="280px" OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))" OnClose="menus.Close">
-                            <DropdownToggleItem Label="Hide previously deleted" Active="@(hidePreviouslyDeleted)" Pressed="@(hidePreviouslyDeleted)" OnClick="ToggleHidePreviouslyDeleted" />
-                            <DropdownToggleItem Label="Hide duplicates" Active="@(hideDuplicates)" OnClick="ToggleHideDuplicates" />
-                            <DropdownToggleItem Label="Hide distributor releases" Active="@(hideDistributorReleases)" OnClick="ToggleHideDistributorReleases" />
-                            <DropdownToggleItem Label="Hide compilations / box sets" Active="@(hideCompilations)" OnClick="ToggleHideCompilations" />
-                            <DropdownToggleItem Label="Solo works only" Active="@(soloOnly)" OnClick="ToggleSoloOnly" />
-                            <DropdownToggleItem Label="Hide VR releases" Active="@(hideVr)" OnClick="ToggleHideVr" />
-                            <DropdownToggleItem Label="Only with posters" Active="@(onlyWithPosters)" OnClick="ToggleOnlyWithPosters" />
+                    <DropdownMenuButton Label="@($"Filter{(filter.ActiveFilterCount > 0 ? $" ({filter.ActiveFilterCount})" : "")}")" Active="filter.ActiveFilterCount > 0" ShowMenu="menus.IsOpen(ToolbarMenu.Filter)" MenuMinWidth="280px" OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))" OnClose="menus.Close">
+                            <DropdownToggleItem Label="Hide previously deleted" Active="@(filter.HidePreviouslyDeleted)" Pressed="@(filter.HidePreviouslyDeleted)" OnClick="ToggleHidePreviouslyDeleted" />
+                            <DropdownToggleItem Label="Hide duplicates" Active="@(filter.HideDuplicates)" OnClick="ToggleHideDuplicates" />
+                            <DropdownToggleItem Label="Hide distributor releases" Active="@(filter.HideDistributorReleases)" OnClick="ToggleHideDistributorReleases" />
+                            <DropdownToggleItem Label="Hide compilations / box sets" Active="@(filter.HideCompilations)" OnClick="ToggleHideCompilations" />
+                            <DropdownToggleItem Label="Solo works only" Active="@(filter.SoloOnly)" OnClick="ToggleSoloOnly" />
+                            <DropdownToggleItem Label="Hide VR releases" Active="@(filter.HideVr)" OnClick="ToggleHideVr" />
+                            <DropdownToggleItem Label="Only with posters" Active="@(filter.OnlyWithPosters)" OnClick="ToggleOnlyWithPosters" />
 
                             @if (availableMakers.Count > 0 || availableYears.Count > 0)
                             {
@@ -135,14 +136,14 @@ else
                 </div>
 
                 <div class="sort-dropdown-wrapper">
-                    <DropdownMenuButton Label="@($"Sort: {SortFieldLabel(sortField)}")" Arrow="@(sortDescending ? "▼" : "▲")" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
+                    <DropdownMenuButton Label="@($"Sort: {SortFieldLabel(filter.SortField)}")" Arrow="@(filter.SortDescending ? "▼" : "▲")" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
                         @foreach (var field in SortFields)
                         {
-                            <button type="button" class="sort-dropdown-item @(sortField == field ? "active" : "")" @onclick="() => SetSort(field)">
+                            <button type="button" class="sort-dropdown-item @(filter.SortField == field ? "active" : "")" @onclick="() => SetSort(field)">
                                 @SortFieldLabel(field)
-                                @if (sortField == field)
+                                @if (filter.SortField == field)
                                 {
-                                    <span class="sort-dropdown-arrow">@(sortDescending ? "▼" : "▲")</span>
+                                    <span class="sort-dropdown-arrow">@(filter.SortDescending ? "▼" : "▲")</span>
                                 }
                             </button>
                         }
@@ -151,19 +152,19 @@ else
             </div>
 
             <p class="missing-summary">
-                @displayedFilmography.Count movies
-                (@untrackedCount untracked · @wantedCount wanted · @gotCount got · @deletedCount previously deleted@(hidePreviouslyDeleted && deletedCount > 0 ? ", hidden" : ""))
-                @if (hideDuplicates && duplicateCount > 0)
+                @shown.Rows.Count movies
+                (@shown.UntrackedCount untracked · @shown.WantedCount wanted · @shown.GotCount got · @shown.DeletedCount previously deleted@(filter.HidePreviouslyDeleted && shown.DeletedCount > 0 ? ", hidden" : ""))
+                @if (filter.HideDuplicates && shown.DuplicateCount > 0)
                 {
-                    <span class="text-muted ms-1">(@duplicateCount duplicate releases filtered)</span>
+                    <span class="text-muted ms-1">(@shown.DuplicateCount duplicate releases filtered)</span>
                 }
             </p>
 
-            @if (displayedFilmography.Count == 0)
+            @if (shown.Rows.Count == 0)
             {
                 <p class="text-muted">
                     No movies match the selected filters.
-                    @if (!FiltersAreDefault)
+                    @if (!filter.IsDefault)
                     {
                         <ResetFiltersLink OnReset="ResetFilters" />
                     }
@@ -175,7 +176,7 @@ else
             <VirtualizedGrid @key="RouteName"
                              WindowStart="Window.Start"
                              WindowCount="Window.Count"
-                             TotalCount="displayedFilmography.Count"
+                             TotalCount="shown.Rows.Count"
                              GridSelector=".poster-grid"
                              CardSelector=".poster-card"
                              ActivePath="@($"/actors/{RouteName}/missing")"
@@ -183,7 +184,7 @@ else
                 <PosterGrid>
                     @for (var i = Window.Start; i < Window.Start + Window.Count; i++)
                     {
-                        <R18DevReleaseCard @key="displayedKeys[i]" Release="displayedFilmography[i]" OnSearch="OpenSearchModal" />
+                        <R18DevReleaseCard @key="displayedKeys[i]" Release="shown.Rows[i]" OnSearch="OpenSearchModal" />
                     }
                 </PosterGrid>
             </VirtualizedGrid>
@@ -223,9 +224,6 @@ else
         </button>
     </div>;
 
-    private enum StatusFilterOption { Untracked, Wanted, Got }
-    private enum SortFieldOption { ReleaseDate, Code, Title }
-
     private static readonly SortFieldOption[] SortFields = Enum.GetValues<SortFieldOption>();
 
     private Actor? actor;
@@ -235,7 +233,8 @@ else
     private bool dumpAvailable;
     private int linkedMovieCount;
     private List<R18DevReleaseRow> rawFilmography = new();
-    private List<R18DevReleaseRow> displayedFilmography = new();
+    // What the filters leave of it.
+    private ActorMissingReleases shown = ActorMissingReleases.None;
     private List<(string CanonicalKey, int Occurrence)> displayedKeys = new();
     private CancellationTokenSource? loadCts;
 
@@ -246,41 +245,8 @@ else
     private List<string> availableMakers = new();
     private List<string> availableYears = new();
 
-    private StatusFilterOption? statusFilter;
-    private string textFilter = "";
-    private HashSet<string> makerFilter = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<string> yearFilter = new();
-
-    private bool hideDuplicates = true;
-    private bool hidePreviouslyDeleted = true;
-    private bool hideDistributorReleases = true;
-    private bool soloOnly = false;
-    private bool hideCompilations = true;
-    private bool hideVr = false;
-    private bool onlyWithPosters = false;
-
-    private int ActiveFilterCount =>
-        (hideDuplicates ? 1 : 0) +
-        (hidePreviouslyDeleted ? 1 : 0) +
-        (hideDistributorReleases ? 1 : 0) +
-        (soloOnly ? 1 : 0) +
-        (hideCompilations ? 1 : 0) +
-        (hideVr ? 1 : 0) +
-        (onlyWithPosters ? 1 : 0) +
-        makerFilter.Count +
-        yearFilter.Count;
-
-    private SortFieldOption sortField = SortFieldOption.ReleaseDate;
-    private bool sortDescending = true;
-
+    private readonly ActorMissingFilterState filter = new();
     private readonly ToolbarMenus menus = new();
-
-    private int totalDeduplicatedCount;
-    private int untrackedCount;
-    private int wantedCount;
-    private int gotCount;
-    private int deletedCount;
-    private int duplicateCount;
 
     private string? r18DevNameInput;
     private bool savingR18DevName;
@@ -353,7 +319,7 @@ else
         // through while this instance is reused across a route-parameter change.
         linkedMovieCount = 0;
         rawFilmography = new();
-        displayedFilmography = new();
+        shown = ActorMissingReleases.None;
         displayedKeys = new();
         availableMakers = new();
         availableYears = new();
@@ -419,7 +385,7 @@ else
         if (loadCts == cts) loadingFilmography = false;
     }
 
-    private GridWindow Window => GridWindow.Clamp(requestedWindow.Start, requestedWindow.Count, gridColumns, displayedFilmography.Count);
+    private GridWindow Window => GridWindow.Clamp(requestedWindow.Start, requestedWindow.Count, gridColumns, shown.Rows.Count);
 
     /// <summary>The grid's LoadRange. Every release is in memory, so this is only a re-render.</summary>
     private Task SetVisibleRange(int start, int count, int columns)
@@ -452,100 +418,8 @@ else
 
     private void ApplyFiltersAndSort()
     {
-        IEnumerable<R18DevReleaseRow> working = rawFilmography;
-
-        if (hideDuplicates)
-        {
-            var deduped = R18DevReleaseMatcher.CollapseDuplicates(working);
-            duplicateCount = rawFilmography.Count - deduped.Count;
-            working = deduped;
-        }
-        else
-        {
-            duplicateCount = 0;
-        }
-
-        if (hideDistributorReleases)
-        {
-            working = working.Where(r => !CodeNormalization.IsDistributorRelease(r.Movie.DvdId));
-        }
-
-        if (soloOnly)
-        {
-            working = working.Where(r => r.Movie.IsSolo);
-        }
-
-        if (hideCompilations)
-        {
-            working = working.Where(r => !r.Movie.IsCompilation);
-        }
-
-        if (hideVr)
-        {
-            working = working.Where(r => !r.Movie.IsVr);
-        }
-
-        if (onlyWithPosters)
-        {
-            working = working.Where(r => !string.IsNullOrWhiteSpace(r.Movie.PosterUrl));
-        }
-
-        if (makerFilter.Count > 0)
-        {
-            working = working.Where(r => r.Movie.MakerName is not null && makerFilter.Contains(r.Movie.MakerName));
-        }
-
-        if (yearFilter.Count > 0)
-        {
-            working = working.Where(r => r.Movie.ReleaseDate.HasValue && yearFilter.Contains(r.Movie.ReleaseDate.Value.Year.ToString()));
-        }
-
-        if (!string.IsNullOrWhiteSpace(textFilter))
-        {
-            var search = textFilter.Trim();
-            working = working.Where(r =>
-                r.Movie.DvdId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                r.Movie.DisplayTitle.Contains(search, StringComparison.OrdinalIgnoreCase));
-        }
-
-        // Computed after every filter except status itself, so "All/Untracked/Wanted/Got (N)" and the
-        // "X movies (Y untracked · Z wanted · …)" summary always agree with each other and
-        // with the grid — previously these counted right after dedup, before the other filters
-        // (distributor/compilation/VR/etc.) ran, so they silently drifted from what was on screen.
-        // Previously deleted releases are counted before they're hidden, so the summary still
-        // says how many the "Hide previously deleted" toggle is holding back.
-        var filteredExceptStatus = working.ToList();
-        deletedCount = filteredExceptStatus.Count(r => r.PreviouslyDeleted);
-        if (hidePreviouslyDeleted)
-        {
-            filteredExceptStatus = filteredExceptStatus.Where(r => !r.PreviouslyDeleted).ToList();
-        }
-
-        totalDeduplicatedCount = filteredExceptStatus.Count;
-        untrackedCount = filteredExceptStatus.Count(r => HasStatus(r, StatusFilterOption.Untracked));
-        wantedCount = filteredExceptStatus.Count(r => HasStatus(r, StatusFilterOption.Wanted));
-        gotCount = filteredExceptStatus.Count(r => HasStatus(r, StatusFilterOption.Got));
-
-        working = statusFilter is { } status
-            ? filteredExceptStatus.Where(r => HasStatus(r, status))
-            : filteredExceptStatus;
-
-        working = sortField switch
-        {
-            SortFieldOption.ReleaseDate => sortDescending
-                ? working.OrderByDescending(r => r.Movie.ReleaseDate.HasValue).ThenByDescending(r => r.Movie.ReleaseDate).ThenBy(r => r.Movie.DvdId)
-                : working.OrderBy(r => !r.Movie.ReleaseDate.HasValue).ThenBy(r => r.Movie.ReleaseDate).ThenBy(r => r.Movie.DvdId),
-            SortFieldOption.Code => sortDescending
-                ? working.OrderByDescending(r => r.Movie.DvdId)
-                : working.OrderBy(r => r.Movie.DvdId),
-            SortFieldOption.Title => sortDescending
-                ? working.OrderByDescending(r => r.Movie.DisplayTitle)
-                : working.OrderBy(r => r.Movie.DisplayTitle),
-            _ => working
-        };
-
-        displayedFilmography = working.ToList();
-        displayedKeys = UniqueKeys(displayedFilmography);
+        shown = filter.Apply(rawFilmography);
+        displayedKeys = UniqueKeys(shown.Rows);
     }
 
     /// <summary>A stable @key per card: the release's canonical key, plus how many earlier cards share
@@ -564,45 +438,37 @@ else
         return keys;
     }
 
-    // The row's StatusClass for an untracked release is "missing" (docs/ui-guidelines.md, "Status color coding").
-    private static bool HasStatus(R18DevReleaseRow row, StatusFilterOption status) => row.StatusClass == status switch
-    {
-        StatusFilterOption.Got => "got",
-        StatusFilterOption.Wanted => "wanted",
-        _ => "missing",
-    };
-
     private void SetStatusFilter(StatusFilterOption? opt)
     {
-        statusFilter = opt;
+        filter.Status = opt;
         ApplyFiltersAndSort();
     }
 
     private void ToggleHidePreviouslyDeleted()
     {
-        hidePreviouslyDeleted = !hidePreviouslyDeleted;
+        filter.HidePreviouslyDeleted = !filter.HidePreviouslyDeleted;
         ApplyFiltersAndSort();
     }
 
     private IReadOnlyList<FilterButtonOption> StatusFilterOptions => new[]
     {
-        new FilterButtonOption($"All ({totalDeduplicatedCount})", statusFilter is null, EventCallback.Factory.Create(this, () => SetStatusFilter(null))),
-        new FilterButtonOption($"Untracked ({untrackedCount})", statusFilter == StatusFilterOption.Untracked, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Untracked))),
-        new FilterButtonOption($"Wanted ({wantedCount})", statusFilter == StatusFilterOption.Wanted, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Wanted))),
-        new FilterButtonOption($"Got ({gotCount})", statusFilter == StatusFilterOption.Got, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Got))),
+        new FilterButtonOption($"All ({shown.TotalCount})", filter.Status is null, EventCallback.Factory.Create(this, () => SetStatusFilter(null))),
+        new FilterButtonOption($"Untracked ({shown.UntrackedCount})", filter.Status == StatusFilterOption.Untracked, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Untracked))),
+        new FilterButtonOption($"Wanted ({shown.WantedCount})", filter.Status == StatusFilterOption.Wanted, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Wanted))),
+        new FilterButtonOption($"Got ({shown.GotCount})", filter.Status == StatusFilterOption.Got, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Got))),
     };
 
     private IReadOnlyList<MultiSelectOption> StudioFilterOptions => availableMakers
         .Select(maker => new MultiSelectOption(
             maker,
-            makerFilter.Contains(maker),
+            filter.Makers.Contains(maker),
             EventCallback.Factory.Create(this, () => ToggleMakerFilter(maker))))
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> YearFilterOptions => availableYears
         .Select(year => new MultiSelectOption(
             year,
-            yearFilter.Contains(year),
+            filter.Years.Contains(year),
             EventCallback.Factory.Create(this, () => ToggleYearFilter(year))))
         .ToList();
 
@@ -611,13 +477,13 @@ else
     // is applied.
     private void ToggleMakerFilter(string maker)
     {
-        makerFilter.Toggle(maker);
+        filter.Makers.Toggle(maker);
         ApplyFiltersAndSort();
     }
 
     private void ToggleYearFilter(string year)
     {
-        yearFilter.Toggle(year);
+        filter.Years.Toggle(year);
         ApplyFiltersAndSort();
     }
 
@@ -626,7 +492,7 @@ else
     // Debounced: filtering and re-sorting the whole filmography re-renders every card.
     private async Task OnTextFilterInput(string? value)
     {
-        textFilter = value ?? "";
+        filter.Text = value ?? "";
         await textFilterDebouncer.RunAsync(_ =>
         {
             ApplyFiltersAndSort();
@@ -634,71 +500,52 @@ else
         });
     }
 
-    /// <summary>Whether the filters are as the page opens with them, some of which hide releases already.</summary>
-    private bool FiltersAreDefault =>
-        statusFilter is null && string.IsNullOrWhiteSpace(textFilter) && makerFilter.Count == 0 && yearFilter.Count == 0
-        && hideDuplicates && hidePreviouslyDeleted && hideDistributorReleases && hideCompilations
-        && !soloOnly && !hideVr && !onlyWithPosters;
-
     private void ResetFilters()
     {
         textFilterDebouncer.Cancel();
-        statusFilter = null;
-        textFilter = "";
-        makerFilter.Clear();
-        yearFilter.Clear();
-        hideDuplicates = hidePreviouslyDeleted = hideDistributorReleases = hideCompilations = true;
-        soloOnly = hideVr = onlyWithPosters = false;
+        filter.Reset();
         ApplyFiltersAndSort();
     }
 
     private void ToggleHideDuplicates()
     {
-        hideDuplicates = !hideDuplicates;
+        filter.HideDuplicates = !filter.HideDuplicates;
         ApplyFiltersAndSort();
     }
 
     private void ToggleHideDistributorReleases()
     {
-        hideDistributorReleases = !hideDistributorReleases;
+        filter.HideDistributorReleases = !filter.HideDistributorReleases;
         ApplyFiltersAndSort();
     }
 
     private void ToggleSoloOnly()
     {
-        soloOnly = !soloOnly;
+        filter.SoloOnly = !filter.SoloOnly;
         ApplyFiltersAndSort();
     }
 
     private void ToggleHideCompilations()
     {
-        hideCompilations = !hideCompilations;
+        filter.HideCompilations = !filter.HideCompilations;
         ApplyFiltersAndSort();
     }
 
     private void ToggleHideVr()
     {
-        hideVr = !hideVr;
+        filter.HideVr = !filter.HideVr;
         ApplyFiltersAndSort();
     }
 
     private void ToggleOnlyWithPosters()
     {
-        onlyWithPosters = !onlyWithPosters;
+        filter.OnlyWithPosters = !filter.OnlyWithPosters;
         ApplyFiltersAndSort();
     }
 
     private void SetSort(SortFieldOption field)
     {
-        if (sortField == field)
-        {
-            sortDescending = !sortDescending;
-        }
-        else
-        {
-            sortField = field;
-            sortDescending = field == SortFieldOption.ReleaseDate;
-        }
+        filter.SelectSort(field);
         menus.Close();
         ApplyFiltersAndSort();
     }
