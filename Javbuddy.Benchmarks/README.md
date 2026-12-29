@@ -35,9 +35,9 @@ Never point it at a database you care about. As a safety net it stops before wri
 | `--scale` | `1` | Library size for `--seed`. `1` is 30,000 movies, 8,000 actors and 2,000 tags, plus everything that hangs off them (see [The seeded library](#the-seeded-library)). The data is deterministic (fixed random seed). |
 | `--profile` | `typical` | How much of the seeded library has clips: `typical` (a quarter of the local movies have scenes, a tenth highlights) or `clip-heavy` (85% and half). Use `clip-heavy` when a change touches the clip walls, their filter options or clip statistics. |
 | `--iterations` | `30` | Timed runs per scenario (a heavy write runs three times at most) |
-| `--warmup` | `3` | Untimed runs per scenario before timing starts |
+| `--warmup` | `3` | Untimed runs per scenario before timing starts (a heavy write always gets one) |
 | `--concurrency` | `16` | Parallel workers in the mixed-load phase |
-| `--seconds` | `15` | How long the mixed-load phase runs |
+| `--seconds` | `15` | How long each of the mixed load's two phases runs: all reads, then all writes |
 | `--only` | all | Run only the scenarios whose name matches this regular expression |
 | `--scenarios-only` | off | Skip the mixed load, the backup and `--restore-from` |
 | `--no-backup` | off | Skip the backup and `--restore-from` |
@@ -47,6 +47,16 @@ Never point it at a database you care about. As a safety net it stops before wri
 | `--restore-from` | none | Postgres only: also time restoring this SQLite backup file into the database, replacing its contents |
 
 Every run starts by optimizing (SQLite) or vacuuming and analyzing (Postgres) the database, so the rows an earlier run's writes left dead don't slow the next one down.
+
+That isn't enough to compare several runs on PostgreSQL. The mixed load changes movies hundreds of thousands of times, and a vacuum frees the space of the old rows without shrinking the table: after three runs at 30,000 movies, 81% of the `Movies` table was empty, and scenarios that read the whole table took up to about twice as long as in the first run (sorting the grid by plays, the Statistics overview). Seed a database once, keep it as a template, and give every run a fresh copy:
+
+```sql
+-- once: CREATE DATABASE jb_seed; then run the harness on it with --seed --only '^$' --scenarios-only
+DROP DATABASE IF EXISTS jb_bench;
+CREATE DATABASE jb_bench TEMPLATE jb_seed;
+```
+
+SQLite didn't show this: its times stayed about the same over three runs on one file.
 
 ## The seeded library
 
@@ -69,9 +79,105 @@ Neither profile is a measurement of real libraries. They are two plausible shape
 - With `--seed`: how long migrating the empty database and seeding took.
 - p50, p95 and mean latency for each read and write scenario, and its round trips: the commands it sends plus its commits. On a networked database each one costs the network latency once more.
 - The same for the heavy writes: edits that touch a large part of the library (renaming the most used tag, changing the names of the actor with the most aliases). They take seconds, so they run three times at most and are not part of the mixed load.
-- The concurrent mixed load (mostly reads, some writes): operations per second, p95 latency and errors.
+- The concurrent mixed load, first a mix of all the read scenarios, then a mix of the write scenarios: operations per second, p95 latency and errors.
 - How long a backup snapshot takes (on Postgres, copying the database into the portable SQLite file a backup zip holds).
 - With `--restore-from`: how long restoring that backup into Postgres takes. This is the same path as moving an existing SQLite library to Postgres.
+
+## Results: SQLite and PostgreSQL, 2026-12-28
+
+How it was measured (#657):
+
+- App and harness code as of #622, default `typical` profile. Seeded with `--scale 0.33334` (10,000 movies, about 541,000 rows) and `--scale 1` (30,000 movies, about 1.6 million rows).
+- One virtual machine with 16 shared vCPUs (AMD EPYC Genoa) and 32 GB of memory, with no other builds or tests running. The SQLite files and the Postgres data were on the same ext4 disk.
+- PostgreSQL 18.7 (`postgres:18`) with its default settings in a Docker container, reached through its published port on localhost. PgBouncer was left out.
+- Three runs per column, one at a time, 30 iterations per scenario (three for a heavy write), the order of the databases changed between rounds. Every Postgres run got a fresh copy of the seeded database (see [Options](#options)); the SQLite runs reused their file. Each cell is p50 / p95 in milliseconds, the median of the three runs.
+- Between rounds, the typical scenario moved by 6% or less. Scenarios of a few milliseconds on Postgres varied more, some by 50% and up to twice, so don't read much into small differences there.
+- "Trips" is round trips: two numbers are SQLite's and Postgres's, and a range is from 10,000 to 30,000 movies.
+
+| Scenario | Trips | SQLite 10k | Postgres 10k | SQLite 30k | Postgres 30k |
+|---|---:|---:|---:|---:|---:|
+| Grid: first page, newest added | 2 | 1.9 / 2.2 | 8.0 / 10.6 | 1.9 / 3.1 | 8.9 / 15.2 |
+| Grid: page 100, newest added | 2 | 3.0 / 4.1 | 19.2 / 26.1 | 3.3 / 3.7 | 13.7 / 18.3 |
+| Grid: count + status counts | 4 | 1.1 / 1.4 | 8.0 / 10.3 | 1.8 / 2.5 | 10.4 / 15.2 |
+| Grid: sort by title | 2 | 1.7 / 1.8 | 8.7 / 13.9 | 1.7 / 1.9 | 8.1 / 14.5 |
+| Grid: sort by release (nullable) | 2 | 26.2 / 33.0 | 13.9 / 17.8 | 69.3 / 83.3 | 32.9 / 40.2 |
+| Grid: text search "summer" | 2 | 3.6 / 4.7 | 29.1 / 37.2 | 2.2 / 2.9 | 12.6 / 14.4 |
+| Grid: code prefix "SSIS" | 2 | 3.5 / 4.0 | 16.6 / 18.8 | 2.4 / 2.7 | 31.9 / 34.5 |
+| Grid: actor filter | 2 | 2.2 / 2.5 | 8.7 / 9.8 | 1.6 / 1.8 | 8.6 / 11.8 |
+| Grid: most used tag | 2 | 3.8 / 4.5 | 20.7 / 28.3 | 2.4 / 3.3 | 44.3 / 50.1 |
+| Grid: largest studio | 2 | 3.4 / 4.3 | 10.3 / 14.7 | 2.2 / 2.8 | 7.6 / 10.3 |
+| Grid: uncensored only | 2 | 3.3 / 3.6 | 9.6 / 15.3 | 2.1 / 2.8 | 8.4 / 10.8 |
+| Grid: text search, Japanese | 2 | 7.9 / 9.2 | 28.4 / 31.7 | 8.5 / 10.3 | 10.6 / 14.1 |
+| Grid: sort by plays | 2 | 14.2 / 17.6 | 35.3 / 47.1 | 61.9 / 77.5 | 93.8 / 105.8 |
+| Grid: sort by watch time | 2 | 13.7 / 16.6 | 29.4 / 40.5 | 57.0 / 64.2 | 79.8 / 93.6 |
+| Grid: sort by scenes | 2 | 6.5 / 8.1 | 18.2 / 21.8 | 13.9 / 16.1 | 47.3 / 52.9 |
+| Missing page: first window | 2 | 2.3 / 2.8 | 2.9 / 4.2 | 11.1 / 13.5 | 6.2 / 9.1 |
+| Grid: library options (facets) | 21 | 219.4 / 239.8 | 136.0 / 152.5 | 681.6 / 768.1 | 402.8 / 458.7 |
+| Grid: library options (facets), cached | 0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| Search box "sum" | 3 | 26.8 / 31.2 | 28.4 / 34.2 | 85.1 / 99.6 | 79.7 / 91.6 |
+| Search box: code without its hyphen | 3 | 25.9 / 29.7 | 24.9 / 28.4 | 78.2 / 94.0 | 69.7 / 76.6 |
+| Movie detail by code (case-insensitive) | 3 | 1.1 / 1.4 | 5.9 / 6.7 | 1.2 / 1.7 | 6.5 / 6.8 |
+| Actor by route name (NOCASE) | 3, 4 | 0.5 / 0.6 | 9.0 / 11.5 | 0.5 / 0.6 | 20.5 / 25.6 |
+| Actor search "name12" | 1 | 2.6 / 3.3 | 9.2 / 13.1 | 7.4 / 8.4 | 25.5 / 30.8 |
+| Actor cards (all actors) | 2 | 77.9 / 91.4 | 45.1 / 60.4 | 271.2 / 307.7 | 143.8 / 170.6 |
+| Actors API: first page of 100 | 3 | 8.4 / 12.5 | 14.2 / 28.8 | 20.5 / 27.8 | 54.5 / 72.1 |
+| Actors API: search "name12", 100 | 4 | 6.0 / 8.5 | 15.6 / 21.3 | 10.8 / 14.5 | 30.9 / 37.1 |
+| Actors page: facets + first window of 60 | 11 | 13.4 / 16.9 | 30.3 / 42.0 | 36.2 / 43.1 | 107.2 / 133.5 |
+| Actors page: window at 2,000, sorted by movies | 3 | 9.5 / 13.1 | 14.0 / 19.4 | 25.8 / 34.5 | 35.1 / 51.6 |
+| Actor merge dialog: candidates for a duplicate | 3 | 1.0 / 1.3 | 5.1 / 11.3 | 1.8 / 2.5 | 9.1 / 12.9 |
+| Actor Photos page: every photo | 1 | 96.4 / 134.0 | 71.4 / 90.2 | 244.5 / 281.6 | 156.1 / 189.0 |
+| Actor Photos page: the largest gallery | 1 | 5.3 / 14.7 | 5.4 / 10.9 | 5.2 / 12.3 | 6.2 / 13.0 |
+| Tags list (with usage) | 2 | 4.3 / 6.4 | 8.5 / 13.0 | 13.1 / 16.8 | 24.0 / 38.7 |
+| Tag tree (API) | 2 | 28.6 / 34.8 | 30.0 / 33.5 | 99.2 / 110.9 | 96.5 / 103.5 |
+| Tag subtree ids | 1 | 0.1 / 0.2 | 0.7 / 0.8 | 0.1 / 0.2 | 0.6 / 0.8 |
+| Scene wall first page | 22, 19 | 13.3 / 17.0 | 25.8 / 37.7 | 31.7 / 35.4 | 26.2 / 33.1 |
+| Highlight wall first page | 22, 19 | 9.1 / 11.2 | 30.9 / 38.1 | 19.2 / 23.5 | 26.1 / 41.4 |
+| Apex wall first page | 16, 13 | 8.1 / 11.2 | 22.6 / 30.4 | 16.2 / 18.7 | 19.9 / 25.8 |
+| Scenes page: scene filter options | 10 | 153.7 / 171.8 | 126.2 / 145.4 | 544.3 / 621.3 | 378.0 / 421.6 |
+| Scenes page: highlight filter options | 10 | 100.6 / 110.5 | 54.9 / 66.8 | 481.7 / 519.2 | 158.8 / 189.3 |
+| Scenes page: apex filter options | 9 | 86.3 / 95.8 | 52.0 / 60.5 | 335.0 / 373.7 | 177.0 / 204.4 |
+| Play all: every scene | 2 | 68.8 / 86.9 | 75.8 / 105.0 | 229.7 / 262.4 | 170.5 / 206.3 |
+| Play all: every highlight | 4 | 80.8 / 106.3 | 116.7 / 164.6 | 268.5 / 326.7 | 321.1 / 385.8 |
+| Play all: every apex | 5 | 40.7 / 54.2 | 66.4 / 85.0 | 152.1 / 182.1 | 196.6 / 230.8 |
+| DeoVR: the scene list | 2 | 93.2 / 112.0 | 80.6 / 105.4 | 305.4 / 339.5 | 212.4 / 260.0 |
+| Movie: cast | 3 | 0.5 / 0.5 | 2.6 / 3.5 | 0.5 / 0.6 | 2.3 / 3.9 |
+| Movie: scenes, highlights, apexes | 18, 15 | 4.5 / 13.9 | 20.2 / 26.9 | 4.7 / 15.8 | 21.1 / 26.4 |
+| Movie: missing highlight trickplay (40 highlights) | 3 | 1.0 / 1.1 | 3.4 / 4.5 | 0.9 / 1.0 | 3.8 / 4.8 |
+| Scenes of 60 movies | 11, 8 | 13.0 / 18.0 | 23.8 / 34.5 | 13.3 / 17.9 | 31.6 / 37.4 |
+| Highlights of 60 movies | 11, 8 | 13.9 / 17.5 | 27.2 / 33.6 | 17.3 / 21.1 | 27.5 / 41.9 |
+| Actor page: first window of 60 | 5 | 2.5 / 3.4 | 8.6 / 15.9 | 4.1 / 5.3 | 10.6 / 13.0 |
+| Actor page: whole filmography | 7, 8 | 12.4 / 29.7 | 271.9 / 306.6 | 27.9 / 41.7 | 782.6 / 831.7 |
+| Cleanup: build the queue | 2 | 43.6 / 57.7 | 25.5 / 44.0 | 155.0 / 185.3 | 90.5 / 116.9 |
+| Cleanup: broken B-frame count | 1 | 15.6 / 17.6 | 4.9 / 6.6 | 52.8 / 60.8 | 19.6 / 20.9 |
+| Discover: every candidate | 2 | 51.7 / 70.8 | 65.0 / 87.0 | 175.1 / 206.1 | 193.9 / 241.1 |
+| Discover: candidates by studio | 2 | 52.5 / 79.9 | 67.3 / 99.2 | 170.7 / 225.4 | 197.4 / 257.1 |
+| Activity: torrents in the client | 1 | 0.7 / 1.1 | 1.5 / 2.1 | 1.8 / 3.8 | 2.9 / 4.9 |
+| Statistics: overview | 21 | 149.3 / 175.0 | 65.3 / 85.3 | 466.4 / 512.9 | 229.6 / 256.6 |
+| Statistics: library | 16 | 264.2 / 288.1 | 77.8 / 113.6 | 825.4 / 901.0 | 362.2 / 390.0 |
+| Statistics: storage | 8 | 70.7 / 77.0 | 38.4 / 44.2 | 217.5 / 244.8 | 115.0 / 128.1 |
+| Statistics: actors | 6 | 121.2 / 137.6 | 53.9 / 70.1 | 416.9 / 474.2 | 154.4 / 185.0 |
+| Statistics: scenes | 11 | 100.3 / 124.7 | 206.7 / 246.0 | 341.7 / 372.2 | 582.7 / 663.7 |
+| Statistics: watched | 59, 52 | 175.2 / 195.8 | 327.5 / 359.3 | 535.0 / 611.8 | 913.9 / 1,023.3 |
+| Task: actor names for matching | 1 | 13.7 / 16.6 | 16.0 / 23.7 | 44.4 / 55.9 | 49.0 / 57.5 |
+| Task: every movie's main file (trickplay) | 1 | 68.0 / 84.1 | 76.4 / 106.6 | 219.3 / 247.3 | 189.1 / 241.9 |
+| Write: image cache pair upsert | 1 | 0.3 / 0.3 | 3.9 / 6.2 | 0.3 / 0.3 | 3.7 / 4.9 |
+| Write: toggle favorite (tracked) | 2 | 1.2 / 1.4 | 7.5 / 9.4 | 1.2 / 1.4 | 7.0 / 9.9 |
+| Write: add + delete tag | 2 | 0.8 / 0.9 | 9.1 / 15.0 | 0.9 / 0.9 | 8.5 / 11.2 |
+| Heavy write: rename the most used tag, there and back | 9978–30128, 62–162 | 4,075.9 / 4,112.9 | 3,079.5 / 3,235.3 | 13,547.0 / 14,109.6 | 9,414.5 / 10,069.3 |
+| Heavy write: add and remove an alias, actor with the most names | 53 | 877.2 / 894.1 | 574.5 / 595.9 | 2,705.8 / 2,712.3 | 2,268.2 / 2,343.5 |
+| Mixed load: reads, ops/s / p95 ms |  | 120 / 467.2 | 122 / 507.6 | 46 / 1,521.3 | 44 / 1,512.3 |
+| Mixed load: writes, ops/s / p95 ms |  | 1,276 / 55.1 | 1,882 / 14.0 | 1,294 / 54.8 | 1,725 / 15.4 |
+| Backup snapshot, seconds |  | 0.7 | 24.7 | 2.1 | 70.4 |
+
+What stands out:
+
+- **Postgres takes longer for small queries and writes**, by a few milliseconds each: a movie by code takes about 6 ms against 1.
+- **An actor's whole filmography is far slower on Postgres** for the busiest actor: 783 ms against 28 at 30,000 movies (#670).
+- **Postgres is about twice as fast or more for most Statistics tabs** at 30,000 movies; SQLite is faster for the scenes and watched tabs.
+- **Renaming the most used tag takes seconds** on both: there and back, so two renames, 13.5 on SQLite and 9.4 on Postgres at 30,000 movies (#669).
+- **The backup snapshot** takes 70 seconds on Postgres at 30,000 movies and 2 on SQLite.
+
+These numbers belong to this machine and this seeder. To judge a change, measure both versions in one session.
 
 ## Results: SQLite and PostgreSQL, 2026-12-22
 

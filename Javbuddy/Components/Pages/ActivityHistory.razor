@@ -23,7 +23,7 @@
     {
         <div class="alert alert-danger" role="alert">@error</div>
     }
-    <p class="text-muted">Deleted movies show as <strong>Previously Deleted</strong> in r18.dev searches and actor missing filmographies. Adding one to your library again, or a library rescan finding its folder, clears its record. Purging a record lets the movie show as missing again.</p>
+    <p class="text-muted">Deleted movies are marked <strong>Previously Deleted</strong> under Movies &gt; All releases (r18.dev) and on an actor's Missing page (both hide them by default with the <strong>Hide previously deleted</strong> filter), and under "More from this series" on the page of a movie you don't have. Adding one to your library again, or a library rescan finding its folder, clears its record. Purging a record makes the movie an ordinary untracked release again.</p>
     @if (deleted is null)
     {
         <div class="activity-table" aria-busy="true">

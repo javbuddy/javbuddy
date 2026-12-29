@@ -21,8 +21,8 @@
 @code {
     /// <summary>Generic slide-over drawer shell — Settings &gt; Connections' status grid
     /// and Settings &gt; Metadata's card grid both use this to host one item's edit
-    /// form at a time, replacing per-page centered-modal implementations. Same
-    /// overlay/backdrop/focus/Escape pattern as <see cref="ProwlarrSearchModal"/>. Escape and Ctrl+Enter
+    /// form at a time, and TorrentSort its metadata editor. A backdrop click or Escape closes it and it takes
+    /// focus as it opens, like <see cref="ModalShell"/>. Escape and Ctrl+Enter
     /// are heard in the browser (javbuddyKeys in app-shell.js), so typing in the form doesn't re-render the drawer.</summary>
     [Parameter] public bool Show { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; } = "";

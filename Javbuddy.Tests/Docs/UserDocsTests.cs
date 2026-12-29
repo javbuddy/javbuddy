@@ -3,7 +3,7 @@ using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Docs;
 
-/// <summary>Checks that the setup instructions in README.md, docs/ and docker-compose.yml agree with each other.</summary>
+/// <summary>Checks that the setup instructions in README.md, docs/ and docker-compose.yml agree with each other and with the app.</summary>
 public sealed class UserDocsTests
 {
     [Fact]
@@ -25,6 +25,44 @@ public sealed class UserDocsTests
         Assert.Contains(addresses, a => a.File == "docs/configuration.md");
         var wrong = addresses.Where(a => a.Port != port).Select(a => $"{a.File}: {a.Address}").ToList();
         Assert.True(wrong.Count == 0, $"The javinizer service listens on port {port}, but the docs also say:\n{string.Join('\n', wrong)}");
+    }
+
+    [Fact]
+    public void DockerCommands_NameAContainerTheComposeExamplesCreate()
+    {
+        var docs = ReadDocs();
+        // Plain "docker" takes the container's name, which Compose makes up: <folder>-javbuddy-1, not javbuddy.
+        var wrong = docs
+            .SelectMany(doc => Regex.Matches(doc.Value,
+                    @"docker (container )?(exec|logs|inspect|stop|start|restart|kill|rm|cp|top|stats|port|update)\b[^\n`|&;(]*?[ ""']javbuddy(?![\w./-])")
+                .Select(match => $"{doc.Key}: {match.Value}"))
+            .ToList();
+        Assert.True(wrong.Count == 0,
+            $"Compose doesn't name the container javbuddy, so these commands fail; use docker compose with the service's name:\n{string.Join('\n', wrong)}");
+
+        // "docker compose" takes the service's name, which the examples do set.
+        Assert.All(["README.md", "docker-compose.yml", "docs/getting-started.md"],
+            file => Assert.Contains("services:\n  javbuddy:\n", docs[file]));
+        Assert.All(["docs/getting-started.md", "docs/operations.md"],
+            file => Assert.Matches(@"docker compose (exec|logs) ([^\n`]* )?javbuddy\b", docs[file]));
+    }
+
+    [Fact]
+    public void LibraryRootsRow_NamesTheSettingsPageThatEditsThem()
+    {
+        // LocalLibrarySection holds the root paths field.
+        var pages = Directory.GetFiles(Path.Combine(RepositoryRoot.Find(), "Javbuddy", "Components", "Pages"), "Settings*.razor")
+            .Select(File.ReadAllText)
+            .Where(page => page.Contains("<LocalLibrarySection", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(pages.Count == 1, $"Expected exactly one Components/Pages/Settings*.razor page to show <LocalLibrarySection>, found {pages.Count}. "
+            + "If the section moved, update this test and the LocalLibrary:RootPaths row in docs/configuration.md.");
+        var title = Regex.Match(pages[0], "<PageTitle>(?<title>.+) · Javbuddy</PageTitle>");
+        Assert.True(title.Success, "The settings page with the library roots has no title.");
+
+        var row = Assert.Single(ReadDocs()["docs/configuration.md"].Split('\n'), line => line.StartsWith("| `LocalLibrary:RootPaths` |", StringComparison.Ordinal));
+        var named = Assert.Single(Regex.Matches(row, @"\*\*Settings > (?<page>[^*]+)\*\*"));
+        Assert.Equal(title.Groups["title"].Value, named.Groups["page"].Value);
     }
 
     /// <summary>The files a user follows to set Javbuddy up, by their path in the repository, with <c>\n</c> line ends.</summary>

@@ -18,9 +18,9 @@
     <h2>Some tips to ensure the import goes smoothly:</h2>
     <ul>
         <li>Scans the root directories configured on the <a href="settings/metadata">Metadata</a> page (or the <code>LocalLibrary__RootPaths</code> environment variable) — nothing happens until at least one is set.</li>
-        <li>Each immediate subfolder of a root is treated as one movie, named after its release code, e.g. <code>D:\media\movies\vr\VLVO-135\</code> → <code>VLVO-135</code>.</li>
-        <li>Every discovered movie is added as <strong>Got</strong>, since the file is already sitting on disk — its .nfo/poster/fanart are picked up the same way as the movie page's "Fetch from local" button.</li>
-        <li>This does not touch anything already on your list — matches are counted as "already tracked" and skipped.</li>
+        <li>Each movie needs a folder of its own, named after its release code, with the video directly in it, e.g. <code>/media/jav/ABCD-123/ABCD-123.mp4</code>. That folder can sit directly in a root, or inside one or two group folders, such as one per studio.</li>
+        <li>A movie folder with a video that isn't on your list yet is added as <strong>Got</strong>, with the .nfo, poster and fanart found in it. That includes a movie you deleted from Javbuddy while its folder stayed in the library.</li>
+        <li>A <strong>Wanted</strong> movie whose folder holds a video becomes <strong>Got</strong>, and an .nfo in the folder replaces the metadata it had. A <strong>Got</strong> movie whose folder is gone goes back to <strong>Wanted</strong>.</li>
         <li>This runs the same Library Rescan task as System &gt; Tasks, so it also probes MediaInfo and syncs subtitles/trailers across your whole library, not just newly discovered movies.</li>
     </ul>
 </div>

@@ -13,7 +13,9 @@ Use this skill when writing a test for a Razor component or page — anything un
 
 ## Base Class and Setup
 
-Test classes derive from bUnit's `BunitContext` (this project uses bUnit v2's `BunitContext`, not the older `TestContext` name). Register fakes/test doubles into `Services` (bUnit's built-in DI container) before rendering:
+Test classes derive from bUnit's `BunitContext` (this project uses bUnit v2's `BunitContext`, not the older `TestContext` name). A component that reads `RendererInfo.IsInteractive`, as many pages do, throws under a plain `BunitContext`: derive from `InteractiveBunitContext` (`Javbuddy.Tests/TestSupport/BunitDefaults.cs`) instead, and set `Interactive = false` before the first render to test the prerender.
+
+Register fakes/test doubles into `Services` (bUnit's built-in DI container) before rendering. Build the app's own services and notifiers with `TestServices` rather than calling their constructors:
 
 ```csharp
 using Bunit;
@@ -21,42 +23,49 @@ using Javbuddy.Components.Layout;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
-public class NavMenuBadgeTests : BunitContext
+namespace Javbuddy.Tests.Components.Layout;
+
+public sealed class NavMenuBadgeTests : BunitContext
 {
-    private TestDbContextFactory SetUpServices()
+    private TestDbContextFactory SetUpServices(TorrentChangeNotifier? notifier = null)
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         // Everything else NavMenu and its services inject.
+        var taskNotifier = TestServices.ScheduledTaskChangeNotifier();
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(notifier ?? TestServices.TorrentChangeNotifier());
+        Services.AddSingleton(taskNotifier);
+        Services.AddSingleton(TestServices.TaskActivityTracker(taskNotifier));
+        Services.AddSingleton(TestServices.BackgroundJobRunner());
+        Services.AddSingleton<DatabaseMaintenanceGate>();
+        Services.AddSingleton<SortQueueSignal>();
+        Services.AddSingleton<ScheduledTaskRunTracker>();
+        Services.AddSingleton<ScheduledTaskLauncher>();
         Services.AddSingleton(Substitute.For<IDiscoverySettingsService>());
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton(Substitute.For<ILogger<NavMenu>>());
-        Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
-        Services.AddSingleton(new TorrentChangeNotifier());
-        var taskNotifier = new ScheduledTaskChangeNotifier();
-        Services.AddSingleton(taskNotifier);
-        Services.AddSingleton(new TaskActivityTracker(taskNotifier, TimeProvider.System));
-        Services.AddSingleton<ScheduledTaskRunTracker>();
-        Services.AddSingleton<BackgroundJobRunner>();
-        Services.AddSingleton<ScheduledTaskLauncher>();
         Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
         Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         return factory;
     }
 }
 ```
+
+What a component injects changes over time, so start from the setup in its current tests (here `NavMenuTests.cs`) rather than from this list. Keep the test's namespace under `Javbuddy.Tests`: that is what picks up the event helpers below.
 
 Create the factory with `TestDbContextFactory.ForComponents()`, never `new TestDbContextFactory()`: the constructor follows `JAVBUDDY_TEST_POSTGRES`, and component tests must stay on SQLite. They assert right after an event handler returns, which relies on SQLite completing async calls synchronously; Npgsql's really are asynchronous, so such a test fails or flakes on PostgreSQL. If the code under test uses several contexts at once, use `TestDbContextFactory.ForComponentsWithConnectionPerContext()`.
 
@@ -66,7 +75,7 @@ Reuse `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs` (for component tests 
 
 ```csharp
 [Fact]
-public async Task QueuedAndDownloadingTorrents_ShowInTheBadge()
+public async Task QueuedTorrent_ShowsInTheBadge()
 {
     using var factory = SetUpServices();
     var movie = new Movie { Code = "AAA-001" };
@@ -96,12 +105,42 @@ private IRenderedComponent<ActorMissing> RenderPage() =>
 Prefer CSS-class selectors that already exist in the component's markup (this codebase doesn't use `data-test`/`data-testid` attributes — don't introduce them for bUnit tests unless the component already has one for another reason):
 
 ```csharp
-cut.Find(".nav-badge").TextContent;
-cut.FindAll(".poster-title").Select(e => e.TextContent.Trim()).ToList();
+var badge = cut.Find(".nav-badge").TextContent;
+var titles = cut.FindAll(".poster-title").Select(e => e.TextContent.Trim()).ToList();
 cut.FindAll("button").First(b => b.TextContent.TrimStart().StartsWith("Filter")).Click();
 ```
 
-`.Click()` on a found element triggers the component's `@onclick` handler synchronously within the test.
+`Click`, `Change`, `Submit` and `KeyDown` are the project's own versions (`Javbuddy.Tests/TestSupport/UiEventExtensions.cs`), not bUnit's: they return once the handler has finished, so the next line can assert its result. A handler the test holds up on purpose (a `TaskCompletionSource`) is waited for half a second, then the call returns. `Input` is still bUnit's, since those handlers wait for a pause in the typing: follow it with `WaitForAssertion`.
+
+## JavaScript Calls and Modals
+
+bUnit's JSInterop is strict: a JavaScript call the test didn't set up throws. The helpers in `BunitDefaults.cs` allow the ones the shared components make; call them in the test class's constructor:
+
+- `JSInterop.AllowModalShell()` for anything that opens a `ModalShell` dialog.
+- `JSInterop.AllowEscapeKeys()` for a dropdown menu, toolbar menu or slide-over drawer (`AllowModalShell` includes it).
+- `JSInterop.AllowKeepFocus()` for `KeepFocus`.
+
+```csharp
+public sealed class OptionsModalSampleTests : BunitContext
+{
+    public OptionsModalSampleTests() => JSInterop.AllowModalShell();
+
+    [Fact]
+    public void TheCloseButton_Closes()
+    {
+        var closed = 0;
+        var cut = Render<OptionsModal>(p => p
+            .Add(x => x.Title, "Actor Options")
+            .Add(x => x.OnClose, () => closed++));
+
+        cut.Find(".modal-shell-close-btn").Click();
+
+        Assert.Equal(1, closed);
+    }
+}
+```
+
+Escape is heard by a script, not by a Blazor key handler, so press it with `await cut.PressEscapeInModalAsync()`.
 
 ## Async Re-Renders: `WaitForAssertion` and `InvokeAsync`
 

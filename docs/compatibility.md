@@ -73,7 +73,7 @@ The addresses users save outside Javbuddy (in players, scripts, bookmarks and re
 
 The shape of each address is covered. The values inside one (a `variant`, a trickplay `identity`, the `?v=` cache buster) are only covered as the API or DeoVR give them out: build these URLs from what the API returns rather than putting them together yourself. `/downloads/clips/{token}` links are one-time and expire, so they're not covered.
 
-Javbuddy is served at a host's root (its own port or subdomain). Sub-path hosting (`https://example.com/javbuddy/`) is not supported in 1.0; see [Reverse proxy](reverse-proxy.md).
+Javbuddy is served at a host's root (its own port or subdomain). Sub-path hosting (`https://example.com/javbuddy/`) is not supported; see [Reverse proxy](reverse-proxy.md).
 
 ### Health and metrics
 

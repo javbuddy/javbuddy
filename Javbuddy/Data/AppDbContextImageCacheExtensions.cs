@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Javbuddy.Data;
 
-/// <summary>Encapsulates atomic SQLite upserts for image cache metadata tables.
-/// EF Core lacks a native atomic upsert primitive; SQLite's "INSERT ... ON CONFLICT DO UPDATE"
+/// <summary>Encapsulates atomic upserts for image cache metadata tables, on both SQLite and PostgreSQL.
+/// EF Core lacks a native atomic upsert primitive; "INSERT ... ON CONFLICT DO UPDATE", which both providers support,
 /// prevents concurrent cache misses from racing on the UNIQUE constraint and polluting application
 /// logs with DbUpdateException errors. The statement is built from the EF model's metadata (table and
 /// column names, so HasColumnName/ToTable are honoured) and the per-entity <see cref="PairSpec"/> below,
