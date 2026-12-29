@@ -52,14 +52,14 @@ public static class TorrentLibraryOverlap
 
     /// <summary>The path as written and with its symbolic links followed. One that isn't absolute here (a Windows
     /// path from qBittorrent on another machine) is only normalized.</summary>
-    private static IEnumerable<string> PathForms(string path) =>
+    internal static IEnumerable<string> PathForms(string path) =>
         Path.IsPathFullyQualified(path)
             ? [Comparable(Path.GetFullPath(path)), Comparable(PathContainment.ResolveLinks(path))]
             : [Comparable(path)];
 
     /// <summary>Forward slashes, none at the end, and composed characters: macOS and some network shares report accents and
     /// kana decomposed.</summary>
-    private static string Comparable(string path)
+    internal static string Comparable(string path)
     {
         var slashed = path.Replace('\\', '/').TrimEnd('/');
         try

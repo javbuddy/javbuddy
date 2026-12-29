@@ -3,9 +3,6 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Api;
-using Javbuddy.Startup;
-using Javbuddy.Tests.TestSupport;
-using ModelContextProtocol.Client;
 
 namespace Javbuddy.Tests.Startup;
 
@@ -107,17 +104,7 @@ public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsT
         var openApi = await factory.CreateClient().GetStringAsync("/api/v1/openapi.json");
         var schemas = new List<(string, JsonElement)> { ("openapi", JsonSerializer.Deserialize<JsonElement>(openApi)) };
 
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            factory.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        await using var client = await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
+        await using var client = await factory.ConnectMcpAsync();
         foreach (var tool in await client.ListToolsAsync(cancellationToken: CancellationToken.None))
         {
             schemas.Add(($"{tool.Name} input", tool.JsonSchema));

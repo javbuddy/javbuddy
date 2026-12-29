@@ -107,7 +107,7 @@ public class JavinizerDestinationAccessServiceTests
         var client = Substitute.For<IJavinizerClient>();
         client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/library/jav", "/downloads/ok"]), null));
         var service = new JavinizerDestinationAccessService(client,
-            Mappings(("/qb/ok", "/downloads/ok"), ("/qb/javbuddy", "/downloads/javbuddy")), Aliases(("jav", "/library/jav")));
+            Mappings(("/", "/"), ("/qb/ok", "/downloads/ok"), ("/qb/javbuddy", "/downloads/javbuddy")), Aliases(("jav", "/library/jav")));
 
         var report = await service.CheckAsync();
 

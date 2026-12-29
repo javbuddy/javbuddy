@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Nfo;
-using Javbuddy.Startup;
 using Javbuddy.Startup.Api;
 using Javbuddy.Tests.TestSupport;
 using ModelContextProtocol;
@@ -141,7 +140,7 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     public async Task McpLimits_AreTheToolsOwn()
     {
         var tools = await ToolsAsync(destructiveFactory);
-        await using var client = await ConnectAsync(destructiveFactory);
+        await using var client = await destructiveFactory.ConnectMcpAsync();
 
         foreach (var (name, argument, max, fallback) in McpLimits(tools))
         {
@@ -169,7 +168,7 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     {
         var tools = await ToolsAsync(destructiveFactory);
         var limited = McpLimits(tools).Select(l => (l.Tool, l.Argument)).ToHashSet();
-        await using var client = await ConnectAsync(destructiveFactory);
+        await using var client = await destructiveFactory.ConnectMcpAsync();
         var tried = 0;
 
         foreach (var tool in tools)
@@ -189,24 +188,9 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     /// the result type with the options the result is written with, so it pins the result's fields.</summary>
     private static async Task<List<KeyValuePair<string, JsonNode?>>> ToolsAsync(ApiAppFactory app)
     {
-        await using var client = await ConnectAsync(app);
+        await using var client = await app.ConnectMcpAsync();
         var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
         Assert.All(tools, tool => Assert.True(tool.ProtocolTool.OutputSchema is not null, $"{tool.Name} has no output schema, so nothing pins its result fields."));
         return [.. tools.Select(tool => KeyValuePair.Create(tool.Name, JsonSerializer.SerializeToNode(tool.ProtocolTool, McpJsonUtilities.DefaultOptions)))];
-    }
-
-    internal static async Task<McpClient> ConnectAsync(ApiAppFactory app)
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(app.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            app.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
     }
 }

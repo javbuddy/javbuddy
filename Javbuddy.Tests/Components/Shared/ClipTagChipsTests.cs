@@ -22,6 +22,7 @@ public class ClipTagChipsTests : BunitContext
         tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>())
             .Returns([new TagListItem(3, "Gamma", 0, false, DateTime.UtcNow)]);
         tagService.GetByIdAsync(3, Arg.Any<CancellationToken>()).Returns(new Tag { Id = 3, Name = "Gamma" });
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(tagService);
     }
 

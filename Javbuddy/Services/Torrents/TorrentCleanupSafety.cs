@@ -67,7 +67,8 @@ public static class TorrentCleanupSafety
             && (smallParts.Contains(path) || ReleaseFileRules.GetMovieKey(FileName(path)) is not null);
     }
 
-    /// <summary>Recognizes a merge from the files alone, since Javbuddy keeps no record of one: the parts that the merge
+    /// <summary>Recognizes a merge from the files alone, for one made outside Javbuddy or before it kept records of its own
+    /// (see <see cref="AreAllMerged"/>): the parts that the merge
     /// step would find in the torrent, and the library video that is about as large as all of them together. Null unless
     /// the parts include every one of the <paramref name="missing"/> files and none of them is in the library itself.</summary>
     public static (List<TorrentCleanupFile> Parts, TorrentCleanupFile MergedVideo)? FindMergedVideo(

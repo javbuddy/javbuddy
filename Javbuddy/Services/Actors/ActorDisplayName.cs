@@ -5,6 +5,24 @@ public static class ActorDisplayName
     public static string Format(string firstName, string? lastName) =>
         string.IsNullOrWhiteSpace(lastName) ? firstName : $"{lastName} {firstName}";
 
+    // What a cast text puts between two names (ActorMatching.SplitNames), and the full-width forms a Japanese keyboard
+    // types for the same purpose.
+    private static readonly char[] NameSeparators = [',', '，', '、', ';', '；'];
+
+    /// <summary>Why an actor can't be given a first and last name, typed or from metadata, or null when they can: one with
+    /// a comma or semicolon in it reads as several people.</summary>
+    public static string? RefuseNameSeparators(params ReadOnlySpan<string?> names)
+    {
+        foreach (var name in names)
+        {
+            if (name is not null && name.IndexOfAny(NameSeparators) >= 0)
+            {
+                return $"\"{name}\" can't contain a comma or a semicolon: they stand between the names of different people, so this would look like more than one person.";
+            }
+        }
+        return null;
+    }
+
     /// <summary>A placeholder's label as it is stored: a "/" or "\" (which would split the actor's page route) becomes a
     /// "-", and it is cut to 100 characters. Null when nothing is left.</summary>
     public static string? SanitizePlaceholderLabel(string? label)

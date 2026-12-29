@@ -56,6 +56,20 @@ public class ActorDiscoveryServiceCastImportTests : IDisposable
     }
 
     [Fact]
+    public async Task CastNameWithAFullWidthComma_IsRefusedWithTheReason()
+    {
+        // A plain comma can't get here: the cast text is split at it.
+        var movieId = await AddMovieAsync("Aoi，Sora");
+
+        var result = await Service().ImportCastMemberAsync(movieId, "Aoi，Sora");
+
+        Assert.False(result.Success);
+        Assert.Contains("can't contain a comma or a semicolon", result.ErrorMessage);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.False(await db.Actors.AnyAsync());
+    }
+
+    [Fact]
     public async Task KanjiCastName_KeepsTheKanjiName_AndTakesThePhotoFromTheMoviesNfo()
     {
         var movieId = await AddMovieAsync("新木希空");

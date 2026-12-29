@@ -47,6 +47,9 @@ public sealed class ImageCacheMaintenanceService(ILocalImageCache imageCache, ID
     // Under SQLite's bound-parameter limit.
     private const int EvictionRowBatchSize = 500;
 
+    // Short enough that another SQLite write waiting for its turn gets one between two batches.
+    private const int PurgeRowBatchSize = 2000;
+
     public async Task<ImageCacheStats> GetStatsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -202,7 +205,20 @@ public sealed class ImageCacheMaintenanceService(ILocalImageCache imageCache, ID
         sizeTracker.Invalidate();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // The row of a cover crop that couldn't be copied is what the next attempt finds it by.
-        await db.CachedImages.Where(image => notCopied.Count == 0 || image.SourceUrl != MovieCoverCropCache.CustomSourceUrl).ExecuteDeleteAsync(ct);
+        var purged = db.CachedImages.Where(image => notCopied.Count == 0 || image.SourceUrl != MovieCoverCropCache.CustomSourceUrl);
+        // Only up to the newest row there is now, or images cached meanwhile could keep it going. If this is cut short, the files
+        // left without a row are swept or evicted later.
+        var newestId = await purged.MaxAsync(image => (int?)image.Id, ct) ?? 0;
+        var lastId = 0;
+        while (true)
+        {
+            var ids = await purged.Where(image => image.Id > lastId && image.Id <= newestId)
+                .OrderBy(image => image.Id).Select(image => image.Id).Take(PurgeRowBatchSize).ToListAsync(ct);
+            if (ids.Count == 0) break;
+            var batchEnd = ids[^1];
+            await purged.Where(image => image.Id > lastId && image.Id <= batchEnd).ExecuteDeleteAsync(ct);
+            lastId = batchEnd;
+        }
         if (!Directory.Exists(imageCache.RootPath)) return;
 
         foreach (var file in ILocalImageCache.EnumerateFiles(imageCache.RootPath))

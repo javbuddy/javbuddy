@@ -81,7 +81,8 @@ public sealed class TorrentDownload
     /// <inheritdoc cref="SeedRatio"/>
     public int? SeedDays { get; set; }
 
-    /// <summary>Delete the download once it has reached its seeding goal.</summary>
+    /// <summary>Delete the download once it has reached its seeding goal. Without a goal: as soon as it can be, after it couldn't
+    /// be deleted right after its sort.</summary>
     public bool DeleteWhenSeeded { get; set; }
 
     /// <summary>qBittorrent's share ratio; -1 when it is too large to matter.</summary>

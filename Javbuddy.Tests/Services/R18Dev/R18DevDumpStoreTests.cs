@@ -369,6 +369,31 @@ public class R18DevDumpStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteDump_AfterARead_LeavesNoOpenConnectionToTheDeletedDump()
+    {
+        void Seed(string dvdId)
+        {
+            using var connection = OpenSidecarForSeeding();
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "INSERT INTO videos (content_id, dvd_id, dvd_id_norm) VALUES ('id1', $code, $norm)";
+            cmd.Parameters.AddWithValue("$code", dvdId);
+            cmd.Parameters.AddWithValue("$norm", dvdId.Replace("-", ""));
+            cmd.ExecuteNonQuery();
+            // Only this test's own seeding connection, so the store's pool is left as DeleteDump leaves it.
+            SqliteConnection.ClearPool(connection);
+        }
+        var store = new R18DevDumpStore(configuration);
+        Seed("OLD-001");
+        Assert.NotNull(await store.GetMovieByCodeAsync("OLD-001"));
+
+        store.DeleteDump();
+        Seed("NEW-001");
+
+        Assert.NotNull(await store.GetMovieByCodeAsync("NEW-001"));
+        Assert.Null(await store.GetMovieByCodeAsync("OLD-001"));
+    }
+
+    [Fact]
     public void DeleteDump_NoDumpPresent_DoesNotThrow()
     {
         var store = new R18DevDumpStore(configuration);

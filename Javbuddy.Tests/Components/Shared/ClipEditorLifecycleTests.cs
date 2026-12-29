@@ -1,6 +1,5 @@
 using Bunit;
 using Javbuddy.Models;
-using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -68,7 +67,7 @@ public class ClipEditorLifecycleTests : ClipEditorTestBase
             await gate.Task;
             return stale;
         });
-        RaiseGenerated();
+        mediaQueue.RaiseGenerated(movieId);
         await reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await sceneService.AddSceneAsync(movieId, 1200, null, "Bed");
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync());
@@ -77,12 +76,6 @@ public class ClipEditorLifecycleTests : ClipEditorTestBase
         await cut.InvokeAsync(gate.SetResult);
 
         Assert.Equal(2, cut.FindAll(".scene-editor-item").Count);
-    }
-
-    private void RaiseGenerated()
-    {
-        var field = typeof(SceneMediaQueue).GetField(nameof(SceneMediaQueue.Generated), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        ((Action<int>?)field.GetValue(mediaQueue))?.Invoke(movieId);
     }
 
     // The import arrives while the editor's disposal waits for its shortcuts' removal.

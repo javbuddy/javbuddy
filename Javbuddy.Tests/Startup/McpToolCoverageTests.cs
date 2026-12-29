@@ -7,7 +7,6 @@ using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
-using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,6 +70,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         ["get_actor_missing_releases"] = new() { ["actorId"] = l.ActorId },
         ["get_actor_photos"] = new() { ["actorId"] = l.ActorId },
         ["list_tags"] = [],
+        ["list_actor_tags"] = [],
         ["browse_catalog"] = [],
         ["get_catalog_release"] = new() { ["code"] = l.Code },
         ["list_discovery_candidates"] = [],
@@ -390,6 +390,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         await SeedAsync(movie);
         await SeedAsync(candidate);
         await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+        await SeedAsync(new Tag { Name = $"Actor tag {code}", IsActorTag = true });
         // One wanted movie, one finished and one queued download, and one deletion, so no list read is empty.
         var wanted = await SeedAsync(new Movie { Code = NextCode(), Status = MovieStatus.Missing });
         await SeedAsync(new TorrentDownload { MovieId = wanted.Id, MovieCode = wanted.Code, ReleaseTitle = "queued" });
@@ -442,20 +443,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         factory.Filmography.GetFilmographyAsync(default, default!, default, default).ReturnsForAnyArgs(new ActorFilmographyResult(true, 1, [row]));
     }
 
-    private async Task<McpClient> ConnectAsync()
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            factory.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-    }
+    private Task<McpClient> ConnectAsync() => factory.ConnectMcpAsync();
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {

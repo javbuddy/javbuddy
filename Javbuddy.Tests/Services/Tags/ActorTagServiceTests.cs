@@ -270,4 +270,33 @@ public sealed class ActorTagServiceTests : IDisposable
         var computed = ClipActorTags.Compute(ClipActors.Compute(cast, scenes, highlights, apexes), scenes, highlights, apexes, tags.ToSets());
         Assert.Equivalent(await service.GetEffectiveAsync(movieId), computed, strict: true);
     }
+
+    [Fact]
+    public async Task UseCount_CountsEachMovieOnce_WhateverActorOrLevelHasTheTag()
+    {
+        await SeedAsync();
+        await factory.AddAsync(new MovieActor { MovieId = movieId, ActorId = rinId });
+        var tags = new Dictionary<string, int> { ["Everywhere"] = 0, ["Scene"] = 0, ["Highlight"] = 0, ["Apex"] = 0, ["Unused"] = 0 };
+        foreach (var name in tags.Keys) tags[name] = (await service.CreateActorTagAsync(name)).Tag!.Id;
+        // A second movie, tagged only on the actor; its parent tag has no movie of its own.
+        var other = await factory.AddAsync(new Movie { Code = "ATS-002" });
+        await factory.AddAsync(new MovieActor { MovieId = other.Id, ActorId = meiId });
+        var longHair = (await service.CreateActorTagAsync("Long", tags["Unused"])).Tag!;
+        var saved = new[]
+        {
+            await service.SetAsync(ActorTagLevel.Movie, movieId, meiId, [tags["Everywhere"]]),
+            await service.SetAsync(ActorTagLevel.Movie, movieId, rinId, [tags["Everywhere"]]),
+            await service.SetAsync(ActorTagLevel.Movie, other.Id, meiId, [tags["Everywhere"], longHair.Id]),
+            await service.SetAsync(ActorTagLevel.Scene, sceneId, meiId, [tags["Everywhere"], tags["Scene"]]),
+            await service.SetAsync(ActorTagLevel.Highlight, highlightId, meiId, [tags["Everywhere"], tags["Highlight"]]),
+            await service.SetAsync(ActorTagLevel.Apex, apexId, meiId, [tags["Everywhere"], tags["Apex"]]),
+        };
+        Assert.All(saved, result => Assert.True(result.Success, result.ErrorMessage));
+
+        var counts = (await service.GetCountedActorTagsAsync()).ToDictionary(t => t.Label, t => t.UseCount);
+
+        Assert.Equal(new() { ["Everywhere"] = 2, ["Scene"] = 1, ["Highlight"] = 1, ["Apex"] = 1, ["Unused"] = 0, ["Unused › Long"] = 1, ["Blonde"] = 0 }, counts);
+        Assert.Equal(1, Assert.Single(await service.GetCountedActorTagsAsync("scene")).UseCount);
+        Assert.All(await service.GetActorTagsAsync(), tag => Assert.Null(tag.UseCount));
+    }
 }

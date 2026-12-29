@@ -18,7 +18,7 @@ public sealed class VrMergeJob
 /// <summary>Tracks the running VR merge job (if any) per TorrentDownload, keyed by TorrentDownloadId (a
 /// finished job is dropped, releasing its cancellation source), so navigating away from the sort page and back reattaches to a merge in flight instead of
 /// orphaning it — a ~7 GB stream-copy over a network share is minutes, not seconds. Registered as a
-/// singleton (see Program.cs) since it must outlive any one Blazor circuit.</summary>
+/// singleton (see ServiceRegistration) since it must outlive any one Blazor circuit.</summary>
 public interface IVrMergeJobTracker
 {
     VrMergeJob? Get(int torrentDownloadId);

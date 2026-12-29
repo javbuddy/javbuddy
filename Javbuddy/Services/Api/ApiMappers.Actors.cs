@@ -83,6 +83,16 @@ public static partial class ApiMappers
         tag.NeedsReview,
         Utc(tag.CreatedAt));
 
+    public static ActorTagItem ToActorTagItem(TagListItem tag) => new(
+        tag.Id,
+        tag.Name,
+        TagLabel.Format(tag.ParentTagName, tag.Name),
+        tag.ParentTagId,
+        tag.ParentTagName,
+        tag.MovieCount,
+        tag.SubtagCount,
+        Utc(tag.CreatedAt));
+
     public static TagTreeItem ToTagTreeItem(TagTreeNode node) => new(
         node.Id,
         node.Name,

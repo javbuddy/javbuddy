@@ -17,6 +17,11 @@ public static class PublicAddressGuard
     /// the image host's, and the check would block every download or prove nothing.</summary>
     public static SocketsHttpHandler CreateHandler() => new() { ConnectCallback = ConnectAsync, UseProxy = false };
 
+    /// <summary>64:ff9b::/96, followed by the IPv4 address.</summary>
+    private static ReadOnlySpan<byte> Nat64Prefix => [0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    private static ReadOnlySpan<byte> LocalNat64Prefix => [0, 0x64, 0xFF, 0x9B, 0, 1];
+
     public static bool IsPublic(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
@@ -30,15 +35,22 @@ public static class PublicAddressGuard
                 || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)     // 100.64.0.0/10 carrier-grade NAT
                 || (b[0] == 169 && b[1] == 254)                   // link-local, incl. cloud metadata
                 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)      // 172.16.0.0/12
+                || (b[0] == 192 && b[1] == 0 && b[2] == 0)        // 192.0.0.0/24 protocol assignments
                 || (b[0] == 192 && b[1] == 168)                   // 192.168.0.0/16
+                || (b[0] == 198 && b[1] is 18 or 19)              // 198.18.0.0/15 benchmarking
                 || b[0] >= 224);                                  // multicast, reserved, broadcast
         }
 
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
         {
             var b = address.GetAddressBytes();
-            return !(IPAddress.IsLoopback(address)
-                || address.Equals(IPAddress.IPv6None)             // ::
+            // These two carry the IPv4 address the connection ends at, so that one decides: on a NAT64 network, public
+            // hosts are reached through such an address too.
+            if (b.AsSpan(0, 12).SequenceEqual(Nat64Prefix)) return IsPublic(new IPAddress(b.AsSpan(12, 4)));
+            if (b[0] == 0x20 && b[1] == 0x02) return IsPublic(new IPAddress(b.AsSpan(2, 4))); // 2002::/16 6to4
+
+            return !(b.AsSpan(0, 12).IndexOfAnyExcept((byte)0) < 0 // ::/96: ::, loopback, and the old IPv4-compatible form
+                || b.AsSpan(0, 6).SequenceEqual(LocalNat64Prefix) // 64:ff9b:1::/48 NAT64 for local use
                 || address.IsIPv6LinkLocal
                 || address.IsIPv6SiteLocal
                 || address.IsIPv6Multicast

@@ -1,7 +1,9 @@
 using System.Net;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.ClipExport;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.SceneMedia;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,6 +61,83 @@ public sealed class MediaEndpointsTests(ApiAppFactory factory) : IClassFixture<A
         Assert.Equal(keptForGood ? TimeSpan.FromDays(365) : null, cacheControl.MaxAge);
         Assert.Equal(keptForGood, cacheControl.Extensions.Any(e => e.Name == "immutable"));
         Assert.Equal(!keptForGood, cacheControl.NoCache);
+    }
+
+    [Fact]
+    public async Task HighlightImage_IsServed_AndKeptForADay()
+    {
+        int highlightId;
+        byte[] image = [1, 2, 3];
+        using (var scope = factory.Services.CreateScope())
+        {
+            await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+            var highlight = new MovieHighlight { StartSeconds = 600, EndSeconds = 640, Movie = new Movie { Code = "HLIMG-001" } };
+            db.MovieHighlights.Add(highlight);
+            await db.SaveChangesAsync();
+            highlightId = highlight.Id;
+            var row = new CachedImage
+            {
+                Code = "HLIMG-001",
+                Role = HighlightMediaService.Role,
+                Index = highlightId,
+                Variant = "thumb",
+                StorageId = Guid.NewGuid(),
+                SceneStartMs = 600_000,
+                SceneEndMs = 640_000,
+            };
+            db.CachedImages.Add(row);
+            await db.SaveChangesAsync();
+            var path = scope.ServiceProvider.GetRequiredService<ILocalImageCache>().GetStoragePath(row);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, image);
+        }
+
+        var response = await factory.CreateClient().GetAsync($"/highlight-image/{highlightId}/thumb");
+
+        await AssertImageAsync(response, "image/webp", TimeSpan.FromDays(1));
+        Assert.Equal(image, await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task ExtraFanart_IsServedFromTheImageCache_AndKeptForFiveMinutes()
+    {
+        using var library = new TempDirectory();
+        var folder = Directory.CreateDirectory(Path.Combine(library.AddMovieFolder("EXFAN-001"), "extrafanart"));
+        await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "fanart1.png"), TestImages.Png(300, 200));
+        using var app = factory.WithWebHostBuilder(builder => builder.UseSetting("LocalLibrary:RootPaths:0", library.Path));
+
+        var response = await app.CreateClient().GetAsync("/image-cache/EXFAN-001/extrafanart/0/thumb");
+
+        await AssertImageAsync(response, "image/webp", TimeSpan.FromMinutes(5));
+    }
+
+    private static async Task AssertImageAsync(HttpResponseMessage response, string contentType, TimeSpan maxAge)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(contentType, response.Content.Headers.ContentType?.MediaType);
+        Assert.NotEmpty(await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal((true, maxAge), (response.Headers.CacheControl?.Private, response.Headers.CacheControl?.MaxAge));
+        Assert.NotNull(response.Headers.ETag);
+    }
+
+    [Fact]
+    public async Task ClipDownload_IsAnAttachment_ThatCanBeFetchedOnce()
+    {
+        var downloads = factory.Services.GetRequiredService<ClipExportDownloads>();
+        var path = downloads.NewTempPath();
+        await File.WriteAllBytesAsync(path, [4, 5, 6]);
+        var url = $"/downloads/clips/{downloads.Add(path, "CLIP-001 Opening.mp4", "video/mp4")}";
+
+        var response = await factory.CreateClient().GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("video/mp4", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("CLIP-001 Opening.mp4", response.Content.Headers.ContentDisposition?.FileNameStar);
+        // No cache header to check: the address works once.
+        Assert.Null(response.Headers.CacheControl);
+        Assert.Equal([4, 5, 6], await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await factory.CreateClient().GetAsync(url)).StatusCode);
     }
 
     [Theory]

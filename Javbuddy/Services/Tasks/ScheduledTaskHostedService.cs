@@ -124,36 +124,36 @@ public sealed class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory
             }
         }
 
+        // Tasks already running can't be due; the next tick looks at them again, whether or not they end during this one.
+        var idle = tasks.Where(task => !tracker.IsRunning(task.Name)).ToList();
         Func<string, DateTime> firstSeen;
+        DateTime now;
+        Dictionary<string, (ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)> history = [];
+        // The once-a-minute "is it due" check would otherwise be a trace every minute; only an actual run is worth tracing.
         using (SuppressInstrumentationScope.Begin())
         {
             firstSeen = await EnsureBaselinesAsync(dbFactory, tasks, ct);
+            // Not earlier than a first-seen time just stored, or a task due at once would wait for the next tick.
+            now = time.GetUtcNow().UtcDateTime;
+
+            var names = idle.Where(task => task.RecordRunHistory).Select(task => task.Name).ToList();
+            if (names.Count > 0)
+            {
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
+                history = await ScheduledTaskSchedule.LoadLastRunsAsync(db, names, now, ct);
+            }
         }
 
-        foreach (var task in tasks)
+        foreach (var task in idle)
         {
+            ct.ThrowIfCancellationRequested();
             if (tracker.IsRunning(task.Name)) continue;
 
-            bool due;
-            // The once-a-minute "is it due" check would otherwise be a one-query trace per task every
-            // minute; only an actual run is worth tracing.
-            using (SuppressInstrumentationScope.Begin())
-            {
-                // A task without run history has no row to read, so its in-memory last runs are all there is.
-                ScheduledTaskRun? lastFinishedRun = null;
-                var lastRuns = ScheduledTaskLastRuns.None;
-                var now = time.GetUtcNow().UtcDateTime;
-                if (task.RecordRunHistory)
-                {
-                    await using var db = await dbFactory.CreateDbContextAsync(ct);
-                    (lastFinishedRun, lastRuns) = await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, now, ct);
-                }
-                lastRuns = tracker.Merge(task.Name, lastRuns);
-
-                due = ScheduledTaskSchedule.IsDue(lastRuns, now, firstSeen(task.Name), ScheduledTaskSchedule.IntervalAfter(task, lastFinishedRun), task.RunImmediatelyWhenNeverRun);
-            }
-
-            if (!due) continue;
+            // A task without run history has no row to read, so its in-memory last runs are all there is. For the others, those
+            // add a run that started and ended after the history was read above.
+            var (lastFinishedRun, persisted) = history.GetValueOrDefault(task.Name, (null, ScheduledTaskLastRuns.None));
+            var lastRuns = tracker.Merge(task.Name, persisted);
+            if (!ScheduledTaskSchedule.IsDue(lastRuns, now, firstSeen(task.Name), ScheduledTaskSchedule.IntervalAfter(task, lastFinishedRun), task.RunImmediatelyWhenNeverRun)) continue;
 
             if (task.RecordRunHistory)
             {

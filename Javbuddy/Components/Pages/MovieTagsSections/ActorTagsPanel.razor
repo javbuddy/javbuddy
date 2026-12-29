@@ -150,7 +150,7 @@
 
     // The create and parent modals pick parents from the actor tags (roots only, which they filter on ParentTagId).
     private async Task<IReadOnlyList<TagListItem>> LoadActorTagItemsAsync() =>
-        [.. (await ActorTagService.GetActorTagsAsync()).Select(t => t.ToTagListItem())];
+        [.. (await ActorTagService.GetCountedActorTagsAsync()).Select(t => t.ToTagListItem())];
 
     private Task<TagOperationResult> CreateActorTagAsync(string name, int? parentTagId) =>
         ActorTagService.CreateActorTagAsync(name, parentTagId);

@@ -519,6 +519,72 @@ public class MovieDiscoveryServiceTests
         Assert.NotNull(Assert.Single(candidates.Single(c => c.Candidate.Code == "TIE-1").Actresses).ActorId);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData(" s1 no.1 style ")]
+    [InlineData("MOODYZ")]
+    [InlineData("Nobody's Studio")]
+    public async Task GetCandidatePageAsync_PagesThroughTheSameListInTheSameOrder(string? studio)
+    {
+        using var factory = new TestDbContextFactory();
+        var seen = new DateTime(2026, 12, 2, 10, 0, 0);
+        // Few release dates and scans, so most of the order hangs on the ties; every seventh has been decided on.
+        var candidates = Enumerable.Range(0, 40).Select(i => new DiscoveredMovieCandidate
+        {
+            Code = $"PAGE-{i:D3}",
+            Title = "T",
+            Studio = i % 3 == 0 ? "MOODYZ" : "S1 NO.1 STYLE",
+            SourceName = i % 3 == 0 ? "Moodyz" : "S1",
+            ReleaseDate = i % 4 == 0 ? null : new DateTime(2026, 10, 1 + (i % 5)),
+            FirstSeenAt = seen.AddDays(-(i % 2)),
+            ActressNames = i % 5 == 0 ? ["Shiraishi Tou", "Nobody Known"] : [],
+            Status = i % 7 == 0 ? DiscoveredMovieStatus.Dismissed : DiscoveredMovieStatus.New,
+        });
+        await factory.AddRangeAsync([new Actor { FirstName = "Tou", LastName = "Shiraishi" }, .. candidates]);
+        var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+        var name = studio?.Trim();
+        var expected = (await service.GetCandidatesAsync())
+            .Where(v => string.IsNullOrEmpty(name)
+                || v.Candidate.Studio.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || v.Candidate.SourceName.Equals(name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var paged = new List<DiscoveredMovieCandidateView>();
+        for (var skip = 0; skip <= expected.Count; skip += 7)
+        {
+            var page = await service.GetCandidatePageAsync(studio, skip, 7);
+            Assert.Equal(expected.Count, page.Total);
+            Assert.Equal(Math.Min(7, expected.Count - skip), page.Items.Count);
+            paged.AddRange(page.Items);
+        }
+
+        Assert.Equal(expected.Select(v => v.Candidate.Code), paged.Select(v => v.Candidate.Code));
+        Assert.Equal(expected.SelectMany(v => v.Actresses), paged.SelectMany(v => v.Actresses));
+        var beyond = await service.GetCandidatePageAsync(studio, 1000, 7);
+        Assert.Empty(beyond.Items);
+        Assert.Equal(expected.Count, beyond.Total);
+    }
+
+    [Fact]
+    public async Task GetCandidatePageAsync_ReadsTheActorsOnlyForAPageThatNamesOne()
+    {
+        var selects = new SelectCommandCounter();
+        using var factory = new TestDbContextFactory(selects);
+        await factory.AddRangeAsync(
+            new DiscoveredMovieCandidate { Code = "NAMED-1", Title = "T", Studio = "S1", SourceName = "S1", ReleaseDate = new DateTime(2026, 12, 1), ActressNames = ["Shiraishi Tou"] },
+            new DiscoveredMovieCandidate { Code = "UNNAMED-1", Title = "T", Studio = "S1", SourceName = "S1", ReleaseDate = new DateTime(2026, 11, 1) });
+        var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        selects.Reset();
+        await service.GetCandidatePageAsync(null, 0, 1);
+        Assert.Equal(3, selects.Count);
+
+        selects.Reset();
+        await service.GetCandidatePageAsync(null, 1, 1);
+        Assert.Equal(2, selects.Count);
+    }
+
     [Fact]
     public async Task GetCandidateViewAsync_ResolvesActresses_WhateverTheStatus_OrNull()
     {

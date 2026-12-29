@@ -146,6 +146,10 @@
                 <input class="form-control form-control-sm" placeholder="Last name" aria-label="Last name" @bind="untrackedLast" />
                 <input class="form-control form-control-sm" placeholder="Japanese name (optional)" aria-label="Japanese name" @bind="untrackedJapanese" />
                 <button type="submit" class="btn btn-sm btn-outline-primary">Add</button>
+                @if (untrackedError is not null)
+                {
+                    <div class="sme-field-warning" role="alert">@untrackedError</div>
+                }
             </form>
         }
     </section>
@@ -297,6 +301,7 @@
     private string? untrackedFirst;
     private string? untrackedLast;
     private string? untrackedJapanese;
+    private string? untrackedError;
     private IReadOnlyList<string> palette = [];
     private string? openSourceField;
     private readonly HashSet<string> rescrapeChoice = new(StringComparer.OrdinalIgnoreCase);
@@ -385,7 +390,12 @@
 
     private async Task AddUntrackedAsync()
     {
+        untrackedError = null;
         if (string.IsNullOrWhiteSpace(untrackedFirst) && string.IsNullOrWhiteSpace(untrackedJapanese)) return;
+        // The movie's cast text lists the Japanese name only when there is no other.
+        var japaneseOnly = string.IsNullOrWhiteSpace(untrackedFirst) && string.IsNullOrWhiteSpace(untrackedLast);
+        untrackedError = ActorDisplayName.RefuseNameSeparators(untrackedFirst, untrackedLast, japaneseOnly ? untrackedJapanese : null);
+        if (untrackedError is not null) return;
         Editor.AddActress(new ActressViewDto
         {
             FirstName = string.IsNullOrWhiteSpace(untrackedFirst) ? null : untrackedFirst.Trim(),

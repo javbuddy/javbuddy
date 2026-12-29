@@ -133,6 +133,88 @@ public class ActivityTorrentsTests : BunitContext
         Assert.DoesNotContain("/activity/sort/", Services.GetRequiredService<NavigationManager>().Uri);
     }
 
+    private static ClientTorrent[] Many(int count) =>
+        [.. Enumerable.Range(0, count).Select(i => Item($"h{i:D3}", $"Torrent {i:D3}", category: i % 2 == 0 ? "even" : "odd", size: i))];
+
+    private static string? ShowMoreText(IRenderedComponent<ActivityTorrents> cut) =>
+        cut.FindAll(".activity-torrents-more button").SingleOrDefault()?.TextContent.Trim();
+
+    [Fact]
+    public void ALongList_ShowsAHundredRowsAtATime_WhileTheCountsCoverAllOfIt()
+    {
+        List(Many(250));
+        Nav.NavigateTo("/activity/torrents?sort=name");
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Equal(Enumerable.Range(0, 100).Select(i => $"Torrent {i:D3}"), RowNames(cut));
+        Assert.Equal("250 of 250", cut.Find(".activity-filter-count").TextContent);
+        Assert.Equal("Show more (150 more)", ShowMoreText(cut));
+
+        cut.Find(".activity-torrents-more button").Click();
+        Assert.Equal(200, RowNames(cut).Length);
+        Assert.Equal("Show more (50 more)", ShowMoreText(cut));
+
+        cut.Find(".activity-torrents-more button").Click();
+        Assert.Equal(Enumerable.Range(0, 250).Select(i => $"Torrent {i:D3}"), RowNames(cut));
+        Assert.Null(ShowMoreText(cut));
+    }
+
+    [Fact]
+    public void ExactlyOnePage_HasNoShowMore()
+    {
+        List(Many(100));
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Equal(100, RowNames(cut).Length);
+        Assert.Null(ShowMoreText(cut));
+    }
+
+    [Fact]
+    public void FiltersAndSort_WorkOnTheWholeList_AndStartOverAtTheFirstHundred()
+    {
+        List(Many(250));
+        Nav.NavigateTo("/activity/torrents?sort=name");
+        var cut = Render<ActivityTorrents>();
+        cut.Find(".activity-torrents-more button").Click();
+        Assert.Equal(200, RowNames(cut).Length);
+
+        cut.FindAll(".activity-sort-btn").Single(b => b.TextContent.Trim().StartsWith("Size", StringComparison.Ordinal)).Click();
+        cut.WaitForAssertion(() => Assert.Equal("Torrent 249", RowNames(cut)[0]));
+        Assert.Equal(100, RowNames(cut).Length);
+
+        cut.Find(".activity-torrents-more button").Click();
+        cut.Find("select[aria-label=Category]").Change("odd");
+        cut.WaitForAssertion(() => Assert.Equal("125 of 250", cut.Find(".activity-filter-count").TextContent));
+        Assert.Equal(100, RowNames(cut).Length);
+        Assert.Equal("Show more (25 more)", ShowMoreText(cut));
+    }
+
+    [Fact]
+    public async Task ARefresh_KeepsTheRowsShown_AndTheRowWhoseCodeFormIsOpen()
+    {
+        var items = Many(250);
+        List(items);
+        Nav.NavigateTo("/activity/torrents?sort=name");
+        var cut = Render<ActivityTorrents>();
+        cut.FindAll("button.activity-sort-link")[0].Click();
+        cut.Find(".activity-takeover-form input").Input("ABCD-123");
+
+        // The torrent is renamed in qBittorrent, so it now sorts last.
+        List([Item("h000", "ZZZ renamed"), .. items.Skip(1)]);
+        await cut.Find("button[aria-label=Refresh]").ClickAsync(new());
+
+        Assert.Equal(101, RowNames(cut).Length);
+        Assert.Equal("ZZZ renamed", RowNames(cut)[^1]);
+        Assert.Equal("ABCD-123", cut.Find(".activity-takeover-form input").GetAttribute("value"));
+        Assert.Equal("Show more (149 more)", ShowMoreText(cut));
+
+        cut.Find(".activity-torrents-more button").Click();
+        await cut.Find("button[aria-label=Refresh]").ClickAsync(new());
+        Assert.Equal(201, RowNames(cut).Length);
+    }
+
     [Fact]
     public void ListFailure_ShowsTheError()
     {

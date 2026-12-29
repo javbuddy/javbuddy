@@ -98,6 +98,7 @@ public sealed class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDb
                 await connection.CloseAsync();
 
                 await MoveFileWithRetryAsync(tempPath, dbPath, ct);
+                R18DevDumpPaths.ClearReadPool(dbPath);
                 BestEffortFile.TryDeleteFile(dbPath + "-journal");
 
                 return new R18DevImportResult(true, null, sourceDate, counts.Videos, counts.Actresses);

@@ -1,12 +1,16 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Shared;
 
 public class SearchAddBoxTests : BunitContext
 {
+    public SearchAddBoxTests() => Services.AddSingleton(TimeProvider.System);
+
     private IRenderedComponent<SearchAddBox<string>> RenderBox(
         Func<string, CancellationToken, Task<IReadOnlyList<string>>> search,
         Action<string>? onAdd = null,
@@ -45,8 +49,10 @@ public class SearchAddBoxTests : BunitContext
     }
 
     [Fact]
-    public void TypingQuickly_SearchesOnceForTheFinalText()
+    public async Task TypingQuickly_SearchesOnceForTheFinalText()
     {
+        var time = new SignalingFakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
         var terms = new List<string>();
         var cut = RenderBox((term, _) => { terms.Add(term); return Results("a"); });
         var input = cut.Find("input");
@@ -54,6 +60,7 @@ public class SearchAddBoxTests : BunitContext
         input.Input("s");
         input.Input("so");
         input.Input("sol");
+        await time.PauseTypingAsync(keystrokes: 3);
         cut.WaitForElements(".thing-search-candidate");
 
         Assert.Equal(["sol"], terms);

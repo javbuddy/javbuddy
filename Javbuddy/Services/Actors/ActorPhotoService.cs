@@ -110,7 +110,9 @@ public interface IActorPhotoService
 
     /// <summary>As <see cref="GetOrCreateBothAsync"/>, and a cached file that was cut off while it was written is converted
     /// again from the stored original, if there is one. For the Image Cache task: viewing a photo doesn't check.</summary>
-    Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default);
+    /// <param name="known">The photo's row, for a caller that read many at once. It may be out of date by now, so it can only
+    /// answer that nothing needs doing, which saves the query; otherwise the row is read again.</param>
+    Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default, ActorPhoto? known = null);
 
     /// <summary>The actor's photos as <paramref name="db"/> has them, read before the actor is deleted: the rows go with the
     /// actor (cascade). Once that is saved, pass the result to <see cref="DeleteFilesAsync"/>.</summary>
@@ -603,8 +605,25 @@ public sealed class ActorPhotoService(
     public Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default) =>
         RunOnceAsync(photoId, repair: false, ct);
 
-    public Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default) =>
-        RunOnceAsync(photoId, repair: true, ct);
+    public Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default, ActorPhoto? known = null) =>
+        known is { AspectRatio: not null } && InspectFiles(known, checkTruncated: true) is { Usable: true } files
+            ? Task.FromResult<(string?, string?)>((files.ThumbPath, files.FullPath))
+            : RunOnceAsync(photoId, repair: true, ct);
+
+    private readonly record struct CachedFiles(string ThumbPath, string FullPath, bool ThumbExists, bool FullExists, bool Truncated)
+    {
+        public bool Usable => ThumbExists && FullExists && !Truncated;
+    }
+
+    private CachedFiles InspectFiles(ActorPhoto photo, bool checkTruncated)
+    {
+        var thumbPath = imageCache.GetStoragePath(photo.ThumbStorageId);
+        var fullPath = imageCache.GetStoragePath(photo.FullStorageId);
+        var thumbExists = File.Exists(thumbPath);
+        var fullExists = File.Exists(fullPath);
+        var truncated = checkTruncated && ((thumbExists && WebPFile.IsTruncated(thumbPath)) || (fullExists && WebPFile.IsTruncated(fullPath)));
+        return new CachedFiles(thumbPath, fullPath, thumbExists, fullExists, truncated);
+    }
 
     // Concurrent misses for one photo (its thumb and full, or two viewers) share a single conversion, which a viewer who
     // leaves doesn't cancel.
@@ -617,15 +636,12 @@ public sealed class ActorPhotoService(
         var photo = await db.ActorPhotos.FirstOrDefaultAsync(photo => photo.Id == photoId, ct);
         if (photo is null) return (null, null);
 
-        var thumbPath = imageCache.GetStoragePath(photo.ThumbStorageId);
-        var fullPath = imageCache.GetStoragePath(photo.FullStorageId);
-        var thumbExists = File.Exists(thumbPath);
-        var fullExists = File.Exists(fullPath);
-        var truncated = repair && ((thumbExists && WebPFile.IsTruncated(thumbPath)) || (fullExists && WebPFile.IsTruncated(fullPath)));
+        var files = InspectFiles(photo, checkTruncated: repair);
+        var (thumbPath, fullPath, thumbExists, fullExists, truncated) = files;
 
         var needsDbUpdate = false;
 
-        if (thumbExists && fullExists && !truncated)
+        if (files.Usable)
         {
             if (photo.AspectRatio == null)
             {

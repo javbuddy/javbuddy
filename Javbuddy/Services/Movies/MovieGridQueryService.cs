@@ -175,11 +175,12 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
 
         // Status itself is exactly what these three counts distinguish, so it's left out — "All (N)"
         // still reflects every other active filter instead of the library's unfiltered total.
-        var statusCountQuery = await BuildFilterQueryAsync(db, filter with { Status = null }, ct);
-        var totalCount = await statusCountQuery.CountAsync(ct);
-        var missingCount = await statusCountQuery.CountAsync(m => m.Status == MovieStatus.Missing, ct);
-        var gotCount = await statusCountQuery.CountAsync(m => m.Status == MovieStatus.Got, ct);
-        return new MovieStatusCounts(totalCount, missingCount, gotCount);
+        var query = await BuildFilterQueryAsync(db, filter with { Status = null }, ct);
+        var counts = await query
+            .GroupBy(m => m.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Status, g => g.Count, ct);
+        return new MovieStatusCounts(counts.Values.Sum(), counts.GetValueOrDefault(MovieStatus.Missing), counts.GetValueOrDefault(MovieStatus.Got));
     }
 
     /// <summary>Served from <see cref="MovieLibraryOptionsCache"/>: the lists are shared between callers,

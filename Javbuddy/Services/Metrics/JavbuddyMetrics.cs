@@ -13,7 +13,7 @@ public enum MetricOutcome { Succeeded, Failed, Cancelled }
 
 /// <summary>App-specific instruments exposed alongside the built-in OpenTelemetry ASP.NET
 /// Core/HttpClient/runtime instrumentation on the /metrics endpoint. Singleton
-/// (see Program.cs) so every service that records a metric shares the same Meter/instrument
+/// (see ServiceRegistration) so every service that records a metric shares the same Meter/instrument
 /// instances, same pattern as MovieChangeNotifier/TorrentChangeNotifier.
 ///
 /// Counters are recorded directly by the service whose event they describe. Gauges are pull-based

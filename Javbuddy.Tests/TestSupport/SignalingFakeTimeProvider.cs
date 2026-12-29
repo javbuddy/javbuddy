@@ -1,3 +1,4 @@
+using Javbuddy.Services.Common;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Javbuddy.Tests.TestSupport;
@@ -30,5 +31,13 @@ public sealed class SignalingFakeTimeProvider() : FakeTimeProvider(DateTimeOffse
     {
         await WaitForTimerAsync();
         Advance(by);
+    }
+
+    /// <summary>Waits until a debounced box has taken every one of <paramref name="keystrokes"/>, then lets the pause pass
+    /// that starts its search. On the real clock a busy machine can take longer than that pause between two keystrokes.</summary>
+    public async Task PauseTypingAsync(int keystrokes)
+    {
+        for (var i = 0; i < keystrokes; i++) await WaitForTimerAsync();
+        Advance(Debouncer.DefaultDelay);
     }
 }

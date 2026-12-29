@@ -34,7 +34,7 @@ public enum McpClipSort
     [JsonStringEnumMemberName("added")] Added,
 }
 
-/// <summary>list_tags' sorts: the REST <c>sort</c> of GET /tags (<see cref="ApiTagOperations.Sorts"/>).</summary>
+/// <summary>The sorts of list_tags and list_actor_tags: the REST <c>sort</c> of GET /tags (<see cref="ApiTagOperations.Sorts"/>).</summary>
 [JsonConverter(typeof(ApiEnumConverter<McpTagSort>))]
 public enum McpTagSort
 {

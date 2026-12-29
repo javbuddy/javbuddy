@@ -26,7 +26,7 @@ public sealed class BackupTestEnvironment : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(Location.DatabasePath)!);
 
         Configuration = TestConfig.Of(settings ?? []);
-        Factory = new FileDbFactory(Location.ConnectionString);
+        Factory = new SqliteFileFactory(Location.ConnectionString, new SqlitePragmaInterceptor());
         using var db = Factory.CreateDbContext();
         if (migrateTo is null)
         {
@@ -48,7 +48,7 @@ public sealed class BackupTestEnvironment : IDisposable
 
     public IConfiguration Configuration { get; }
 
-    public FileDbFactory Factory { get; }
+    public SqliteFileFactory Factory { get; }
 
     public FakeTimeProvider Time { get; }
 
@@ -78,13 +78,5 @@ public sealed class BackupTestEnvironment : IDisposable
     {
         SqliteConnection.ClearAllPools();
         root.Delete(recursive: true);
-    }
-
-    public sealed class FileDbFactory(string connectionString) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext() => new(new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite(connectionString)
-            .AddInterceptors(new SqlitePragmaInterceptor())
-            .Options);
     }
 }

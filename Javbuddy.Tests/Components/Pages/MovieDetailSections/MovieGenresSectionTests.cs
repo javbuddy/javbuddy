@@ -21,6 +21,7 @@ public class MovieGenresSectionTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         tags.RemoveTagFromMovieAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         tags.RemoveTagFromMovieAndClipsAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(tags);
         Services.AddSingleton(TestServices.MovieFilterNavigationState());
     }

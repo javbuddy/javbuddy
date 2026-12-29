@@ -58,10 +58,15 @@
                 }
                 break;
             case SortQueueGroup.Seeding:
-                var seeded = (SeedGoals.Progress(Download) * 100).ToString("0", CultureInfo.InvariantCulture);
-                <span>Seeding: @SeedGoals.DescribeProgress(Download)</span>
-                <div class="queue-progress" role="progressbar" aria-label="Seeding goal of @Download.MovieCode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@seeded"><div style="width: @seeded%"></div></div>
-                <label class="queue-row-delete"><input type="checkbox" aria-label="Delete download after that: @Download.MovieCode" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> Delete download after that</label>
+                var deleteLabel = "Delete download";
+                @if (SeedGoals.HasGoal(Download))
+                {
+                    var seeded = (SeedGoals.Progress(Download) * 100).ToString("0", CultureInfo.InvariantCulture);
+                    deleteLabel = "Delete download after that";
+                    <span>Seeding: @SeedGoals.DescribeProgress(Download)</span>
+                    <div class="queue-progress" role="progressbar" aria-label="Seeding goal of @Download.MovieCode" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@seeded"><div style="width: @seeded%"></div></div>
+                }
+                <label class="queue-row-delete"><input type="checkbox" aria-label="@($"{deleteLabel}: {Download.MovieCode}")" checked="@Download.DeleteWhenSeeded" @onchange="e => OnDeleteAfterwardsChanged.InvokeAsync((bool)e.Value!)" /> @deleteLabel</label>
                 @if (Row.DeletionProblem is { } problem)
                 {
                     <div class="text-muted small text-break">Not deleted yet. Javbuddy tries again by itself, or choose Delete download… to do it yourself now. Reason: @problem</div>

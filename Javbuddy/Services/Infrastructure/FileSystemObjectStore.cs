@@ -142,7 +142,7 @@ public sealed class FileSystemObjectStore(string root) : IObjectStore
         await Task.CompletedTask;
     }
 
-    /// <summary>The same shape Program.cs's ImageFile has always sent for local files, so browser
+    /// <summary>The same shape MediaEndpoints' ImageFile has always sent for local files, so browser
     /// caches stay valid.</summary>
     public static string ETagFor(DateTimeOffset lastModified, long length) =>
         $"\"{lastModified.UtcDateTime.Ticks:x}-{length:x}\"";

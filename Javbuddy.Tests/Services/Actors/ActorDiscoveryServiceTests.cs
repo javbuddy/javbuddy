@@ -292,6 +292,31 @@ public class ActorDiscoveryServiceTests
         Assert.Equal("新木希空", imported.JapaneseNameKanji);
     }
 
+    [Theory]
+    [InlineData("Aoi Sora, Mina")]
+    [InlineData("葵、空")]
+    [InlineData("Aoi，Sora")]
+    [InlineData("Aoi；Sora")]
+    public async Task ImportCandidatesAsync_SkipsANameWithACommaOrASemicolon_WithTheReason_AndImportsTheRest(string name)
+    {
+        using var factory = new TestDbContextFactory();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
+        localLibraryClient.ResolveActorImagePathAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns((string?)null);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, Substitute.For<IActorImageCacheService>());
+
+        var result = await service.ImportCandidatesAsync([
+            DiscoveredActorCandidate.FromMetadata(new LocalActorMetadata { Name = name }, "SIVR-505"),
+            DiscoveredActorCandidate.FromName("Araki Noa", "SIVR-505")]);
+
+        var failure = Assert.Single(result.Failures);
+        Assert.Equal(name, failure.ActorName);
+        Assert.Contains("can't contain a comma or a semicolon", failure.Reason);
+        Assert.Equal(["Araki Noa"], result.ImportedNames);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("Araki Noa", Assert.Single(await db.Actors.ToListAsync()).DisplayName);
+    }
+
     [Fact]
     public async Task ImportCandidatesAsync_ContinuesAfterDuplicateNameFailure_AndReportsTheRejectedActor()
     {

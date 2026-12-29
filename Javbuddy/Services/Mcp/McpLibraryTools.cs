@@ -17,6 +17,7 @@ public sealed class McpLibraryTools(
     IActorService actors,
     IActorFilmographyService filmography,
     ITagService tags,
+    IActorTagService actorTags,
     IR18DevReleaseBrowseService browse,
     ILibraryCodeMatcher matcher,
     IMovieGridQueryService grid,
@@ -66,7 +67,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
-    [Description("The library's tags (not actor tags) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time.")]
+    [Description("The library's tags (not actor tags, which list_actor_tags has) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time. movieCount and sceneCount leave out what only has one of the tag's subtags; filtering list_movies or find_clips by a parent tag finds those too.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
         [Description("name (A-Z, default), mostUsed, leastUsed or newest.")] McpTagSort? sort = null,
@@ -74,6 +75,17 @@ public sealed class McpLibraryTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(take, t => ApiTagOperations.ListAsync(query, McpResolvers.Name(sort), skip, t, tags, ct), "tags");
+
+    [McpServerTool(Name = "list_actor_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(Page<ActorTagItem>))]
+    [Description("The library's actor tags (tags on one actor within a movie or clip, like a hair colour) with how many movies carry each, one page at a time. movieCount leaves out movies that only have one of the tag's subtags; filtering list_movies or find_clips by a parent tag finds those too. The tagId of list_movies and find_clips takes their ids; the tools that edit tags don't.")]
+    public async Task<CallToolResult> ListActorTags(
+        [Description("Text in the tag's name or its parent's.")] string? query = null,
+        [Description("name (A-Z, default), mostUsed, leastUsed or newest.")] McpTagSort? sort = null,
+        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
+        CancellationToken ct = default) =>
+        await McpPaging.PageAsync(take, t => ApiTagOperations.ListActorTagsAsync(query, McpResolvers.Name(sort), skip, t, actorTags, ct), "actor tags");
 
     [McpServerTool(Name = "approve_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]

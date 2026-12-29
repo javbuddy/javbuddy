@@ -12,7 +12,7 @@ namespace Javbuddy.Services.Images;
 /// <summary>Resolves an actor's image out of the local library: searches the ".actors" subfolder
 /// of every movie already linked to the actor through the indexed MovieActor relation (the same
 /// linkage ActorDetail uses — not a library-wide scan) for a file named after them, converting/caching the
-/// first match found as WebP. Shared by the /actor-image serving endpoint (Program.cs) and
+/// first match found as WebP. Shared by the /actor-image serving endpoint (MediaEndpoints) and
 /// ImageCacheTask's background scan.</summary>
 public interface IActorImageCacheService
 {

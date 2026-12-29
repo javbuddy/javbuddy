@@ -922,6 +922,9 @@ public sealed class TorrentSortServiceTests : IDisposable
         client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(call =>
             torrents ?? new QBittorrentTorrentsResult(true, [.. call.Arg<IReadOnlyCollection<string>>().Select(h => new QBittorrentTorrentDto { Hash = h.ToUpperInvariant(), SavePath = savePath })]));
         client.GetFolderFilesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentFolderResult(true, []));
+        // Nothing but the sorted torrents.
+        string[] hashes = ["abc123", "def456", "h1"];
+        client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. hashes.Select(h => new QBittorrentTorrentDto { Hash = h, SavePath = $"/{h}" })]));
         return client;
     }
 
@@ -2140,7 +2143,7 @@ public sealed class TorrentSortServiceTests : IDisposable
         // Its clock stands still, so the finished activity stays listed.
         var activities = TestServices.TaskActivityTracker(timeProvider: new FakeTimeProvider());
         using var worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, Substitute.For<IVrMergeJobTracker>(), new SortQueueSignal(),
-            activities, TestServices.TorrentChangeNotifier(), new DatabaseMaintenanceGate(), NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
+            activities, TestServices.TorrentChangeNotifier(), new TorrentSyncMemory(), new DatabaseMaintenanceGate(), NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
 
         Assert.True(await worker.RunNextAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
 
@@ -2421,6 +2424,7 @@ public sealed class TorrentSortServiceTests : IDisposable
     [InlineData("files fail", "timed out")]
     [InlineData("save path fails", "timed out")]
     [InlineData("listing fails", "timed out")]
+    [InlineData("other torrents fail", "timed out")]
     [InlineData("delete fails", "failed to delete")]
     public async Task DeleteSeededTorrentsAsync_CouldNotCheck_TriesAgainLater(string trouble, string expectedReason)
     {
@@ -2451,6 +2455,9 @@ public sealed class TorrentSortServiceTests : IDisposable
                 break;
             case "save path fails":
                 qBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("Request to qBittorrent timed out."));
+                break;
+            case "other torrents fail":
+                qBittorrent.GetAllTorrentsAsync(default).ReturnsForAnyArgs(QBittorrentTorrentsResult.Failure("Request to qBittorrent timed out."));
                 break;
             case "listing fails":
                 qBittorrent.GetFolderFilesAsync(default!, default).ReturnsForAnyArgs(QBittorrentFolderResult.Failure("Request to qBittorrent timed out."));
@@ -2616,6 +2623,41 @@ public sealed class TorrentSortServiceTests : IDisposable
         await using var db = await factory.CreateDbContextAsync();
         Assert.False(db.TorrentDownloads.Single().DeleteWhenSeeded);
         Assert.Contains("inside your library", db.QueuedSorts.Single().KeptReason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherTorrentUsesTheFiles_KeepsThem_AlsoWhenDeletedAutomatically(bool automatically)
+    {
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpSeededAsync(factory);
+        // Untracked, and only this one file is shared.
+        var qBittorrent = QBittorrentWithMatchingVideo(name: "ABC-123/abc123.mp4");
+        qBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+        [
+            new QBittorrentTorrentDto { Hash = "ABC123", SavePath = "/downloads" },
+            new QBittorrentTorrentDto { Hash = "foreign", Name = "Cross-seed", SavePath = "/downloads", ContentPath = "/downloads/ABC-123" }
+        ]));
+        qBittorrent.GetTorrentFilesAsync("foreign", Arg.Any<CancellationToken>()).Returns(new QBittorrentFilesResult(true,
+            [new QBittorrentFileDto { Name = "ABC-123/abc123.mp4", Size = TorrentVideoSize }, new QBittorrentFileDto { Name = "ABC-123/more.mp4", Size = 5 }]));
+        qBittorrent.DeleteTorrentAsync(default!, default, default).ReturnsForAnyArgs(new QBittorrentDeleteResult(true));
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(folder: MovieFolderOnDisk()), qBittorrentClient: qBittorrent);
+
+        if (automatically)
+        {
+            await service.DeleteSeededTorrentsAsync();
+            await using var db = await factory.CreateDbContextAsync();
+            Assert.False(db.TorrentDownloads.Single().DeleteWhenSeeded);
+            Assert.Contains("\"Cross-seed\"", db.QueuedSorts.Single().KeptReason);
+        }
+        else
+        {
+            Assert.Contains("\"Cross-seed\"", (await service.PreviewCleanupAsync(torrentId)).ErrorMessage);
+            Assert.Contains("\"Cross-seed\"", (await service.CleanupSourceAsync(torrentId)).ErrorMessage);
+        }
+
+        await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
     }
 
     /// <summary>A sorted download that has reached its seeding goal and is to be deleted then.</summary>

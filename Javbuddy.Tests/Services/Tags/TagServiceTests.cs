@@ -1347,6 +1347,36 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task GetTagTreeAsync_TotalMovies_WhereOnlyTheParent_OnlyASubtag_OrNeitherHasMovies()
+    {
+        using var factory = new TestDbContextFactory();
+        var ownOnly = new Tag { Name = "A own only", Subtags = { new Tag { Name = "a1" } } };
+        var viaSubtags = new Tag { Name = "B via subtags" };
+        var b1 = new Tag { Name = "b1", ParentTag = viaSubtags };
+        var b2 = new Tag { Name = "b2", ParentTag = viaSubtags };
+        var unusedParent = new Tag { Name = "C unused parent", Subtags = { new Tag { Name = "c1" } } };
+        var alone = new Tag { Name = "D alone" };
+        var unused = new Tag { Name = "E unused" };
+        var first = new Movie { Code = "TREE-1" };
+        var second = new Movie { Code = "TREE-2" };
+        await factory.AddRangeAsync(
+            unusedParent,
+            unused,
+            new MovieTag { Movie = first, Tag = ownOnly },
+            new MovieTag { Movie = first, Tag = b1 },
+            new MovieTag { Movie = first, Tag = b2 },
+            new MovieTag { Movie = second, Tag = b2 },
+            new MovieTag { Movie = first, Tag = alone },
+            new MovieTag { Movie = second, Tag = alone });
+
+        var tree = await CreateService(factory).GetTagTreeAsync();
+
+        Assert.Equal(
+            [("A own only", 1, 1), ("B via subtags", 0, 2), ("C unused parent", 0, 0), ("D alone", 2, 2), ("E unused", 0, 0)],
+            tree.Select(n => (n.Name, n.DirectMovieCount, n.TotalMovieCount)));
+    }
+
+    [Fact]
     public async Task GetTagItemAsync_GivesOneTagWithItsCounts_AndNullForAnActorTagOrNoTag()
     {
         using var factory = new TestDbContextFactory();

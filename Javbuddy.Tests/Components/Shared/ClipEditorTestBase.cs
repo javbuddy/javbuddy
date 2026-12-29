@@ -48,6 +48,7 @@ public abstract class ClipEditorTestBase : BunitContext
         sceneService = TestServices.MovieSceneService(factory, clipTags: clipTags);
         highlightService = TestServices.MovieHighlightService(factory, clipTags: clipTags);
         apexService = TestServices.MovieApexService(factory, clipTags: clipTags);
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<IMovieSceneService>(sceneService);
         Services.AddSingleton<IMovieHighlightService>(highlightService);
         Services.AddSingleton<IMovieApexService>(apexService);

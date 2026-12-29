@@ -30,21 +30,23 @@ public static class PosterVersion
     public static async Task ApplyAsync(AppDbContext db, IReadOnlyCollection<Movie> movies, CancellationToken ct = default)
     {
         var codes = movies.Select(m => m.Code).ToList();
-        var posters = await db.CachedImages
+        // Plain rows (two per movie), grouped here: with the thumbnail's hash as a subquery per code, Postgres goes through
+        // the whole list of codes again for every one of them (0.6 s for the 500 movies of an actor).
+        var rows = await db.CachedImages
             .Where(c => c.Role == LocalImageCacheService.RolePoster && c.Index == 0 && codes.Contains(c.Code))
-            .GroupBy(c => c.Code)
-            .Select(g => new
-            {
-                Code = g.Key,
-                UpdatedAt = g.Max(c => c.UpdatedAt),
-                BlurHash = g.Where(c => c.Variant == LocalImageCacheService.VariantThumb).Select(c => c.BlurHash).FirstOrDefault(),
-            })
-            .ToDictionaryAsync(x => x.Code, StringComparer.OrdinalIgnoreCase, ct);
+            .Select(c => new { c.Code, c.Variant, c.UpdatedAt, c.BlurHash })
+            .ToListAsync(ct);
+        var posters = rows
+            .GroupBy(r => r.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g => (UpdatedAt: g.Max(r => r.UpdatedAt), g.FirstOrDefault(r => r.Variant == LocalImageCacheService.VariantThumb)?.BlurHash),
+                StringComparer.OrdinalIgnoreCase);
         foreach (var movie in movies)
         {
-            var poster = posters.TryGetValue(movie.Code, out var found) ? found : null;
-            movie.PosterVersion = Compute(poster?.UpdatedAt, movie.MetaCoverUrl);
-            movie.PosterBlurHash = poster?.BlurHash;
+            var cached = posters.TryGetValue(movie.Code, out var poster);
+            movie.PosterVersion = Compute(cached ? poster.UpdatedAt : null, movie.MetaCoverUrl);
+            movie.PosterBlurHash = poster.BlurHash;
         }
     }
 }

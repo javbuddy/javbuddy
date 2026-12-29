@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Tags;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,8 @@ namespace Javbuddy.Tests.Components.Shared;
 
 public class TagSearchAddTests : BunitContext
 {
+    public TagSearchAddTests() => Services.AddSingleton(TimeProvider.System);
+
     private static TagListItem Tag(int id, string name, bool needsReview = false, string? parent = null) =>
         new(id, name, 0, needsReview, DateTime.UtcNow, parent is null ? null : 999, parent);
 
@@ -167,8 +170,10 @@ public class TagSearchAddTests : BunitContext
     }
 
     [Fact]
-    public void TypingQuickly_SearchesOnceForTheFinalText()
+    public async Task TypingQuickly_SearchesOnceForTheFinalText()
     {
+        var time = new SignalingFakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
         var tagService = SetUpTagService(Tag(7, "Solo"));
         var cut = RenderComponent();
         var input = cut.Find("input.tag-search-input");
@@ -176,10 +181,11 @@ public class TagSearchAddTests : BunitContext
         input.Input("s");
         input.Input("so");
         input.Input("sol");
+        await time.PauseTypingAsync(keystrokes: 3);
         cut.WaitForElements(".tag-search-candidate");
 
-        tagService.Received(1).GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
-        tagService.Received(1).GetTagsAsync("sol", Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
+        await tagService.Received(1).GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
+        await tagService.Received(1).GetTagsAsync("sol", Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

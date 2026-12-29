@@ -27,6 +27,7 @@ public sealed class SortQueueTests : IDisposable
     private readonly ITorrentSortService sortService = Substitute.For<ITorrentSortService>();
     private readonly IVrMergeService mergeService = Substitute.For<IVrMergeService>();
     private readonly SortQueueSignal signal = new();
+    private readonly TorrentSyncMemory syncMemory = new();
     // Its clock stands still, so finished activities stay listed.
     private readonly TaskActivityTracker activities = TestServices.TaskActivityTracker(timeProvider: new FakeTimeProvider());
     private readonly ServiceProvider services;
@@ -44,9 +45,9 @@ public sealed class SortQueueTests : IDisposable
         jobRunner = new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance, gate);
         mergeJobs = new VrMergeJobTracker(TestServices.JavbuddyMetrics(), TestServices.TaskActivityTracker(), jobRunner, NullLogger<VrMergeJobTracker>.Instance);
         queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), TimeProvider.System);
-        overview = new SortQueueOverviewService(factory, new TorrentSyncMemory(), TimeProvider.System);
+        overview = new SortQueueOverviewService(factory, syncMemory, TimeProvider.System);
         worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, activities,
-            TestServices.TorrentChangeNotifier(), gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
+            TestServices.TorrentChangeNotifier(), syncMemory, gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
 
         sortService.PollJobAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         sortService.OrganizeAsync(Arg.Any<int>(), Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
@@ -360,6 +361,41 @@ public sealed class SortQueueTests : IDisposable
         Assert.Null((await queue.FindAsync(kept))!.KeptReason);
         var sort = await queue.FindAsync(refused);
         Assert.Equal((SortStage.Sorted, "may be the only copy"), (sort!.Stage, sort.KeptReason));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_CouldNotCheckRightNow_IsHandedToTheSync_AndCanStillBeUndone(bool throws)
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // OrganizeAsync does this, which is faked here. Long ago, so that the row isn't one sorted today.
+            await db.TorrentDownloads.ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, DateTime.UtcNow.AddDays(-3)));
+        }
+
+        await queue.AddAsync(Request(id, delete: true));
+        sortService.CleanupSourceAsync(id, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            throws ? throw new IOException("Input/output error") : TorrentCleanupResult.NotNow("qBittorrent timed out."));
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        var sort = (await queue.FindAsync(id))!;
+        Assert.Equal((SortStage.Sorted, null), (sort.Stage, sort.KeptReason));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.QueuedSorts.ExecuteUpdateAsync(s => s.SetProperty(q => q.FinishedAt, DateTime.UtcNow.AddDays(-3)));
+        }
+
+        // Still listed after midnight, although it has no seeding goal.
+        var row = Assert.Single(await overview.GetAsync());
+        Assert.Equal((SortQueueGroup.Seeding, true), (row.GroupFor(null), row.Download.DeleteWhenSeeded));
+        Assert.Contains(throws ? "server log" : "qBittorrent timed out.", row.DeletionProblem);
+        Assert.True(syncMemory.GetPostponedDeletion(id)!.NextAttempt > DateTime.UtcNow);
+
+        Assert.True((await queue.SetDeleteAfterwardsAsync(id, false)).Success);
+        Assert.Empty(await overview.GetAsync());
     }
 
     [Theory]

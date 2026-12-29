@@ -368,6 +368,11 @@ public sealed class ActorDiscoveryService(
                 try
                 {
                     var newActor = CreateActorFromCandidate(candidate);
+                    if (ActorDisplayName.RefuseNameSeparators(newActor.FirstName, newActor.LastName) is { } refusal)
+                    {
+                        failures.Add(new ActorImportFailure(candidate.DisplayName, refusal));
+                        continue;
+                    }
 
                     await using var candidateDb = await dbFactory.CreateDbContextAsync(ct);
                     // Matching two Latin names compares neither the reversed order nor the Japanese and r18.dev names.

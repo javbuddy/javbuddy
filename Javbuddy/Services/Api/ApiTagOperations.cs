@@ -26,7 +26,21 @@ public static class ApiTagOperations
 
     /// <summary>One page of the tags (not actor tags) whose name or parent's holds <paramref name="q"/>, in the given
     /// sort (default name).</summary>
-    public static async Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct)
+    public static Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct) =>
+        PageAsync(sort, skip, take, order => tags.GetTagsAsync(Search(q), order, ct), ApiMappers.ToTagItem);
+
+    /// <summary>One page of the actor tags, searched and sorted as <see cref="ListAsync"/> does the others.</summary>
+    public static Task<ApiOutcome<Page<ActorTagItem>>> ListActorTagsAsync(string? q, string? sort, int? skip, int? take, IActorTagService actorTags, CancellationToken ct) =>
+        PageAsync(
+            sort,
+            skip,
+            take,
+            async order => TagListView.Sort((await actorTags.GetCountedActorTagsAsync(Search(q), ct)).Select(t => t.ToTagListItem()), order),
+            ApiMappers.ToActorTagItem);
+
+    private static string? Search(string? q) => string.IsNullOrWhiteSpace(q) ? null : q.Trim();
+
+    private static async Task<ApiOutcome<Page<T>>> PageAsync<T>(string? sort, int? skip, int? take, Func<TagSortOrder, Task<IReadOnlyList<TagListItem>>> load, Func<TagListItem, T> map)
     {
         ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
         var sortName = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim();
@@ -38,9 +52,9 @@ public static class ApiTagOperations
         {
             return ApiError.Invalid(errors);
         }
-        var list = await tags.GetTagsAsync(string.IsNullOrWhiteSpace(q) ? null : q.Trim(), order, ct);
-        return ApiOutcome.Ok(new Page<TagItem>(
-            [.. list.Skip(resolvedSkip).Take(resolvedTake).Select(ApiMappers.ToTagItem)],
+        var list = await load(order);
+        return ApiOutcome.Ok(new Page<T>(
+            [.. list.Skip(resolvedSkip).Take(resolvedTake).Select(map)],
             list.Count,
             resolvedSkip,
             resolvedTake));

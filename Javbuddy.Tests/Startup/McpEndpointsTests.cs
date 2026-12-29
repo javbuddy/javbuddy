@@ -12,6 +12,7 @@ using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
@@ -52,6 +53,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["get_actor_missing_releases"] = (true, false, true, false),
             ["get_actor_photos"] = (true, false, true, false),
             ["list_tags"] = (true, false, true, false),
+            ["list_actor_tags"] = (true, false, true, false),
             ["browse_catalog"] = (true, false, true, false),
             ["get_catalog_release"] = (true, false, true, false),
             ["list_discovery_candidates"] = (true, false, true, false),
@@ -189,20 +191,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         }
     }
 
-    private async Task<McpClient> ConnectAsync(ApiAppFactory app)
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(app.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            app.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-    }
+    private static Task<McpClient> ConnectAsync(ApiAppFactory app) => app.ConnectMcpAsync();
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {
@@ -416,6 +405,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]
     [InlineData("list_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]
+    [InlineData("list_actor_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]
     [InlineData("browse_catalog", "status", "all", "untracked", "wanted", "got")]
     [InlineData("browse_catalog", "vr", "any", "only", "exclude")]
     [InlineData("browse_catalog", "compilation", "any", "only", "exclude")]
@@ -838,6 +828,76 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Contains("sort must be one of name, mostUsed, leastUsed, newest.", Text(old), StringComparison.Ordinal);
     }
 
+    /// <summary>The way to an id that the <c>tagId</c> of list_movies and find_clips takes: list_tags leaves these
+    /// out.</summary>
+    [Fact]
+    public async Task ListActorTags_GivesTheIdsTheTagFiltersTake_WithTheirMovieCounts()
+    {
+        var parent = await SeedAsync(new Tag { Name = "Mcpactortag Z", IsActorTag = true });
+        var child = await SeedAsync(new Tag { Name = "Long", IsActorTag = true, ParentTagId = parent.Id });
+        await SeedAsync(new Tag { Name = "Mcpactortag Plain" });
+        var actor = await SeedAsync(new Actor { FirstName = "Mcpactortag" });
+        var movie = await SeedAsync(new Movie { Code = "MCPACTORTAG-1" });
+        await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+        await SeedAsync(new MovieActorTag { MovieId = movie.Id, ActorId = actor.Id, TagId = child.Id });
+        var scene = await SeedAsync(new Scene { MovieId = movie.Id, StartSeconds = 0, EndSeconds = 60 });
+        await SeedAsync(new Scene { MovieId = (await SeedAsync(new Movie { Code = "MCPACTORTAG-2" })).Id, StartSeconds = 0, EndSeconds = 60 });
+        await SeedAsync(new SceneActorTag { SceneId = scene.Id, MovieId = movie.Id, ActorId = actor.Id, TagId = child.Id });
+        // The clips' stored tags, which the background worker keeps, are what find_clips filters on.
+        await ReadAsync(db => ClipActorSync.RefreshStaleAsync(db));
+        await using var client = await ConnectAsync(factory);
+
+        async Task<string> NamesAsync(Dictionary<string, object?> arguments)
+        {
+            arguments["query"] = "mcpactortag";
+            return string.Join(", ", Structured(await CallAsync(client, "list_actor_tags", arguments)).GetProperty("items").EnumerateArray().Select(t => t.GetProperty("name").GetString()));
+        }
+
+        var all = await CallAsync(client, "list_actor_tags", new() { ["query"] = "mcpactortag" });
+        Assert.Equal("2 of 2 actor tags (from 0).", Text(all));
+        var first = Structured(all).GetProperty("items")[0];
+        Assert.Equal((child.Id, "Long", "Mcpactortag Z › Long", parent.Id, "Mcpactortag Z", 1, 0),
+            (first.GetProperty("id").GetInt32(), first.GetProperty("name").GetString(), first.GetProperty("label").GetString(), first.GetProperty("parentTagId").GetInt32(),
+                first.GetProperty("parentName").GetString(), first.GetProperty("movieCount").GetInt32(), first.GetProperty("subtagCount").GetInt32()));
+        Assert.Equal("Long, Mcpactortag Z", await NamesAsync([]));
+        Assert.Equal("Long, Mcpactortag Z", await NamesAsync(new() { ["sort"] = "mostUsed" }));
+        Assert.Equal("Mcpactortag Z, Long", await NamesAsync(new() { ["sort"] = "leastUsed" }));
+        Assert.Equal("Mcpactortag Z", await NamesAsync(new() { ["skip"] = 1, ["take"] = 1 }));
+        Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(await CallAsync(client, "list_actor_tags", new() { ["take"] = 101 })));
+
+        // The parent's count is 0, but filtering by it finds what has its subtag.
+        Assert.Equal(0, Structured(all).GetProperty("items")[1].GetProperty("movieCount").GetInt32());
+        foreach (var tagId in new[] { child.Id, parent.Id })
+        {
+            var movies = Structured(await CallAsync(client, "list_movies", new() { ["tagId"] = tagId }));
+            Assert.Equal(movie.Id, Assert.Single(movies.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
+            var scenes = Structured(await CallAsync(client, "find_clips", new() { ["kind"] = "scene", ["tagId"] = tagId }));
+            Assert.Equal(scene.Id, Assert.Single(scenes.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
+        }
+    }
+
+    /// <summary>The filters take an actor tag by id only, so a name that isn't a plain tag's points at where the id is.
+    /// Tagging a movie takes no actor tag at all, so its error doesn't.</summary>
+    [Fact]
+    public async Task ATagNameThatIsAnActorTags_SaysHowToFilterByIt_ButNotWhenTaggingAMovie()
+    {
+        await SeedAsync(new Tag { Name = "Mcpactorname", IsActorTag = true });
+        var movie = await SeedAsync(new Movie { Code = "MCPACTORNAME-1" });
+        await using var client = await ConnectAsync(factory);
+
+        foreach (var (tool, arguments) in new (string, Dictionary<string, object?>)[] { ("list_movies", []), ("find_clips", new() { ["kind"] = "scene" }) })
+        {
+            arguments["tagName"] = "Mcpactorname";
+            var refused = await CallAsync(client, tool, arguments);
+            Assert.True(refused.IsError);
+            Assert.StartsWith("Not found: No tag is named \"Mcpactorname\". list_tags shows the tags. An actor tag is filtered by its id: pass the id list_actor_tags gives as tagId.", Text(refused));
+        }
+
+        var tagging = await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "Mcpactorname" });
+        Assert.True(tagging.IsError);
+        Assert.DoesNotContain("list_actor_tags", Text(tagging));
+    }
+
     [Fact]
     public async Task ApproveTags_CountsOnlyTheTagsItApproved()
     {
@@ -897,6 +957,18 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.True(result.IsError);
         Assert.StartsWith("Conflict:", Text(result));
+    }
+
+    [Fact]
+    public async Task UpdateActor_ToANameWithAComma_IsRefusedWithTheReason()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Rin", LastName = "Mcpactorchars" });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["firstName"] = "Rin, Mei" });
+
+        Assert.True(result.IsError);
+        Assert.Contains("can't contain a comma or a semicolon", Text(result));
     }
 
     [Fact]
@@ -1339,20 +1411,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         factory.ResetDownloadClients();
     }
 
-    private async Task<McpClient> ConnectAsync()
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
-            },
-            factory.CreateClient(),
-            loggerFactory: null,
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-    }
+    private Task<McpClient> ConnectAsync() => factory.ConnectMcpAsync();
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {

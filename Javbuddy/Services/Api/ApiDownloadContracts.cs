@@ -44,8 +44,8 @@ public sealed record ReleaseSearch(
     IReadOnlyList<ReleaseItem> Releases,
     IReadOnlyList<DisabledIndexer> DisabledIndexers);
 
-/// <summary>One release. <c>ageDays</c> is Prowlarr's age; <c>protocol</c> is torrent or usenet (Javbuddy grabs to
-/// qBittorrent, so a usenet release won't grab).</summary>
+/// <summary>One release. <c>ageDays</c> is Prowlarr's age; <c>protocol</c> is torrent, or null when Prowlarr
+/// doesn't say. Usenet releases are left out, since Javbuddy grabs to qBittorrent.</summary>
 public sealed record ReleaseItem(
     string ReleaseId,
     string? Title,

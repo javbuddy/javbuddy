@@ -80,18 +80,12 @@ public class ClipEditorMediaReloadTests : ClipEditorTestBase
         });
 
         const int burst = 10;
-        for (var i = 0; i < burst; i++) RaiseGenerated(movieId);
+        for (var i = 0; i < burst; i++) mediaQueue.RaiseGenerated(movieId);
         gate.SetResult();
 
         cut.WaitForAssertion(() => Assert.True(clipsSpy.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IMovieClipService.GetClipsAsync)) >= 1));
         await Task.Delay(300);
         var calls = clipsSpy.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IMovieClipService.GetClipsAsync));
         Assert.InRange(calls, 1, 2);
-    }
-
-    private void RaiseGenerated(int id)
-    {
-        var field = typeof(SceneMediaQueue).GetField(nameof(SceneMediaQueue.Generated), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        ((Action<int>?)field.GetValue(mediaQueue))?.Invoke(id);
     }
 }

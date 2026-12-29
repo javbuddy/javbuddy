@@ -72,6 +72,9 @@ public sealed class ContractDefaultsFixture : IAsyncLifetime
                 var tag = new Tag { Name = $"Contract {name}", CreatedAt = start.AddDays(age) };
                 db.Tags.Add(tag);
                 db.MovieTags.AddRange(movies.Take(uses).Select(movie => new MovieTag { Movie = movie, Tag = tag }));
+                var actorTag = new Tag { Name = $"Contract actor {name}", IsActorTag = true, CreatedAt = start.AddDays(age) };
+                db.Tags.Add(actorTag);
+                db.MovieActorTags.AddRange(movies.Take(uses).Select(movie => new MovieActorTag { MovieActor = movie.MovieActors.Single(a => a.Actor == everywhere), Tag = actorTag }));
             }
             await db.SaveChangesAsync();
         }
@@ -256,7 +259,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
     [Fact]
     public async Task WithoutDesc_EverySortGoesTheCommittedWay_Everywhere()
     {
-        await using var mcp = await ContractSnapshotTests.ConnectAsync(fixture.App);
+        await using var mcp = await fixture.App.ConnectMcpAsync();
         var lists = new Dictionary<string, Func<string?, bool?, Task<string>>>
         {
             ["GET /movies"] = (sort, desc) => GetAsync($"/movies?{Query(sort, desc)}"),
@@ -287,7 +290,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
     {
         var tools = Committed("mcp-tools.json")["tools"]!.AsObject().Concat(Committed("mcp-tools.json")["destructiveTools"]!.AsObject())
             .Where(t => t.Value!["inputSchema"]!["properties"]!["take"] is not null).ToList();
-        await using var mcp = await ContractSnapshotTests.ConnectAsync(fixture.App);
+        await using var mcp = await fixture.App.ConnectMcpAsync();
         Assert.NotEmpty(tools);
 
         foreach (var (name, tool) in tools)
@@ -315,18 +318,20 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
         }
     }
 
-    /// <summary>A tool's other defaults are its REST route's.</summary>
+    /// <summary>A tool's other defaults are its REST route's. (Actor tags have no route of their own; list_actor_tags
+    /// sorts as the tags' route does.)</summary>
     [Theory]
     [InlineData("list_movies", "/api/v1/movies")]
     [InlineData("find_clips", "/api/v1/clips")]
     [InlineData("list_tags", "/api/v1/tags")]
+    [InlineData("list_actor_tags", "/api/v1/tags")]
     [InlineData("list_client_torrents", "/api/v1/torrents")]
     [InlineData("browse_catalog", "/api/v1/catalog/releases")]
     public async Task AToolsDefaults_AreItsRoutes(string tool, string path)
     {
         var parameters = QueryParameters((await DocumentAsync())["paths"]![path]!["get"]!)
             .Where(p => p["schema"]!["default"] is not null && (string?)p["name"] is not ("take" or "skip")).ToList();
-        await using var mcp = await ContractSnapshotTests.ConnectAsync(fixture.App);
+        await using var mcp = await fixture.App.ConnectMcpAsync();
         (string, object?)[] required = tool == "find_clips" ? [("kind", "scene")] : [];
         var without = await CallAsync(mcp, tool, required);
 
@@ -358,7 +363,7 @@ public sealed partial class ContractDefaultsTests(ContractDefaultsFixture fixtur
 
             if (how == "merge_tags")
             {
-                await using var mcp = await ContractSnapshotTests.ConnectAsync(app);
+                await using var mcp = await app.ConnectMcpAsync();
                 (string, object?)[] flag = asked is null ? [] : [("createReplacementRule", asked)];
                 await CallAsync(mcp, how, [("sourceTagIds", new[] { source.Id }), ("targetTagId", target.Id), .. flag]);
             }

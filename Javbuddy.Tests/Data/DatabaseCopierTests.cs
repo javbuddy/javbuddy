@@ -462,30 +462,12 @@ public class DatabaseCopierTests
     }
 
     /// <summary>A SQLite database whatever provider the suite runs on, for the cross-provider tests.</summary>
-    private static SqliteFileFactory SqliteFactory() => new();
+    private static SqliteFileFactory SqliteFactory() => SqliteFileFactory.Temporary();
 
     private static PostgresAppDbContext PostgresContext(string connectionString)
     {
         var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
         JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
         return new PostgresAppDbContext(options.Options);
-    }
-
-    private sealed class SqliteFileFactory : IDbContextFactory<AppDbContext>, IDisposable
-    {
-        private readonly string path = Path.Combine(Path.GetTempPath(), $"javbuddy-copy-{Guid.NewGuid():N}.db");
-
-        public SqliteFileFactory()
-        {
-            using var db = CreateDbContext();
-            db.Database.Migrate();
-        }
-
-        public string ConnectionString => $"Data Source={path};Pooling=False";
-
-        public AppDbContext CreateDbContext() => new(
-            JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite, ConnectionString).Options);
-
-        public void Dispose() => File.Delete(path);
     }
 }

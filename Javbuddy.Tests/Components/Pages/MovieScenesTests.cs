@@ -190,13 +190,11 @@ public class MovieScenesTests : BunitContext
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".scene-wall-card")));
         wall.ClearReceivedCalls();
 
-        // Raised as the queue does after each generated clip asset; the raiser is private, so through the event's field.
         var queue = Services.GetRequiredService<SceneMediaQueue>();
-        var generated = (Action<int>)typeof(SceneMediaQueue).GetField("Generated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(queue)!;
         for (var i = 0; i < 10; i++)
         {
-            generated(10); // Card 1's movie.
-            generated(20); // Not on screen: ignored.
+            queue.RaiseGenerated(10); // Card 1's movie.
+            queue.RaiseGenerated(20); // Not on screen: ignored.
         }
 
         // The first reload runs at once; the other nine notifications are folded into one more a second later.
@@ -378,11 +376,8 @@ public class MovieScenesTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(48, 30, 4));
         wall.ClearReceivedCalls();
 
-        // ABC-49's movie (id 490) got its media; raised the way SceneMediaQueue's worker does.
-        var queue = Services.GetRequiredService<SceneMediaQueue>();
-        var generated = (Action<int>?)typeof(SceneMediaQueue).GetField(nameof(SceneMediaQueue.Generated),
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(queue);
-        generated!(490);
+        // ABC-49's movie (id 490) got its media.
+        Services.GetRequiredService<SceneMediaQueue>().RaiseGenerated(490);
 
         cut.WaitForAssertion(() => wall.Received(1).GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(48), Arg.Is(30), Arg.Any<CancellationToken>()));
         await wall.DidNotReceive().GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());

@@ -12,7 +12,11 @@ namespace Javbuddy.Tests.Components.Pages.MovieTagsSections;
 
 public class TagMergeModalTests : BunitContext
 {
-    public TagMergeModalTests() => JSInterop.AllowModalShell();
+    public TagMergeModalTests()
+    {
+        JSInterop.AllowModalShell();
+        Services.AddSingleton(TimeProvider.System);
+    }
 
     [Fact]
     public void Modal_WhenShowFalse_RendersNothing()
@@ -213,6 +217,8 @@ public class TagMergeModalTests : BunitContext
     [Fact]
     public async Task TypingQuickly_SearchesOnceWithTheFinalText()
     {
+        var time = new SignalingFakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
         var tagService = Substitute.For<ITagService>();
         tagService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new List<TagMergeCandidate> { new(2, "Target", 1, false) });
@@ -221,9 +227,11 @@ public class TagMergeModalTests : BunitContext
         var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Source" }));
         var input = cut.Find("input[type=text]");
 
-        await Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "t" }),
+        var typing = Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "t" }),
             input.InputAsync(new ChangeEventArgs { Value = "ta" }),
             input.InputAsync(new ChangeEventArgs { Value = "tar" }));
+        await time.PauseTypingAsync(keystrokes: 3);
+        await typing;
 
         await tagService.Received(1).GetMergeCandidatesAsync(1, "tar", Arg.Any<CancellationToken>());
         await tagService.DidNotReceive().GetMergeCandidatesAsync(1, "t", Arg.Any<CancellationToken>());

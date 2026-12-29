@@ -14,8 +14,13 @@ public sealed class QBittorrentTorrentDto
     [JsonPropertyName("name")]
     public string? Name { get; set; }
 
+    /// <summary>Of the files chosen for downloading.</summary>
     [JsonPropertyName("size")]
     public long Size { get; set; }
+
+    /// <summary>Of all files.</summary>
+    [JsonPropertyName("total_size")]
+    public long TotalSize { get; set; }
 
     [JsonPropertyName("progress")]
     public double Progress { get; set; }
@@ -31,6 +36,15 @@ public sealed class QBittorrentTorrentDto
 
     [JsonPropertyName("save_path")]
     public string? SavePath { get; set; }
+
+    /// <summary>The torrent's folder for incomplete downloads, or empty when it uses none. Also reported for a finished torrent,
+    /// whose files aren't there any more.</summary>
+    [JsonPropertyName("download_path")]
+    public string? DownloadPath { get; set; }
+
+    /// <summary>The torrent's own folder, or empty when it has none.</summary>
+    [JsonPropertyName("root_path")]
+    public string? RootPath { get; set; }
 
     /// <summary>Absolute path of the torrent's actual content — the root folder for a
     /// multi-file torrent, or the file itself for a single-file torrent. Unlike save_path

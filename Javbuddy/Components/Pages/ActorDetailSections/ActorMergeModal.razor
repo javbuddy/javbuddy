@@ -3,6 +3,7 @@
 @inject IActorService ActorService
 @inject IActorMergeService ActorMergeService
 @inject ILogger<ActorMergeModal> Logger
+@inject TimeProvider Time
 
 @if (Show && SourceActor is not null)
 {
@@ -264,7 +265,8 @@
         () => SourceActor is not null,
         (query, ct) => ActorMergeService.GetMergeCandidatesAsync(SourceActor!.Id, query, ct),
         // One shared name is common in a large library: too little to preselect somebody for a merge.
-        candidate => candidate.IsFullNameMatch);
+        candidate => candidate.IsFullNameMatch,
+        Time);
 
     protected override async Task OnParametersSetAsync()
     {

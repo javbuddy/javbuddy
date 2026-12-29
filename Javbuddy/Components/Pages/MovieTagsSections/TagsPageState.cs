@@ -132,7 +132,7 @@ public sealed class TagsPageState(
         AllTagsComplete = true;
     }
 
-    public async Task LoadActorTagsAsync() => ActorTags = await actorTagService.GetActorTagsAsync();
+    public async Task LoadActorTagsAsync() => ActorTags = await actorTagService.GetCountedActorTagsAsync();
 
     public async Task LoadRulesAsync() => Rules = await tagRuleService.GetReplacementRulesAsync();
 

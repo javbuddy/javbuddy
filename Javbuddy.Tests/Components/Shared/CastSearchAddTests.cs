@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -10,6 +11,8 @@ namespace Javbuddy.Tests.Components.Shared;
 
 public class CastSearchAddTests : BunitContext
 {
+    public CastSearchAddTests() => Services.AddSingleton(TimeProvider.System);
+
     private IActorService SetUpActorService(params ActorSearchItem[] results)
     {
         var actorService = Substitute.For<IActorService>();
@@ -104,8 +107,10 @@ public class CastSearchAddTests : BunitContext
     }
 
     [Fact]
-    public void TypingQuickly_SearchesOnceForTheFinalText()
+    public async Task TypingQuickly_SearchesOnceForTheFinalText()
     {
+        var time = new SignalingFakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
         var actorService = SetUpActorService(new ActorSearchItem(7, "Hatano Yui", false));
         var cut = RenderComponent();
         var input = cut.Find("input.cast-search-input");
@@ -113,10 +118,11 @@ public class CastSearchAddTests : BunitContext
         input.Input("h");
         input.Input("ha");
         input.Input("hat");
+        await time.PauseTypingAsync(keystrokes: 3);
         cut.WaitForElements(".cast-search-candidate");
 
-        actorService.Received(1).SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
-        actorService.Received(1).SearchActorsAsync("hat", Arg.Any<CancellationToken>());
+        await actorService.Received(1).SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await actorService.Received(1).SearchActorsAsync("hat", Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -28,11 +28,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     {
         // A file database in WAL mode, as the app runs it, so the vacuum also has to checkpoint the log back down.
         var dbPath = Path.Combine(dir.FullName, "test.db");
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite($"Data Source={dbPath};Pooling=False")
-            .AddInterceptors(new SqlitePragmaInterceptor())
-            .Options;
-        var factory = new Factory(options);
+        var factory = new SqliteFileFactory($"Data Source={dbPath};Pooling=False", new SqlitePragmaInterceptor());
         long sizeWithFreePages;
         await using (var db = factory.CreateDbContext())
         {
@@ -61,10 +57,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     public async Task ThroughTheRunner_WaitsForOtherBackgroundWork_ThenVacuums()
     {
         var dbPath = Path.Combine(dir.FullName, "busy.db");
-        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite($"Data Source={dbPath};Pooling=False")
-            .AddInterceptors(new SqlitePragmaInterceptor())
-            .Options);
+        var factory = new SqliteFileFactory($"Data Source={dbPath};Pooling=False", new SqlitePragmaInterceptor());
         await using (var db = factory.CreateDbContext())
         {
             await db.Database.EnsureCreatedAsync();
@@ -109,10 +102,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     public async Task RunAsync_WithFewFreePages_SkipsTheVacuum()
     {
         var dbPath = Path.Combine(dir.FullName, "small.db");
-        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite($"Data Source={dbPath};Pooling=False")
-            .AddInterceptors(new SqlitePragmaInterceptor())
-            .Options);
+        var factory = new SqliteFileFactory($"Data Source={dbPath};Pooling=False", new SqlitePragmaInterceptor());
         await using (var db = factory.CreateDbContext())
         {
             await db.Database.EnsureCreatedAsync();
@@ -180,10 +170,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     public async Task AVacuumThatFailsOrIsCancelled_EndsTheNoticeToo(bool cancelled)
     {
         using var cts = new CancellationTokenSource();
-        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite($"Data Source={Path.Combine(dir.FullName, "fails.db")};Pooling=False")
-            .AddInterceptors(new VacuumFailure(cancelled ? cts : null))
-            .Options);
+        var factory = new SqliteFileFactory($"Data Source={Path.Combine(dir.FullName, "fails.db")};Pooling=False", new VacuumFailure(cancelled ? cts : null));
         await using (var db = factory.CreateDbContext())
         {
             await db.Database.EnsureCreatedAsync();
@@ -224,20 +211,12 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         }
     }
 
-    private sealed class Factory(DbContextOptions<AppDbContext> options) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext() => new(options);
-    }
-
     [Fact]
     public async Task Compact_RemovesADeletedSecretFromTheFiles_ThoughFewPagesAreFree()
     {
         const string secret = "apikey-marker-5f0c1f";
         var dbPath = Path.Combine(dir.FullName, "secret.db");
-        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite($"Data Source={dbPath};Pooling=False")
-            .AddInterceptors(new SqlitePragmaInterceptor())
-            .Options);
+        var factory = new SqliteFileFactory($"Data Source={dbPath};Pooling=False", new SqlitePragmaInterceptor());
         // Kept open, as the app's connection pool does: SQLite would empty and delete the log when the last one closes.
         await using var open = factory.CreateDbContext();
         await open.Database.EnsureCreatedAsync();
@@ -272,7 +251,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     {
         var dbPath = Path.Combine(dir.FullName, "read.db");
         // Without the app's pragmas, so the checkpoint doesn't wait 5 s for the reader.
-        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={dbPath};Pooling=False").Options);
+        var factory = new SqliteFileFactory($"Data Source={dbPath};Pooling=False");
         await using var reader = factory.CreateDbContext();
         await reader.Database.EnsureCreatedAsync();
         SqlitePragmaInterceptor.EnableWal(reader.Database, NullLogger.Instance);

@@ -66,6 +66,13 @@
     max-width: 1400px;
 }
 
+.activity-torrents-more {
+    display: flex;
+    justify-content: center;
+    max-width: 1400px;
+    margin-top: 1rem;
+}
+
 .activity-row-torrents {
     grid-template-columns: 2.6fr 0.7fr 0.8fr 1fr 1fr 0.8fr 0.8fr 1.6fr;
 }

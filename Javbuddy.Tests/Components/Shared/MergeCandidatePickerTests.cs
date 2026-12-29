@@ -1,5 +1,7 @@
 using Javbuddy.Components.Shared;
+using Javbuddy.Services.Common;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -7,6 +9,7 @@ public class MergeCandidatePickerTests
 {
     private sealed record Candidate(string Name, bool IsSuggested = false);
 
+    private readonly FakeTimeProvider time = new();
     private readonly ListLogger<MergeCandidatePickerTests> logger = new();
     private readonly List<string> queries = [];
     private readonly Dictionary<string, Task<IReadOnlyList<Candidate>>> answers = [];
@@ -18,11 +21,19 @@ public class MergeCandidatePickerTests
     {
         queries.Add(query);
         return answers.GetValueOrDefault(query) ?? Answer(new Candidate(query));
-    }, candidate => candidate.IsSuggested);
+    }, candidate => candidate.IsSuggested, time);
 
     private static Task<IReadOnlyList<Candidate>> Answer(params Candidate[] candidates) => Task.FromResult<IReadOnlyList<Candidate>>(candidates);
 
-    private Task SearchAsync(string? text) => picker.SearchAsync(text, logger, e => error = e, "Could not search");
+    private Task TypeAsync(string? text) => picker.SearchAsync(text, logger, e => error = e, "Could not search");
+
+    /// <summary>Types the text and waits out the pause that starts its search.</summary>
+    private Task SearchAsync(string? text)
+    {
+        var search = TypeAsync(text);
+        time.Advance(Debouncer.DefaultDelay);
+        return search;
+    }
 
     [Fact]
     public async Task Load_PicksASuggestedFirstCandidate_ButKeepsAPickAlreadyMade()
@@ -90,7 +101,9 @@ public class MergeCandidatePickerTests
     [Fact]
     public async Task Search_RunsOnceForQuickTyping_WithTheFinalText()
     {
-        await Task.WhenAll(SearchAsync("a"), SearchAsync("ab"), SearchAsync("abc"));
+        var typing = Task.WhenAll(TypeAsync("a"), TypeAsync("ab"), TypeAsync("abc"));
+        time.Advance(Debouncer.DefaultDelay);
+        await typing;
 
         Assert.Equal(["abc"], queries);
         Assert.Equal("abc", picker.Query);
@@ -116,9 +129,11 @@ public class MergeCandidatePickerTests
     {
         answers[""] = Answer(new Candidate("suggested", true));
         await picker.LoadAsync();
-        var search = SearchAsync("typed");
+        var search = TypeAsync("typed");
 
         picker.Reset();
+        // A search that wasn't cancelled would run now.
+        time.Advance(Debouncer.DefaultDelay);
         await search;
 
         Assert.Equal([""], queries);
@@ -134,9 +149,11 @@ public class MergeCandidatePickerTests
     [Fact]
     public async Task Dispose_CancelsAPendingSearch()
     {
-        var search = SearchAsync("typed");
+        var search = TypeAsync("typed");
 
         picker.Dispose();
+        // A search that wasn't cancelled would run now.
+        time.Advance(Debouncer.DefaultDelay);
         await search;
 
         Assert.Empty(queries);

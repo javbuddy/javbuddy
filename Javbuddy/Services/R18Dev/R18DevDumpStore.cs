@@ -164,14 +164,10 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
     public void DeleteDump()
     {
         var dbPath = R18DevDumpPaths.GetDbPath(configuration);
-        // Clears just this dump's pooled connections (not the whole process' pools, unlike
-        // ClearAllPools) so a previously-opened read connection doesn't keep the file handle
-        // alive underneath the delete below.
-        using (var connection = new SqliteConnection($"Data Source={dbPath}"))
-        {
-            SqliteConnection.ClearPool(connection);
-        }
+        R18DevDumpPaths.ClearReadPool(dbPath);
         if (File.Exists(dbPath)) File.Delete(dbPath);
+        // Again for a read that started before the file was gone; the first one is for Windows, which deletes no open file.
+        R18DevDumpPaths.ClearReadPool(dbPath);
         var journalPath = dbPath + "-journal";
         if (File.Exists(journalPath)) File.Delete(journalPath);
     }
@@ -188,13 +184,7 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
         }
 
         using var activity = JavbuddyTracing.StartR18DevQuery("actor_filmography");
-        var dbPath = R18DevDumpPaths.GetDbPath(configuration);
-        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString());
-        await connection.OpenAsync(ct);
+        await using var connection = await OpenReadOnlyAsync(ct);
 
         List<string> actressIds;
         var isGuess = false;
@@ -378,13 +368,7 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
         if (norm.Length == 0) return null;
 
         using var activity = JavbuddyTracing.StartR18DevQuery("movie_by_code");
-        var dbPath = R18DevDumpPaths.GetDbPath(configuration);
-        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-        }.ToString());
-        await connection.OpenAsync(ct);
+        await using var connection = await OpenReadOnlyAsync(ct);
 
         string contentId, dvdId;
         string? titleEn, titleJa, commentEn, commentJa, releaseDateText, jacketFullUrl, jacketThumbUrl;

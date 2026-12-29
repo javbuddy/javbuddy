@@ -1033,7 +1033,6 @@ public class NfoSyncServiceTests
         }
 
         // Simulate nfo file write time having moved or being checked during rescan
-        await Task.Delay(10);
         File.SetLastWriteTimeUtc(nfoPath, DateTime.UtcNow);
 
         // 2. Rescan: RefreshFolderStateAsync must NOT overwrite Javbuddy's MetaActresses

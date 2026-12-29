@@ -2,6 +2,7 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Tests.TestSupport;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Prowlarr;
 
@@ -141,6 +142,36 @@ public class ProwlarrClientTests
         Assert.Collection(result,
             beta => { Assert.Equal("Beta", beta.Name); Assert.Null(beta.DisabledTill); Assert.Equal("disabled in Prowlarr", beta.Reason); },
             gamma => { Assert.Equal("Gamma", gamma.Name); Assert.NotNull(gamma.DisabledTill); Assert.Contains("repeated failures", gamma.Reason); });
+    }
+
+    [Fact]
+    public async Task SearchAsync_LeavesOutUsenet_ButKeepsAReleaseWithoutAProtocol()
+    {
+        var (client, factory) = await CreateClientAsync(_ => Json("""[{"title":"A","protocol":"torrent"},{"title":"B","protocol":"Usenet"},{"title":"C"}]"""));
+        using var _ = factory;
+
+        Assert.Equal(["A", "C"], (await client.SearchAsync("ABCD-123")).Releases!.Select(r => r.Title));
+    }
+
+    [Fact]
+    public async Task SearchAsync_WaitsLongerThanHttpClientsOwnLimit()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
+        var handler = new FakeHttpMessageHandler(async (_, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+            return Json("""[{"title":"A","protocol":"torrent"}]""");
+        });
+        // Stands in for the default 100 seconds.
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(50) };
+        var clients = Substitute.For<IHttpClientFactory>();
+        clients.CreateClient(Arg.Any<string>()).Returns(http);
+
+        var result = await new ProwlarrClient(clients, factory, TestConfig.Empty, TimeProvider.System).SearchAsync("ABCD-123");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(TimeSpan.FromMinutes(2), ProwlarrClient.SearchTimeout);
     }
 
     [Fact]

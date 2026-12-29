@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject ITagService TagService
 @inject ILogger<TagMergeModal> Logger
+@inject TimeProvider Time
 
 @if (Show && EffectiveSources.Count > 0)
 {
@@ -150,7 +151,8 @@
             var loaded = await TagService.GetMergeCandidatesAsync(sourceIds[0], query, ct);
             return loaded.Where(c => !sourceIds.Contains(c.Id)).ToList();
         },
-        candidate => candidate.IsSuggested);
+        candidate => candidate.IsSuggested,
+        Time);
 
     protected override async Task OnParametersSetAsync()
     {

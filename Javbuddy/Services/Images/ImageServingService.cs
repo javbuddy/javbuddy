@@ -19,7 +19,7 @@ public enum ImageServingResultKind
     Stored,
 }
 
-/// <summary>What Program.cs's image-cache endpoint should do with a request — resolved here so
+/// <summary>What MediaEndpoints' image-cache endpoint should do with a request — resolved here so
 /// the endpoint itself stays a thin mapping from this to Results.File/Stream/Redirect/NotFound.</summary>
 public readonly record struct ImageServingResult(ImageServingResultKind Kind, string? FilePath = null, string? RedirectUrl = null, StoredObject? Object = null)
 {
@@ -45,7 +45,7 @@ public interface IImageServingService
 /// <summary>Resolves a movie's poster/fanart request: local WebP cache hit, else (poster only) the
 /// movie's stored cover crop, else a locally-cropped remote cover for a Missing movie or an untracked code previewed from the r18.dev
 /// dump, else a redirect to the raw remote metadata image, else not found. See the
-/// "/image-cache/{code}/{role}/{variant}" endpoint in Program.cs for why this shape exists.</summary>
+/// "/image-cache/{code}/{role}/{variant}" endpoint in MediaEndpoints for why this shape exists.</summary>
 public sealed class ImageServingService(
     ILocalImageCacheService imageCacheService,
     ILocalImageCache imageCache,

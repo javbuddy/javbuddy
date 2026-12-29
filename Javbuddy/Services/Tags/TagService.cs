@@ -137,7 +137,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
         // A root's distinct movies across itself and its subtags, counted by the database rather than
         // from every MovieTag row. Tags nest at most two levels, so a link's root is its tag's parent or the tag.
-        var uniqueMoviesByRoot = await db.MovieTags
+        // A root without subtags has only its own links, one per movie, so its MovieCount already is that number.
+        var uniqueMoviesByParent = await db.MovieTags
+            .Where(mt => mt.Tag.ParentTagId != null || mt.Tag.Subtags.Any())
             .GroupBy(mt => mt.Tag.ParentTagId ?? mt.TagId)
             .Select(g => new { RootId = g.Key, Count = g.Select(mt => mt.MovieId).Distinct().Count() })
             .ToDictionaryAsync(x => x.RootId, x => x.Count, ct);
@@ -160,7 +162,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
                 root.Id,
                 root.Name,
                 root.MovieCount,
-                uniqueMoviesByRoot.GetValueOrDefault(root.Id),
+                uniqueMoviesByParent.GetValueOrDefault(root.Id, root.MovieCount),
                 root.NeedsReview,
                 root.CreatedAt,
                 childItems));

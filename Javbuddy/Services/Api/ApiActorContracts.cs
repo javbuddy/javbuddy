@@ -66,6 +66,19 @@ public sealed record TagItem(
     bool NeedsReview,
     DateTime AddedAt);
 
+/// <summary>An actor tag: one for an actor within a movie or clip. <c>label</c> is "Parent › Name" for a subtag.
+/// <c>movieCount</c> counts the movies carrying it directly on an actor, in the movie or in one of its clips, each
+/// once.</summary>
+public sealed record ActorTagItem(
+    int Id,
+    string Name,
+    string Label,
+    int? ParentTagId,
+    string? ParentName,
+    int MovieCount,
+    int SubtagCount,
+    DateTime AddedAt);
+
 /// <summary>GET /tags/tree: a top-level tag with its subtags (tags nest one level). <c>movieCount</c> counts the
 /// movies carrying the tag itself, <c>totalMovieCount</c> those carrying it or any of its subtags, each once. A
 /// subtag's <c>subtags</c> is empty.</summary>

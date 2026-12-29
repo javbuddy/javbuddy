@@ -407,6 +407,27 @@ public class ActivityQueueTests : InteractiveBunitContext
         sortQueue.Received(1).SetDeleteAfterwardsAsync(download.Id, true, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public void ASortedDownloadWithoutAGoal_ThatCouldNotBeDeletedYet_CanBeKept()
+    {
+        using var factory = SetUpServices();
+        var download = SeedTorrent(factory, TorrentDownloadStatus.Seeding, code: "ABCD-001", stage: SortStage.Sorted);
+        using (var db = factory.CreateDbContext())
+        {
+            var row = db.TorrentDownloads.Single();
+            (row.SortedAt, row.DeleteWhenSeeded) = (clock.GetUtcNow().UtcDateTime.AddDays(-2), true);
+            db.SaveChanges();
+        }
+
+        var cut = Render<ActivityQueue>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Delete download", Group(cut, SortQueueGroup.Seeding).TextContent));
+        Assert.Empty(Group(cut, SortQueueGroup.Seeding).QuerySelectorAll("[role=progressbar]"));
+        Assert.Equal("Delete download: ABCD-001", cut.Find(".queue-row-delete input").GetAttribute("aria-label"));
+        cut.Find(".queue-row-delete input").Change(false);
+        sortQueue.Received(1).SetDeleteAfterwardsAsync(download.Id, false, Arg.Any<CancellationToken>());
+    }
+
     // Each sort reloads the list, so a row can be gone by its turn, e.g. removed in another tab.
     [Fact]
     public async Task SortSelected_SkipsADownloadThatLeftTheListMeanwhile()

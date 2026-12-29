@@ -18,18 +18,10 @@ public static class ApiDiscoveryOperations
         {
             return ApiError.Invalid(errors);
         }
-        IEnumerable<DiscoveredMovieCandidateView> views = await discovery.GetCandidatesAsync(ct);
-        if (!string.IsNullOrWhiteSpace(studio))
-        {
-            var name = studio.Trim();
-            views = views.Where(v =>
-                string.Equals(v.Candidate.Studio, name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(v.Candidate.SourceName, name, StringComparison.OrdinalIgnoreCase));
-        }
-        var matching = views.ToList();
+        var page = await discovery.GetCandidatePageAsync(studio, resolvedSkip, resolvedTake, ct);
         return ApiOutcome.Ok(new Page<DiscoverCandidateItem>(
-            [.. matching.Skip(resolvedSkip).Take(resolvedTake).Select(v => ApiMappers.ToDiscoverCandidateItem(v))],
-            matching.Count,
+            [.. page.Items.Select(v => ApiMappers.ToDiscoverCandidateItem(v))],
+            page.Total,
             resolvedSkip,
             resolvedTake));
     }

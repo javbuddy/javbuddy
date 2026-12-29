@@ -1,4 +1,5 @@
 using Bunit;
+using Javbuddy.Components.Layout;
 using Javbuddy.Components.Pages;
 using Javbuddy.Data;
 using Javbuddy.Models;
@@ -167,9 +168,10 @@ public class SystemTasksTests : InteractiveBunitContext
     }
 
     [Fact]
-    public async Task QueueTable_ClickingDismiss_InvokesRunnerAndMarksRunFailed()
+    public async Task QueueTable_ClickingDismiss_InvokesRunnerAndMarksRunFailed_AndTheSidebarDropsIt()
     {
-        SetUpServices();
+        var notifier = SetUpServices();
+        Services.AddSingleton(new TaskActivityTracker(notifier, TimeProvider.System));
         var runId = (await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -178,6 +180,8 @@ public class SystemTasksTests : InteractiveBunitContext
             EndedAt = null
         })).Id;
 
+        var sidebar = Render<ActiveTasks>();
+        sidebar.WaitForAssertion(() => Assert.Contains("Image Cache", sidebar.Find(".active-task-status").TextContent));
         var cut = Render<SystemTasks>();
 
         var dismissBtn = cut.Find(".tasks-dismiss-btn");
@@ -196,6 +200,7 @@ public class SystemTasksTests : InteractiveBunitContext
             Assert.Empty(cut.FindAll(".tasks-dismiss-btn"));
             Assert.Contains("status-icon-warning", cut.Find(".status-icon").ClassName);
         });
+        sidebar.WaitForAssertion(() => Assert.Empty(sidebar.FindAll(".active-task-status")));
     }
 
     [Fact]
