@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228125242_AddSortQueue";
+    public override string LastMigrationId => "20261229164754_IndexMovieDates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1507,14 +1507,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Code")
                     .IsUnique();
 
-                b.HasIndex("DateAdded");
-
                 b.HasIndex("IsFavorite")
                     .HasFilter("\"IsFavorite\"");
 
                 b.HasIndex("LocalRootPath");
 
                 b.HasIndex("NfoDriftKind");
+
+                b.HasIndex("DateAdded", "Id")
+                    .IsDescending(true, false);
+
+                b.HasIndex("MetaReleaseDate", "Id")
+                    .IsDescending(true, false);
 
                 b.HasIndex("Status", "DateAdded");
 

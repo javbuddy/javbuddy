@@ -10,6 +10,7 @@ using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
@@ -25,11 +26,13 @@ public class ClipPlayerModalTests : BunitContext
     private readonly IHighlightTrickplayService highlightTrickplay = Substitute.For<IHighlightTrickplayService>();
     private readonly IHighlightTrickplayService workerTrickplay = Substitute.For<IHighlightTrickplayService>();
     private readonly SceneMediaQueue mediaQueue;
+    private readonly FakeTimeProvider time = new();
 
     private static readonly PlayerClip Highlight = new(PlayerClipKind.Highlight, 4, 7, "ABC-123", "Climax", 90, 100.5, "item-123", "srv", 180);
 
     public ClipPlayerModalTests()
     {
+        Services.AddSingleton<TimeProvider>(time);
         Services.AddSingleton(jellyfinClient);
         Services.AddSingleton(streamService);
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
@@ -144,7 +147,7 @@ public class ClipPlayerModalTests : BunitContext
             .Add(x => x.Clip, Highlight)
             .Add(x => x.OnClose, () => closed = true));
 
-        await cut.InvokeAsync(cut.FindComponent<ClipControls>().Instance.ClipEndedAsync);
+        await cut.InvokeAsync(() => cut.FindComponent<ClipControls>().Instance.ClipEndedAsync("Highlight:4"));
 
         Assert.True(closed);
     }
@@ -314,9 +317,9 @@ public class ClipPlayerModalTests : BunitContext
         Assert.Equal("3 / 42", cut.Find(".clip-player-position").TextContent);
         var controls = cut.FindComponent<ClipControls>().Instance;
         Assert.True(controls.HasPrevious);
-        await cut.InvokeAsync(controls.ClipEndedAsync);
-        await cut.InvokeAsync(controls.NextAsync);
-        await cut.InvokeAsync(controls.PreviousAsync);
+        await cut.InvokeAsync(() => controls.ClipEndedAsync("Highlight:4"));
+        await cut.InvokeAsync(() => controls.NextAsync("Highlight:4"));
+        await cut.InvokeAsync(() => controls.PreviousAsync("Highlight:4"));
 
         Assert.Equal((1, 1, 1, 0), (ended, next, previous, closed));
     }
@@ -439,5 +442,43 @@ public class ClipPlayerModalTests : BunitContext
 
         Assert.Single(cut.FindAll("video.video-player-video"));
         Assert.Single(cut.FindAll("a.video-player-external-btn"));
+    }
+
+    private IRenderedComponent<ClipPlayerModal> RenderPlaylistWithError(ClipPlayerModal.ClipPlayerError error) =>
+        Render<ClipPlayerModal>(p => p
+            .Add(x => x.Clip, Highlight)
+            .Add(x => x.Position, 1)
+            .Add(x => x.Count, 3)
+            .Add(x => x.OnNext, () => { })
+            .Add(x => x.Error, error));
+
+    [Fact]
+    public void AnError_GoesAwayByItself_AndTheSameOneAgainGetsItsFullTime()
+    {
+        var cut = RenderPlaylistWithError(new("Could not load the next clips to play: locked"));
+        Assert.Contains("locked", cut.Find("[role=alert]").TextContent);
+
+        // The next press fails the same way shortly before the first message is due to go.
+        time.Advance(ClipPlayerModal.ErrorDuration - TimeSpan.FromSeconds(1));
+        cut.Render(p => p.Add(x => x.Error, new("Could not load the next clips to play: locked")));
+        time.Advance(ClipPlayerModal.ErrorDuration - TimeSpan.FromSeconds(1));
+        Assert.Single(cut.FindAll("[role=alert]"));
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role=alert]")));
+
+        // The page still passes the old error with its next render, which doesn't bring it back.
+        cut.Render(p => p.Add(x => x.Count, 4));
+        Assert.Empty(cut.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public async Task AnError_GoesAway_WhenTheClipIsStartedOver()
+    {
+        var cut = RenderPlaylistWithError(new("Could not load the next clips to play: locked"));
+
+        await cut.InvokeAsync(cut.FindComponent<ClipControls>().Instance.RestartedAsync);
+
+        Assert.Empty(cut.FindAll("[role=alert]"));
     }
 }

@@ -26,3 +26,20 @@
     color: var(--jb-dark-muted-cool);
     white-space: nowrap;
 }
+
+/* Over the video, above the clip controls, which lie over its bottom edge. Looks like the shell's version error. */
+.clip-player-error {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 4.5rem;
+    z-index: 3;
+    max-width: min(32rem, calc(100% - 1.5rem));
+    box-sizing: border-box;
+    padding: 0.35rem 0.65rem;
+    border-radius: 4px;
+    background-color: rgba(20, 20, 20, 0.9);
+    font-size: 0.8rem;
+    color: #f87171;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}

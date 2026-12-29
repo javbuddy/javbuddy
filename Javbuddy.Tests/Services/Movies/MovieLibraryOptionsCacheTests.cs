@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -15,17 +16,20 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
     private readonly MovieChangeNotifier notifier = TestServices.MovieChangeNotifier();
     private readonly FakeTimeProvider time = new();
     private readonly MovieLibraryOptionsCache cache;
+    private readonly SceneWallOptionsCache clipOptions;
     private readonly TestDbContextFactory factory;
 
     public MovieLibraryOptionsCacheTests()
     {
         cache = new MovieLibraryOptionsCache(time, notifier);
-        factory = new TestDbContextFactory(new LibraryFacetsInvalidationInterceptor(cache));
+        clipOptions = new SceneWallOptionsCache(time, notifier);
+        factory = new TestDbContextFactory(new LibraryFacetsInvalidationInterceptor(cache, clipOptions));
     }
 
     public void Dispose()
     {
         cache.Dispose();
+        clipOptions.Dispose();
         factory.Dispose();
     }
 

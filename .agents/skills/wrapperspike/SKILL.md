@@ -73,7 +73,8 @@ var connectionString = "Data Source=../../Javbuddy/Javbuddy.db;Mode=ReadWrite";
 // stored actors stay wrong.
 var staleActors = new ClipActorStaleInterceptor(new ClipActorRefreshSignal());
 var facets = new LibraryFacetsInvalidationInterceptor(
-    new MovieLibraryOptionsCache(TimeProvider.System, TestServices.MovieChangeNotifier()));
+    new MovieLibraryOptionsCache(TimeProvider.System, TestServices.MovieChangeNotifier()),
+    new SceneWallOptionsCache(TimeProvider.System, TestServices.MovieChangeNotifier()));
 var maintenance = new DatabaseMaintenanceInterceptor(new DatabaseMaintenanceGate());
 
 var services = new ServiceCollection();

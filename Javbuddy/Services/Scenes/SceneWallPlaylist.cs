@@ -20,10 +20,34 @@ public sealed record WallPlaylistClip(
 
 public sealed partial class SceneWallQueryService
 {
-    public async Task<IReadOnlyList<WallPlaylistClip>> GetScenePlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
+    public async Task<int[]> GetPlaylistIdsAsync(ClipKind kind, SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await Order(db, Filter(db, filter).Where(s => s.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+        return await (kind switch
+        {
+            ClipKind.Highlight => OrderHighlights(db, FilterHighlights(db, filter), sort, randomSeed, withLocalVideo: true),
+            ClipKind.Apex => OrderApexes(db, FilterApexes(db, filter), sort, randomSeed, withLocalVideo: true),
+            _ => Order(db, Filter(db, filter), sort, randomSeed, withLocalVideo: true),
+        }).ToArrayAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<WallPlaylistClip>> GetPlaylistClipsAsync(ClipKind kind, IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return [];
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var clips = (kind switch
+        {
+            ClipKind.Highlight => await HighlightClipsAsync(db, ids, ct),
+            ClipKind.Apex => await ApexClipsAsync(db, ids, ct),
+            _ => await SceneClipsAsync(db, ids, ct),
+        }).ToDictionary(c => c.Id);
+        return [.. ids.Where(clips.ContainsKey).Select(id => clips[id])];
+    }
+
+    private static async Task<IEnumerable<WallPlaylistClip>> SceneClipsAsync(AppDbContext db, IReadOnlyCollection<int> ids, CancellationToken ct)
+    {
+        var rows = await db.Scenes.AsNoTracking().Where(s => ids.Contains(s.Id))
             .Select(s => new { s.Id, s.MovieId, s.Movie.Code, s.Movie.JellyfinItemId, s.Movie.JellyfinServerId, s.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
 
@@ -41,16 +65,15 @@ public sealed partial class SceneWallQueryService
                 durations[g.Key]))
             .ToDictionary(r => r.Scene.Id);
 
-        return [.. rows
+        return rows
             .Where(r => resolved.ContainsKey(r.Id))
             .Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code, resolved[r.Id].DisplayTitle,
-                resolved[r.Id].Scene.StartSeconds, resolved[r.Id].EffectiveEndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds))];
+                resolved[r.Id].Scene.StartSeconds, resolved[r.Id].EffectiveEndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds));
     }
 
-    public async Task<IReadOnlyList<WallPlaylistClip>> GetHighlightPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
+    private static async Task<IEnumerable<WallPlaylistClip>> HighlightClipsAsync(AppDbContext db, IReadOnlyCollection<int> ids, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await OrderHighlights(db, FilterHighlights(db, filter).Where(h => h.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+        var rows = await db.MovieHighlights.AsNoTracking().Where(h => ids.Contains(h.Id))
             .Select(h => new { h.Id, h.MovieId, h.Movie.Code, h.Title, h.StartSeconds, h.EndSeconds, h.Movie.JellyfinItemId, h.Movie.JellyfinServerId, h.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
 
@@ -73,16 +96,16 @@ public sealed partial class SceneWallQueryService
                 .ToListAsync(ct))
             .ToLookup(t => t.Owner, t => t.Name);
 
-        return [.. rows.Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code,
+        return rows.Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code,
             HighlightRanges.DisplayTitle(r.Title, positions.GetValueOrDefault(r.Id, 1), actors[r.Id],
                 tags[r.Id].OrderBy(n => n, StringComparer.OrdinalIgnoreCase)),
-            r.StartSeconds, r.EndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds))];
+            r.StartSeconds, r.EndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds));
     }
 
-    public async Task<IReadOnlyList<WallPlaylistClip>> GetApexPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
+    private async Task<IEnumerable<WallPlaylistClip>> ApexClipsAsync(AppDbContext db, IReadOnlyCollection<int> ids, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var leaders = await OrderApexes(db, FilterApexes(db, filter).Where(a => a.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+        // An apex that has joined another's group since plays as part of that one.
+        var leaders = await db.MovieApexes.AsNoTracking().Where(a => ids.Contains(a.Id) && a.GroupLeaderId == null)
             .Select(a => new { a.Id, a.MovieId, a.Movie.Code, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
         if (leaders.Count == 0) return [];
@@ -105,7 +128,7 @@ public sealed partial class SceneWallQueryService
         var defaultWindow = await apexes.GetDefaultWindowAsync(ct);
         var membersByLeader = members.ToLookup(m => m.LeaderId);
 
-        return [.. leaders.Select(r =>
+        return leaders.Select(r =>
         {
             // Merged and titled like ApexRanges.Group and ApexGroup.DisplayLabel, from the names loaded here.
             var groupMembers = membersByLeader[r.Id].ToList();
@@ -124,7 +147,7 @@ public sealed partial class SceneWallQueryService
             // The wall names the actors even in a solo movie, like its cards.
             var title = ApexGroup.FormatTitle(groupMembers.Count, groupActors, groupTags);
             return new WallPlaylistClip(r.Id, r.MovieId, r.Code, title, start, end, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds);
-        })];
+        });
     }
 
     /// <summary>The names of each owner's effective actors, ordered by name.</summary>

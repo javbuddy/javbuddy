@@ -208,7 +208,7 @@ public class ApexGroupingTests
         Assert.Equal(a1, Assert.Single(favs.Cards).ApexId);
 
         // Playlist produces 1 merged clip with combined title and range.
-        var playlist = await wall.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0);
+        var playlist = await wall.GetPlaylistAsync(ClipKind.Apex, new SceneWallFilter(), SceneWallSort.ReleaseDate, 0);
         var clip = Assert.Single(playlist);
         Assert.Equal(a1, clip.Id);
         Assert.Equal((95d, 111d), (clip.StartSeconds, clip.EndSeconds));
@@ -243,7 +243,7 @@ public class ApexGroupingTests
         Assert.Equal((a1, 2), (card.ApexId, card.ApexCount));
         Assert.Equal((95d, 305d), (card.StartSeconds, card.EndSeconds));
 
-        var clip = Assert.Single(await wall.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0));
+        var clip = Assert.Single(await wall.GetPlaylistAsync(ClipKind.Apex, new SceneWallFilter(), SceneWallSort.ReleaseDate, 0));
         Assert.Equal((a1, 95d, 305d), (clip.Id, clip.StartSeconds, clip.EndSeconds));
 
         var movieApexes = await apexService.GetApexesAsync(movieId);

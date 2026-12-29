@@ -100,6 +100,9 @@
 
     [Parameter] public EventCallback OnPrevious { get; set; }
 
+    /// <summary>In a playlist: the user started the clip over.</summary>
+    [Parameter] public EventCallback OnRestarted { get; set; }
+
     /// <summary>Identifies the clip: another clip re-inits the controls even when its range and
     /// place match the previous one's (two single-scene movies in a row both run 0 → end).</summary>
     [Parameter] public string? ClipKey { get; set; }
@@ -116,7 +119,7 @@
     [CascadingParameter(Name = "PlayerExtraControls")] public RenderFragment? ExtraControls { get; set; }
 
     /// <summary>What the module needs to run the controls, serialized camelCase.</summary>
-    public sealed record ClipRange(string VideoSelector, double StartSeconds, double? EndSeconds, TrickplayLayout? Trickplay, bool Playlist, bool HasPrevious);
+    public sealed record ClipRange(string VideoSelector, double StartSeconds, double? EndSeconds, TrickplayLayout? Trickplay, bool Playlist, bool HasPrevious, string? Clip = null);
 
     private bool Playlist => OnNext.HasDelegate;
 
@@ -126,14 +129,16 @@
     private DotNetObjectReference<ClipControls>? selfRef;
     private TrickplayLayout? sentTrickplay;
     private ClipRange? sentRange;
-    private string? sentKey;
     private bool loop;
+    private bool disposed;
+    // The last hand-over, which may still be loading the next clip.
+    private Task handingOver = Task.CompletedTask;
     private IReadOnlyList<Javbuddy.Services.Scenes.HighlightItem>? clipHighlights;
     private IReadOnlyList<Javbuddy.Services.Scenes.ApexItem>? clipApexes;
 
     private double? HighlightsLengthSeconds => (EndSeconds ?? MovieDurationSeconds) - StartSeconds;
 
-    private ClipRange Range => new(VideoSelector, StartSeconds, EndSeconds, Trickplay, Playlist, HasPrevious);
+    private ClipRange Range => new(VideoSelector, StartSeconds, EndSeconds, Trickplay, Playlist, HasPrevious, ClipKey);
 
     protected override void OnParametersSet()
     {
@@ -153,13 +158,13 @@
             {
                 await jsModule.ImportAsync(JS);
                 selfRef = DotNetObjectReference.Create(this);
-                await InitAsync(newClip: true);
+                await InitAsync();
                 StateHasChanged();
             }
-            else if (jsModule.IsLoaded && StreamReady && (ClipKey != sentKey || Range with { Trickplay = sentTrickplay } != sentRange))
+            else if (jsModule.IsLoaded && StreamReady && Range with { Trickplay = sentTrickplay } != sentRange)
             {
                 // Another clip in the same player (a playlist's next one): start over on its range.
-                await InitAsync(newClip: ClipKey != sentKey);
+                await InitAsync();
             }
             else if (jsModule.IsLoaded && Trickplay != sentTrickplay)
             {
@@ -172,17 +177,16 @@
         }
     }
 
-    /// <param name="newClip">Another clip than the last init's, which the module seeks to and plays; false
-    /// when only the same clip's range or place changed, which leaves playback as it is.</param>
-    private async Task InitAsync(bool newClip)
+    // The module seeks to and plays another clip than the one it has; the same one again (its range or place changed)
+    // is left playing or paused as it is.
+    private async Task InitAsync()
     {
         sentTrickplay = Trickplay;
         sentRange = Range;
-        sentKey = ClipKey;
         try
         {
             var module = await jsModule.ImportAsync(JS);
-            loop = await module.InvokeAsync<bool>("init", root, selfRef, sentRange, newClip, key);
+            loop = await module.InvokeAsync<bool>("init", root, selfRef, sentRange, key);
         }
         catch (JSDisconnectedException)
         {
@@ -195,17 +199,47 @@
         await jsModule.InvokeVoidIfLoadedAsync("setLoop", key, loop);
     }
 
+    // These three answer whether the clip was left. When it stays (the next one couldn't be loaded), the module goes on
+    // with it instead of waiting for another. A call about a clip that was left already does nothing.
     [JSInvokable]
-    public Task ClipEndedAsync() => OnEnded.InvokeAsync();
+    public Task<bool> ClipEndedAsync(string? clip) => HandOverAsync(OnEnded, clip);
 
     [JSInvokable]
-    public Task NextAsync() => OnNext.InvokeAsync();
+    public Task<bool> NextAsync(string? clip) => HandOverAsync(OnNext, clip);
 
     [JSInvokable]
-    public Task PreviousAsync() => OnPrevious.InvokeAsync();
+    public Task<bool> PreviousAsync(string? clip) => HandOverAsync(OnPrevious, clip);
+
+    /// <summary>The same answer again, asked by a module that waits for it, or for the next clip, after a lost connection.
+    /// When it was told of the next clip already, that call was lost, so it is made again.</summary>
+    [JSInvokable]
+    public async Task<bool> HasLeftAsync(string? clip)
+    {
+        await handingOver;
+        if (!HasLeft(clip)) return false;
+        if (!disposed && sentRange?.Clip != clip)
+        {
+            sentRange = null;
+            StateHasChanged();
+        }
+        return true;
+    }
+
+    [JSInvokable]
+    public Task RestartedAsync() => OnRestarted.InvokeAsync();
+
+    private async Task<bool> HandOverAsync(EventCallback callback, string? clip)
+    {
+        if (HasLeft(clip)) return true;
+        await (handingOver = callback.InvokeAsync());
+        return HasLeft(clip);
+    }
+
+    private bool HasLeft(string? clip) => disposed || ClipKey != clip;
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         await jsModule.DisposeAsync("dispose", key);
         selfRef?.Dispose();
     }

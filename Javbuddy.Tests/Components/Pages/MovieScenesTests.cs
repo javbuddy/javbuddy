@@ -48,6 +48,7 @@ public class MovieScenesTests : BunitContext
 
     public MovieScenesTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(wall);
         Services.AddSingleton(media);
         Services.AddSingleton(highlightMedia);
@@ -66,6 +67,9 @@ public class MovieScenesTests : BunitContext
         wall.GetOptionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Options);
         wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(Options);
         wall.GetApexOptionsAsync(Arg.Any<CancellationToken>()).Returns(ApexOptions);
+        // Every tag and actor exists but 999.
+        wall.GetExistingFilterIdsAsync(default!, default!, default).ReturnsForAnyArgs(call => new ExistingFilterIds(
+            call.ArgAt<IReadOnlyCollection<int>>(0).Where(id => id != 999).ToHashSet(), call.ArgAt<IReadOnlyCollection<int>>(1).Where(id => id != 999).ToHashSet()));
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         highlightMedia.ServesVariant(Arg.Any<string>()).Returns(true);
@@ -255,6 +259,67 @@ public class MovieScenesTests : BunitContext
         Assert.Contains("Filter (3)", cut.Markup);
         Assert.Contains("Sort: Date added", cut.Markup);
         Assert.Equal("bath", cut.Find(".scene-wall-search").GetAttribute("value"));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("?view=highlights", false)]
+    [InlineData("?view=apexes", false)]
+    [InlineData("", true)]
+    public void OpeningThePage_WithRememberedFilters_LoadsOneViewsOptionsOnce(string query, bool showHidden)
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        wall.GetHighlightPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new HighlightWallPage([], 0));
+        wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([], 0));
+        RememberedState("""{"TagIds":[5],"ActorIds":[7],"Studios":["S1"],"ApexTagIds":[9],"ShowHidden":HIDDEN}""".Replace("HIDDEN", showHidden ? "true" : "false"));
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/movies/scenes{query}");
+
+        var cut = Render<MovieScenes>();
+
+        cut.WaitForElement(".scene-wall-empty");
+        var options = wall.ReceivedCalls().Where(c => c.GetMethodInfo().ReturnType == typeof(Task<SceneWallOptions>)).ToList();
+        var call = Assert.Single(options);
+        Assert.Equal(query switch
+        {
+            "?view=highlights" => nameof(ISceneWallQueryService.GetHighlightOptionsAsync),
+            "?view=apexes" => nameof(ISceneWallQueryService.GetApexOptionsAsync),
+            _ => nameof(ISceneWallQueryService.GetOptionsAsync),
+        }, call.GetMethodInfo().Name);
+        if (query.Length == 0) Assert.Equal(showHidden, call.GetArguments()[0]);
+        Assert.Single(wall.ReceivedCalls(), c => c.GetMethodInfo().Name.EndsWith("PageAsync", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RememberedFilters_WhoseTagIsGone_AreForgotten_ButAStudioStays()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        RememberedState("""{"TagIds":[6,999],"ActorIds":[7,999],"ApexTagIds":[999],"ActorTagIds":[999],"Studios":["Gone"]}""");
+        var cut = Render<MovieScenes>();
+        cut.WaitForElement(".scene-wall-empty");
+
+        ClickButton(cut, "Filter (1)");
+        ClickButton(cut, "Favorites only");
+
+        // Tag 6 exists, though this view doesn't offer it, and nobody checks whether a studio still does.
+        var saved = LastCookie(this);
+        Assert.Contains("\"TagIds\":[6]", saved);
+        Assert.Contains("\"ActorIds\":[7]", saved);
+        Assert.Contains("\"ApexTagIds\":[]", saved);
+        Assert.Contains("\"ActorTagIds\":[]", saved);
+        Assert.Contains("\"Studios\":[\"Gone\"]", saved);
+    }
+
+    [Fact]
+    public void OpeningThePage_WhenItsOptionsFail_ShowsTheCardsAndSaysWhy()
+    {
+        ScenePages([Card(1, "ABC-1")], [Card(1, "ABC-1")]);
+        wall.GetOptionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<SceneWallOptions>(Locked));
+
+        var cut = Render<MovieScenes>();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the filter options: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.Single(cut.FindAll(".scene-wall-card"));
+        Assert.False(Renderer.UnhandledException.IsCompleted);
     }
 
     [Fact]
@@ -782,10 +847,18 @@ public class MovieScenesTests : BunitContext
             .Returns(new SceneWallPage(firstPage, all.Count));
         wall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(0), Arg.Is(all.Count), Arg.Any<CancellationToken>())
             .Returns(new SceneWallPage(all, all.Count));
-        wall.GetScenePlaylistAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(all.Where(c => c.HasLocalVideo)
-                .Select(c => new WallPlaylistClip(c.SceneId, c.MovieId, c.Code, c.DisplayTitle, c.StartSeconds, c.EffectiveEndSeconds, c.JellyfinItemId, c.JellyfinServerId, c.DurationSeconds))
-                .ToList());
+        Playlist(ClipKind.Scene, [.. all.Where(c => c.HasLocalVideo)
+            .Select(c => new WallPlaylistClip(c.SceneId, c.MovieId, c.Code, c.DisplayTitle, c.StartSeconds, c.EffectiveEndSeconds, c.JellyfinItemId, c.JellyfinServerId, c.DurationSeconds))]);
+    }
+
+    /// <summary>What "Play all" finds; <paramref name="deleted"/> ids are gone by the time their clips are read.</summary>
+    private void Playlist(ClipKind kind, WallPlaylistClip[] clips, params int[] deleted)
+    {
+        wall.GetPlaylistIdsAsync(kind, Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => clips.Select(c => c.Id).ToArray());
+        // No ids: a test putting its own stub over this one.
+        wall.GetPlaylistClipsAsync(kind, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => clips.Where(c => call.Arg<IReadOnlyCollection<int>?>()?.Contains(c.Id) == true && !deleted.Contains(c.Id)).ToList());
     }
 
     private static ClipPlayerModal Player(IRenderedComponent<MovieScenes> cut) => cut.FindComponent<ClipPlayerModal>().Instance;
@@ -801,7 +874,7 @@ public class MovieScenesTests : BunitContext
 
         // All three, not just the two loaded cards, with the wall's filters and sort, read as a playlist rather
         // than as cards.
-        await wall.Received(1).GetScenePlaylistAsync(Arg.Any<SceneWallFilter>(), SceneWallSort.ReleaseDate, Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await wall.Received(1).GetPlaylistIdsAsync(ClipKind.Scene, Arg.Any<SceneWallFilter>(), SceneWallSort.ReleaseDate, Arg.Any<int>(), Arg.Any<CancellationToken>());
         await wall.DidNotReceive().GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Is(3), Arg.Any<CancellationToken>());
         Assert.Equal((PlayerClip.FromScene(all[0]), 1, 3), (Player(cut).Clip, Player(cut).Position, Player(cut).Count));
 
@@ -858,14 +931,118 @@ public class MovieScenesTests : BunitContext
         Assert.Contains(Player(cut).Clip, all.Select(PlayerClip.FromScene));
     }
 
+    private static WallPlaylistClip PlaylistClip(int id) => new(id, id * 10, $"ABC-{id}", $"Clip {id}", 0, 60, null, null, 600);
+
+    [Fact]
+    public async Task PlayAll_AcrossABlocksEdge_GoesOnWithTheNextClip_SkippingADeletedOne()
+    {
+        ScenePages([Card(1, "ABC-1")], [Card(1, "ABC-1")]);
+        var edge = ClipPlaylist.BlockSize;
+        Playlist(ClipKind.Scene, [.. Enumerable.Range(1, edge * 3).Select(PlaylistClip)], deleted: edge + 1);
+        var cut = Render<MovieScenes>();
+        ClickButton(cut, "Play all");
+        for (var i = 1; i < edge; i++) await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        Assert.Equal((edge, edge, edge * 3), (Player(cut).Clip!.Id, Player(cut).Position, Player(cut).Count));
+
+        await cut.InvokeAsync(() => Player(cut).OnEnded.InvokeAsync());
+
+        Assert.Equal((edge + 2, edge + 1, edge * 3 - 1), (Player(cut).Clip!.Id, Player(cut).Position, Player(cut).Count));
+        await cut.InvokeAsync(() => Player(cut).OnPrevious.InvokeAsync());
+        Assert.Equal((edge, edge), (Player(cut).Clip!.Id, Player(cut).Position));
+    }
+
+    [Fact]
+    public async Task Shuffle_AcrossABlocksEdge_PlaysEveryClipOnce()
+    {
+        ScenePages([Card(1, "ABC-1")], [Card(1, "ABC-1")]);
+        var count = ClipPlaylist.BlockSize + 10;
+        Playlist(ClipKind.Scene, [.. Enumerable.Range(1, count).Select(PlaylistClip)]);
+        var cut = Render<MovieScenes>();
+        ClickButton(cut, "Shuffle");
+        List<int> played = [];
+        while (Player(cut).Clip is { } clip)
+        {
+            Assert.Equal(played.Count + 1, Player(cut).Position);
+            played.Add(clip.Id);
+            await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        }
+
+        Assert.Equal(Enumerable.Range(1, count), played.Order());
+        Assert.NotEqual(played.Order(), played);
+    }
+
+    [Fact]
+    public async Task Previous_OnTheFirstClip_StaysThere()
+    {
+        SceneWallCard[] all = [Card(1, "ABC-1"), Card(2, "ABC-2")];
+        ScenePages(all, all);
+        var cut = Render<MovieScenes>();
+        ClickButton(cut, "Play all");
+
+        await cut.InvokeAsync(() => Player(cut).OnPrevious.InvokeAsync());
+
+        Assert.Equal((1, 1), (Player(cut).Clip!.Id, Player(cut).Position));
+    }
+
+    [Fact]
+    public async Task ANextThatFails_StaysOnItsClip_AndAnotherPressTriesAgain()
+    {
+        ScenePages([Card(1, "ABC-1")], [Card(1, "ABC-1")]);
+        var edge = ClipPlaylist.BlockSize;
+        var fail = true;
+        wall.GetPlaylistIdsAsync(default, default!, default, default).ReturnsForAnyArgs(Enumerable.Range(1, edge + 1).ToArray());
+        wall.GetPlaylistClipsAsync(default, default!).ReturnsForAnyArgs(call => call.Arg<IReadOnlyCollection<int>>() is var ids && fail && !ids.Contains(1)
+            ? throw Locked
+            : ids.Select(PlaylistClip).ToList());
+        var cut = Render<MovieScenes>();
+        ClickButton(cut, "Play all");
+        for (var i = 1; i < edge; i++) await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+
+        await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        Assert.Equal(edge, Player(cut).Clip!.Id);
+        // In the player: the page's own alert is under it.
+        Assert.Equal("Could not load the next clips to play: database is locked", Player(cut).Error?.Text);
+        Assert.Contains("database is locked", cut.Find("[role=dialog] [role=alert]").TextContent);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+
+        fail = false;
+        await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        Assert.Equal(edge + 1, Player(cut).Clip!.Id);
+        Assert.Null(Player(cut).Error);
+    }
+
+    [Fact]
+    public async Task ClosingThePlayer_WhileNextWaitsForItsClips_KeepsItClosed()
+    {
+        ScenePages([Card(1, "ABC-1")], [Card(1, "ABC-1")]);
+        var edge = ClipPlaylist.BlockSize;
+        var pending = new TaskCompletionSource();
+        wall.GetPlaylistIdsAsync(default, default!, default, default).ReturnsForAnyArgs(Enumerable.Range(1, edge + 1).ToArray());
+        async Task<IReadOnlyList<WallPlaylistClip>> LoadAsync(IReadOnlyCollection<int> ids)
+        {
+            if (!ids.Contains(1)) await pending.Task;
+            return [.. ids.Select(PlaylistClip)];
+        }
+        wall.GetPlaylistClipsAsync(default, default!).ReturnsForAnyArgs(call => LoadAsync(call.Arg<IReadOnlyCollection<int>>()));
+        var cut = Render<MovieScenes>();
+        ClickButton(cut, "Play all");
+        for (var i = 1; i < edge; i++) await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+
+        var next = cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        await cut.InvokeAsync(() => Player(cut).OnClose.InvokeAsync());
+        pending.SetResult();
+        await next;
+
+        Assert.Null(Player(cut).Clip);
+    }
+
     [Fact]
     public void PlayAll_InTheHighlightsView_PlaysTheHighlights()
     {
         HighlightWallCard[] all = [HCard(1, "ABC-1"), HCard(2, "ABC-2")];
         wall.GetHighlightPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new HighlightWallPage(all, 2));
-        wall.GetHighlightPlaylistAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(all.Select(c => new WallPlaylistClip(c.HighlightId, c.MovieId, c.Code, c.DisplayTitle, c.StartSeconds, c.EndSeconds, c.JellyfinItemId, c.JellyfinServerId, c.DurationSeconds)).ToList());
+        Playlist(ClipKind.Highlight, [.. all.Select(c => new WallPlaylistClip(c.HighlightId, c.MovieId, c.Code, c.DisplayTitle, c.StartSeconds, c.EndSeconds, c.JellyfinItemId, c.JellyfinServerId, c.DurationSeconds))]);
         OpenHighlightsView();
         var cut = Render<MovieScenes>();
 
@@ -1278,7 +1455,7 @@ public class MovieScenesTests : BunitContext
     {
         SceneWallCard[] all = [Card(1, "ABC-1")];
         ScenePages(all, all);
-        wall.GetScenePlaylistAsync(default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        wall.GetPlaylistIdsAsync(default, default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
         var cut = Render<MovieScenes>();
 
         ClickButton(cut, "Play all");

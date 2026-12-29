@@ -59,6 +59,9 @@ Conventions:
 - **Renaming, merging or deleting a tag that is on many movies holds up other saves less.** The dialog still waits until every movie is updated, but with SQLite other changes are now saved in between instead of after it. On either database, movies being edited or rescanned meanwhile no longer make it start over with all of them, which could keep it going for minutes. Another tag edit still waits its turn. (#669)
 - **Changing the names of an actor with many aliases is faster,** and so is importing up to 25 actors from your movies: the movies are searched once instead of once per name. (#669)
 - **A bulk edit over the API or MCP changes tags much faster.** `POST /movies/bulk` and the MCP tool `bulk_update_movies` save the tags of 50 movies at a time instead of one tag of one movie. The check whether a movie's `.nfo` now differs runs in the background afterwards, so the conflict can show up a moment later. (#669)
+- **The Scenes page is faster in a large library.** For every page of cards it sorted all your clips; by release date (the default) and by date added, it can now go through the movies in order and stop once the page is full. The upgrade changes the database indexes for this. With SQLite, scenes and apexes only get faster once the weekly **Database Maintenance** task has run; start it yourself under **System > Tasks** if you don't want to wait. (#667)
+- **The Scenes page remembers its filter lists for up to 30 seconds** instead of loading them again on every visit and every switch between scenes, highlights and apexes, and opening the page loads only the lists of the view you see. A change you make in Javbuddy to tags, actors or clips still shows at once. (#667)
+- **Play all and Shuffle on clips start faster with thousands of clips.** Javbuddy now reads the clips 50 at a time, the next ones while you watch, instead of all of them before the first one plays. A clip deleted in the meantime is skipped. (#667)
 
 ### Fixed
 
@@ -178,6 +181,7 @@ Conventions:
 - **The request ID on the error page can be found in the log.** The error was logged, but without the ID. A line with it now follows the error. (#725)
 - **The search box at the top no longer loses letters on a slow connection or a busy server.** Letters you typed before the server had answered the previous ones could vanish. (#725)
 - **Cleanup shows the day a file was added in the server's time zone.** With `TZ=Asia/Tokyo`, a file added on December 29 at 01:30 showed December 28. (#725)
+- **Next, Previous and the clip's end work again after a lost connection.** When the connection dropped just as the clip player moved on, or a clip ended or you pressed N or P while it was down, the player ignored both keys from then on and played past the clip's end. (#667)
 
 ### Security
 

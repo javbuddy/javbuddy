@@ -159,9 +159,12 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
                 .ValueGeneratedNever();
             dateAdded.Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
             dateAdded.Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
-            // (Status, DateAdded) also serves the status counts and Status filters; DateAdded alone the unfiltered sort.
+            // (Status, DateAdded) also serves the status counts and Status filters.
             entity.HasIndex(nameof(Movie.Status), Movie.DateAddedColumn);
-            entity.HasIndex(Movie.DateAddedColumn);
+            // The unfiltered date sorts of the Movies grid and the clip walls, read a page at a time: newest first, movies of
+            // the same date by id. Without the id, SQLite sorts every clip for a page of a wall.
+            entity.HasIndex(Movie.DateAddedColumn, nameof(Movie.Id)).IsDescending(true, false);
+            entity.HasIndex(m => new { m.MetaReleaseDate, m.Id }).IsDescending(true, false);
             entity.HasIndex(m => m.LocalRootPath);
             // A full index, not a partial one on <> 'None': the drift filter's IN (...) can't use the partial one.
             entity.HasIndex(m => m.NfoDriftKind);

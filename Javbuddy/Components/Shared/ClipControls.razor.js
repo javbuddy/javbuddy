@@ -4,6 +4,7 @@
 // in a playlist, moves to the next clip. Previous/Next and P/N also go through .NET.
 // Runs in the browser like ScrubBar.razor.js, whose trickplay, preview and fullscreen helpers it
 // reuses. Loop is remembered in localStorage, which may be unavailable (private mode, blocked).
+import { watchConnection } from '../../js/circuit-connection.js';
 import { bindFullscreen, bindTouchScrub, bindTransport, formatTime, placePreview, releaseTrickplayThumbnails, trickplayThumbnails } from './ScrubBar.razor.js';
 
 const LOOP_KEY = 'javbuddy-clip-loop';
@@ -44,13 +45,16 @@ function writeLoop(loop) {
 }
 
 // `options`: { videoSelector, startSeconds, endSeconds (null = the video's end), trickplay,
-// playlist, hasPrevious }. `newClip`: another clip than the last init's (or the first), rather than the
-// same clip with a changed range or place. Returns the remembered Loop choice. Called again for each clip.
-export function init(root, dotnet, options, newClip, key) {
+// playlist, hasPrevious, clip (names it to .NET) }. Returns the remembered Loop choice. Called again for each clip,
+// and for the same one when its range or place changed, or when the call may have been lost with the connection.
+export function init(root, dotnet, options, key) {
+    // Told by the clip that was on here, not by .NET, which can't know whether its last call arrived.
+    const newClip = !instances.has(key) || instances.get(key).clip !== options.clip;
     dispose(key);
     // `done` once this clip hands over to .NET (its end, Next, Previous): the next clip loads into the
-    // same <video> before .NET re-inits, and this clip's range mustn't pull it back meanwhile.
-    const state = { loop: readLoop(), done: false, showThumbnail: null };
+    // same <video> before .NET re-inits, and this clip's range mustn't pull it back meanwhile. Taken back when
+    // .NET answers that the clip stays (takeBack).
+    const state = { loop: readLoop(), done: false, showThumbnail: null, clip: options.clip };
     const video = root && document.querySelector(options.videoSelector);
     if (!video) return state.loop;
 
@@ -73,6 +77,12 @@ export function init(root, dotnet, options, newClip, key) {
         return e == null ? 0 : Math.max(e - start, 0);
     };
 
+    // Standing at the clip's end, near enough.
+    const atEnd = () => {
+        const e = end();
+        return e != null && video.currentTime >= e - 0.05;
+    };
+
     state.setTrickplay = (config) => {
         state.showThumbnail = config && config.width > 0 ? trickplayThumbnails(thumb, config) : null;
         thumb.hidden = !state.showThumbnail;
@@ -87,9 +97,44 @@ export function init(root, dotnet, options, newClip, key) {
         time.textContent = `${formatTime(at)} / ${len > 0 ? formatTime(len) : '-:--'}`;
     };
 
+    // The call whose answer tells whether the clip was left. Only the last one made counts: an answer to one given up
+    // on (onRestored) may still come. `ended`: it is about the clip's end. `asked`: it only asks (onRestored).
+    let awaited = null;
+    const awaitLeft = (call, ended, asked) => {
+        const mine = { ended };
+        awaited = mine;
+        const answer = (left, failed) => {
+            if (awaited !== mine) return;
+            awaited = null;
+            if (left) return;
+            takeBack();
+            // The end never got to .NET, so tell it again. Only after a lost connection: an end that was answered, as
+            // when the next clip can't be loaded, stays at that.
+            if (asked && ended && !failed && video.paused && atEnd()) reachEnd();
+        };
+        call.then(answer, () => answer(false, true));
+    };
+
+    // Names the clip, so .NET never leaves the next one for a call that was about this one.
     const handOver = (method) => {
         state.done = true;
-        dotnet.invokeMethodAsync(method).catch(() => { });
+        awaitLeft(dotnet.invokeMethodAsync(method, options.clip), method === 'ClipEndedAsync', false);
+    };
+
+    // The connection was lost under the call, which is never answered (see circuit-connection.js), or under .NET's own
+    // that starts the next clip here. Either may have arrived all the same, so ask: a clip that stays is taken back, and
+    // for one that was left .NET starts the next. A resumed circuit has players of its own, and this one is gone.
+    const onRestored = () => {
+        if (!root.isConnected) {
+            dispose(key);
+        } else if (state.done) {
+            awaitLeft(dotnet.invokeMethodAsync('HasLeftAsync', options.clip), awaited?.ended ?? false, true);
+        }
+    };
+
+    // The user started the clip over: .NET takes an error shown over it away.
+    const tellRestarted = () => {
+        if (options.playlist) dotnet.invokeMethodAsync('RestartedAsync').catch(() => { });
     };
 
     const reachEnd = () => {
@@ -106,6 +151,7 @@ export function init(root, dotnet, options, newClip, key) {
     const restart = () => {
         video.currentTime = start;
         playOrMute(video);
+        tellRestarted();
     };
 
     // More than 3 s in, Previous restarts this clip, as in most players; otherwise it goes back one.
@@ -162,14 +208,30 @@ export function init(root, dotnet, options, newClip, key) {
         playing = false;
     };
     // Playing from the clip's end (seeked there while paused) restarts the clip, as a native player
-    // restarts a finished video, rather than ending it straight away.
-    const onPlay = () => {
+    // restarts a finished video, rather than ending it straight away. `event`: only when the video just started.
+    const onPlay = (event) => {
         if (state.done) return;
-        const e = end();
-        if (e != null && video.currentTime >= e - 0.05) video.currentTime = start;
+        if (atEnd()) {
+            video.currentTime = start;
+            if (event) tellRestarted();
+        }
         playing = true;
         if (!frame) frame = requestAnimationFrame(tick);
         render();
+    };
+
+    // The clip stays after all: the next one couldn't be loaded, or there is none that way. One paused at its end
+    // stays paused there, so it doesn't end again.
+    const takeBack = () => {
+        state.done = false;
+        if (video.paused) {
+            render();
+        } else if (playing) {
+            if (!frame) frame = requestAnimationFrame(tick);
+        } else {
+            // Play was pressed meanwhile, which onPlay left alone.
+            onPlay();
+        }
     };
 
     const secondsAt = (clientX) => {
@@ -255,17 +317,20 @@ export function init(root, dotnet, options, newClip, key) {
         startClip(true);
     } else if (newClip) {
         const onMetadata = () => {
-            const e = end();
-            startClip(video.currentTime < start - 0.25 || (e != null && video.currentTime >= e - 0.05));
+            startClip(video.currentTime < start - 0.25 || atEnd());
         };
         listeners.push([video, 'loadedmetadata', onMetadata]);
         video.addEventListener('loadedmetadata', onMetadata, { once: true });
     }
 
+    const stopWatchingConnection = watchConnection(() => { }, onRestored);
+
     render();
     if (!video.paused) onPlay();
 
     state.teardown = () => {
+        awaited = null;
+        stopWatchingConnection();
         for (const [target, type, handler] of listeners) target.removeEventListener(type, handler);
         unbindTouchScrub();
         transport.unbind();

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Javbuddy.Benchmarks;
+using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
@@ -152,6 +153,7 @@ T Service<T>() where T : notnull => scope.ServiceProvider.GetRequiredService<T>(
 
 var grid = Service<IMovieGridQueryService>();
 var gridOptions = Service<MovieLibraryOptionsCache>();
+var wallOptions = Service<SceneWallOptionsCache>();
 var search = Service<ISearchService>();
 var detail = Service<IMovieDetailQueryService>();
 var actors = Service<IActorService>();
@@ -173,6 +175,13 @@ var deoVr = Service<IDeoVrService>();
 LibraryStatisticsService Statistics() => new(factory, folders, movieScenes, movieHighlights, Service<IMovieApexService>(), new LibraryStatisticsCache(TimeProvider.System), TimeProvider.System);
 var clipMovie = (await detail.GetByIdAsync(clipMovieId))!;
 var byAdded = new MovieGridSort("added", true, 0);
+
+// What pressing "Play all" costs: every clip's id, and the first block of clips.
+async Task StartPlaylistAsync(ClipKind kind)
+{
+    var ids = await scenes.GetPlaylistIdsAsync(kind, new SceneWallFilter(), SceneWallSort.ReleaseDate, 0);
+    await scenes.GetPlaylistClipsAsync(kind, ids[..Math.Min(ids.Length, ClipPlaylist.BlockSize)]);
+}
 
 var scenarios = new List<(string Name, Func<Task> Run)>
 {
@@ -212,12 +221,18 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Scene wall first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
     ("Highlight wall first page", () => scenes.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
     ("Apex wall first page", () => scenes.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
-    ("Scenes page: scene filter options", () => scenes.GetOptionsAsync(includeHidden: true)),
-    ("Scenes page: highlight filter options", () => scenes.GetHighlightOptionsAsync()),
-    ("Scenes page: apex filter options", () => scenes.GetApexOptionsAsync()),
-    ("Play all: every scene", () => scenes.GetScenePlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0)),
-    ("Play all: every highlight", () => scenes.GetHighlightPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0)),
-    ("Play all: every apex", () => scenes.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0)),
+    // Release date is the Scenes page's default sort; the deep window is far into the clip-heavy profile's 80,000 to 136,000 clips.
+    ("Scene wall by release date, first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 0, 60)),
+    ("Highlight wall by release date, first page", () => scenes.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 0, 60)),
+    ("Apex wall by release date, first page", () => scenes.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 0, 60)),
+    ("Scene wall by release date, deep window", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 50_000, 60)),
+    ("Scenes page: scene filter options", () => { wallOptions.Invalidate(); return scenes.GetOptionsAsync(includeHidden: true); }),
+    ("Scenes page: highlight filter options", () => { wallOptions.Invalidate(); return scenes.GetHighlightOptionsAsync(); }),
+    ("Scenes page: apex filter options", () => { wallOptions.Invalidate(); return scenes.GetApexOptionsAsync(); }),
+    ("Scenes page: scene filter options, cached", () => scenes.GetOptionsAsync(includeHidden: true)),
+    ("Play all: every scene", () => StartPlaylistAsync(ClipKind.Scene)),
+    ("Play all: every highlight", () => StartPlaylistAsync(ClipKind.Highlight)),
+    ("Play all: every apex", () => StartPlaylistAsync(ClipKind.Apex)),
     ("DeoVR: the scene list", () => deoVr.GetScenesAsync("http://localhost")),
     ("Movie: cast", () => detail.GetCastAsync(clipMovie)),
     ("Movie: scenes, highlights, apexes", () => clips.GetClipsAsync(clipMovieId)),

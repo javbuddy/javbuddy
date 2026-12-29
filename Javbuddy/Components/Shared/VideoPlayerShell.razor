@@ -105,6 +105,10 @@
                                 <button type="button" class="btn btn-outline-light" title="Previous (P)" disabled="@(!CanPrevious)" @onclick="OnPrevious">Previous</button>
                                 <button type="button" class="btn btn-outline-light" title="Next (N)" @onclick="OnNext">Next</button>
                             </div>
+                            @if (PlaylistError is not null)
+                            {
+                                <p class="video-player-error-text" role="alert">@PlaylistError</p>
+                            }
                         }
                     </div>
                 }
@@ -184,6 +188,10 @@
     [Parameter] public EventCallback OnNext { get; set; }
 
     [Parameter] public EventCallback OnPrevious { get; set; }
+
+    /// <summary>Why Next or Previous failed, shown with their buttons while there is no video. With one, the host's own
+    /// Controls show it.</summary>
+    [Parameter] public string? PlaylistError { get; set; }
 
     /// <summary>Whether there is an earlier movie to go back to; Previous is disabled otherwise.</summary>
     [Parameter] public bool CanPrevious { get; set; }

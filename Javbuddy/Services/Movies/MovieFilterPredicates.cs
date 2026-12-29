@@ -259,7 +259,7 @@ public static class MovieFilterPredicates
 
     /// <summary>Each set range must hold (AND across ranges); a movie without the value doesn't match a set range. Cast size
     /// counts the linked (tracked) actors, not unmatched names.</summary>
-    public static IQueryable<Movie> WhereRanges(IQueryable<Movie> query, MovieRangeSelection? ranges)
+    public static IQueryable<Movie> WhereRanges(IQueryable<Movie> query, MovieRangeSelection? ranges, bool withoutReleaseDateIndex = false)
     {
         if (ranges is null || ranges.IsEmpty) return query;
 
@@ -269,8 +269,13 @@ public static class MovieFilterPredicates
             // 9999, so that year or a later one is no upper bound; a year before 1 has no movies.
             DateTime? from = ranges.ReleaseYear.Min is { } y0 ? new DateTime(Math.Clamp(y0, 1, DateTime.MaxValue.Year), 1, 1) : null;
             DateTime? before = ranges.ReleaseYear.Max is { } y1 && y1 < DateTime.MaxValue.Year ? new DateTime(Math.Max(y1, 0) + 1, 1, 1) : null;
-            query = query.Where(m => m.MetaReleaseDate != null
-                && (from == null || m.MetaReleaseDate >= from) && (before == null || m.MetaReleaseDate < before));
+            // An index only serves the bare column, hence the fallback, which never decides anything: undated movies are
+            // out either way. The null check comes last there, as EF drops the fallback once it knows there is a date.
+            query = withoutReleaseDateIndex
+                ? query.Where(m => (from == null || (m.MetaReleaseDate ?? DateTime.MinValue) >= from)
+                    && (before == null || (m.MetaReleaseDate ?? DateTime.MinValue) < before) && m.MetaReleaseDate != null)
+                : query.Where(m => m.MetaReleaseDate != null
+                    && (from == null || m.MetaReleaseDate >= from) && (before == null || m.MetaReleaseDate < before));
         }
         if (ranges.RuntimeMinutes.IsSet)
         {

@@ -227,6 +227,7 @@
 <ClipPlayerModal Clip="playingClip"
                  Position="@(playlist?.Position)"
                  Count="playlist?.Count"
+                 Error="@playerError"
                  OnEnded="NextClip"
                  OnNext="@(playlist is null ? default : EventCallback.Factory.Create(this, NextClip))"
                  OnPrevious="@(playlist is null ? default : EventCallback.Factory.Create(this, PreviousClip))"
@@ -303,7 +304,9 @@
     private ElementReference wallRef;
     private PlayerClip? playingClip;
     // Play all / Shuffle's clips, fixed when started; null for a single card.
-    private Playlist<PlayerClip>? playlist;
+    private ClipPlaylist? playlist;
+    // Why the player couldn't move on; shown in the player, which covers the page.
+    private ClipPlayerModal.ClipPlayerError? playerError;
 
     /// <summary>What the page remembers between visits, like the Movies page's
     /// javbuddy-movies-view cookie. The random order's seed isn't kept, so a new visit reshuffles.</summary>
@@ -475,7 +478,6 @@
     {
         SceneMediaQueue.Generated += OnMediaGenerated;
         watchHistoryOn = await WatchHistory.IsEnabledAsync();
-        options = await LoadOptionsAsync(includeHidden: false);
     }
 
     // Back/Forward or the sidebar's Scenes link changes ?view on this same instance (the router doesn't
@@ -489,7 +491,8 @@
     }
 
     // The page isn't prerendered, so its remembered filters are read from the browser (the cookie a
-    // live circuit's HttpContext holds can be stale) before the first page loads.
+    // live circuit's HttpContext holds can be stale) before the filter options and the first page load:
+    // Show hidden scenes decides which options those are.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
@@ -513,34 +516,27 @@
         }
 
         if (disposed) return;
-        await ReloadAsync(scrollToTop: false);
+        await LoadViewAsync(scrollToTop: false);
         StateHasChanged();
     }
 
     private async Task ApplyViewStateAsync(string? json)
     {
-        if (options is null || JsonCookieState.TryParse<ScenesViewState>(json) is not { } state) return;
+        if (JsonCookieState.TryParse<ScenesViewState>(json) is not { } state) return;
 
-        // Hidden scenes offer their own tags, actors and studios, so the options follow the toggle.
+        // A tag or actor that is gone is dropped; one this view doesn't offer is kept, unapplied here.
+        // Without an answer they are all kept: what the view doesn't offer isn't applied anyway.
+        ExistingFilterIds? existing = null;
+        await UiGuard.RunAsync(async () => existing = await SceneWall.GetExistingFilterIdsAsync(
+            [.. (state.TagIds ?? []).Union(state.ApexTagIds ?? []).Union(state.ActorTagIds ?? [])], [.. (state.ActorIds ?? []).Distinct()]),
+            Logger, _ => { }, "Could not check the remembered filters");
+        bool TagExists(int id) => existing?.TagIds.Contains(id) ?? true;
+        tagFilter.UnionWith((state.TagIds ?? []).Where(TagExists));
+        apexTagFilter.UnionWith((state.ApexTagIds ?? []).Where(TagExists));
+        actorTagFilter.UnionWith((state.ActorTagIds ?? []).Where(TagExists));
+        actorFilter.UnionWith((state.ActorIds ?? []).Where(id => existing?.ActorIds.Contains(id) ?? true));
+        studioFilter.UnionWith(state.Studios ?? []);
         showHidden = state.ShowHidden;
-        var allScenes = await SceneWall.GetOptionsAsync(includeHidden: true);
-        if (ShowsHidden)
-        {
-            options = allScenes;
-        }
-
-        // Values no view offers (a tag or actor since removed from every scene) are dropped; one only
-        // another view offers is kept, unapplied here.
-        var highlights = HighlightsView ? options : await SceneWall.GetHighlightOptionsAsync();
-        var apexes = ApexesView ? options : await SceneWall.GetApexOptionsAsync();
-        tagFilter.UnionWith((state.TagIds ?? []).Where(id => allScenes.Tags.Any(t => t.Id == id) || highlights.Tags.Any(t => t.Id == id)));
-        actorFilter.UnionWith((state.ActorIds ?? []).Where(id => allScenes.Actors.Any(a => a.Id == id) || highlights.Actors.Any(a => a.Id == id)
-            || apexes.Actors.Any(a => a.Id == id)));
-        studioFilter.UnionWith((state.Studios ?? []).Where(s => allScenes.Studios.Contains(s, StringComparer.OrdinalIgnoreCase)
-            || highlights.Studios.Contains(s, StringComparer.OrdinalIgnoreCase) || apexes.Studios.Contains(s, StringComparer.OrdinalIgnoreCase)));
-        apexTagFilter.UnionWith((state.ApexTagIds ?? []).Where(id => apexes.ApexTags.Any(t => t.Id == id)));
-        actorTagFilter.UnionWith((state.ActorTagIds ?? []).Where(id => allScenes.ActorTags.Any(t => t.Id == id) || highlights.ActorTags.Any(t => t.Id == id)
-            || apexes.ActorTags.Any(t => t.Id == id)));
         contentTypeFilter.UnionWith((state.ContentTypes ?? []).Where(Enum.IsDefined));
         apexOnly = state.ApexOnly;
         matchAllTags = state.MatchAllTags;
@@ -574,7 +570,7 @@
         }, Logger, KeepFirstError, "Could not apply the filters");
     }
 
-    private async Task LoadViewAsync()
+    private async Task LoadViewAsync(bool scrollToTop = true)
     {
         error = null;
         windowFailed = false;
@@ -587,7 +583,8 @@
             total = 0;
         }
         if (!await ReloadOptionsAsync()) return;
-        await UiGuard.RunAsync(() => ReloadAsync(), Logger, KeepFirstError, $"Could not load the {Noun(2)}");
+        StateHasChanged(); // the toolbar needn't wait for the cards
+        await UiGuard.RunAsync(() => ReloadAsync(scrollToTop), Logger, KeepFirstError, $"Could not load the {Noun(2)}");
     }
 
     // The cards load even if the options failed, and must not clear that error.
@@ -913,59 +910,56 @@
     private void PlayClip(PlayerClip clip)
     {
         playlist = null;
+        playerError = null;
         playingClip = clip;
     }
 
     private bool CanPlayAll => loaded && !loading && total > 0;
 
     // Every clip the current filters match, not just the loaded cards, in the wall's order or shuffled. Read as a
-    // light playlist, not as cards. Clips of movies without a local video file are left out: the player would stop
-    // on its error there.
+    // light playlist, not as cards: the ids, then the clips in blocks as they come up. Clips of movies without a local
+    // video file are left out: the player would stop on its error there.
     private Task PlayAllAsync(bool shuffle) => UiGuard.RunAsync(async () =>
     {
-        var view = CurrentView; // read once: the view can change while the playlist loads
-        var clips = (view switch
-            {
-                WallView.Highlights => await SceneWall.GetHighlightPlaylistAsync(CurrentFilter, sort, randomSeed),
-                WallView.Apexes => await SceneWall.GetApexPlaylistAsync(CurrentFilter, sort, randomSeed),
-                _ => await SceneWall.GetScenePlaylistAsync(CurrentFilter, sort, randomSeed),
-            })
-            .Select(c => PlayerClip.FromPlaylist(view switch
-            {
-                WallView.Highlights => PlayerClipKind.Highlight,
-                WallView.Apexes => PlayerClipKind.Apex,
-                _ => PlayerClipKind.Scene,
-            }, c))
-            .ToArray();
-        if (clips.Length == 0) return;
-        if (shuffle) Random.Shared.Shuffle(clips);
-        playlist = new Playlist<PlayerClip>(clips);
-        playingClip = playlist.Current;
+        var kind = CurrentView switch
+        {
+            WallView.Highlights => PlayerClipKind.Highlight,
+            WallView.Apexes => PlayerClipKind.Apex,
+            _ => PlayerClipKind.Scene,
+        };
+        if (await ClipPlaylist.StartAsync(SceneWall, kind, CurrentFilter, sort, randomSeed, shuffle) is not { } started) return;
+        playlist = started;
+        playerError = null;
+        playingClip = started.Current;
     }, Logger, e => error = e, "Could not load the clips to play");
 
     // A clip's end or Next: the playlist's next clip, or closing after the last (or a single clip).
-    private void NextClip()
-    {
-        if (playlist?.TryNext() == true)
-        {
-            playingClip = playlist.Current;
-        }
-        else
-        {
-            ClosePlayer();
-        }
-    }
+    private Task NextClip() => MoveAsync(forward: true);
 
     // The clip controls restart the first clip themselves; this only goes back one.
-    private void PreviousClip()
+    private Task PreviousClip() => MoveAsync(forward: false);
+
+    // The clips are mostly loaded already. When they aren't, the player can be closed or start something else meanwhile;
+    // a failure leaves it on its clip, where another press tries again.
+    private Task MoveAsync(bool forward)
     {
-        if (playlist?.TryPrevious() == true) playingClip = playlist.Current;
+        var moving = playlist;
+        return UiGuard.RunAsync(async () =>
+        {
+            var result = moving is null ? ClipPlaylist.MoveResult.AtTheEnd
+                : forward ? await moving.TryNextAsync()
+                : await moving.TryPreviousAsync();
+            if (playlist != moving) return;
+            if (result == ClipPlaylist.MoveResult.Moved) playingClip = moving!.Current;
+            else if (forward && result == ClipPlaylist.MoveResult.AtTheEnd) ClosePlayer();
+        }, Logger, e => { if (playlist == moving) playerError = e is null ? null : new(e); }, "Could not load the next clips to play");
     }
 
     private void ClosePlayer()
     {
         playingClip = null;
         playlist = null;
+        playerError = null;
     }
 
     private RenderFragment ViewButton(WallView view, string name, string label) => @<button type="button" class="scene-wall-view-btn @(CurrentView == view ? "active" : null)" data-view="@name"

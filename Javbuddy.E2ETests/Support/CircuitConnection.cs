@@ -11,6 +11,7 @@ public sealed class CircuitConnection
     private volatile bool down;
     private volatile bool dropReplies;
     private volatile Call? awaited;
+    private volatile Call? lastReply;
 
     private sealed record Call(byte[] Method, TaskCompletionSource Sent);
 
@@ -44,6 +45,11 @@ public sealed class CircuitConnection
         var last = Task.CompletedTask;
         server.OnMessage(frame =>
         {
+            if (lastReply is { } call && frame.Binary is { } bytes && bytes.AsSpan().IndexOf(call.Method) >= 0)
+            {
+                dropReplies = true;
+                call.Sent.TrySetResult();
+            }
             if (dropReplies) return;
             var delay = ReplyDelay;
             last = last.ContinueWith(async _ =>
@@ -61,6 +67,15 @@ public sealed class CircuitConnection
         var call = new Call(Encoding.UTF8.GetBytes(method), new(TaskCreationOptions.RunContinuationsAsynchronously));
         awaited = call;
         dropReplies = true;
+        return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Loses everything the server sends from the first message containing <paramref name="text"/> on. The task
+    /// completes once there was one.</summary>
+    public Task DropRepliesFrom(string text)
+    {
+        var call = new Call(Encoding.UTF8.GetBytes(text), new(TaskCreationOptions.RunContinuationsAsynchronously));
+        lastReply = call;
         return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
@@ -85,6 +100,7 @@ public sealed class CircuitConnection
     public void Restore()
     {
         awaited = null;
+        lastReply = null;
         dropReplies = false;
         down = false;
     }

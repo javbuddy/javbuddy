@@ -63,6 +63,7 @@ public class MovieScenesSectionTests : BunitContext
 
     public MovieScenesSectionTests()
     {
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(sceneService);
         Services.AddSingleton(highlightService);
         Services.AddSingleton(apexService);
