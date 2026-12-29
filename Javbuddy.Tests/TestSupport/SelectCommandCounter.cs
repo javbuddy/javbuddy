@@ -6,9 +6,9 @@ namespace Javbuddy.Tests.TestSupport;
 /// <summary>
 /// Counts SELECT commands EF Core sends to the database, so tests can assert a batch operation's
 /// read count stays flat as its input grows instead of issuing one query per item. Writes from
-/// SaveChanges are excluded — only reads are counted.
+/// SaveChanges are excluded — only reads are counted, with <paramref name="table"/> only those that read that table.
 /// </summary>
-public sealed class SelectCommandCounter : DbCommandInterceptor
+public sealed class SelectCommandCounter(string? table = null) : DbCommandInterceptor
 {
     private int _count;
 
@@ -42,7 +42,8 @@ public sealed class SelectCommandCounter : DbCommandInterceptor
 
     private void CountIfSelect(DbCommand command)
     {
-        if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+        if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+            && (table is null || command.CommandText.Contains($"\"{table}\"", StringComparison.Ordinal)))
         {
             Interlocked.Increment(ref _count);
         }

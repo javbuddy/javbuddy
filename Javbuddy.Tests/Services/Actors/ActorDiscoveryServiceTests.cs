@@ -708,4 +708,83 @@ public class ActorDiscoveryServiceTests
         Assert.Equal(2, scan.AlreadyTracked);
         Assert.Empty(scan.Candidates);
     }
+
+    private static ActorDiscoveryService ImportService(TestDbContextFactory factory) =>
+        TestServices.ActorDiscoveryService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<IActorImageCacheService>());
+
+    [Fact]
+    public async Task ImportCandidatesAsync_ChecksTheNamesOfManyCandidatesTogether()
+    {
+        var selects = new SelectCommandCounter("ActorAliases");
+        using var factory = new TestDbContextFactory(selects);
+        await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Name7 Family7" } } });
+        var candidates = Enumerable.Range(0, 120).Select(i => DiscoveredActorCandidate.FromName($"Family{i} Name{i}", null)).ToList();
+        selects.Reset();
+
+        var result = await ImportService(factory).ImportCandidatesAsync(candidates);
+
+        Assert.Equal(119, result.ImportedCount);
+        Assert.Equal("Family7 Name7", Assert.Single(result.Failures).ActorName);
+        Assert.Equal(candidates.Select(c => c.DisplayName).Where(name => name != "Family7 Name7"), result.ImportedNames);
+        // The actors tracked already, three batches of up to 50, and the linking of the movies' cast.
+        Assert.Equal(5, selects.Count);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(result.ImportedNames, (await db.Actors.OrderBy(a => a.Id).Skip(1).ToListAsync()).Select(a => a.DisplayName));
+    }
+
+    /// <summary>The later candidate has a name of the earlier one that the unique index on the names doesn't refuse.</summary>
+    [Theory]
+    [InlineData("Araki Noa", null, "Noa Araki")]
+    [InlineData("Araki Noa", "新木 希空", "新木希空")]
+    public async Task ImportCandidatesAsync_TwoCandidatesThatClash_OnlyAddsTheFirst(string first, string? firstKanji, string second)
+    {
+        using var factory = new TestDbContextFactory();
+
+        var result = await ImportService(factory).ImportCandidatesAsync([
+            DiscoveredActorCandidate.FromName("Aoi, Sora", null),
+            DiscoveredActorCandidate.FromMetadata(new LocalActorMetadata { Name = first, AltName = firstKanji }, null),
+            DiscoveredActorCandidate.FromName(second, null),
+            DiscoveredActorCandidate.FromName("Hoshi, Hana", null),
+            DiscoveredActorCandidate.FromName("Mikami Yua", null)]);
+
+        Assert.Equal([first, "Mikami Yua"], result.ImportedNames);
+        // In the order of the candidates, whatever the reason.
+        Assert.Equal(["Aoi, Sora", second, "Hoshi, Hana"], result.Failures.Select(f => f.ActorName));
+        Assert.Equal($"\"{second}\" is already a name of actor \"{first}\".", result.Failures[1].Reason);
+    }
+
+    [Fact]
+    public async Task ImportCandidatesAsync_AnActorAddedBySomebodyElseDuringTheImport_IsSeenByTheLaterCandidates()
+    {
+        var beforeSave = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(beforeSave);
+        var candidates = Enumerable.Range(0, ActorDiscoveryService.ImportChunkSize + 1).Select(i => DiscoveredActorCandidate.FromName($"Family{i} Name{i}", null)).ToList();
+        var last = candidates[^1];
+        // The alias is no unique name, so only the check can find it.
+        beforeSave.Do(() => factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = last.DisplayName } } }));
+
+        var result = await ImportService(factory).ImportCandidatesAsync(candidates);
+
+        Assert.True(beforeSave.Ran);
+        Assert.Equal(ActorDiscoveryService.ImportChunkSize, result.ImportedCount);
+        Assert.Contains("Mikami Yua", Assert.Single(result.Failures, f => f.ActorName == last.DisplayName).Reason);
+    }
+
+    [Fact]
+    public async Task ImportCandidatesAsync_ANameTakenBetweenTheCheckAndTheSave_FailsOnlyThatCandidate()
+    {
+        var beforeSave = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(beforeSave);
+        beforeSave.Do(() => factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" }));
+
+        var result = await ImportService(factory).ImportCandidatesAsync([
+            DiscoveredActorCandidate.FromName("Aoi Sora", null),
+            DiscoveredActorCandidate.FromName("Araki Noa", null),
+            DiscoveredActorCandidate.FromName("Mikami Yua", null)]);
+
+        Assert.Equal(["Aoi Sora", "Mikami Yua"], result.ImportedNames);
+        Assert.Equal("\"Araki Noa\" is already a name of actor \"Araki Noa\".", Assert.Single(result.Failures).Reason);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(3, await db.Actors.CountAsync());
+    }
 }

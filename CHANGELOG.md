@@ -156,6 +156,8 @@ Conventions:
 - **A new or deleted r18.dev dump takes effect at once.** For a short time after an import, or after deleting the dump and importing it again, Javbuddy could still show releases from the old one. (#683)
 - **The page of an actor with hundreds of movies loads much faster on PostgreSQL.** Loading the whole filmography took over half a second for an actor with about 500 movies, and longer the more movies there were. SQLite was not affected. (#670)
 - **Every monthly chart on the Statistics page goes by your time zone.** Library growth, movies added, space freed and torrents grabbed were counted by UTC months, and only the time watched by the server's own. Around midnight at a month's end, the same evening could be in two different months. All of them now use the time zone set with `TZ`. Without it, that is usually UTC, and nothing changes. (#683)
+- **Writing an actor's name into the .nfo files is faster for an actor with very many movies.** The more movies the actor had, the longer each file took. (#672)
+- **An actor without a portrait can take up to a minute to show one after a new name, alias or movie.** Javbuddy no longer searches for it again on every page. A portrait you upload or download still shows at once. (#672)
 
 ### Security
 

@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,8 +28,31 @@ public static class ActorAliasClashes
         AppDbContext db, int? actorId, IReadOnlyList<string> names, CancellationToken ct)
     {
         var clashes = await FindAsync(db, actorId, names, asOwnNames: true, ct);
-        return names.Select(name => clashes.GetValueOrDefault(name.Trim())).FirstOrDefault(clash => clash is not null);
+        return FirstOf(clashes, names);
     }
+
+    /// <summary><see cref="FindForOwnNamesAsync"/> for several new actors in one query, each with its <see cref="OwnNames"/>:
+    /// the clash of each, or null, in the same order. It doesn't compare them with each other (<see cref="CompactNames"/>).</summary>
+    public static async Task<IReadOnlyList<ActorAliasClash?>> FindForNewActorsAsync(
+        AppDbContext db, IReadOnlyCollection<Actor> actors, CancellationToken ct)
+    {
+        var names = actors.Select(actor => OwnNames(actor.FirstName, actor.LastName)).ToList();
+        var clashes = await FindAsync(db, null, names.SelectMany(n => n), asOwnNames: true, ct);
+        return [.. names.Select(n => FirstOf(clashes, n))];
+    }
+
+    private static ActorAliasClash? FirstOf(IReadOnlyDictionary<string, ActorAliasClash> clashes, IReadOnlyList<string> names) =>
+        names.Select(name => clashes.GetValueOrDefault(name.Trim())).FirstOrDefault(clash => clash is not null);
+
+    /// <summary>Every name an actor without aliases can clash by, without its spaces. Another actor whose own names, without
+    /// theirs, aren't among them has no clash with this one.</summary>
+    public static IEnumerable<string> CompactNames(Actor actor) =>
+        OwnNames(actor.FirstName, actor.LastName)
+            .Append(actor.JapaneseNameKanji)
+            .Append(actor.JapaneseNameKana)
+            .Append(actor.R18DevName)
+            .OfType<string>()
+            .Select(name => name.CompactName());
 
     /// <summary>The names an actor called this is found by: the display name, then the reversed one.</summary>
     public static IReadOnlyList<string> OwnNames(string firstName, string? lastName) =>

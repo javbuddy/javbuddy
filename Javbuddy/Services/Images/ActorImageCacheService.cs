@@ -20,7 +20,7 @@ public interface IActorImageCacheService
     /// first if needed; for the source variant, the stored original bytes when there are any. Not
     /// found if no local image was found in any linked movie's ".actors" subfolder. A portrait already cached is served
     /// without looking in the library for a newer one: <see cref="GetOrCreateBothAsync"/> does that. That an actor has none
-    /// is remembered for a few minutes (<see cref="MissingActorPortraits"/>).</summary>
+    /// is remembered for a few minutes, the first of them even after a rename (<see cref="MissingActorPortraits"/>).</summary>
     Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default);
 
     /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass, from the actor's
@@ -116,7 +116,11 @@ public sealed class ActorImageCacheService(
             return ImageServingResult.Stored(source);
         }
 
-        if (await FindCachedAsync(actorId, variant, ct) is { } cached) return ImageServingResult.LocalFile(cached);
+        var stored = await LoadStoredAsync(actorId, ct);
+        if (FindCached(stored, variant) is { } cached) return ImageServingResult.LocalFile(cached);
+
+        // Not with an image stored: it came after that answer, as an upload, a download or in a merge.
+        if (stored.Count == 0 && missingPortraits.WasJustMissing(actorId)) return ImageServingResult.LocalFileOrNotFound(null);
 
         var searchKey = await GetSearchKeyAsync(actorId, ct);
         if (searchKey is not null && missingPortraits.IsMissing(actorId, searchKey)) return ImageServingResult.LocalFileOrNotFound(null);
@@ -134,27 +138,29 @@ public sealed class ActorImageCacheService(
         return ImageServingResult.LocalFileOrNotFound(fullPath);
     }
 
-    /// <summary>The portrait already in the cache, served as it is: one query and one file check. Looking in the library
+    private sealed record StoredPortrait(string Variant, Guid StorageId, string SourceMovieCode, DateTime UpdatedAt, bool IsPlaceholder);
+
+    private async Task<List<StoredPortrait>> LoadStoredAsync(int actorId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.ActorImages
+            .AsNoTracking()
+            .Where(a => a.ActorId == actorId)
+            .Select(a => new StoredPortrait(
+                a.Variant, a.StorageId, a.SourceMovieCode, a.UpdatedAt,
+                db.Actors.Any(actor => actor.Id == a.ActorId && actor.PlaceholderMovieId != null)))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>The portrait already in the cache, served as it is: only a file check. Looking in the library
     /// for a newer one (<see cref="GetOrCreateBothAsync"/>) walks the ".actors" folders of the actor's movies, far too
     /// much for every avatar on every page; the Image Cache task does that once a day. Null when there's none to serve
     /// this way, which leaves it to that lookup.</summary>
-    private async Task<string?> FindCachedAsync(int actorId, string variant, CancellationToken ct)
+    private string? FindCached(List<StoredPortrait> stored, string variant)
     {
         if (variant is not (VariantThumb or VariantFull) || imageCache.Settings.Mode == ImageCacheMode.Disabled) return null;
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var row = await db.ActorImages
-            .AsNoTracking()
-            .Where(a => a.ActorId == actorId && a.Variant == variant)
-            .Select(a => new
-            {
-                a.StorageId,
-                a.SourceMovieCode,
-                a.UpdatedAt,
-                IsPlaceholder = db.Actors.Any(actor => actor.Id == a.ActorId && actor.PlaceholderMovieId != null),
-            })
-            .FirstOrDefaultAsync(ct);
-        if (row is null) return null;
+        if (stored.FirstOrDefault(a => a.Variant == variant) is not { } row) return null;
 
         var isCustom = string.Equals(row.SourceMovieCode, SourceMovieCodeCustom, StringComparison.OrdinalIgnoreCase);
         var isRemote = string.Equals(row.SourceMovieCode, SourceMovieCodeRemote, StringComparison.OrdinalIgnoreCase);
@@ -363,15 +369,14 @@ public sealed class ActorImageCacheService(
     }
 
     /// <summary>What the lookup for this actor's portrait goes by, as a key for <see cref="MissingActorPortraits"/>: the
-    /// names, the movies and the images already stored. Null when there is no library search to save.</summary>
+    /// names, the movies and the images already stored. Null for an actor that doesn't exist.</summary>
     private async Task<string?> GetSearchKeyAsync(int actorId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var actor = await db.Actors.AsNoTracking().Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == actorId, ct);
-        if (actor is null || actor.IsPlaceholder) return null;
+        if (actor is null) return null;
 
         var codes = await LoadCandidateCodesAsync(db, actorId, ct);
-        if (codes.Count == 0) return null;
 
         var images = await db.ActorImages.AsNoTracking()
             .Where(a => a.ActorId == actorId)
@@ -380,7 +385,7 @@ public sealed class ActorImageCacheService(
             .ToListAsync(ct);
         // Hashed, as an actor can have hundreds of movies.
         var parts = CandidateNames(actor)
-            .Append("|").Concat(codes)
+            .Append(actor.IsPlaceholder ? "unidentified" : "|").Concat(codes)
             .Append("|").Concat(images.Select(i => $"{i.StorageId:N}@{i.UpdatedAt.Ticks}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', parts))));
     }

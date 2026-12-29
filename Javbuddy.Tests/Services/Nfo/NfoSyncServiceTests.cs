@@ -7,6 +7,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -2458,5 +2459,92 @@ public class NfoSyncServiceTests
         // One movie at a time, the same.
         Assert.True((await service.CheckMovieNfoConflictAsync(movies[0].Id)).HasConflict);
         Assert.False((await service.CheckMovieNfoConflictAsync(movies[2].Id)).HasConflict);
+    }
+
+    /// <summary>Remembers the most movies a context tracked when it saved.</summary>
+    private sealed class TrackedMoviesInterceptor : SaveChangesInterceptor
+    {
+        public int Most { get; private set; }
+
+        public void Reset() => Most = 0;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Most = Math.Max(Most, eventData.Context!.ChangeTracker.Entries<Movie>().Count());
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private static string ActorNfo(string name) => $"<movie><actor><name>{name}</name></actor></movie>";
+
+    /// <summary>An actor, once called "Old Name", in this many movies with an .nfo that still says so. Added in reverse order of code.</summary>
+    private static async Task<int> AddActorWithMoviesAsync(TestDbContextFactory factory, TempDirectory root, int count)
+    {
+        var actor = new Actor { FirstName = "Noa", LastName = "Araki", Aliases = { new ActorAlias { Name = "Old Name" } } };
+        await using var db = await factory.CreateDbContextAsync();
+        foreach (var i in Enumerable.Range(0, count).Reverse())
+        {
+            var code = $"ABC-{i:000}";
+            await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder(code), code + ".nfo"), ActorNfo("Old Name"));
+            db.MovieActors.Add(new MovieActor { Actor = actor, Movie = new Movie { Code = code, MetaActresses = "Old Name", Status = MovieStatus.Got } });
+        }
+        await db.SaveChangesAsync();
+        return actor.Id;
+    }
+
+    [Fact]
+    public async Task SyncActorAsync_ManyMovies_AreLoadedInChunks_InTheOrderOfTheirCodes_AndOneFailureStopsNoOther()
+    {
+        var tracked = new TrackedMoviesInterceptor();
+        using var factory = new TestDbContextFactory(tracked);
+        using var root = new TempDirectory();
+        const int count = NfoSyncService.ActorSyncChunkSize + 20;
+        var actorId = await AddActorWithMoviesAsync(factory, root, count);
+        var broken = Path.Combine(root.Path, "ABC-050", "ABC-050.nfo");
+        await File.WriteAllTextAsync(broken, "<movie>");
+        tracked.Reset();
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+
+        var result = await service.SyncActorAsync(actorId);
+
+        Assert.Equal((count, count - 1, 1), (result.TotalMovies, result.UpdatedCount, result.FailedCount));
+        Assert.Equal(Enumerable.Range(0, count).Select(i => $"ABC-{i:000}"), result.Details.Select(d => d.MovieCode));
+        Assert.Equal(ActorNfoMovieStatus.Error, result.Details[50].Status);
+        Assert.InRange(tracked.Most, 1, NfoSyncService.ActorSyncChunkSize);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(count - 1, await db.Movies.CountAsync(m => m.MetaActresses == "Araki Noa"));
+    }
+
+    [Fact]
+    public async Task SyncActorAsync_MoviesChangedWhileEarlierOnesAreWritten_AreTakenAsTheyAreNow()
+    {
+        var beforeSave = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(beforeSave);
+        using var root = new TempDirectory();
+        const int count = NfoSyncService.ActorSyncChunkSize + 3;
+        var actorId = await AddActorWithMoviesAsync(factory, root, count);
+        string NfoOf(int i) => Path.Combine(root.Path, $"ABC-{i:000}", $"ABC-{i:000}.nfo");
+        // During the first movie's save: one movie of the second chunk is unlinked, one deleted and one edited.
+        beforeSave.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            await db.MovieActors.Where(link => link.Movie.Code == "ABC-100").ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code == "ABC-101").ExecuteDeleteAsync();
+            var edited = await db.Movies.SingleAsync(m => m.Code == "ABC-102");
+            edited.MetaActresses = "Old Name, Somebody New";
+            await db.SaveChangesAsync();
+        });
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+
+        var result = await service.SyncActorAsync(actorId);
+
+        Assert.True(beforeSave.Ran);
+        Assert.Equal((count - 2, count - 2, 0), (result.TotalMovies, result.UpdatedCount, result.FailedCount));
+        Assert.Equal(ActorNfo("Old Name"), await File.ReadAllTextAsync(NfoOf(100)));
+        Assert.Equal(ActorNfo("Old Name"), await File.ReadAllTextAsync(NfoOf(101)));
+        Assert.Contains("Araki Noa", await File.ReadAllTextAsync(NfoOf(102)));
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal("Araki Noa, Somebody New", (await verifyDb.Movies.SingleAsync(m => m.Code == "ABC-102")).MetaActresses);
+        Assert.Equal("Old Name", (await verifyDb.Movies.SingleAsync(m => m.Code == "ABC-100")).MetaActresses);
     }
 }

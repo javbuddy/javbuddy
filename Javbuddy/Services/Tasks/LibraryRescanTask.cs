@@ -377,6 +377,8 @@ public sealed class LibraryRescanTask(
         var processed = 0;
         var lastMovieChangeNotifyAt = timeProvider.GetUtcNow().UtcDateTime;
         using var semaphore = new SemaphoreSlim(MaxConcurrency);
+        // The plays of deleted movies, read once per chunk rather than for each movie.
+        var orphaned = await LoadOrphanedPlaybacksAsync(ct);
 
         foreach (var chunk in newCodes.Chunk(ApplyChunkSize))
         {
@@ -387,7 +389,7 @@ public sealed class LibraryRescanTask(
                 await semaphore.WaitAsync(ct);
                 try
                 {
-                    return await CreateAndReadAsync(code, ct);
+                    return await CreateAndReadAsync(code, orphaned, ct);
                 }
                 // One folder's I/O trouble (permission-denied, a corrupt/inaccessible entry — see
                 // ProbeMediaInfoAsync's comment below) must not take out the whole batch via
@@ -409,6 +411,10 @@ public sealed class LibraryRescanTask(
                     semaphore.Release();
                 }
             }));
+
+            // A movie deleted since that read isn't in it, so what this chunk's movies missed is looked for in the next one.
+            orphaned = await LoadOrphanedPlaybacksAsync(ct);
+            await ReconnectMissedPlaybacksAsync(chunk, orphaned, ct);
 
             var rows = read.OfType<ImportedRow>().ToList();
             var toApply = rows.Where(r => r.Metadata is not null).ToList();
@@ -459,12 +465,29 @@ public sealed class LibraryRescanTask(
         return claimed;
     }
 
+    private async Task<OrphanedPlaybacks> LoadOrphanedPlaybacksAsync(CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await OrphanedPlaybacks.LoadAsync(db, ct);
+    }
+
+    private async Task ReconnectMissedPlaybacksAsync(string[] codes, OrphanedPlaybacks orphaned, CancellationToken ct)
+    {
+        var missed = codes.Where(orphaned.Has).ToList();
+        if (missed.Count == 0) return;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // Read again: a folder of the chunk may not have become a movie, or its movie may be gone or renamed by now.
+        var movies = await db.Movies.AsNoTracking().Where(m => missed.Contains(m.Code)).ToListAsync(ct);
+        foreach (var movie in movies) await orphaned.ReconnectAsync(db, movie, ct);
+    }
+
     private sealed record ImportedRow(int MovieId, LocalMovieMetadata? Metadata);
 
     /// <summary>Saves the new Got row for a folder and reads its folder; the metadata is null when it has none. Null, with nothing
     /// saved, for a folder that is listed but can't be found: deleted meanwhile, or the folder above it may not be entered.
     /// Throws, before anything is saved, when the folder itself can't be read.</summary>
-    private async Task<ImportedRow?> CreateAndReadAsync(string code, CancellationToken ct)
+    private async Task<ImportedRow?> CreateAndReadAsync(string code, OrphanedPlaybacks orphaned, CancellationToken ct)
     {
         if (await folderResolver.ResolveMovieFolderPathAsync(code, ct) is not { } folder) return null;
         MovieFolderFiles.EnsureReadable(folder);
@@ -475,7 +498,7 @@ public sealed class LibraryRescanTask(
             db.Movies.Add(movie);
             await DeletedMovieHistory.ClearAsync(db, code, ct);
             await db.SaveChangesAsync(ct);
-            await PlaybackHistoryService.ReconnectAsync(db, movie, ct);
+            await orphaned.ReconnectAsync(db, movie, ct);
         }
 
         var local = await localLibraryClient.TryGetMetadataAsync(code, ct);

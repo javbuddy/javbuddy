@@ -536,13 +536,14 @@ public class ActorImageCacheServiceTests
     [InlineData("rename")]
     [InlineData("alias")]
     [InlineData("movie")]
-    public async Task GetOrCreateAsync_AfterAChangeToWhatThePortraitIsLookedUpBy_LooksInTheLibraryAtOnce(string change)
+    public async Task GetOrCreateAsync_AfterAChangeToWhatThePortraitIsLookedUpBy_LooksInTheLibraryWithinAMinute(string change)
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempImageCache { FlatLayout = true };
         var client = LibraryWithoutActorImages();
         var actorId = await AddActorWithAMovieAsync(factory);
-        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>());
+        var time = new FakeTimeProvider();
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), missingPortraits: new MissingActorPortraits(time));
         await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
         client.ClearReceivedCalls();
 
@@ -554,9 +555,100 @@ public class ActorImageCacheServiceTests
             if (change == "movie") db.MovieActors.Add(new MovieActor { ActorId = actorId, Movie = new Movie { Code = "NEW-001" } });
             await db.SaveChangesAsync();
         }
+        time.Advance(MissingActorPortraits.UncheckedLifetime);
         await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
 
         await client.Received(1).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("with a movie")]
+    [InlineData("without movies")]
+    [InlineData("unidentified")]
+    public async Task GetOrCreateAsync_WithNoPortraitAnywhere_AsksTheDatabaseOnceForTheNextMinute(string kind)
+    {
+        var selects = new SelectCommandCounter();
+        using var factory = new TestDbContextFactory(selects);
+        using var cache = new TempImageCache { FlatLayout = true };
+        var actorId = await AddActorWithAMovieAsync(factory);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            if (kind == "without movies") await db.MovieActors.ExecuteDeleteAsync();
+            if (kind == "unidentified") (await db.Actors.SingleAsync()).PlaceholderMovieId = (await db.Movies.SingleAsync()).Id;
+            await db.SaveChangesAsync();
+        }
+        var time = new FakeTimeProvider();
+        var missing = new MissingActorPortraits(time);
+
+        await RequestAsync();
+        selects.Reset();
+        for (var i = 0; i < 5; i++) await RequestAsync();
+        Assert.Equal(5, selects.Count);
+
+        // Then the names and movies are compared once, which is good for another minute.
+        time.Advance(MissingActorPortraits.UncheckedLifetime);
+        await RequestAsync();
+        selects.Reset();
+        await RequestAsync();
+        Assert.Equal(1, selects.Count);
+
+        async Task RequestAsync()
+        {
+            var service = TestServices.ActorImageCacheService(LibraryWithoutActorImages(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), missingPortraits: missing);
+            Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
+        }
+    }
+
+    [Fact]
+    public async Task GetOrCreateAsync_APortraitPutIntoTheFolder_IsFoundAfterAFewMinutes_HoweverOftenItWasAskedFor()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { FlatLayout = true };
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var time = new FakeTimeProvider();
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), missingPortraits: new MissingActorPortraits(time));
+
+        // The last time half a minute before the answer runs out, then right when it does.
+        foreach (var next in new[] { 1.5, 1.5, 1.5, 0.5 })
+        {
+            await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+            time.Advance(TimeSpan.FromMinutes(next));
+        }
+        await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        await client.Received(2).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>What stores a portrait right after none was found, in the cache modes that serve or keep it differently.</summary>
+    [Theory]
+    [InlineData("upload", ImageCacheMode.LocalMovies)]
+    [InlineData("upload", ImageCacheMode.Thumbnails)]
+    [InlineData("upload", ImageCacheMode.Disabled)]
+    [InlineData("download", ImageCacheMode.Thumbnails)]
+    [InlineData("merge", ImageCacheMode.LocalMovies)]
+    public async Task GetOrCreateAsync_APortraitStoredAfterNoneWasFound_IsServedAtOnce(string how, ImageCacheMode mode)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { FlatLayout = true, Settings = new ImageCacheSettings(mode, null, null) };
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var other = await factory.AddAsync(new Actor { FirstName = "Other" });
+        var service = TestServices.ActorImageCacheService(LibraryWithoutActorImages(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), ServingASampleImage());
+        string[] variants = [ActorImageCacheService.VariantThumb, ActorImageCacheService.VariantFull];
+        foreach (var variant in variants) Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, variant)).Kind);
+
+        if (how == "upload") await service.SaveCustomImageAsync(actorId, TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen));
+        if (how == "download") await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
+        if (how == "merge")
+        {
+            var (thumb, full) = await service.SaveCustomImageAsync(other.Id, TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen));
+            await TransferAsync(factory, service, other.Id, actorId);
+            // Cleared from the cache meanwhile, so they have to be made again from the stored original.
+            File.Delete(thumb!);
+            File.Delete(full!);
+        }
+
+        foreach (var variant in variants) Assert.Equal(ImageServingResultKind.LocalFile, (await service.GetOrCreateAsync(actorId, variant)).Kind);
     }
 
     [Fact]
