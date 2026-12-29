@@ -10,6 +10,7 @@ using Javbuddy.Services.Scenes;
 using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -21,7 +22,8 @@ public sealed class SceneRemovalServiceTests : IDisposable
 {
     private const double Duration = 1000;
 
-    private readonly TestDbContextFactory factory = new();
+    private readonly AfterRemovalIsRecorded afterRecorded = new();
+    private readonly TestDbContextFactory factory;
     private readonly string folder = Directory.CreateTempSubdirectory("javbuddy-tests-").FullName;
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
@@ -38,6 +40,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
 
     public SceneRemovalServiceTests()
     {
+        factory = new TestDbContextFactory(afterRecorded);
         tracker = TestServices.VideoRepairJobTracker(jobRunner: TestServices.BackgroundJobRunnerFor<ISceneRemovalService>(CreateService));
         videoPath = Path.Combine(folder, "ABC-123.mp4");
         File.WriteAllText(videoPath, "the original video");
@@ -77,6 +80,18 @@ public sealed class SceneRemovalServiceTests : IDisposable
     {
         factory.Dispose();
         Directory.Delete(folder, recursive: true);
+    }
+
+    /// <summary>Runs something once the pending removal is saved, which is just before the file is swapped.</summary>
+    private sealed class AfterRemovalIsRecorded : SaveChangesInterceptor
+    {
+        public Action? Do { get; set; }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (Do is { } run && eventData.Context!.ChangeTracker.Entries<PendingSceneRemoval>().Any()) run();
+            return ValueTask.FromResult(result);
+        }
     }
 
     private SceneRemovalFinisher CreateFinisher() => new(
@@ -423,19 +438,25 @@ public sealed class SceneRemovalServiceTests : IDisposable
         Assert.Equal(["One 0-", "Two 100-", "Three 205-600"], (await StateAsync(movieId)).Scenes);
     }
 
-    [Fact]
-    public async Task Remove_FileVanishesAfterTheSwap_SaysTheTimesAreStillOld_AndFinishesLater()
+    [Theory]
+    [InlineData(false)] // the file can't be seen right now
+    [InlineData(true)]
+    public async Task Remove_CantFinishAfterTheSwap_SaysTheTimesAreStillOld_AndFinishesLater(bool throws)
     {
         var movieId = await SeedAsync();
         var finisher = Substitute.For<ISceneRemovalFinisher>();
         // The first call is about an earlier removal.
-        finisher.FinishAsync(movieId, Arg.Any<CancellationToken>()).Returns(true, false);
+        finisher.FinishAsync(movieId, Arg.Any<CancellationToken>()).Returns(_ => true, _ => throws ? throw new IOException("database is locked") : false);
         finisherOverride = finisher;
 
         var result = await RemoveAsync(movieId, "Two");
 
         Assert.False(result.Success);
         Assert.Contains("couldn't be updated yet", result.ErrorMessage);
+        Assert.Equal("shorter", File.ReadAllText(videoPath));
+        var state = await StateAsync(movieId);
+        Assert.Equal(1, state.Pending);
+        Assert.Equal(UntouchedScenes, state.Scenes);
         Assert.Equal(0, await CreateFinisher().FinishAllAsync());
         Assert.Equal(["One 0-100", "Three 105-", "Four 500-800"], (await StateAsync(movieId)).Scenes);
     }
@@ -459,6 +480,71 @@ public sealed class SceneRemovalServiceTests : IDisposable
         File.CreateSymbolicLink(Path.Combine(folder, "ABC-123.b.srt"), Path.Combine(folder, "missing"));
 
         Assert.False((await RemoveAsync(movieId, "Two")).Success);
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_CancelledWhileCutting_KeepsTheOriginal()
+    {
+        var movieId = await SeedAsync();
+        ffmpeg.CutAsync(Arg.Any<FfmpegCutRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns<FfmpegRunResult>(call =>
+            {
+                File.WriteAllText(call.ArgAt<FfmpegCutRequest>(0).OutputPath, "half");
+                tracker.Cancel(movieId);
+                call.ArgAt<CancellationToken>(2).ThrowIfCancellationRequested();
+                throw new InvalidOperationException("the cut must be told that the job was cancelled");
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RemoveAsync(movieId, "Two"));
+
+        await AssertNothingChangedAsync(movieId);
+        Assert.Equal([videoPath], Directory.GetFiles(folder));
+    }
+
+    /// <summary>Left behind, the recorded removal could move the clips of a file that was never cut.</summary>
+    [Fact]
+    public async Task Remove_CancelledOnceItIsRecorded_KeepsTheOriginal_AndForgetsTheRemoval()
+    {
+        var movieId = await SeedAsync();
+        const string text = "1\n00:05:00,000 --> 00:05:02,000\nStays\n";
+        var subtitle = Path.Combine(folder, "ABC-123.en.srt");
+        File.WriteAllText(subtitle, text);
+        var pendingWhenCancelled = 0;
+        afterRecorded.Do = () =>
+        {
+            pendingWhenCancelled++;
+            tracker.Cancel(movieId);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RemoveAsync(movieId, "Two"));
+
+        Assert.Equal(1, pendingWhenCancelled);
+        await AssertNothingChangedAsync(movieId);
+        Assert.Equal(text, File.ReadAllText(subtitle));
+        Assert.Equal([subtitle, videoPath], Directory.GetFiles(folder).Order());
+    }
+
+    [Fact]
+    public async Task Remove_CleaningUpAfterAFailureFails_SaysWhatWentWrong_AndCleansUpLater()
+    {
+        var movieId = await SeedAsync();
+        var subtitle = Path.Combine(folder, "ABC-123.en.srt");
+        File.WriteAllText(subtitle, "1\n00:05:00,000 --> 00:05:02,000\nStays\n");
+        // Once the retimed subtitles' names are recorded: the subtitle can't be read any more.
+        afterRecorded.Do = () => File.Delete(subtitle);
+        var finisher = Substitute.For<ISceneRemovalFinisher>();
+        finisher.FinishAsync(movieId, Arg.Any<CancellationToken>()).Returns(_ => true, _ => throw new IOException("database is locked"));
+        finisherOverride = finisher;
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.False(result.Success);
+        Assert.StartsWith("Replacing the video file failed", result.ErrorMessage);
+        Assert.Equal("the original video", File.ReadAllText(videoPath));
+        Assert.Equal(1, (await StateAsync(movieId)).Pending);
+
+        Assert.Equal(0, await CreateFinisher().FinishAllAsync());
         await AssertNothingChangedAsync(movieId);
     }
 
@@ -618,6 +704,25 @@ public sealed class SceneRemovalServiceTests : IDisposable
 
         Assert.Equal(["One 0-100", "Three 105-", "Four 500-800"], (await StateAsync(movieId)).Scenes);
         await sceneMedia.Received(2).DeleteForSceneAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task FinishAll_SubtitleCantBeReplaced_StillMovesTheClips_AndKeepsBothSubtitles()
+    {
+        var movieId = await SeedAsync();
+        var subtitle = await SeedPendingAsync(movieId);
+        File.WriteAllText(videoPath, "shorter");
+        // Nothing can be moved over a folder with something in it.
+        File.Delete(subtitle);
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(subtitle).FullName, "kept"), "old");
+
+        Assert.Equal(0, await CreateFinisher().FinishAllAsync());
+
+        var state = await StateAsync(movieId);
+        Assert.Equal(["One 0-100", "Three 105-", "Four 500-800"], state.Scenes);
+        Assert.Equal(0, state.Pending);
+        Assert.Equal("new", File.ReadAllText(subtitle + ".tmp"));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(subtitle, "kept")));
     }
 
     [Fact]

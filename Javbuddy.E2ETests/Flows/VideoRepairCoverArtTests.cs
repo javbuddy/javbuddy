@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.VideoRepair;
 using Microsoft.Extensions.Configuration;
@@ -10,8 +11,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.E2ETests.Flows;
 
-/// <summary>The B-frame repair run with the real ffmpeg on a generated video with embedded cover art (#316). No browser:
-/// it is here because CI installs ffmpeg for this project only. The fixtures need an ffmpeg with libx264 on the PATH;
+/// <summary>The B-frame repair run with the real ffmpeg on a generated video with embedded cover art (#316), and the cut
+/// behind Remove scenes (#676). No browser: it is here because CI installs ffmpeg for this project only. The fixtures need an ffmpeg with libx264 on the PATH;
 /// <c>Ffmpeg__Path</c>/<c>Ffmpeg__ProbePath</c> make the repair itself use another build, such as the Docker image's.</summary>
 public sealed class VideoRepairCoverArtTests : IDisposable
 {
@@ -74,11 +75,61 @@ public sealed class VideoRepairCoverArtTests : IDisposable
         Assert.Equal([movie], Directory.GetFiles(folder, "movie*"));
     }
 
+    [Fact]
+    public async Task Cut_TakesTheMiddleOut_AndWritesTheChapters()
+    {
+        // 6 seconds with a keyframe every second, from which 1.6 to 4 are to go: it can stop at any frame, but only resume at a
+        // keyframe.
+        var movie = PathOf("movie.mp4");
+        await RunAsync("ffmpeg", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=6", "-f", "lavfi", "-i", "sine=440:d=6",
+            "-c:v", "libx264", "-preset", "veryfast", "-bf", "0", "-g", "25", "-sc_threshold", "0", "-threads", "2", "-c:a", "aac", movie);
+        var before = (await ProbeAsync(movie)).Streams.Single(s => s.Codec == "h264").Packets;
+        Assert.Equal(150, before.Count);
+        var client = CreateClient();
+        var info = await client.ProbeAsync(movie);
+
+        var packets = await client.ProbeVideoPacketsAsync(movie, info!, 3.5, 4.5);
+        Assert.Contains(new VideoPacket(4, true), packets!);
+        Assert.Contains(new VideoPacket(4.04, false), packets!);
+
+        var frames = 0;
+        var result = await VideoFileReplacer.ReplaceAsync(
+            movie,
+            client,
+            (staging, original) => client.CutAsync(
+                new FfmpegCutRequest(movie, original, [(0, 1.6), (4, 1_000_000)],
+                    ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1600\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1600\nEND=3600\ntitle=Two\n", staging),
+                null),
+            probe => probe.ChapterCount == 2 ? null : $"{probe.ChapterCount} chapters",
+            NullLogger.Instance,
+            new LibraryStagingJournal(journalFolder, NullLogger<LibraryStagingJournal>.Instance, TimeProvider.System),
+            CancellationToken.None,
+            new IntendedChange(3.6, async (staging, _) =>
+            {
+                // Around the cut every frame can be decoded, without a gap.
+                var times = await client.DecodeFrameTimesAsync(staging, 1, 2);
+                frames = times!.Count;
+                Assert.All(times.Zip(times.Skip(1)), t => Assert.InRange(t.Second - t.First, 0.03, 0.05));
+                return null;
+            }, FileStamp.Of(movie)!.Value));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(25, frames);
+        Assert.Equal([movie], Directory.GetFiles(folder));
+        var after = await ProbeAsync(movie);
+        Assert.Equal(["One 0.000000-1.600000", "Two 1.600000-3.600000"], after.Chapters);
+        // The same frames, bit for bit, without the 2.4 seconds in between.
+        Assert.Equal(before.Where((_, frame) => frame is < 40 or >= 100).Select(p => p.Hash), after.Streams.Single(s => s.Codec == "h264").Packets.Select(p => p.Hash));
+        Assert.Contains(after.Streams, s => s.Codec == "aac" && s.Packets.Count > 0);
+    }
+
+    private FfmpegClient CreateClient() =>
+        new(new FfmpegBinaryResolver(new ConfigurationBuilder().AddEnvironmentVariables().Build()), metrics, NullLogger<FfmpegClient>.Instance);
+
     /// <summary>The same calls as VideoRepairService.RepairFileAsync, without a database around them.</summary>
     private Task<VideoRepairResult> RepairAsync(string path)
     {
-        var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().AddEnvironmentVariables().Build());
-        var client = new FfmpegClient(resolver, metrics, NullLogger<FfmpegClient>.Instance);
+        var client = CreateClient();
         return VideoFileReplacer.ReplaceAsync(
             path,
             client,

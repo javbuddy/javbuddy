@@ -286,7 +286,7 @@ public sealed class LibraryStagingRecord(LibraryStagingJournal journal, string i
 /// <summary>Runs <see cref="LibraryStagingJournal.RecoverAsync"/> once at startup, in the background,
 /// so a library on a slow or unreachable share never delays the app starting. Then finishes the scene removals that were
 /// interrupted, which need to know which file ended up in place.</summary>
-public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal, IServiceScopeFactory scopeFactory, ILogger<LibraryStagingRecoveryService> logger) : BackgroundService
+public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal, IServiceScopeFactory scopeFactory, ILogger<LibraryStagingRecoveryService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan SceneRemovalRetry = TimeSpan.FromMinutes(5);
 
@@ -338,7 +338,7 @@ public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal,
             {
                 logger.LogError(ex, "Finishing interrupted scene removals failed");
             }
-            await Task.Delay(SceneRemovalRetry, ct);
+            await Task.Delay(SceneRemovalRetry, timeProvider, ct);
         }
     }
 }

@@ -77,6 +77,21 @@ public class VrMergeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MergeAsync_NotEnoughFreeSpace_FailsWithoutRunningFfmpeg_AndKeepsTheParts()
+    {
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        var request = TwoPartRequest();
+
+        var result = await TestServices.VrMergeService(ffmpegClient).MergeAsync(
+            request with { OrderedParts = [.. request.OrderedParts.Select(p => p with { SizeBytes = long.MaxValue / 4 })] }, null);
+
+        Assert.False(result.Success);
+        Assert.Contains("Not enough free disk space", result.ErrorMessage);
+        await ffmpegClient.DidNotReceiveWithAnyArgs().ConcatWithChaptersAsync(default!, default, default);
+        Assert.Equal(request.OrderedParts.Select(p => p.Path), Directory.GetFiles(tempFolder).Order());
+    }
+
+    [Fact]
     public async Task ProbeAsync_TwoParts_ProbesEachAndFlagsCodecMismatch()
     {
         var p1 = WritePart("release_1.mp4", 1_000_000);

@@ -199,4 +199,31 @@ public sealed class SortPlanServiceTests : IDisposable
         Assert.Equal(["differs"], (await service.CheckMergeAsync(output, "DEMO-1", [part])).Warnings);
         Assert.Contains("p2.mp4", Assert.Single((await service.CheckMergeAsync(output, "DEMO-1", [part, gone])).Warnings));
     }
+
+    [Fact]
+    public async Task CheckMerge_WithoutRoomForTheMergedVideo_Warns_UnlessItIsAlreadyThere()
+    {
+        var output = Path.Combine(folder, "ABCD-123.mp4");
+        Video("p1.mp4");
+        VrFileEntry part = new(Path.Combine(folder, "p1.mp4"), "p1.mp4", long.MaxValue / 4);
+        mergeService.ProbeAsync(folder, "DEMO-1", Arg.Any<IReadOnlyList<VrFileEntry>>(), Arg.Any<CancellationToken>())
+            .Returns(new VrMergeCandidate { FolderPath = folder, CodeBase = "DEMO-1", Parts = [], Warnings = [] });
+
+        Assert.Contains("isn't enough free space", Assert.Single((await service.CheckMergeAsync(output, "DEMO-1", [part])).Warnings));
+        File.WriteAllText(output, "merged earlier");
+        Assert.Empty((await service.CheckMergeAsync(output, "DEMO-1", [part])).Warnings);
+    }
+
+    [Fact]
+    public async Task CheckDestinationSpace_CountsTheSizeOnlyWhenTheMovieIsCopied()
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "library"));
+
+        Task<string?> CheckAsync(long size, bool copies) => service.CheckDestinationSpaceAsync("/jav/movie.mp4", "/jav/library", size, copies);
+
+        Assert.Contains("isn't enough free space", await CheckAsync(long.MaxValue / 4, copies: true));
+        Assert.Null(await CheckAsync(1, copies: true));
+        // Moving within a volume takes no room.
+        Assert.Null(await CheckAsync(long.MaxValue / 4, copies: false));
+    }
 }

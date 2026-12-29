@@ -163,6 +163,7 @@ Conventions:
 - **Writing an `.nfo` file no longer ends in an error when its movie is deleted at that moment.** This only happened on PostgreSQL. The file was written all the same. (#679)
 - **Movies play when the library folder is a whole drive.** With a library folder like `/` or `D:\`, no video played and no scene preview or trickplay could be made from one, because Javbuddy took every file for one outside the library. Docker setups with a mounted folder were not affected. (#689)
 - **A database error is no longer reported as a duplicate.** When saving a path mapping under **Settings > Connections**, or adding an unidentified performer to a movie, any failure said that the entry already exists. It now says so only when it does. Any other failure is shown as one, with the details in the log. (#689)
+- **Repairing several movies at once no longer misses a version.** When Javbuddy didn't know a movie's video files yet, for example because you put them back after a rescan had found the folder empty, **Repair Broken B-Frames** repaired only the first video in the folder and still removed the movie's broken B-frame mark. It now repairs every video in the folder. (#676)
 
 ### Security
 
