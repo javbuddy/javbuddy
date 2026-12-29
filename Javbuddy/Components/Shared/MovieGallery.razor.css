@@ -57,10 +57,11 @@
     transition: opacity 0.12s ease;
 }
 
-    /* :focus-within too, so tabbing onto an overlay control (e.g. Movie Detail's delete button)
-       shows it instead of focusing an invisible button. */
+    /* With keyboard focus too, so tabbing onto an overlay control (e.g. Movie Detail's delete button) shows it instead of
+       focusing an invisible button. Not when the viewer has given the focus back to a thumbnail opened with the mouse
+       (data-focus-returned, InertBackground), or the overlay would stay. */
     .fanart-thumb-cell:hover .fanart-thumb-overlay,
-    .fanart-thumb-cell:focus-within .fanart-thumb-overlay {
+    .fanart-thumb-cell:has(:focus-visible:not([data-focus-returned])) .fanart-thumb-overlay {
         opacity: 1;
     }
 
@@ -68,6 +69,6 @@
        thumbnail underneath, so hovering a thumbnail with actions still opens the viewer
 . The controls come from the caller's markup, hence ::deep. */
     .fanart-thumb-cell:hover ::deep .fanart-thumb-overlay > *,
-    .fanart-thumb-cell:focus-within ::deep .fanart-thumb-overlay > * {
+    .fanart-thumb-cell:has(:focus-visible:not([data-focus-returned])) ::deep .fanart-thumb-overlay > * {
         pointer-events: auto;
     }

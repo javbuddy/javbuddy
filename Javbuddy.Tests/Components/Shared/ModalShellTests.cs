@@ -11,9 +11,7 @@ public class ModalShellTests : BunitContext
 
     public ModalShellTests()
     {
-        module = JSInterop.SetupModule("./Components/Shared/ModalShell.razor.js");
-        module.SetupVoid("focusUnlessInside", _ => true);
-        JSInterop.AllowEscapeKeys();
+        module = JSInterop.AllowModalShell();
     }
 
     private IRenderedComponent<ModalShell> RenderShell(
@@ -143,11 +141,12 @@ public class ModalShellTests : BunitContext
     }
 
     [Fact]
-    public void BindsEscapeAndFocusesItsBackdropOnOpen_AndOnlyThen()
+    public void BindsEscapeAndTakesTheFocusOnOpen_AndOnlyThen()
     {
         var cut = RenderShell();
 
-        Assert.Single(module.Invocations, i => i.Identifier == "focusUnlessInside");
+        Assert.Single(module.Invocations, i => i.Identifier == "init");
+        Assert.True(cut.Find(".modal-shell-backdrop").HasAttribute("data-modal-root"));
         var bind = Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
         Assert.Contains("stopPropagation = False", bind.Arguments[2]?.ToString());
 
@@ -155,16 +154,16 @@ public class ModalShellTests : BunitContext
         cut.Render(p => p.Add(x => x.Title, "Another title"));
         cut.Render(p => p.Add(x => x.Busy, true));
 
-        Assert.Single(module.Invocations, i => i.Identifier == "focusUnlessInside");
+        Assert.Single(module.Invocations, i => i.Identifier == "init");
         Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
     }
 
     [Fact]
-    public void BindsEscapeBeforeImportingItsFocusModule_AndPassesStopPropagation()
+    public void BindsEscapeBeforeTakingTheFocus_AndPassesStopPropagation()
     {
         Render<ModalShell>(p => p.Add(x => x.Title, "t").Add(x => x.StopPropagation, true));
 
-        // A host focusing a control of its own as the dialog opens must not get ahead of the binding by a module import.
+        // An Escape pressed once the dialog has the focus must be heard.
         var identifiers = JSInterop.Invocations.Select(i => i.Identifier).ToList();
         Assert.True(identifiers.IndexOf(EscapeKeyTestExtensions.BindEscape) < identifiers.IndexOf("import"));
         Assert.Contains("stopPropagation = True", JSInterop.Invocations.Single(i => i.Identifier == EscapeKeyTestExtensions.BindEscape).Arguments[2]?.ToString());

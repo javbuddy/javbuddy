@@ -21,6 +21,9 @@ Conventions:
 - **The settings of each integration can be opened with the keyboard.** The tiles on **Settings > Connections** and **Settings > Metadata** only reacted to the mouse. Now Tab reaches them, Enter or Space opens them, and a screen reader announces them as buttons. (#660)
 - **Search results, photos and merge targets can be used with the keyboard.** Tab now reaches the results of the search at the top (before, the list vanished as soon as you left the box), the results of the boxes that add actors and tags, the images on a movie's page and in **Discover** and the sort wizard, an actor's photos and portrait, and the rows to pick from when merging actors or tags. Enter picks or opens them. After adding an actor or tag with the keyboard you can type the next one straight away. (#661)
 - **Screen readers say more of what was only visible before.** Screen readers now announce which status button (**All**, **Wanted**, …), cup size, crop ratio, photo album and image version is chosen, whether a group in a filter menu is open, and which end of a range a slider moves. Many search, filter and form fields that only had a grey hint in them now have a name. (#661)
+- **Dialogs, side panels, image viewers and the player keep the keyboard focus and give it back.** Tab used to move on to the page behind an open dialog, where Enter could, for example, open a second settings panel over the first. Now it stays in the dialog, and closing it puts the focus back on the button or picture that opened it, if it is still there. Screen readers announce side panels, image viewers and the player as dialogs. (#662)
+- **Escape closes only the subtitle menu when it is open**, not the whole player. (#662)
+- **Leaving a settings page right after opening a side panel can no longer break the page you go to.** (#662)
 
 ## [0.21.0] - 2026-12-28
 

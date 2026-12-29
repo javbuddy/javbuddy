@@ -1,12 +1,17 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 
 namespace Javbuddy.Tests.Components.Shared;
 
 public class MovieGalleryTests : BunitContext
 {
-    public MovieGalleryTests() => JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
+    public MovieGalleryTests()
+    {
+        JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
+        JSInterop.AllowModalShell();
+    }
 
     private static readonly string[] Urls = ["a.jpg", "b.jpg", "c.jpg"];
 

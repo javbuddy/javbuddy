@@ -505,8 +505,8 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Contains("Mikami Yua", cut.Find(".delete-confirm-message").TextContent);
 
         // The viewer ignores keys while the dialog covers it.
-        cut.Find(".gallery-lightbox").KeyDown("ArrowRight");
-        cut.Find(".gallery-lightbox").KeyDown("Escape");
+        await cut.InvokeAsync(() => cut.FindComponent<GalleryLightbox>().Instance.HandleBoundKey("ArrowRight"));
+        await cut.InvokeAsync(() => cut.FindComponent<GalleryLightbox>().Instance.HandleBoundKey("Escape"));
         Assert.Equal("1 / 2", cut.Find(".gallery-index").TextContent);
         // Even a move made some other way doesn't change what is deleted.
         cut.Find(".gallery-nav-next").Click();

@@ -579,6 +579,37 @@ public class NfoEditorFlowTests : IAsyncLifetime
         Assert.True(count > 1, $"Expected XML tokens to render in multiple colours, got {count}.");
     }
 
+    // Monaco puts its right-click menu on <body>, outside the dialog, where everything else is inert.
+    [Fact]
+    public async Task RightClickMenu_Works_AndEscapeClosesOnlyTheMenu()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(scratchRoot, "E2E-NFO-MENU")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "E2E-NFO-MENU.nfo"), "<movie><title>Menu</title></movie>");
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-NFO-MENU");
+        await DbSeeding.SeedLocalLibraryRootPathAsync(fixture.App.Services, scratchRoot);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await OpenNfoEditorAsync(page);
+        var dialog = page.Locator(".modal-shell-backdrop");
+        var text = dialog.Locator(".view-lines").First;
+        await text.ClickAsync(new() { Button = MouseButton.Right });
+        var palette = page.GetByRole(AriaRole.Menuitem, new() { Name = "Command Palette" });
+        await Expect(palette).ToBeVisibleAsync();
+
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(palette).ToHaveCountAsync(0);
+        await page.WaitForTimeoutAsync(300);
+        await Expect(dialog).ToHaveCountAsync(1);
+
+        // A real click, hit-tested.
+        await text.ClickAsync(new() { Button = MouseButton.Right });
+        // Monaco ignores a click that comes right after the menu opened.
+        await page.WaitForTimeoutAsync(500);
+        await palette.ClickAsync();
+        await Expect(dialog.Locator(".quick-input-widget")).ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
+    }
+
     /// <summary>Edit .nfo lives in Movie Detail's Tools menu.</summary>
     private static async Task OpenNfoEditorAsync(IPage page)
     {

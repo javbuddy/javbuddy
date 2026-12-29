@@ -1,12 +1,13 @@
-@implements IAsyncDisposable
+@implements IDisposable
 @inject IJSRuntime JS
 
 @* The chrome shared by the dark dialog modals: a dimmed backdrop (click outside or Esc closes),
    a panel with a header (title + close button), a scrolling body and an optional footer.
-   The host renders it only while open and supplies the body (and footer) as child content. It focuses
-   itself when it opens so Escape works at once (unless a control inside already has focus). Escape is
+   The host renders it only while open and supplies the body (and footer) as child content. It holds the
+   focus while open (InertBackground): on a control marked autofocus, otherwise on itself. Escape is
    heard in the browser (javbuddyKeys in app-shell.js), so typing in the dialog's fields doesn't re-render it. *@
-<div @ref="backdrop" class="modal-shell-backdrop @(Themed ? "modal-shell-themed" : "") @BackdropClass" style="@(ZIndex is null ? null : $"z-index: {ZIndex};")" data-backdrop-dismiss @onclick="CloseAsync" @onclick:stopPropagation="StopPropagation" @onkeydown:stopPropagation="StopPropagation" tabindex="0">
+<div @ref="backdrop" class="modal-shell-backdrop @(Themed ? "modal-shell-themed" : "") @BackdropClass" style="@(ZIndex is null ? null : $"z-index: {ZIndex};")" data-modal-root data-backdrop-dismiss @onclick="CloseAsync" @onclick:stopPropagation="StopPropagation" @onkeydown:stopPropagation="StopPropagation" tabindex="0">
+    <InertBackground Root="() => backdrop" />
     <div class="modal-shell-panel" role="dialog" aria-modal="true" aria-labelledby="@titleId" style="max-width: @MaxWidth;@(Height is null ? "" : $" --modal-shell-height: {Height};")" @onclick:stopPropagation="true">
         <div class="modal-shell-header">
             <h5 id="@titleId" class="modal-shell-title">@(TitleContent ?? (builder => builder.AddContent(0, Title)))</h5>
@@ -81,7 +82,6 @@
     private readonly string titleId = "modal-shell-title-" + Guid.NewGuid().ToString("N");
 
     private ElementReference backdrop;
-    private readonly JsModule jsModule = new("./Components/Shared/ModalShell.razor.js");
     private DotNetObjectReference<ModalShell>? selfRef;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -91,22 +91,16 @@
 
         try
         {
-            // Escape first, in one call with no import ahead of it: a host may focus a control of its own as the
-            // dialog opens (DeleteConfirmDialog's Cancel), and an Escape pressed then must already be heard.
+            // Sent before InertBackground's calls, so an Escape pressed once the dialog has the focus is heard.
             selfRef = DotNetObjectReference.Create(this);
             await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", backdrop, selfRef, new { stopPropagation = StopPropagation });
-            await jsModule.InvokeVoidAsync(JS, "focusUnlessInside", () => [backdrop]);
         }
         catch (JSDisconnectedException)
         {
         }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        selfRef?.Dispose();
-        await jsModule.DisposeAsync();
-    }
+    public void Dispose() => selfRef?.Dispose();
 
     private async Task CloseAsync()
     {

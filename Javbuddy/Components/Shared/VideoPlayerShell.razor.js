@@ -19,6 +19,8 @@ export function init(backdrop, dotnet, options) {
     const onKeyDown = (event) => {
         // The delete confirmation keeps its keys to itself (Esc cancels it, not the player).
         if (event.target instanceof Element && event.target.closest('.delete-confirm-backdrop')) return;
+        // Escape for a dialog over the player that doesn't have the focus yet (javbuddyKeys in app-shell.js).
+        if (event.__javbuddyKeysStopped) return;
         if (event.key === 'Escape') {
             send('CloseFromKeyAsync');
             return;

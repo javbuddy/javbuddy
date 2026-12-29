@@ -2,7 +2,7 @@
 @inject IJSRuntime JS
 
 <div class="toolbar-menu" @ref="menuRef">
-    <button type="button" class="page-toolbar-btn toolbar-menu-btn" disabled="@Disabled" title="@Title"
+    <button type="button" class="page-toolbar-btn toolbar-menu-btn" @ref="buttonRef" disabled="@Disabled" title="@Title"
             aria-haspopup="menu" aria-expanded="@(open ? "true" : "false")" aria-busy="@(Busy ? "true" : null)" @onclick="Toggle">
         @if (Busy)
         {
@@ -46,6 +46,7 @@
 
     private bool open;
     private ElementReference menuRef;
+    private ElementReference buttonRef;
     private DotNetObjectReference<ToolbarMenuButton>? selfRef;
 
     private void Toggle()
@@ -63,6 +64,22 @@
             return;
         open = false;
         StateHasChanged();
+    }
+
+    /// <summary>Called by a <see cref="ToolbarMenuItem"/> picked with the keyboard: the item goes away with the menu.</summary>
+    internal async Task FocusButtonAsync()
+    {
+        try
+        {
+            await buttonRef.FocusAsync(preventScroll: true);
+        }
+        catch (JSException)
+        {
+            // The page was left meanwhile.
+        }
+        catch (JSDisconnectedException)
+        {
+        }
     }
 
     // Bound on the first opening rather than the first render, so a page whose menus are never opened

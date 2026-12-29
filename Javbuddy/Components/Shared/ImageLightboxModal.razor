@@ -2,11 +2,12 @@
    Original/Cropped variant toggle) and MovieDetail.razor's main poster (single image, no toggle). *@
 
 @inject IJSRuntime JS
-@implements IAsyncDisposable
+@implements IDisposable
 
 @if (Show)
 {
-    <div class="image-lightbox-backdrop" tabindex="0" data-zoom-container @ref="backdropRef" @onclick="CloseAsync">
+    <div class="image-lightbox-backdrop" tabindex="0" role="dialog" aria-modal="true" aria-label="@Title" data-modal-root data-zoom-container @ref="backdropRef" @onclick="CloseAsync">
+        <InertBackground Root="() => backdropRef" />
         <div class="image-lightbox-topbar" @onclick:stopPropagation="true">
             <div class="image-lightbox-title-area">
                 <span class="image-lightbox-name" title="@Title">@Title</span>
@@ -70,11 +71,9 @@
 
     private bool showAlternate = true;
     private bool prevShow;
-    private bool shouldFocus;
+    private bool keysNeeded;
     private ElementReference backdropRef;
-    private readonly string key = Guid.NewGuid().ToString("N");
     private DotNetObjectReference<ImageLightboxModal>? selfRef;
-    private readonly JsModule jsModule = new("./Components/Shared/ImageLightboxModal.razor.js");
 
     private string CurrentImageUrl => (AlternateImageUrl is not null && showAlternate) ? AlternateImageUrl : ImageUrl;
 
@@ -83,7 +82,7 @@
         if (Show && !prevShow)
         {
             showAlternate = AlternateImageUrl is not null && DefaultToAlternate;
-            shouldFocus = true;
+            keysNeeded = true;
         }
         prevShow = Show;
     }
@@ -99,47 +98,31 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try
-            {
-                var module = await jsModule.ImportAsync(JS);
-                selfRef = DotNetObjectReference.Create(this);
-                await module.InvokeVoidAsync("init", key, selfRef);
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
+        if (!keysNeeded) return;
 
-        if (shouldFocus)
+        // The backdrop is rendered fresh each time the viewer opens, so its Escape is bound each time.
+        keysNeeded = false;
+        selfRef ??= DotNetObjectReference.Create(this);
+        try
         {
-            shouldFocus = false;
-            try
-            {
-                await backdropRef.FocusAsync();
-            }
-            catch
-            {
-                // In headless testing or unmounted elements, focus may not be supported
-            }
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", backdropRef, selfRef, null);
+        }
+        catch (JSDisconnectedException)
+        {
         }
     }
 
+    /// <summary>Called from app-shell.js (javbuddyKeys) for Escape.</summary>
     [JSInvokable]
-    public async Task HandleEscape()
+    public async Task HandleBoundKey(string key)
     {
-        if (Show)
+        if (Show && key == "Escape")
         {
             await CloseAsync();
         }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        selfRef?.Dispose();
-        await jsModule.DisposeAsync("dispose", key);
-    }
+    public void Dispose() => selfRef?.Dispose();
 
     private async Task CloseAsync()
     {

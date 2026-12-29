@@ -12,7 +12,7 @@ public class SlideOverDrawerTests : BunitContext
 
     public SlideOverDrawerTests()
     {
-        JSInterop.AllowEscapeKeys();
+        JSInterop.AllowModalShell();
     }
 
     [Fact]
@@ -130,19 +130,34 @@ public class SlideOverDrawerTests : BunitContext
         Assert.DoesNotContain("slide-over-drawer-panel-wide", cut.Find(".slide-over-drawer-panel").ClassList);
     }
 
+    [Fact]
+    public void Panel_IsAModalDialogLabelledByItsTitle()
+    {
+        var cut = Render<SlideOverDrawer>(p => p.Add(x => x.Show, true).Add(x => x.Title, "T").Add(x => x.OnClose, EventCallback.Empty));
+
+        var panel = cut.Find(".slide-over-drawer-panel");
+        Assert.Equal("dialog", panel.GetAttribute("role"));
+        Assert.Equal("true", panel.GetAttribute("aria-modal"));
+        Assert.Equal(cut.Find("h2").Id, panel.GetAttribute("aria-labelledby"));
+        Assert.True(cut.Find(".slide-over-drawer-overlay").HasAttribute("data-modal-root"));
+    }
+
+    // Focusing the overlay from .NET threw when the page had been left right after the drawer opened, which broke the page
+    // the user went to. The browser does it now, for an overlay that is still there.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task GoneWhileItsKeysAreBound_DoesNotFocusTheOverlay(bool left)
+    public async Task GoneWhileItsScriptsStart_MakesNoFurtherCalls(bool left)
     {
-        var js = new HeldJsRuntime(EscapeKeyTestExtensions.BindEscape);
+        var js = new HeldJsRuntime(EscapeKeyTestExtensions.BindEscape, "InertBackground.razor.js");
         Services.AddSingleton<IJSRuntime>(js);
         var cut = Render<SlideOverDrawer>(p => p.Add(x => x.Show, true).Add(x => x.Title, "T").Add(x => x.OnClose, EventCallback.Empty));
 
-        if (left) await cut.InvokeAsync(cut.Instance.Dispose);
+        if (left) await DisposeComponentsAsync();
         else cut.Render(p => p.Add(x => x.Show, false));
         await cut.InvokeAsync(js.Answer);
 
-        Assert.Equal([EscapeKeyTestExtensions.BindEscape], js.Calls);
+        Assert.Equal([EscapeKeyTestExtensions.BindEscape, BunitJSInteropExtensions.InertBackgroundModule], js.Calls);
+        Assert.Empty(js.ReferenceCalls);
     }
 }

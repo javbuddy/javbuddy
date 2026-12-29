@@ -25,18 +25,22 @@ internal static class BunitDefaults
 
 internal static class BunitJSInteropExtensions
 {
-    /// <summary>ModalShell binds its Escape key and imports its focus-on-open module whenever a dialog opens; bUnit's
-    /// default Strict JSInterop throws on those unconfigured calls, so a test that renders any ModalShell host allows
-    /// them here (a test of the calls themselves sets them up explicitly instead).</summary>
-    internal static void AllowModalShell(this BunitJSInterop jsInterop)
+    internal const string InertBackgroundModule = "./Components/Shared/InertBackground.razor.js";
+
+    /// <summary>A ModalShell, SlideOverDrawer, GalleryLightbox and ImageLightboxModal bind their keys and hold the focus
+    /// (InertBackground) whenever they open; bUnit's default Strict JSInterop throws on those unconfigured calls, so a test
+    /// that renders one allows them here. Returns InertBackground's module, to check its calls.</summary>
+    internal static BunitJSModuleInterop AllowModalShell(this BunitJSInterop jsInterop)
     {
         jsInterop.AllowEscapeKeys();
-        jsInterop.SetupModule("./Components/Shared/ModalShell.razor.js").Mode = JSRuntimeMode.Loose;
+        var module = jsInterop.SetupModule(InertBackgroundModule);
+        module.Mode = JSRuntimeMode.Loose;
+        return module;
     }
 
-    /// <summary>A ModalShell, an open DropdownMenuButton menu, a SlideOverDrawer and an opened ToolbarMenuButton bind
-    /// Escape with app-shell.js's <c>javbuddyKeys.bindEscape</c>; a test that renders one under bUnit's Strict
-    /// JSInterop allows that call here.</summary>
+    /// <summary>An open DropdownMenuButton menu and an opened ToolbarMenuButton bind Escape with app-shell.js's
+    /// <c>javbuddyKeys.bindEscape</c>; a test that renders one under bUnit's Strict JSInterop allows that call here
+    /// (a dialog's or drawer's with <see cref="AllowModalShell"/>).</summary>
     internal static BunitJSInterop AllowEscapeKeys(this BunitJSInterop jsInterop)
     {
         jsInterop.SetupVoid(EscapeKeyTestExtensions.BindEscape, _ => true).SetVoidResult();

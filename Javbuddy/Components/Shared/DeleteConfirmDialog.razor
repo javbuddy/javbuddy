@@ -1,6 +1,6 @@
 @* Modal delete confirmation (a ModalShell), shared by the scene editor, the highlight editor and the pages' deletes.
    Render it only while a delete is pending. Esc and backdrop clicks cancel and stop here, so they don't also
-   close a player modal around it; Cancel is focused on open so Esc works without a click first. The Review
+   close a player modal around it; Cancel has the focus on open (autofocus, see InertBackground). The Review
    shortcut and seek-key guards look for .delete-confirm-backdrop. *@
 <ModalShell Title="@(Title ?? $"Delete \"{ItemName}\"?")" MaxWidth="26rem" Busy="Busy" OnClose="OnCancel" Themed="Themed" ZIndex="1060" StopPropagation="true" BackdropClass="delete-confirm-backdrop">
     <ChildContent>
@@ -11,7 +11,7 @@
         @ChildContent
     </ChildContent>
     <FooterContent>
-        <button type="button" class="delete-confirm-btn delete-confirm-cancel-btn" @ref="cancelButton" @onclick="CancelAsync" disabled="@Busy">Cancel</button>
+        <button type="button" class="delete-confirm-btn delete-confirm-cancel-btn" @onclick="CancelAsync" disabled="@Busy" autofocus>Cancel</button>
         <button type="button" class="delete-confirm-btn delete-confirm-confirm-btn" @onclick="OnConfirm" disabled="@Busy">@ConfirmText</button>
     </FooterContent>
 </ModalShell>
@@ -43,20 +43,6 @@
     [Parameter] public EventCallback OnConfirm { get; set; }
 
     [Parameter] public EventCallback OnCancel { get; set; }
-
-    private ElementReference cancelButton;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-        try
-        {
-            await cancelButton.FocusAsync();
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
 
     private Task CancelAsync() => Busy ? Task.CompletedTask : OnCancel.InvokeAsync();
 }

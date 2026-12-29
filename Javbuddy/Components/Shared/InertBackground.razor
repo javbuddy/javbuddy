@@ -1,23 +1,31 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-@* Keeps the page behind a modal out of reach while it's rendered: everything outside
-   Root is made inert, so focus can't Tab out onto the page and nothing there can be pressed or
-   clicked. Renders nothing; render it inside the modal's markup so it's removed with it. *@
+@* Makes a dialog, drawer, image viewer or player hold the keyboard focus while it's rendered: everything outside
+   Root is made inert, so focus can't Tab out onto the page and nothing there can be pressed or clicked, the focus
+   moves into it (to a control marked autofocus, otherwise to Root) and goes back to what had it when it closes.
+   Layers stack: only the last one opened can be used, and closing it brings the one below back. Renders nothing;
+   render it inside the layer's markup so it's removed with it, and mark that markup's root data-modal-root. *@
 
 @code {
-    /// <summary>The modal's outermost element; everything outside it goes inert.</summary>
-    [Parameter, EditorRequired] public ElementReference Root { get; set; }
+    /// <summary>The layer's outermost element; everything outside it goes inert. A function, because the host's
+    /// reference isn't set yet while it renders this for the first time.</summary>
+    [Parameter, EditorRequired] public Func<ElementReference> Root { get; set; } = default!;
 
-    private readonly string key = Guid.NewGuid().ToString("N");
+    private static long opened;
+
+    // Taken when this is created, so in the order the layers open: a dialog's before that of one opened from it.
+    private readonly long order = Interlocked.Increment(ref opened);
+
     private readonly JsModule jsModule = new("./Components/Shared/InertBackground.razor.js");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
 
-        await jsModule.InvokeVoidAsync(JS, "init", () => [key, Root]);
+        await jsModule.InvokeVoidAsync(JS, "init", () => [Root(), order]);
     }
 
-    public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);
+    // The script sees the layer leave the page by itself.
+    public ValueTask DisposeAsync() => jsModule.DisposeAsync();
 }
