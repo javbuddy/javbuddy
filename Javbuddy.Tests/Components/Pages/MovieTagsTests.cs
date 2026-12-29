@@ -105,7 +105,7 @@ public class MovieTagsTests : InteractiveBunitContext
         rules.GetReplacementRulesAsync(Arg.Any<CancellationToken>()).Returns([]);
         rules.GetIgnoredTagsAsync(Arg.Any<CancellationToken>()).Returns([]);
         var actorTags = Substitute.For<IActorTagService>();
-        actorTags.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
+        actorTags.GetCountedActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
         Services.AddSingleton(tagService);
         Services.AddSingleton(rules);
         Services.AddSingleton(NewPassLauncher());
@@ -135,6 +135,34 @@ public class MovieTagsTests : InteractiveBunitContext
 
         cut.WaitForAssertion(() => Assert.Equal("Search actor tags", cut.Find("input[placeholder='Search tags…']").GetAttribute("aria-label")));
         Assert.Equal("Sort actor tags", cut.Find("select.form-select").GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public async Task ActorTags_ShowHowManyMoviesHaveThem_AndSortByIt()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var movie = await factory.AddAsync(new Movie { Code = "TAGS-1" });
+        var actor = await factory.AddAsync(new Actor { FirstName = "Mei" });
+        await factory.AddAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+        await factory.AddAsync(new Tag { Name = "Blonde", IsActorTag = true });
+        var tattoo = await factory.AddAsync(new Tag { Name = "Tattoo", IsActorTag = true });
+        await factory.AddAsync(new MovieActorTag { MovieId = movie.Id, ActorId = actor.Id, TagId = tattoo.Id });
+        JSInterop.AllowModalShell();
+        RegisterServices([]);
+        Services.AddSingleton<IActorTagService>(TestServices.ActorTagService(factory));
+        var cut = Render<MovieTags>();
+        cut.FindAll(".tags-rail-item").Single(b => b.TextContent.Contains("Actor Tags")).Click();
+
+        string Rows() => string.Join(", ", cut.FindAll("tbody tr").Select(r => $"{r.QuerySelector("td span")!.TextContent} {r.QuerySelector("td .rounded-pill")!.TextContent}"));
+
+        cut.WaitForAssertion(() => Assert.Equal("Blonde 0, Tattoo 1", Rows()));
+        cut.Find("select[aria-label='Sort actor tags']").Change(TagSortOrder.UsageDesc.ToString());
+        cut.WaitForAssertion(() => Assert.Equal("Tattoo 1, Blonde 0", Rows()));
+
+        // The parents to pick from in the create dialog have the same count.
+        cut.FindAll("button").Single(b => b.TextContent == "Create Tag").Click();
+        cut.WaitForElement("#new-tag-parent").Input("tatt");
+        cut.WaitForAssertion(() => Assert.Equal("1 movie", cut.Find(".tag-parent-suggestion-item .text-muted").TextContent));
     }
 
     [Fact]

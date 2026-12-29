@@ -20,8 +20,10 @@ public sealed record ActorTagResult(bool Success, string? ErrorMessage = null)
     public static ActorTagResult Fail(string error) => new(false, error);
 }
 
-/// <summary>An actor tag in the library: Tag.IsActorTag set.</summary>
-public sealed record ActorTagListItem(int Id, string Name, int UseCount, int? ParentTagId = null, string? ParentTagName = null, int SubtagCount = 0)
+/// <summary>An actor tag in the library: Tag.IsActorTag set. UseCount is how many movies carry the tag itself (not only a
+/// subtag of it) on an actor, in the movie or in one of its clips; null unless read by
+/// <see cref="IActorTagService.GetCountedActorTagsAsync"/>.</summary>
+public sealed record ActorTagListItem(int Id, string Name, int? UseCount, int? ParentTagId = null, string? ParentTagName = null, int SubtagCount = 0)
 {
     public DateTime CreatedAt { get; init; }
 
@@ -29,13 +31,17 @@ public sealed record ActorTagListItem(int Id, string Name, int UseCount, int? Pa
     public string Label => TagLabel.Format(ParentTagName, Name);
 
     /// <summary>As the tag library's item, for the shared tag components (TagSearchAdd, the create and parent modals).</summary>
-    public TagListItem ToTagListItem() => new(Id, Name, UseCount, false, CreatedAt, ParentTagId, ParentTagName, SubtagCount);
+    public TagListItem ToTagListItem() => new(Id, Name, UseCount ?? 0, false, CreatedAt, ParentTagId, ParentTagName, SubtagCount);
 }
 
 public interface IActorTagService
 {
     /// <summary>The actor tags in the library, ordered by parent then name; search matches part of the name or its parent's.</summary>
     Task<IReadOnlyList<ActorTagListItem>> GetActorTagsAsync(string? search = null, CancellationToken ct = default);
+
+    /// <summary><see cref="GetActorTagsAsync"/> with each tag's use count. Apart, because counting reads every stored actor
+    /// tag of the library, too slow for the pickers, which search on each keystroke and show no count.</summary>
+    Task<IReadOnlyList<ActorTagListItem>> GetCountedActorTagsAsync(string? search = null, CancellationToken ct = default);
 
     /// <summary>Creates a new actor tag, optionally under a parent actor tag (one level of nesting, as plain tags have),
     /// or fails when a tag of that name exists.</summary>
@@ -69,6 +75,29 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
     public async Task<IReadOnlyList<ActorTagListItem>> GetActorTagsAsync(string? search = null, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await SearchAsync(db, search, ct);
+    }
+
+    public async Task<IReadOnlyList<ActorTagListItem>> GetCountedActorTagsAsync(string? search = null, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var tags = await SearchAsync(db, search, ct);
+        if (tags.Count == 0) return tags;
+
+        // Not t.MovieTags: an actor tag's movies are in the four tables of the actors' tags. The own rows are
+        // enough: what flows down or rolls up never adds a movie. The union keeps each movie once per tag.
+        var movieCounts = await db.MovieActorTags.Select(t => new { t.TagId, t.MovieId })
+            .Union(db.SceneActorTags.Select(t => new { t.TagId, t.MovieId }))
+            .Union(db.HighlightActorTags.Select(t => new { t.TagId, t.MovieId }))
+            .Union(db.ApexActorTags.Select(t => new { t.TagId, t.MovieId }))
+            .GroupBy(t => t.TagId)
+            .Select(g => new { TagId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TagId, x => x.Count, ct);
+        return [.. tags.Select(t => t with { UseCount = movieCounts.GetValueOrDefault(t.Id) })];
+    }
+
+    private static async Task<IReadOnlyList<ActorTagListItem>> SearchAsync(AppDbContext db, string? search, CancellationToken ct)
+    {
         var query = db.Tags.AsNoTracking().Where(t => t.IsActorTag);
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -80,14 +109,13 @@ public sealed class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, I
         {
             t.Id,
             t.Name,
-            MovieCount = t.MovieTags.Count,
             t.ParentTagId,
             t.CreatedAt,
             ParentName = t.ParentTag != null ? t.ParentTag.Name : null,
             SubtagCount = t.Subtags.Count,
         }).ToListAsync(ct);
         return tags
-            .Select(t => new ActorTagListItem(t.Id, t.Name, t.MovieCount, t.ParentTagId, t.ParentName, t.SubtagCount) { CreatedAt = t.CreatedAt })
+            .Select(t => new ActorTagListItem(t.Id, t.Name, null, t.ParentTagId, t.ParentName, t.SubtagCount) { CreatedAt = t.CreatedAt })
             .OrderBy(t => t.ParentTagName ?? t.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.ParentTagName is null ? 0 : 1)
             .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)

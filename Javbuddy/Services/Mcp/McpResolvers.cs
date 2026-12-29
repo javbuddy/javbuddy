@@ -127,7 +127,13 @@ public static class McpResolvers
         if (tagName is not null)
         {
             var tag = await ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
-            if (!tag.IsSuccess) return tag.Error;
+            if (!tag.IsSuccess)
+            {
+                // The filters take an actor tag too, but only by id.
+                return tag.Error.Kind == ApiErrorKind.NotFound
+                    ? ApiError.NotFound($"No tag is named \"{tagName.Trim()}\". list_tags shows the tags. An actor tag is filtered by its id: pass the id list_actor_tags gives as tagId.")
+                    : tag.Error;
+            }
             tagId = tag.Value.Id;
         }
         return ApiOutcome.Ok(new ResolvedFilter(actorId, tagId));

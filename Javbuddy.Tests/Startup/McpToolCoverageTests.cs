@@ -71,6 +71,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         ["get_actor_missing_releases"] = new() { ["actorId"] = l.ActorId },
         ["get_actor_photos"] = new() { ["actorId"] = l.ActorId },
         ["list_tags"] = [],
+        ["list_actor_tags"] = [],
         ["browse_catalog"] = [],
         ["get_catalog_release"] = new() { ["code"] = l.Code },
         ["list_discovery_candidates"] = [],
@@ -390,6 +391,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         await SeedAsync(movie);
         await SeedAsync(candidate);
         await SeedAsync(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+        await SeedAsync(new Tag { Name = $"Actor tag {code}", IsActorTag = true });
         // One wanted movie, one finished and one queued download, and one deletion, so no list read is empty.
         var wanted = await SeedAsync(new Movie { Code = NextCode(), Status = MovieStatus.Missing });
         await SeedAsync(new TorrentDownload { MovieId = wanted.Id, MovieCode = wanted.Code, ReleaseTitle = "queued" });
