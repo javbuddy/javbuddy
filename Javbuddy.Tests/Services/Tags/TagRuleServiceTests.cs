@@ -54,6 +54,90 @@ public class TagRuleServiceTests
         Assert.False(await verifyDb.Tags.AnyAsync(t => t.Name == "Solowork"));
     }
 
+    /// <summary>Tags a movie as the app does: the links, and the genre text made from them.</summary>
+    private static async Task<int> AddTaggedMovieAsync(TestDbContextFactory factory, params MovieTag[] links)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = new Movie { Code = "ABC-636" };
+        foreach (var link in links) movie.MovieTags.Add(link);
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        await TagNormalization.SyncMetaGenresAsync(db, [movie.Id]);
+        return movie.Id;
+    }
+
+    private static async Task<(string? Genres, List<(string Name, bool IsExplicit, bool FromClips)> Links, List<string> Tags)> ReadTagsAsync(TestDbContextFactory factory, int movieId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var links = await db.MovieTags.Where(t => t.MovieId == movieId).Select(t => new { t.Tag.Name, t.IsExplicit, t.FromClips }).ToListAsync();
+        return ((await db.Movies.SingleAsync(m => m.Id == movieId)).MetaGenres,
+            [.. links.Select(t => (t.Name, t.IsExplicit, t.FromClips)).OrderBy(t => t.Name, StringComparer.Ordinal)],
+            [.. (await db.Tags.Select(t => t.Name).ToListAsync()).Order(StringComparer.Ordinal)]);
+    }
+
+    [Fact]
+    public async Task RunDiscoveryAsync_KeepsTagsWithACommaInTheirName()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await AddTaggedMovieAsync(factory,
+            new MovieTag { Tag = new Tag { Name = "Nasty, hardcore" } },
+            new MovieTag { Tag = new Tag { Name = "Rope, tied", ParentTag = new Tag { Name = "Play" } } },
+            new MovieTag { Tag = new Tag { Name = "hardcore" } },
+            new MovieTag { Tag = new Tag { Name = "Slow, close" }, IsExplicit = false, FromClips = true });
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // What puts the last tag on the movie.
+            db.Scenes.Add(new Scene { MovieId = movieId, SceneTags = { new SceneTag { TagId = (await db.Tags.SingleAsync(t => t.Name == "Slow, close")).Id } } });
+            await db.SaveChangesAsync();
+        }
+        var before = await ReadTagsAsync(factory, movieId);
+
+        await TestServices.TagRuleService(factory).RunDiscoveryAsync();
+
+        var after = await ReadTagsAsync(factory, movieId);
+        Assert.Equal("hardcore, Nasty, hardcore, Play##Rope, tied, Slow, close", after.Genres);
+        Assert.Equal(before.Links, after.Links);
+        Assert.Contains(("Slow, close", false, true), after.Links);
+        Assert.Equal(before.Tags, after.Tags);
+    }
+
+    [Fact]
+    public async Task ApplyReplacementRulesToLibraryAsync_ReplacesATagWithACommaInItsName()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await AddTaggedMovieAsync(factory, new MovieTag { Tag = new Tag { Name = "Nasty, hardcore" } });
+        var targetId = (await factory.AddAsync(new Tag { Name = "Rough" })).Id;
+        var service = TestServices.TagRuleService(factory);
+        // The second one is about a genre of that name, not about half of another.
+        Assert.True((await service.AddReplacementRuleAsync("Nasty, hardcore", TagMatchMode.CaseInsensitive, targetId)).Success);
+        Assert.True((await service.AddIgnoredTagAsync("hardcore", TagMatchMode.CaseInsensitive)).Success);
+
+        await service.ApplyReplacementRulesToLibraryAsync();
+
+        var after = await ReadTagsAsync(factory, movieId);
+        Assert.Equal("Rough", after.Genres);
+        Assert.Equal([("Rough", true, false)], after.Links);
+        Assert.Equal(["Rough"], after.Tags);
+    }
+
+    [Fact]
+    public async Task RunDiscoveryAsync_GenreTextWithoutALink_StillBecomesATag_NextToATagWithAComma()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await AddTaggedMovieAsync(factory, new MovieTag { Tag = new Tag { Name = "Nasty, hardcore" } });
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            (await db.Movies.SingleAsync()).MetaGenres = "Drama, nasty, hardcore, VR";
+            await db.SaveChangesAsync();
+        }
+
+        await TestServices.TagRuleService(factory).RunDiscoveryAsync();
+
+        var after = await ReadTagsAsync(factory, movieId);
+        Assert.Equal("Drama, Nasty, hardcore, VR", after.Genres);
+        Assert.Equal(["Drama", "Nasty, hardcore", "VR"], after.Tags);
+    }
+
     [Fact]
     public async Task AutoIgnoreNonLatin_RoundTrips()
     {

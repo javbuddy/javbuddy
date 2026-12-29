@@ -583,7 +583,8 @@ public static class TestServices
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
         IMovieCoverCropCache? coverCrops = null,
-        DatabaseMaintenanceGate? maintenanceGate = null) =>
+        DatabaseMaintenanceGate? maintenanceGate = null,
+        TimeProvider? timeProvider = null) =>
         new(
             dbFactory,
             movieChangeNotifier ?? MovieChangeNotifier(),
@@ -596,7 +597,7 @@ public static class TestServices
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
             coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
-            TimeProvider.System);
+            timeProvider ?? TimeProvider.System);
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(
         IServiceScopeFactory scopeFactory,

@@ -75,7 +75,9 @@ public static class MovieFolderDeletion
         var bytes = MeasureFiles(folder);
         try
         {
-            await RetryingDirectoryDelete.DeleteAsync(folder, RetryingDirectoryDelete.DefaultRetryDelays, ct: ct);
+            ct.ThrowIfCancellationRequested();
+            // Not cancellable: half a folder would be left, and the record with it.
+            await RetryingDirectoryDelete.DeleteAsync(folder, RetryingDirectoryDelete.DefaultRetryDelays);
             return (bytes, null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

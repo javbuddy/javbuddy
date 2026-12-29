@@ -193,7 +193,7 @@ public class TagNormalizationTests
         {
             var tracked = await db.Movies.FindAsync(movie.Id);
             tracked!.MetaGenres = "VR";
-            await TagNormalization.ApplyToMovieAsync(db, tracked);
+            await TagNormalization.ApplyToMovieAsync(db, tracked, ["VR"]);
             await db.SaveChangesAsync();
         }
 
