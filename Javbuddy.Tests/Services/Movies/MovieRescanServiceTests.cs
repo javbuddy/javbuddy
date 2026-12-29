@@ -12,6 +12,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SkiaSharp;
 
 namespace Javbuddy.Tests.Services.Movies;
 
@@ -465,6 +466,23 @@ public class MovieRescanServiceTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         var kept = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
         Assert.Equal((MovieStatus.Got, 9999L, root), (kept.Status, kept.LocalFileSizeBytes, kept.LocalRootPath));
+    }
+
+    [Fact]
+    public async Task RescanAsync_CropsALandscapePoster()
+    {
+        using var factory = new TestDbContextFactory();
+        using var library = new TempDirectory();
+        var posterPath = Path.Combine(library.AddMovieFolder("ABC-123"), "poster.jpg");
+        await File.WriteAllBytesAsync(posterPath, TestImages.Jpeg(800, 538, SKColors.Teal));
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got })).Id;
+
+        var result = await CreateService(factory, localLibraryClient: TestLocalLibrary.Over(factory, library.Path)).RescanAsync(movieId);
+
+        Assert.True(result.LocalFound);
+        using var poster = SKBitmap.Decode(posterPath);
+        Assert.True(poster.Width < poster.Height, $"{poster.Width}x{poster.Height}");
+        Assert.Equal([posterPath], Directory.GetFileSystemEntries(Path.GetDirectoryName(posterPath)!));
     }
 
     /// <summary>The movie's own folder, the one above it, or one it was moved into since.</summary>

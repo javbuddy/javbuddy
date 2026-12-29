@@ -7,6 +7,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SkiaSharp;
 
 namespace Javbuddy.Tests.Services.LocalLibrary;
 
@@ -174,6 +175,25 @@ public class LocalLibraryClientTests
         Assert.Equal(unreachable, await client.GetUnreachableFoldersAsync([new MovieLocation("ABC-123", root.Path, recorded)]));
         Assert.Equal(expected is not null, new UnreachableFolders(unreachable).MayHide(root.Path, recorded));
         Assert.True(await client.AnyRootReachableAsync());
+    }
+
+    /// <summary>What is in it can't be told, so its movies aren't taken for gone.</summary>
+    [Fact]
+    public async Task AGroupFolderThatCannotBeRead_IsUnreachable()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        root.AddMovieFolder("other/ABC-999");
+        root.AddMovieFolder("vr/ABC-123");
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = "vr" });
+        var client = CreateClientFor(factory, root);
+        var folder = Path.Combine(root.Path, "vr");
+
+        using var noAccess = new RestrictedFolder(folder, UnixFileMode.None);
+
+        Assert.Equal([folder], await client.GetUnreachableFoldersAsync());
+        Assert.Equal([folder], await client.GetUnreachableFoldersAsync([new MovieLocation("ABC-123", root.Path, "vr")]));
     }
 
     // Every ext4 drive has a lost+found, which would keep a deleted movie without a recorded folder Got for good.
@@ -2178,5 +2198,127 @@ public class LocalLibraryClientTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("fanart1.jpg", "fanart1.jpg")]
+    [InlineData("FANART1.JPG", null)]
+    [InlineData("fanart2.jpg", null)]
+    [InlineData("notes.txt", null)]
+    [InlineData("../poster.jpg", null)]
+    [InlineData("..\\poster.jpg", null)]
+    [InlineData("../extrafanart/fanart1.jpg", null)]
+    [InlineData("poster.jpg", null)]
+    [InlineData("..", null)]
+    [InlineData(".", null)]
+    [InlineData(" ", null)]
+    [InlineData("", null)]
+    public async Task ResolveLiveExtraFanartFilePathAsync_OnlyFindsAnImageInTheExtraFanartFolder(string fileName, string? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder(Path.Combine("ABC-123", "extrafanart"));
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "ABC-123", "poster.jpg"), "x");
+        foreach (var name in new[] { "fanart1.jpg", "notes.txt" }) await File.WriteAllTextAsync(Path.Combine(folder, name), "x");
+
+        var path = await CreateClientFor(factory, root).ResolveLiveExtraFanartFilePathAsync("ABC-123", fileName);
+
+        Assert.Equal(expected is null ? null : Path.Combine(folder, expected), path);
+    }
+
+    /// <summary>A name with a separator can be a file of its own on Linux: the check alone refuses it.</summary>
+    [Fact]
+    public async Task ResolveLiveExtraFanartFilePathAsync_NameWithABackslash_IsRefusedEvenWhenTheFileExists()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder(Path.Combine("ABC-123", "extrafanart"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "a\\b.jpg"), "x");
+
+        Assert.Null(await CreateClientFor(factory, root).ResolveLiveExtraFanartFilePathAsync("ABC-123", "a\\b.jpg"));
+    }
+
+    [Fact]
+    public async Task ResolveLiveExtraFanartFilePathAsync_WithoutAFolder_FindsNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        root.AddMovieFolder("ABC-123");
+        var client = CreateClientFor(factory, root);
+
+        Assert.Null(await client.ResolveLiveExtraFanartFilePathAsync("ABC-123", "fanart1.jpg"));
+        Assert.Null(await client.ResolveLiveExtraFanartFilePathAsync("ABC-999", "fanart1.jpg"));
+    }
+
+    /// <summary>Deleting one of two such images must not delete the other.</summary>
+    [Fact]
+    public async Task ResolveLiveExtraFanartFilePathAsync_NamesThatDifferOnlyInCase_EachFindTheirOwnFile()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder(Path.Combine("ABC-123", "extrafanart"));
+        string[] names = ["fanart1.jpg", "Fanart1.jpg"];
+        foreach (var name in names) await File.WriteAllTextAsync(Path.Combine(folder, name), "x");
+        // One file where the file system ignores case.
+        if (Directory.GetFiles(folder).Length < 2) return;
+        var client = CreateClientFor(factory, root);
+
+        foreach (var name in names) Assert.Equal(Path.Combine(folder, name), await client.ResolveLiveExtraFanartFilePathAsync("ABC-123", name));
+    }
+
+    [Fact]
+    public async Task CreateNfoAsync_WritesTheFile_ButNeverOverAnotherOne()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        var otherNfo = Path.Combine(root.AddMovieFolder("ABC-456"), "movie.nfo");
+        await File.WriteAllTextAsync(otherNfo, "<movie>other name</movie>");
+        var client = CreateClientFor(factory, root);
+
+        Assert.True(await client.CreateNfoAsync("ABC-123", "<movie>日本</movie>"));
+        Assert.False(await client.CreateNfoAsync("ABC-123", "<movie>second</movie>"));
+        Assert.False(await client.CreateNfoAsync("ABC-456", "<movie>second</movie>"));
+        Assert.False(await client.CreateNfoAsync("ABC-999", "<movie>no folder</movie>"));
+
+        // Nothing else, such as a temp file, stays behind.
+        Assert.Equal([Path.Combine(folder, "ABC-123.nfo")], Directory.GetFileSystemEntries(folder));
+        Assert.Equal("<movie>日本</movie>"u8.ToArray(), await File.ReadAllBytesAsync(Path.Combine(folder, "ABC-123.nfo")));
+        Assert.Equal([otherNfo], Directory.GetFileSystemEntries(Path.GetDirectoryName(otherNfo)!));
+        Assert.Equal("<movie>other name</movie>", await File.ReadAllTextAsync(otherNfo));
+        Assert.Equal(2, Directory.GetFileSystemEntries(root.Path).Length);
+    }
+
+    [Fact]
+    public async Task CreateNfoAsync_FolderIsNotWritable_SaysSoAndWritesNothing()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+
+        using (new RestrictedFolder(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute))
+        {
+            Assert.False(await CreateClientFor(factory, root).CreateNfoAsync("ABC-123", "<movie/>"));
+        }
+
+        Assert.Empty(Directory.GetFileSystemEntries(folder));
+    }
+
+    [Fact]
+    public async Task RefreshLocalMetadataAsync_CropsALandscapePoster()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        await File.WriteAllBytesAsync(Path.Combine(folder, "poster.jpg"), TestImages.Jpeg(800, 538, SKColors.Teal));
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
+
+        Assert.True((await CreateClientFor(factory, root).RefreshLocalMetadataAsync(movieId)).Success);
+
+        using var poster = SKBitmap.Decode(Path.Combine(folder, "poster.jpg"));
+        Assert.True(poster.Width < poster.Height, $"{poster.Width}x{poster.Height}");
+        Assert.Equal([Path.Combine(folder, "poster.jpg")], Directory.GetFileSystemEntries(folder));
     }
 }

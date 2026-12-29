@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -258,6 +259,63 @@ public class R18DevDumpImporterTests : IDisposable
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Equal([0, 10_000, 20_000, 25_000],
             reports.Where(r => r.Stage == "Importing r18.dev dump").Select(r => r.Current));
+    }
+
+    /// <summary>The import commits every <see cref="R18DevDumpImporter.BatchSize"/> rows and goes on in a new transaction, as with any real dump.</summary>
+    [Fact]
+    public async Task ImportAsync_MoreRowsThanOneTransactionHolds_KeepsTheRowsOfEveryTableFromBothSidesOfTheCommit()
+    {
+        (string Table, string Stored, string Columns, string Row)[] tables =
+        [
+            ("derived_video", "videos", "content_id, dvd_id", "id{0}\tABC-{0}"),
+            ("derived_actress", "actresses", "id, name_romaji", "{0}\tActress"),
+            ("derived_video_actress", "video_actresses", "content_id, actress_id", "id{0}\t{0}"),
+            ("derived_maker", "makers", "id, name_en", "{0}\tMaker"),
+            ("derived_label", "labels", "id, name_en", "{0}\tLabel"),
+            ("derived_series", "series", "id, name_en", "{0}\tSeries"),
+            ("derived_director", "directors", "id, name_romaji", "{0}\tDirector"),
+            ("derived_video_director", "video_directors", "content_id, director_id", "id{0}\t{0}"),
+            ("derived_category", "categories", "id, name_en", "{0}\tCategory"),
+            ("derived_video_category", "video_categories", "content_id, category_id", "id{0}\t{0}"),
+            ("source_dmm_trailer", "trailers", "content_id, url", "id{0}\thttps://example.com/{0}.mp4"),
+        ];
+        static string Copy(string table, string columns, IEnumerable<string> rows) =>
+            $"COPY public.{table} ({columns}) FROM stdin;\n{string.Concat(rows.Select(r => r + "\n"))}\\.\n";
+        string OneRowEach(int id) => string.Concat(tables.Select(t => Copy(t.Table, t.Columns, [string.Format(CultureInfo.InvariantCulture, t.Row, id)])));
+        // Enough for one progress report after the commit. Rows of a table with two short columns take the least time.
+        const int fillerRows = R18DevDumpImporter.BatchSize + R18DevDumpImporter.ProgressEveryRows;
+        var filler = Copy("derived_category", "id, name_en", Enumerable.Range(1_000, fillerRows).Select(i => $"{i}\tx"));
+        var path = Path.Combine(tempDir, "custom.sql");
+        await File.WriteAllTextAsync(path, OneRowEach(1) + filler + OneRowEach(2));
+        long? committedMidway = null;
+
+        var result = await CreateImporter(Substitute.For<IHttpClientFactory>(), path).ImportAsync(new ImmediateProgress<TaskProgress>(report =>
+        {
+            if (committedMidway is null && report.Current > R18DevDumpImporter.BatchSize) committedMidway = CountCommitted();
+        }));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        // The first batch: one row of each table, the rest categories.
+        Assert.Equal(R18DevDumpImporter.BatchSize - (tables.Length - 1), committedMidway);
+        Assert.Equal((2, 2), (result.VideoCount, result.ActressCount));
+        await using var connection = new SqliteConnection($"Data Source={LiveDbPath};Mode=ReadOnly;Pooling=False");
+        await connection.OpenAsync();
+        foreach (var table in tables)
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = $"SELECT COUNT(*) FROM {table.Stored}";
+            Assert.Equal((table.Stored, table.Stored == "categories" ? fillerRows + 2L : 2L), (table.Stored, (long)(await cmd.ExecuteScalarAsync())!));
+        }
+
+        // Another connection only sees what is committed.
+        long CountCommitted()
+        {
+            using var other = new SqliteConnection($"Data Source={Assert.Single(Directory.GetFiles(tempDir, "*.importing-*"), f => !f.EndsWith("-journal", StringComparison.Ordinal))};Mode=ReadOnly;Pooling=False");
+            other.Open();
+            using var cmd = other.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM categories";
+            return (long)cmd.ExecuteScalar()!;
+        }
     }
 
     [Fact]

@@ -158,6 +158,8 @@ Conventions:
 - **Every monthly chart on the Statistics page goes by your time zone.** Library growth, movies added, space freed and torrents grabbed were counted by UTC months, and only the time watched by the server's own. Around midnight at a month's end, the same evening could be in two different months. All of them now use the time zone set with `TZ`. Without it, that is usually UTC, and nothing changes. (#683)
 - **Writing an actor's name into the .nfo files is faster for an actor with very many movies.** The more movies the actor had, the longer each file took. (#672)
 - **An actor without a portrait can take up to a minute to show one after a new name, alias or movie.** Javbuddy no longer searches for it again on every page. A portrait you upload or download still shows at once. (#672)
+- **Deleting an extrafanart image no longer deletes another one whose name differs only in case.** With both `fanart1.jpg` and `Fanart1.jpg` in a movie's folder, which Linux allows, deleting one could remove the other. (#679)
+- **Writing an `.nfo` file no longer ends in an error when its movie is deleted at that moment.** This only happened on PostgreSQL. The file was written all the same. (#679)
 
 ### Security
 

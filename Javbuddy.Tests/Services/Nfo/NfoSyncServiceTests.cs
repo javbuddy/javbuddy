@@ -2547,4 +2547,159 @@ public class NfoSyncServiceTests
         Assert.Equal("Araki Noa, Somebody New", (await verifyDb.Movies.SingleAsync(m => m.Code == "ABC-102")).MetaActresses);
         Assert.Equal("Old Name", (await verifyDb.Movies.SingleAsync(m => m.Code == "ABC-100")).MetaActresses);
     }
+
+    // ---- The movie changing in the database while Javbuddy writes its .nfo ----
+
+    /// <summary>The file is written by then, so what the write changed is recorded on the movie as the other save left it.</summary>
+    [Theory]
+    [InlineData("metadata")]
+    [InlineData("push")]
+    [InlineData("actor")]
+    [InlineData("resolve")]
+    public async Task Writes_MovieEditedBeforeTheWriteIsRecorded_KeepTheEditAndRecordTheWrite(string kind)
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        using var root = new TempDirectory();
+        var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+        await service.CheckMovieNfoConflictAsync(movieId);
+        int actorId;
+        using (var db = factory.CreateDbContext())
+        {
+            var actor = db.Actors.Single();
+            actorId = actor.Id;
+            actor.LastName = "Mikami2";
+            db.ActorAliases.Add(new ActorAlias { ActorId = actor.Id, Name = "Mikami Yua" });
+            var movie = db.Movies.Single();
+            movie.MetaTitle = "Title B";
+            movie.MetaActresses = "Mikami Yua";
+            db.SaveChanges();
+        }
+        await service.CheckMovieNfoConflictAsync(movieId);
+        var original = await File.ReadAllTextAsync(nfoPath);
+        before.Do(() =>
+        {
+            // After the file was written, and before that is recorded.
+            Assert.NotEqual(original, File.ReadAllText(nfoPath));
+            UpdateMovie(factory, movieId, m => m.MetaDescription = "Typed meanwhile");
+            return Task.CompletedTask;
+        });
+
+        if (kind == "metadata") Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
+        else if (kind == "push") Assert.Equal(new NfoDriftPushResult(Written: 1, SkippedExternal: 0, Failed: 0, StillDrifting: 1), await service.PushNfoDriftAsync([movieId], includeExternal: false));
+        else if (kind == "actor") Assert.Equal(1, (await service.SyncActorAsync(actorId)).UpdatedCount);
+        else Assert.True((await service.ResolveMovieNfoConflictAsync(movieId, original, original.Replace("Title A", "Title B").Replace("Mikami Yua", "Mikami2 Yua"))).Success);
+
+        Assert.True(before.Ran);
+        var stored = Reload(factory, movieId);
+        Assert.Equal(("Title B", "Typed meanwhile"), (stored.MetaTitle, stored.MetaDescription));
+        Assert.Equal(kind == "metadata" ? "Mikami Yua" : "Mikami2 Yua", stored.MetaActresses);
+        // The drift is that of the edited movie, and the file isn't taken for one edited outside.
+        Assert.Equal(NfoDriftKind.JavbuddyChanged, stored.NfoDriftKind);
+        Assert.Contains("Typed meanwhile", stored.NfoConflictDetails);
+        Assert.Equal(kind == "actor", stored.NfoConflictDetails!.Contains("Title B", StringComparison.Ordinal));
+        Assert.Equal(File.GetLastWriteTimeUtc(nfoPath), stored.MediaNfoLastWriteUtc);
+        Assert.Equal((File.GetLastWriteTimeUtc(nfoPath), new FileInfo(nfoPath).Length), (stored.NfoBaselineLastWriteUtc, stored.NfoBaselineSize));
+        Assert.Equal(original, Assert.Single(NfoHistory(factory, "DRF-001")).Content);
+    }
+
+    [Fact]
+    public async Task SyncMovieMetadataToNfoAsync_MovieDeletedBeforeTheWriteIsRecorded_StillReportsTheWrite()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        using var root = new TempDirectory();
+        var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root, title: "Title B");
+        before.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            db.Movies.Remove(await db.Movies.SingleAsync());
+            await db.SaveChangesAsync();
+        });
+
+        Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
+
+        Assert.True(before.Ran);
+        Assert.Contains("<title>Title B</title>", await File.ReadAllTextAsync(nfoPath));
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Empty(await check.Movies.ToListAsync());
+        Assert.Empty(await check.NfoGenerations.ToListAsync());
+    }
+
+    [Fact]
+    public async Task SyncMovieMetadataToNfoAsync_MovieEditedThenDeletedBeforeTheWriteIsRecorded_StillReportsTheWrite()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        using var root = new TempDirectory();
+        var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root, title: "Title B");
+        before.Do(() =>
+        {
+            UpdateMovie(factory, movieId, m => m.MetaDescription = "Typed meanwhile");
+            // Before the second save, which the edit makes necessary.
+            before.Do(async () =>
+            {
+                await using var db = await factory.CreateDbContextAsync();
+                db.Movies.Remove(await db.Movies.SingleAsync());
+                await db.SaveChangesAsync();
+            });
+            return Task.CompletedTask;
+        });
+
+        Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
+
+        Assert.True(before.Ran);
+        Assert.Contains("<title>Title B</title>", await File.ReadAllTextAsync(nfoPath));
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Empty(await check.Movies.ToListAsync());
+        Assert.Empty(await check.NfoGenerations.ToListAsync());
+    }
+
+    [Fact]
+    public async Task DetectAllMovieConflictsAsync_MovieEditedMeanwhile_IsCheckedAgain_AndTheOthersAreKept()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        using var root = new TempDirectory();
+        var (service, _, editedId, _) = await SeedDriftMovieAsync(factory, root, title: "Title B");
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("DRF-002"), "DRF-002.nfo"), "<movie><title>Title A</title></movie>");
+        var otherId = (await factory.AddAsync(new Movie { Code = "DRF-002", Status = MovieStatus.Got, MetaTitle = "Title B" })).Id;
+        // The edit takes the file's title, which settles that movie's conflict.
+        before.Do(() =>
+        {
+            UpdateMovie(factory, editedId, m => m.MetaTitle = "Title A");
+            return Task.CompletedTask;
+        });
+
+        var result = await service.DetectAllMovieConflictsAsync();
+
+        Assert.True(before.Ran);
+        Assert.Equal([otherId], result.Conflicts.Select(c => c.MovieId));
+        Assert.Equal(("Title A", NfoDriftKind.None), (Reload(factory, editedId).MetaTitle, Reload(factory, editedId).NfoDriftKind));
+        Assert.Equal(NfoDriftKind.ExternalEdit, Reload(factory, otherId).NfoDriftKind);
+    }
+
+    [Fact]
+    public async Task CheckMovieNfoDriftAsync_MovieKeepsChanging_ReportsTheDriftWithoutRecordingIt()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        using var root = new TempDirectory();
+        var (service, _, movieId, _) = await SeedDriftMovieAsync(factory, root, title: "Title B");
+        var edits = 0;
+        void EditBeforeEverySave() => before.Do(() =>
+        {
+            UpdateMovie(factory, movieId, m => m.MetaLabel = $"Label {++edits}");
+            EditBeforeEverySave();
+            return Task.CompletedTask;
+        });
+        EditBeforeEverySave();
+
+        var drift = await service.CheckMovieNfoDriftAsync(movieId, record: true);
+
+        Assert.Equal(MovieConcurrency.MaxAttempts, edits);
+        Assert.Equal((true, NfoDriftKind.ExternalEdit), (drift!.HasConflict, drift.Kind));
+        var stored = Reload(factory, movieId);
+        Assert.Equal((NfoDriftKind.None, $"Label {edits}"), (stored.NfoDriftKind, stored.MetaLabel));
+    }
 }

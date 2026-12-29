@@ -37,8 +37,8 @@ public interface ILocalLibraryClient
 
     /// <summary>Resolves the absolute path to one image inside the movie's local "extrafanart"
     /// subfolder from the real library folder. Null if not found. fileName is matched against the
-    /// live subfolder's actual contents (case-insensitively) — it never touches the filesystem
-    /// with an unvalidated path.</summary>
+    /// live subfolder's actual contents, case included (on Linux, "fanart1.jpg" and "Fanart1.jpg" can be two
+    /// images) — it never touches the filesystem with an unvalidated path.</summary>
     Task<string?> ResolveLiveExtraFanartFilePathAsync(string code, string fileName, CancellationToken ct = default);
 
     /// <summary>The absolute path of the image at this position in <see cref="ListExtraFanartFileNamesAsync"/>'s order, from
@@ -194,7 +194,7 @@ public sealed class LocalLibraryClient(
         if (!Directory.Exists(extraFanartFolder)) return null;
 
         return MovieFolderFiles.EnumerateExtraFanartFiles(extraFanartFolder)
-            .FirstOrDefault(f => string.Equals(Path.GetFileName(f), fileName, StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(f => string.Equals(Path.GetFileName(f), fileName, StringComparison.Ordinal));
     }
 
     public Task<string?> ResolveActorImagePathAsync(string code, string actorName, CancellationToken ct = default) =>

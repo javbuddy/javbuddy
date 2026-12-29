@@ -585,7 +585,8 @@ public sealed class NfoSyncService(
             await SaveAsync(db, movie);
             return movie;
         }
-        catch (MovieConflictException)
+        // Postgres reports a movie deleted meanwhile as the history row that refers to it.
+        catch (DbUpdateException ex) when (ex is MovieConflictException || DbConstraintErrors.IsMissingReference(ex))
         {
             db.StopTracking([movie.Id]);
         }
@@ -595,7 +596,15 @@ public sealed class NfoSyncService(
             await using var retryDb = await dbFactory.CreateDbContextAsync(ct);
             // Deleted meanwhile: nothing left to record it on.
             if (await LoadForNfoAsync(retryDb, movie.Id, ct) is not { } current) return movie;
-            await SaveAsync(retryDb, current);
+            try
+            {
+                await SaveAsync(retryDb, current);
+            }
+            // Deleted since it was read again.
+            catch (DbUpdateException ex) when (DbConstraintErrors.IsMissingReference(ex))
+            {
+                return movie;
+            }
             return current;
         });
     }
