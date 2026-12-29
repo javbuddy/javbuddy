@@ -178,7 +178,7 @@ public sealed record ApexWallCard(
     /// <summary>How long the clip player plays before and after it.</summary>
     public ApexWindow Window { get; init; } = ApexWindow.Default;
 
-    /// <summary>Explicit playback range for a grouped (or resolved) apex clip; when null, <see cref="PlayerClip.FromApex"/>
+    /// <summary>Explicit playback range for a grouped (or resolved) apex clip; when null, <see cref="Components.Shared.PlayerClip.FromApex"/>
     /// computes the range from <see cref="Seconds"/> and <see cref="Window"/>.</summary>
     public double? StartSeconds { get; init; }
 

@@ -115,7 +115,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 {
     private const string ActorTagsCannotMerge = "Actor tags can't be merged.";
 
-    /// <summary>Movies per chunk of <see cref="EditMovieTagsAsync"/>, and so per hold of the catalog lock.</summary>
+    /// <summary>Movies per chunk of <see cref="ITagService.EditMovieTagsAsync"/>, and so per hold of the catalog lock.</summary>
     private const int MovieTagsChunkSize = 50;
 
     public async Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default)

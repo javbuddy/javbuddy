@@ -68,8 +68,8 @@ public static class ActivityApiEndpoints
         var torrents = api.MapGroup("/torrents").WithTags("Activity");
 
         torrents.MapGet("", ListTorrentsAsync)
-            .WithSummary("Every torrent in qBittorrent, whoever added it, with the queue download following it")
-            .WithDescription("status: all, downloading, finished, paused or error. tracked: true for torrents a queue download follows, false for the others.")
+            .WithSummary("Every torrent in qBittorrent, whoever added it, with the download following it")
+            .WithDescription("status: all, downloading, finished, paused or error. tracked: true for torrents a download follows (in the queue or already sorted), false for the others.")
             .Produces<Page<ClientTorrentItem>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status502BadGateway)
@@ -102,14 +102,20 @@ public static class ActivityApiEndpoints
         ApiDownloadOperations.RefreshAsync(queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="since">Only downloads sorted or removed after this ISO-8601 time.</param>
+    /// <param name="skip">How many to skip (default 0).</param>
+    /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetHistoryAsync(string? since, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, ITorrentHistoryService history, CancellationToken ct) =>
         ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, ct).ToResultAsync(TypedResults.Ok);
 
+    /// <param name="skip">How many to skip (default 0).</param>
+    /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetDeletedAsync([ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, IDeletedMovieService deleted, CancellationToken ct) =>
         ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="status">all (default), downloading, finished, paused or error.</param>
-    /// <param name="tracked">true: only torrents a queue download follows; false: only the others.</param>
+    /// <param name="tracked">true: only torrents a download follows, in the queue or already sorted; false: only the others.</param>
+    /// <param name="skip">How many to skip (default 0).</param>
+    /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListTorrentsAsync([ApiValues(typeof(ApiDownloadOperations), nameof(ApiDownloadOperations.TorrentStatuses)), ApiDefault(ApiDownloadOperations.DefaultTorrentStatus)] string? status, bool? tracked, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, CancellationToken ct) =>
         ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 

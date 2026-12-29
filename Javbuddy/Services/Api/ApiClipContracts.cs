@@ -72,6 +72,6 @@ public sealed record ClipActor(int Id, string Name);
 /// apexes are listed one by one, never grouped.</summary>
 public sealed record MovieClipList(int MovieId, string Code, IReadOnlyList<ClipSummary> Scenes, IReadOnlyList<ClipSummary> Highlights, IReadOnlyList<ClipSummary> Apexes);
 
-/// <summary>GET /clips/options: the tags, actor tags and actors clips of that kind use, for <c>/clips</c>' tagId and
-/// actorId.</summary>
+/// <summary>GET /clips/options: the tags, actor tags and actors that clips of that kind use, for the <c>tagId</c> and
+/// <c>actorId</c> of GET /clips.</summary>
 public sealed record ClipOptions(IReadOnlyList<NamedOption> Tags, IReadOnlyList<NamedOption> ActorTags, IReadOnlyList<NamedOption> Actors);

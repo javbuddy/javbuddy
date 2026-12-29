@@ -9,7 +9,7 @@ namespace Javbuddy.Services.Api;
 
 /// <summary>Where a download stands: <c>queued</c> (sent to qBittorrent, not yet seen there), <c>downloading</c>,
 /// <c>seeding</c> (finished and uploading), <c>completed</c> (finished and stopped), <c>error</c>, or <c>removed</c>
-/// (taken out of qBittorrent, in the history only).</summary>
+/// (taken out of the queue, in the history only).</summary>
 [JsonConverter(typeof(ApiEnumConverter<DownloadStatus>))]
 public enum DownloadStatus
 {
@@ -21,9 +21,9 @@ public enum DownloadStatus
     [JsonStringEnumMemberName("error")] Error,
 }
 
-/// <summary>A qBittorrent torrent's state, grouped as Activity &gt; Torrents filters it: <c>downloading</c>,
+/// <summary>A qBittorrent torrent's state, grouped as Activity › Torrents filters it: <c>downloading</c>,
 /// <c>finished</c> (seeding or stopped after finishing), <c>paused</c> (stopped before finishing), <c>error</c>, or
-/// <c>other</c> for a passing state (moving, checking).</summary>
+/// <c>other</c> for a passing state (moving, checking resume data) or an unknown one.</summary>
 [JsonConverter(typeof(ApiEnumConverter<ClientTorrentState>))]
 public enum ClientTorrentState
 {
@@ -106,15 +106,16 @@ public sealed record QueueStatus(int Count, int Queued, int Downloading, int See
 public sealed record QueueRemoveRequest([ApiNotNull, ApiLimits(Min = 1, Max = ApiDownloadOperations.MaxRemoveIds)] IReadOnlyList<int>? Ids);
 
 /// <summary>The downloads taken out of the queue: removed from qBittorrent (the torrent only; downloaded files stay),
-/// or for a taken-over torrent, no longer tracked.</summary>
+/// or only no longer tracked, for a taken-over torrent and a download whose <c>hash</c> was still null.</summary>
 public sealed record QueueRemoval(IReadOnlyList<int> Removed);
 
-/// <summary>A download qBittorrent didn't remove, so it's still in the queue, and why.</summary>
+/// <summary>A download that is still in the queue, because qBittorrent didn't remove it or it is being sorted, and
+/// why.</summary>
 public sealed record QueueRemovalFailure(int Id, string Error);
 
 /// <summary>The 502 of a queue removal: a ProblemDetails that also lists the downloads that were removed all the same and
-/// the ones that weren't (retry those). The route builds it from the problem's extensions; this record documents
-/// it.</summary>
+/// the ones that weren't (retry those).</summary>
+// The route builds the answer from the problem's extensions; this record only documents it.
 public sealed record QueueRemovalProblem(
     string Type,
     string Title,
@@ -152,8 +153,8 @@ public sealed record DeletedMovieItem(
     string WebUrl);
 
 /// <summary>A torrent in qBittorrent, whoever added it. <c>state</c> is qBittorrent's own; <c>status</c> groups it.
-/// <c>trackedDownloadId</c>/<c>trackedMovieCode</c> name the queue download following it (null when none);
-/// <c>suggestedCode</c> is the code its name suggests, for POST /torrents/{hash}/takeover.</summary>
+/// <c>trackedDownloadId</c>/<c>trackedMovieCode</c> name the download following it, in the queue or already sorted
+/// (null when none); <c>suggestedCode</c> is the code its name suggests, for POST /torrents/{hash}/takeover.</summary>
 public sealed record ClientTorrentItem(
     string Hash,
     string? Name,

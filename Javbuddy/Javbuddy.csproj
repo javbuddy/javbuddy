@@ -6,6 +6,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
+    <!-- The OpenAPI document gets its descriptions from the XML comments: Microsoft.AspNetCore.OpenApi compiles them into
+         the app, and only sees them with this on. So a comment on what /api/v1 takes or returns is public documentation.
+         The .xml file itself is for other projects' IntelliSense; the app doesn't read it, so it isn't published.
+         CS1591 and CS1573 are the warnings for a member or parameter without a comment, which is fine here. The ones for a
+         comment that is wrong stay on. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     <!-- Workstation (concurrent) GC instead of the Web SDK's Server GC default: this is a
          single-user app running 24/7, so a small heap matters more than throughput. Measured
  on 4 cores, 2 runs per config, 3 bursts of 300 cold poster/fanart

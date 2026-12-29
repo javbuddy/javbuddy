@@ -23,7 +23,7 @@ public sealed record CatalogRelease(
     CodeLibraryStatus Status,
     string WebUrl);
 
-/// <summary>GET /catalog/releases/{code}: everything the dump has on one release. <c>status</c>, <c>movieId</c> and
+/// <summary>GET /catalog/releases/{code}: everything the catalog has on one release. <c>status</c>, <c>movieId</c> and
 /// <c>matchedCode</c> say where the library stands on it, as in /movies/status.</summary>
 public sealed record CatalogReleaseDetail(
     string Code,
@@ -53,7 +53,7 @@ public sealed record CatalogRef(long Id, string Name);
 /// in all. <c>series</c> is null (and <c>items</c> empty) when it has none.</summary>
 public sealed record CatalogRelated(CatalogRef? Series, CatalogRef? Label, IReadOnlyList<CatalogRelease> Items, int Total);
 
-/// <summary>GET /discover: a new release found on a studio's site, awaiting a decision (Movies &gt; Discover), with what
+/// <summary>GET /discover: a new release found on a studio's site, awaiting a decision (Movies › Discover), with what
 /// deciding to add or dismiss it needs. <c>studio</c> is the studio as its site names it; <c>releaseDate</c> is null for
 /// a pre-order listing without one; <c>coverUrl</c> is the studio site's image. <c>webUrl</c> is the Javbuddy page that
 /// previews the code. GET /discover/{candidateId} has the rest (gallery, when it was first seen).</summary>
@@ -84,7 +84,7 @@ public enum ApiDiscoverStatus
 /// <summary>GET /discover/{candidateId}: everything known about one discovered release, whatever its status
 /// (<c>new</c> awaiting a decision, <c>dismissed</c> or <c>added</c>). <c>releaseDate</c> is null for a pre-order
 /// listing without one; <c>coverUrl</c> and <c>galleryUrls</c> are the studio site's images. <c>webUrl</c> is the
-/// Javbuddy page that previews the code.</summary>
+/// Javbuddy page for the code.</summary>
 public sealed record DiscoverCandidate(
     int Id,
     string Code,
