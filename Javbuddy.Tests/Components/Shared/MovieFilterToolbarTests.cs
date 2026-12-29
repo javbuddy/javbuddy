@@ -304,29 +304,29 @@ public class MovieFilterToolbarTests : BunitContext
         var sortBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:"));
         sortBtn.Click();
 
-        // Pick "Title"
-        var titleBtn = cut.FindAll(".sort-dropdown-item").First(b => b.TextContent.Contains("Title"));
-        titleBtn.Click();
+        // Pick "Code"
+        var codeBtn = cut.FindAll(".sort-dropdown-item").First(b => b.TextContent.Contains("Code"));
+        codeBtn.Click();
 
         Assert.Equal(1, changes);
-        Assert.Equal("title", state.SortField);
-        Assert.False(state.SortDescending); // Title defaults to ascending
+        Assert.Equal("code", state.SortField);
+        Assert.False(state.SortDescending); // Code defaults to ascending
     }
 
     [Fact]
     public void SortDropdown_SelectingAlreadySelectedField_TogglesDirection()
     {
-        var state = new MovieGridFilterState { SortField = "title", SortDescending = false };
+        var state = new MovieGridFilterState { SortField = "code", SortDescending = false };
 
         var cut = RenderToolbar(state);
 
         var sortBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:"));
         sortBtn.Click();
 
-        var titleBtn = cut.FindAll(".sort-dropdown-item").First(b => b.TextContent.Contains("Title"));
-        titleBtn.Click();
+        var codeBtn = cut.FindAll(".sort-dropdown-item").First(b => b.TextContent.Contains("Code"));
+        codeBtn.Click();
 
-        Assert.Equal("title", state.SortField);
+        Assert.Equal("code", state.SortField);
         Assert.True(state.SortDescending);
     }
 

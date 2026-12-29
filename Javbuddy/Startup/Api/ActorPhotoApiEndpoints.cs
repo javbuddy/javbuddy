@@ -134,8 +134,9 @@ public static class ActorPhotoApiEndpoints
 
     private static string GalleryLocation(int id) => $"{ApiEndpoints.Root}/actors/{id}/photos";
 
-    /// <summary>A JSON body as <typeparamref name="T"/>, or null when it isn't JSON. An unknown field is thrown as a
-    /// binding failure, so <see cref="ApiBindingErrors"/> names it as it does for a bound body.</summary>
+    /// <summary>A JSON body as <typeparamref name="T"/>, or not read when the content type isn't JSON. A body that isn't
+    /// valid JSON, or has an unknown field or a value of the wrong type, is thrown as a binding failure, so
+    /// <see cref="ApiBindingErrors"/> names the field as it does for a bound body.</summary>
     private static async Task<(bool Read, T? Value)> ReadJsonAsync<T>(HttpContext http, CancellationToken ct)
     {
         if (!http.Request.HasJsonContentType())
@@ -146,13 +147,9 @@ public static class ActorPhotoApiEndpoints
         {
             return (true, await http.Request.ReadFromJsonAsync<T>(ct));
         }
-        catch (JsonException ex) when (ApiBindingErrors.IsUnknownField(ex))
+        catch (JsonException ex)
         {
-            throw new BadHttpRequestException("The body has an unknown field.", ex);
-        }
-        catch (JsonException)
-        {
-            return (false, default);
+            throw new BadHttpRequestException("The body couldn't be read as JSON.", ex);
         }
     }
 

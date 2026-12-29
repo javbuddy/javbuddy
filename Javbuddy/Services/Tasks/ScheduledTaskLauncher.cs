@@ -14,13 +14,15 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
 
     /// <summary>Queues a run and returns once it has ended; when the task is already running, waits for that run to
     /// end instead, so the caller sees its result either way.</summary>
-    public async Task QueueAndWaitAsync(string taskName, CancellationToken ct = default)
+    /// <param name="prepare">Given the run's own instance of the task, which the caller can ask how it went. The run is then
+    /// always the caller's own: one already running is waited for first.</param>
+    public async Task QueueAndWaitAsync(string taskName, CancellationToken ct = default, Action<IScheduledTask>? prepare = null)
     {
-        var job = TryQueue(taskName, onRecorded: null);
-        if (job is null)
+        Task? job;
+        while ((job = TryQueue(taskName, onRecorded: null, prepare)) is null)
         {
             await tracker.WaitUntilIdleAsync(taskName, ct);
-            return;
+            if (prepare is null) return;
         }
         await job.WaitAsync(ct);
     }

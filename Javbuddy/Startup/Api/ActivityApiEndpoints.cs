@@ -47,7 +47,9 @@ public static class ActivityApiEndpoints
 
         queue.MapPost("/refresh", RefreshAsync)
             .WithSummary("Run the qBittorrent sync now, then answer the queue")
+            .WithDescription("A sync that fails, as when qBittorrent doesn't answer, is a 502. GET /queue still answers the queue as of the last sync.")
             .Produces<QueueList>()
+            .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         var history = api.MapGroup("/history").WithTags("Activity");

@@ -185,7 +185,7 @@ public class MovieSceneServiceTests
         var grid = TestServices.MovieGridQueryService(factory);
         var result = await grid.GetRangeAsync(
             new MovieGridFilter(Features: [MovieFeatureFilterOption.HasFavoriteScene]),
-            new MovieGridSort("title", false, 1), 0, 10);
+            new MovieGridSort("code", false, 1), 0, 10);
 
         Assert.Equal(["FAV-001"], result.Select(m => m.Code));
     }
@@ -211,7 +211,7 @@ public class MovieSceneServiceTests
     }
 
     private static async Task<string[]> CodesAsync(MovieGridQueryService grid, MovieCountSelection counts) =>
-        [.. (await grid.GetRangeAsync(new MovieGridFilter(Counts: counts), new MovieGridSort("title", false, 1), 0, 10)).Select(m => m.Code)];
+        [.. (await grid.GetRangeAsync(new MovieGridFilter(Counts: counts), new MovieGridSort("code", false, 1), 0, 10)).Select(m => m.Code)];
 
     [Theory]
     [InlineData(null, null, new[] { "HIGH-001", "NONE-001", "ONE-001", "TWO-001" })]
@@ -287,7 +287,7 @@ public class MovieSceneServiceTests
 
         var result = await TestServices.MovieGridQueryService(factory).GetRangeAsync(
             new MovieGridFilter(Counts: new MovieCountSelection { Scenes = new IntRange(1, null) }),
-            new MovieGridSort("title", false, 1), 0, 10);
+            new MovieGridSort("code", false, 1), 0, 10);
 
         Assert.Equal(["HID-001"], result.Select(m => m.Code));
     }

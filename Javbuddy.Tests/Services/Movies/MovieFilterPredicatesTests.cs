@@ -382,6 +382,39 @@ public class MovieFilterPredicatesTests
         Assert.Equal(["R-001"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.HasFavoriteActor])));
     }
 
+    [Theory]
+    [InlineData(1, 9999, new[] { "Y-001", "Y-2020", "Y-9999" })]
+    [InlineData(null, 9999, new[] { "Y-001", "Y-2020", "Y-9999" })]
+    [InlineData(9999, null, new[] { "Y-9999" })]
+    [InlineData(null, 1, new[] { "Y-001" })]
+    // Saved filters aren't checked, so a year no date can have must not throw either.
+    [InlineData(-5, int.MaxValue, new[] { "Y-001", "Y-2020", "Y-9999" })]
+    [InlineData(null, 0, new string[0])]
+    public void WhereRanges_ReleaseYear_CopesWithTheEndsOfTheCalendar(int? min, int? max, string[] expected)
+    {
+        var movies = new[]
+        {
+            new Movie { Code = "Y-001", MetaReleaseDate = new DateTime(1, 6, 1) },
+            new Movie { Code = "Y-2020", MetaReleaseDate = new DateTime(2020, 6, 1) },
+            new Movie { Code = "Y-9999", MetaReleaseDate = new DateTime(9999, 12, 31) },
+            new Movie { Code = "Y-NONE" },
+        }.AsQueryable();
+
+        Assert.Equal(expected, Codes(MovieFilterPredicates.WhereRanges(movies, new() { ReleaseYear = new(min, max) })));
+    }
+
+    [Fact]
+    public void WhereRanges_HugeBitrateAndFileSize_DontOverflow()
+    {
+        var movies = new[] { new Movie { Code = "B-001", MediaVideoBitRateKbps = 5500, LocalFileSizeBytes = 100 } }.AsQueryable();
+
+        // 4294968 * 1000 wraps around to 704 in an int.
+        Assert.Empty(Codes(MovieFilterPredicates.WhereRanges(movies, new() { BitrateMbps = new(4294968, null) })));
+        Assert.Equal(["B-001"], Codes(MovieFilterPredicates.WhereRanges(movies, new() { BitrateMbps = new(null, 4294967) })));
+        Assert.Equal(["B-001"], Codes(MovieFilterPredicates.WhereRanges(movies, new() { BitrateMbps = new(null, int.MaxValue) })));
+        Assert.Equal(["B-001"], Codes(MovieFilterPredicates.WhereRanges(movies, new() { FileSizeGb = new(null, int.MaxValue) })));
+    }
+
     [Fact]
     public void HasUnidentifiedActor_KeepsMoviesWithAnUnidentifiedPerformer_AndTheyAreNotNoCast()
     {

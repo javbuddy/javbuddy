@@ -80,7 +80,8 @@ public sealed record CodeStatusVersion(string FileName, string? Resolution, int?
 /// case, no hyphen), and its library status as in /movies/status.</summary>
 public sealed record ParseResult(string? Code, string? NormalizedCode, string? MatchedCode, CodeLibraryStatus Status, int? MovieId);
 
-/// <summary>A movie in a list. <c>posterUrl</c> is its poster thumbnail, or null when it has no artwork.</summary>
+/// <summary>A movie in a list. <c>versionCount</c> is how many versions (video files) it has; <c>posterUrl</c> is
+/// its poster thumbnail, or null when it has no artwork.</summary>
 public sealed record MovieSummary(
     int Id,
     string Code,
@@ -91,7 +92,7 @@ public sealed record MovieSummary(
     bool IsFavorite,
     bool IsVr,
     ApiContentType ContentType,
-    int FileCount,
+    int VersionCount,
     string? PosterUrl,
     string WebUrl);
 
@@ -244,11 +245,11 @@ public sealed record NamedOption(int Id, string Name);
 
 public sealed record Bounds(int Min, int Max);
 
-public sealed record ActorAttributeBounds(IReadOnlyList<string> CupSizes, Bounds? Height, Bounds? Bust, Bounds? Waist, Bounds? Hips, Bounds? Age, bool Transgender);
+public sealed record ActorAttributeBounds(IReadOnlyList<string> CupSizes, Bounds? HeightCm, Bounds? BustCm, Bounds? WaistCm, Bounds? HipsCm, Bounds? Age, bool Transgender);
 
 public sealed record MovieCountBounds(Bounds? Scenes, Bounds? Highlights, Bounds? Apexes);
 
-public sealed record MovieRangeBounds(Bounds? ReleaseYear, Bounds? RuntimeMinutes, Bounds? BitrateMbps, Bounds? FileSizeGb, Bounds? CastSize);
+public sealed record MovieRangeBounds(Bounds? ReleaseYear, Bounds? RuntimeMinutes, Bounds? BitrateMbps, Bounds? FileSizeGib, Bounds? CastSize);
 
 // ---- POST /movies/query ----
 
@@ -320,18 +321,18 @@ public enum TransgenderChoice
     [JsonStringEnumMemberName("exclude")] Exclude,
 }
 
-/// <summary>POST /movies/query. <c>sort</c> is one of added, title, code, size, bitrate, status, release, runtime,
-/// favorites, scenes, highlights, apexes, cast (default added). Left out, <c>desc</c> is false for title, code and
+/// <summary>POST /movies/query. <c>sort</c> is one of added, code, size, bitrate, status, release, runtime,
+/// favorites, scenes, highlights, apexes, cast (default added). Left out, <c>desc</c> is false for code and
 /// status and true for every other sort, whether <c>sort</c> is sent or left out (so the default is newest first).</summary>
 public sealed record MovieQueryRequest(MovieQueryFilter? Filter = null, string? Sort = null, bool? Desc = null, int? Skip = null, int? Take = null);
 
 /// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,
 /// genres and actors include any one picked unless the matching <c>matchAll</c> is set; <c>excluded…</c> lists remove
 /// movies having any of them. A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent
-/// genre also matches its subtags. <c>text</c> matches code or title, <c>codePrefix</c> the start of the code.</summary>
+/// genre also matches its subtags. <c>q</c> matches code or title, <c>codePrefix</c> the start of the code.</summary>
 public sealed record MovieQueryFilter(
     StatusFilter? Status = null,
-    string? Text = null,
+    string? Q = null,
     string? CodePrefix = null,
     IReadOnlyList<string>? Studios = null,
     IReadOnlyList<string>? ExcludedStudios = null,
@@ -354,28 +355,29 @@ public sealed record MovieQueryFilter(
     RangesFilter? Ranges = null,
     ActorAttributesFilter? ActorAttributes = null);
 
-/// <summary>An inclusive range; either end may be left out.</summary>
+/// <summary>An inclusive range; either end may be left out. Neither may be negative, nor <c>min</c> above
+/// <c>max</c>.</summary>
 public sealed record NumberRange(int? Min = null, int? Max = null);
 
 /// <summary>How many scenes, highlights and apexes a movie has.</summary>
 public sealed record CountsFilter(NumberRange? Scenes = null, NumberRange? Highlights = null, NumberRange? Apexes = null);
 
 /// <summary>Bitrate is in whole Mbps and file size in whole GiB, each value covering its whole unit; cast size counts
-/// linked actors.</summary>
+/// linked actors. A release year is 1–9999.</summary>
 public sealed record RangesFilter(
     NumberRange? ReleaseYear = null,
     NumberRange? RuntimeMinutes = null,
     NumberRange? BitrateMbps = null,
-    NumberRange? FileSizeGb = null,
+    NumberRange? FileSizeGib = null,
     NumberRange? CastSize = null);
 
 /// <summary>One linked actress must meet every criterion set; age is hers on the release date. <c>transgender</c>:
 /// <c>only</c> needs one transgender actress, <c>exclude</c> none in the cast.</summary>
 public sealed record ActorAttributesFilter(
     IReadOnlyList<string>? CupSizes = null,
-    NumberRange? Height = null,
-    NumberRange? Bust = null,
-    NumberRange? Waist = null,
-    NumberRange? Hips = null,
+    NumberRange? HeightCm = null,
+    NumberRange? BustCm = null,
+    NumberRange? WaistCm = null,
+    NumberRange? HipsCm = null,
     NumberRange? Age = null,
     TransgenderChoice Transgender = TransgenderChoice.Any);

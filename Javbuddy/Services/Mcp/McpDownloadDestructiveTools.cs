@@ -24,7 +24,7 @@ public sealed class McpDownloadDestructiveTools(
 
     [McpServerTool(Name = "grab_release", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(ReleaseGrab))]
-    [Description("Send a release from search_releases to qBittorrent: starts a real download. The releaseId must come from a search for the same movie in the last 30 minutes, and is used up by the grab.")]
+    [Description("Send a release from search_releases to qBittorrent: starts a real download. The releaseId must come from a search for the same movie in the last 30 minutes, and is used up by the grab. If qBittorrent timed out or the connection to it was lost, it may have the torrent all the same: look for it with list_client_torrents before trying again, and if it's there, use take_over_torrent once it has finished downloading.")]
     public async Task<CallToolResult> GrabRelease(
         [Description("The movie's id, as search_releases returned it.")] int movieId,
         [Description("The release's releaseId from search_releases.")] string releaseId,

@@ -49,8 +49,8 @@ public static class ActorApiEndpoints
     public static Task<IResult> GetByIdAsync(int id, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.GetDetailAsync(id, actors, ct).ToResultAsync(TypedResults.Ok);
 
-    /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
-    /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
+    /// <param name="sort">added, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
+    /// <param name="desc">Descending. Left out, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMoviesAsync(

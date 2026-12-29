@@ -41,9 +41,9 @@ public interface ITorrentQueueService
     /// recorded.</summary>
     Task<TorrentQueueRemovalResult> RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
-    /// <summary>Runs the qBittorrent sync now, through the scheduled-task launcher, and returns once it has ended
-    /// (when a sync is already running, once that one has ended).</summary>
-    Task RefreshAsync(CancellationToken ct = default);
+    /// <summary>Runs the qBittorrent sync now, through the scheduled-task launcher (after one that is already running),
+    /// and returns once it has ended: whether it got through, which it doesn't when qBittorrent gives no answer.</summary>
+    Task<bool> RefreshAsync(CancellationToken ct = default);
 
     /// <summary>Copies qBittorrent's live progress, speed and ETA onto <paramref name="rows"/> in memory (nothing is
     /// saved). False, leaving the rows untouched, when qBittorrent can't be reached.</summary>
@@ -203,8 +203,12 @@ public sealed class TorrentQueueService(
             [.. ids.Where(kept.ContainsKey).Select(id => new TorrentQueueRemovalFailure(id, kept[id]))]);
     }
 
-    public Task RefreshAsync(CancellationToken ct = default) =>
-        taskLauncher.QueueAndWaitAsync(QBittorrentSyncTask.TaskName, ct);
+    public async Task<bool> RefreshAsync(CancellationToken ct = default)
+    {
+        QBittorrentSyncTask? sync = null;
+        await taskLauncher.QueueAndWaitAsync(QBittorrentSyncTask.TaskName, ct, task => sync = task as QBittorrentSyncTask);
+        return sync is { Synced: true };
+    }
 
     public async Task<bool> ApplyLiveProgressAsync(IEnumerable<TorrentDownload> rows, CancellationToken ct = default)
     {

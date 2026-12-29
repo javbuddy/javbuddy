@@ -69,10 +69,13 @@ public static class MovieGridSortFields
     public static readonly IReadOnlyList<string> Watched = ["plays", "watchtime", "lastwatched"];
 
     public static readonly IReadOnlyList<string> All =
-        ["added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast", .. Watched, "random"];
+        ["added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast", .. Watched, "random"];
 
-    /// <summary><paramref name="field"/> when it is a known sort field, else the default.</summary>
-    public static string Normalize(string? field) => field is not null && All.Contains(field) ? field : All[0];
+    /// <summary>A saved sort as it applies now: itself when <paramref name="field"/> is a known sort field, else (a field
+    /// an earlier version offered, such as "title") the default in its own direction, since the saved one was picked for
+    /// the other field.</summary>
+    public static (string Field, bool Descending) Normalize(string? field, bool descending) =>
+        field is not null && All.Contains(field) ? (field, descending) : (All[0], MovieSortOrders.DefaultDescending(All[0]));
 }
 
 /// <summary>Converts filter options an earlier version saved into what replaced them.</summary>

@@ -37,7 +37,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapDelete("/{id:int}", DeleteAsync)
             .WithSummary("Remove the movie from the library; with deleteFiles=true, also delete its library folder")
-            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. The downloads grabbed for it leave /queue and /history too, running ones included and also for the other movies of a pack; their torrents stay in qBittorrent, but Javbuddy no longer tracks, sorts or deletes them, and a sort already running may still move its files into the library. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
+            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. The downloads grabbed for it leave /queue and /history too, running ones included and also for the other movies of a pack; their torrents stay in qBittorrent, but Javbuddy no longer tracks, sorts or deletes them, and a sort already running may still move its files into the library. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. This one call is enough: there is no confirmation step, so read the preview first if you are unsure. The preview leaves out symbolic links in the folder; of those only the link is removed, never what it points at. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -82,7 +82,7 @@ public static class MovieWriteApiEndpoints
             .WithSummary("Make a version primary, or set its VR format or content type; returns the movie's versions")
             .WithDescription($"vrType is null for flat video, or one of {string.Join(", ", VrFormat.All)}, spelled exactly so. Everything sent is saved together: a 409 or 422 means nothing was saved. After a 409 (the movie kept being changed elsewhere), read the movie again, then retry.")
             .Accepts<MovieFilePatch>("application/json")
-            .Produces<IReadOnlyList<MovieVersion>>()
+            .Produces<ItemList<MovieVersion>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -146,9 +146,10 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/{id:int}/metadata/javinizer/fetch", FetchJavinizerAsync)
             .WithSummary("Scrape the movie with javinizer-go and compare it field by field. Changes nothing")
-            .WithDescription("The scrape is held for 30 minutes under fetchId, for /metadata/javinizer/apply on this movie.")
+            .WithDescription("The scrape is held for 30 minutes under fetchId, for /metadata/javinizer/apply on this movie. 404 means no movie has the id; a release javinizer-go doesn't know is a 422, and a javinizer-go that can't be reached or fails is a 502.")
             .Produces<JavinizerFetch>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
@@ -177,7 +178,7 @@ public static class MovieWriteApiEndpoints
         api.MapPost("/nfo/push", PushNfoAsync)
             .WithTags("Movies")
             .WithSummary("Write Javbuddy's metadata into the .nfo of many drifting movies, in the background")
-            .WithDescription("Answers 202 once the push is queued, with Location pointing at the push to poll; a push already running is a 409. An actor or actor tag id in filter that nothing has is a 400, as in /movies/query. An id in movieIds that no movie has is skipped, though movieCount includes it.")
+            .WithDescription("Answers 202 once the push is queued, with Location pointing at the push to poll; a push already running is a 409. An actor or actor tag id in filter that nothing has, or a range out of bounds, is a 400, as in /movies/query. An id in movieIds that no movie has is skipped, though movieCount includes it.")
             .Produces<NfoPushJob>(StatusCodes.Status202Accepted)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -192,9 +193,9 @@ public static class MovieWriteApiEndpoints
 
     private static void MapReview(RouteGroupBuilder movies, string action, string summary) =>
         movies.MapPost($"/{{id:int}}/review/{action}", (int id, IMovieDetailQueryService details, IMovieCleanupService cleanup, CancellationToken ct) =>
-            ApiMovieWriteOperations.ReviewAsync(id, action, cleanup, details, ct).ToResultAsync(_ => TypedResults.NoContent()))
+            ApiMovieWriteOperations.ReviewAsync(id, action, cleanup, details, ct).ToResultAsync(TypedResults.Ok))
             .WithSummary(summary)
-            .Produces(StatusCodes.Status204NoContent)
+            .Produces<MovieDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);

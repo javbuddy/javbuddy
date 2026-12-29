@@ -79,6 +79,10 @@ public sealed class MovieGridFilterState
         Series: [.. Series],
         Directors: [.. Directors]);
 
+    /// <summary>Applies a sort saved earlier, maybe by a version that offered other fields.</summary>
+    public void ApplySavedSort(string field, bool descending) =>
+        (SortField, SortDescending) = MovieGridSortFields.Normalize(field, descending);
+
     public MovieGridSort ToSort() => new(SortField, SortDescending, RandomSortSeed);
 
     private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
@@ -221,8 +225,7 @@ public sealed class MovieGridFilterState
         Counts = MovieFilterOptions.MigrateLegacyHasScenes(Features, Counts);
         Text = state.TextFilter;
         CodePrefix = state.CodePrefixFilter;
-        SortField = state.SortField;
-        SortDescending = state.SortDescending;
+        ApplySavedSort(state.SortField, state.SortDescending);
     }
 }
 

@@ -75,7 +75,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         var client = factory.CreateApiClient();
 
         var one = await (await client.GetAsync($"/api/v1/tags/{subId}")).JsonAsync();
-        var tree = (await (await client.GetAsync("/api/v1/tags/tree")).JsonAsync()).EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == parentId);
+        var tree = (await (await client.GetAsync("/api/v1/tags/tree")).JsonAsync()).GetProperty("items").EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == parentId);
 
         Assert.Equal(parentId, one.GetProperty("parentTagId").GetInt32());
         Assert.EndsWith("Z", one.GetProperty("addedAt").GetString());
@@ -125,7 +125,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
     {
         var (parentId, subId) = await SeedAsync("Tagtree");
 
-        var tree = (await (await factory.CreateApiClient().GetAsync("/api/v1/tags/tree")).JsonAsync()).EnumerateArray().ToList();
+        var tree = (await (await factory.CreateApiClient().GetAsync("/api/v1/tags/tree")).JsonAsync()).GetProperty("items").EnumerateArray().ToList();
 
         var parent = Assert.Single(tree, t => t.GetProperty("id").GetInt32() == parentId);
         Assert.Equal(0, parent.GetProperty("movieCount").GetInt32());

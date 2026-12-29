@@ -448,8 +448,7 @@ else
             state.Ranges = f.Ranges ?? MovieRangeSelection.Empty;
             state.Watched = f.Watched ?? WatchedSelection.Empty;
             state.ActorAttributes = f.ActorAttributes ?? ActorAttributeSelection.Empty;
-            state.SortField = input.SortField;
-            state.SortDescending = input.SortDescending;
+            state.ApplySavedSort(input.SortField, input.SortDescending);
         }
     }
 }

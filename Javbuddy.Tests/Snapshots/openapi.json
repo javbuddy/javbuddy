@@ -74,7 +74,7 @@
               }
             ]
           },
-          "bust": {
+          "bustCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Bounds"
@@ -90,7 +90,7 @@
             },
             "type": "array"
           },
-          "height": {
+          "heightCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Bounds"
@@ -100,7 +100,7 @@
               }
             ]
           },
-          "hips": {
+          "hipsCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Bounds"
@@ -113,7 +113,7 @@
           "transgender": {
             "type": "boolean"
           },
-          "waist": {
+          "waistCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Bounds"
@@ -126,12 +126,12 @@
         },
         "required": [
           "age",
-          "bust",
+          "bustCm",
           "cupSizes",
-          "height",
-          "hips",
+          "heightCm",
+          "hipsCm",
           "transgender",
-          "waist"
+          "waistCm"
         ],
         "type": "object"
       },
@@ -148,7 +148,7 @@
               }
             ]
           },
-          "bust": {
+          "bustCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NumberRange"
@@ -167,7 +167,7 @@
               "null"
             ]
           },
-          "height": {
+          "heightCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NumberRange"
@@ -177,7 +177,7 @@
               }
             ]
           },
-          "hips": {
+          "hipsCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NumberRange"
@@ -196,7 +196,7 @@
             ],
             "type": "string"
           },
-          "waist": {
+          "waistCm": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NumberRange"
@@ -2154,6 +2154,76 @@
         ],
         "type": "object"
       },
+      "ItemListOfCastMember": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CastMember"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ItemListOfCatalogRelease": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRelease"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ItemListOfDiskSpaceItem": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DiskSpaceItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ItemListOfMovieVersion": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MovieVersion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ItemListOfTagTreeItem": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TagTreeItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "JavinizerApplyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3244,6 +3314,12 @@
               "null"
             ]
           },
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "ranges": {
             "oneOf": [
               {
@@ -3303,12 +3379,6 @@
             "type": [
               "array",
               "null"
-            ]
-          },
-          "text": {
-            "type": [
-              "null",
-              "string"
             ]
           }
         },
@@ -3382,7 +3452,7 @@
               }
             ]
           },
-          "fileSizeGb": {
+          "fileSizeGib": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Bounds"
@@ -3416,7 +3486,7 @@
         "required": [
           "bitrateMbps",
           "castSize",
-          "fileSizeGb",
+          "fileSizeGib",
           "releaseYear",
           "runtimeMinutes"
         ],
@@ -3520,10 +3590,6 @@
           "contentType": {
             "$ref": "#/components/schemas/ApiContentType"
           },
-          "fileCount": {
-            "format": "int32",
-            "type": "integer"
-          },
           "id": {
             "format": "int32",
             "type": "integer"
@@ -3562,6 +3628,10 @@
               "string"
             ]
           },
+          "versionCount": {
+            "format": "int32",
+            "type": "integer"
+          },
           "webUrl": {
             "type": "string"
           }
@@ -3569,7 +3639,6 @@
         "required": [
           "code",
           "contentType",
-          "fileCount",
           "id",
           "isFavorite",
           "isVr",
@@ -3578,6 +3647,7 @@
           "status",
           "studio",
           "title",
+          "versionCount",
           "webUrl"
         ],
         "type": "object"
@@ -4587,7 +4657,7 @@
               }
             ]
           },
-          "fileSizeGb": {
+          "fileSizeGib": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NumberRange"
@@ -7575,10 +7645,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CatalogRelease"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ItemListOfCatalogRelease"
                 }
               }
             }
@@ -8656,6 +8723,15 @@
               }
             }
           },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -9476,10 +9552,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CastMember"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ItemListOfCastMember"
                 }
               }
             }
@@ -9755,10 +9828,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MovieVersion"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ItemListOfMovieVersion"
                 }
               }
             }
@@ -9840,10 +9910,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MovieVersion"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ItemListOfMovieVersion"
                 }
               }
             }
@@ -9984,6 +10051,15 @@
             }
           },
           "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10253,6 +10329,15 @@
             }
           },
           "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10741,7 +10826,15 @@
           }
         ],
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieDetail"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -10813,7 +10906,15 @@
           }
         ],
         "responses": {
-          "204": {},
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieDetail"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -11407,6 +11508,15 @@
               }
             }
           },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -11696,10 +11806,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/DiskSpaceItem"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ItemListOfDiskSpaceItem"
                 }
               }
             }
@@ -12072,6 +12179,15 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -12195,10 +12311,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TagTreeItem"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ItemListOfTagTreeItem"
                 }
               }
             }

@@ -85,7 +85,7 @@ public sealed class CatalogStatusApiTests(FakeCatalogApiAppFactory factory) : IC
         Assert.Equal(Expected(), Statuses(statuses.GetProperty("items")));
         Assert.Equal(Expected(), Statuses((await GetAsync("/api/v1/catalog/releases")).GetProperty("items")));
         Assert.Equal(Expected(), Statuses((await GetAsync("/api/v1/catalog/releases/CSTA-001/related")).GetProperty("items")));
-        Assert.Equal(Expected(), Statuses(await GetAsync("/api/v1/catalog/suggest?q=CSTA")));
+        Assert.Equal(Expected(), Statuses((await GetAsync("/api/v1/catalog/suggest?q=CSTA")).GetProperty("items")));
         foreach (var (code, expected) in Releases)
         {
             Assert.Equal((code, expected), (code, (await GetAsync($"/api/v1/catalog/releases/{code}")).GetProperty("status").GetString()));

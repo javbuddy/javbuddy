@@ -189,7 +189,7 @@ public class ActorPlaceholderIntegrationTests
         }
 
         var codes = await TestServices.MovieGridQueryService(factory).GetRangeAsync(
-            new MovieGridFilter(Features: [MovieFeatureFilterOption.MissingCast]), new MovieGridSort("title", false, 1), 0, 10);
+            new MovieGridFilter(Features: [MovieFeatureFilterOption.MissingCast]), new MovieGridSort("code", false, 1), 0, 10);
 
         Assert.Equal(["NONE-001"], codes.Select(m => m.Code));
     }

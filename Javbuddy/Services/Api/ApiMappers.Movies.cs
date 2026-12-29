@@ -287,7 +287,7 @@ public static partial class ApiMappers
             Studios: filter.Studios,
             Genres: filter.Genres,
             Features: filter.Features?.Select(ToFeatureOption).ToList(),
-            Text: filter.Text,
+            Text: filter.Q,
             CodePrefix: filter.CodePrefix,
             NfoDriftKinds: filter.NfoDrift?.Select(ToNfoDriftKind).ToList(),
             ActorAttributes: filter.ActorAttributes is { } attributes ? ToActorAttributeSelection(attributes) : null,
@@ -304,7 +304,7 @@ public static partial class ApiMappers
                     ReleaseYear = ToIntRange(ranges.ReleaseYear),
                     RuntimeMinutes = ToIntRange(ranges.RuntimeMinutes),
                     BitrateMbps = ToIntRange(ranges.BitrateMbps),
-                    FileSizeGb = ToIntRange(ranges.FileSizeGb),
+                    FileSizeGb = ToIntRange(ranges.FileSizeGib),
                     CastSize = ToIntRange(ranges.CastSize),
                 }
                 : null,
@@ -361,10 +361,10 @@ public static partial class ApiMappers
     private static ActorAttributeSelection ToActorAttributeSelection(ActorAttributesFilter filter) => new()
     {
         CupSizes = filter.CupSizes ?? [],
-        Height = ToIntRange(filter.Height),
-        Bust = ToIntRange(filter.Bust),
-        Waist = ToIntRange(filter.Waist),
-        Hips = ToIntRange(filter.Hips),
+        Height = ToIntRange(filter.HeightCm),
+        Bust = ToIntRange(filter.BustCm),
+        Waist = ToIntRange(filter.WaistCm),
+        Hips = ToIntRange(filter.HipsCm),
         Age = ToIntRange(filter.Age),
         Transgender = filter.Transgender switch
         {

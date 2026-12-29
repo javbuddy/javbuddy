@@ -68,6 +68,15 @@ public static class ApiCatalogOperations
         {
             errors["yearTo"] = ["yearTo must not be before yearFrom."];
         }
+        // The dates are compared as text, where a five-digit year sorts before every release.
+        if (query.YearFrom > 9999)
+        {
+            errors["yearFrom"] = ["yearFrom must not be above 9999."];
+        }
+        if (query.YearTo > 9999)
+        {
+            errors["yearTo"] = ["yearTo must not be above 9999."];
+        }
         if (errors.Count > 0)
         {
             return ApiError.Invalid(errors);
@@ -139,7 +148,7 @@ public static class ApiCatalogOperations
 
     /// <summary>The releases whose code starts with <paramref name="q"/>: at most <paramref name="take"/> (1–50, default
     /// 10).</summary>
-    public static async Task<ApiOutcome<IReadOnlyList<CatalogRelease>>> SuggestAsync(string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct)
+    public static async Task<ApiOutcome<ItemList<CatalogRelease>>> SuggestAsync(string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(q))
@@ -160,7 +169,7 @@ public static class ApiCatalogOperations
             return Unavailable();
         }
         var rows = await browse.SuggestAsync(q!.Trim(), resolvedTake, ct);
-        return ApiOutcome.Ok<IReadOnlyList<CatalogRelease>>(await ToReleasesAsync(rows, grid, ct));
+        return ApiOutcome.Ok(new ItemList<CatalogRelease>(await ToReleasesAsync(rows, grid, ct)));
     }
 
     /// <summary>One page of the actor's r18.dev releases the library neither tracks nor deleted, newest first.</summary>

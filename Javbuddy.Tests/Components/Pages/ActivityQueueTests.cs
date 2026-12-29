@@ -317,7 +317,7 @@ public class ActivityQueueTests : InteractiveBunitContext
     private static ITorrentQueueService FailingQueue()
     {
         var queue = Substitute.For<ITorrentQueueService>();
-        queue.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("reload failed")));
+        queue.RefreshAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<bool>(new InvalidOperationException("reload failed")));
         queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<TorrentQueueRemovalResult>(new InvalidOperationException("remove failed")));
         return queue;

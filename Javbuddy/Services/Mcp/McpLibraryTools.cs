@@ -31,12 +31,12 @@ public sealed class McpLibraryTools(
     [Description("The tracked actors by name, one page at a time (unidentified performers left out).")]
     public async Task<CallToolResult> ListActors(
         [Description("Text in the name, Japanese name or an alias.")] string? query = null,
-        [Description("true for favorites only.")] bool? favoriteOnly = null,
+        [Description("true for favorites only, false for the others; leave out for all actors.")] bool? favorite = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(
-            take, t => ApiActorOperations.ListAsync(query, favoriteOnly == true ? true : null, skip, t, actors, ct), "actors");
+            take, t => ApiActorOperations.ListAsync(query, favorite, skip, t, actors, ct), "actors");
 
     [McpServerTool(Name = "get_actor", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -77,7 +77,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "approve_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were; an id that names no tag isn't counted. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
+    [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were. Every id must name a tag list_tags lists, or nothing is approved. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
     public async Task<CallToolResult> ApproveTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default) =>
@@ -93,8 +93,8 @@ public sealed class McpLibraryTools(
         [Description("A code prefix such as MIDE, matched whole.")] string? codePrefix = null,
         [Description("An exact maker name.")] string? studio = null,
         [Description("An r18.dev category name.")] string? genre = null,
-        [Description("The earliest release year.")] int? yearFrom = null,
-        [Description("The latest release year.")] int? yearTo = null,
+        [Description("The earliest release year (at most 9999).")] int? yearFrom = null,
+        [Description("The latest release year (at most 9999), not before yearFrom.")] int? yearTo = null,
         [Description("all (default), untracked, wanted (tracked but not owned yet, so its items say wanted or downloading) or got.")] McpCatalogStatus? status = null,
         [Description("VR releases: any (default), only or exclude.")] McpCatalogFlag? vr = null,
         [Description("Compilations: any (default), only or exclude.")] McpCatalogFlag? compilation = null,

@@ -89,7 +89,7 @@ public static partial class ApiBindingErrors
 
     /// <summary>Whether the body was refused for a field its type doesn't have (the API's JSON options, set in
     /// ServiceRegistration, refuse those).</summary>
-    public static bool IsUnknownField(JsonException json) =>
+    private static bool IsUnknownField(JsonException json) =>
         json.Message.Contains("could not be mapped to any .NET member", StringComparison.Ordinal);
 
     private static string JsonMessage(JsonException json, string field)

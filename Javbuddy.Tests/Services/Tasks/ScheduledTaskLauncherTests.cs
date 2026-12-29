@@ -270,6 +270,31 @@ public class ScheduledTaskLauncherTests
     }
 
     [Fact]
+    public async Task QueueAndWaitAsync_WithAnInstanceToAsk_RunsItsOwnAfterTheOneAlreadyRunning()
+    {
+        using var factory = new TestDbContextFactory();
+        var release = new TaskCompletionSource();
+        var executions = 0;
+        var (launcher, _) = CreateLauncher(factory, new FakeTask("Sync", async _ =>
+        {
+            Interlocked.Increment(ref executions);
+            await release.Task;
+            return "done";
+        }));
+        IScheduledTask? asked = null;
+
+        var running = launcher.Queue("Sync");
+        var waiting = launcher.QueueAndWaitAsync("Sync", prepare: task => asked = task);
+        Assert.Null(asked);
+        release.SetResult();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(30));
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(2, executions);
+        Assert.NotNull(asked);
+    }
+
+    [Fact]
     public async Task Queue_UnknownTask_DoesNotLeaveTheNameClaimed()
     {
         using var factory = new TestDbContextFactory();

@@ -203,7 +203,6 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(["APIDD-001", "APIDD-003", "APIDD-002"], await CodesAsync(""));
         Assert.Equal(await CodesAsync(""), await CodesAsync("&sort=added"));
         // A text sort goes A–Z, a size sort largest first, and an explicit desc wins either way.
-        Assert.Equal(["APIDD-001", "APIDD-002", "APIDD-003"], await CodesAsync("&sort=title"));
         Assert.Equal(["APIDD-001", "APIDD-002", "APIDD-003"], await CodesAsync("&sort=code"));
         Assert.Equal(["APIDD-003", "APIDD-002", "APIDD-001"], await CodesAsync("&sort=code&desc=true"));
         Assert.Equal(["APIDD-002", "APIDD-003", "APIDD-001"], await CodesAsync("&sort=size"));
@@ -215,6 +214,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
     [Theory]
     [InlineData("/api/v1/movies?sort=random")]
+    [InlineData("/api/v1/movies?sort=title")]
     [InlineData("/api/v1/movies?sort=nope")]
     [InlineData("/api/v1/movies?status=owned")]
     [InlineData("/api/v1/movies?status=missing")]
@@ -258,8 +258,9 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
     [Theory]
     [InlineData("""{"sort":"random"}""")]
-    [InlineData("""{"sort":"Title"}""")]
-    [InlineData("""{"sort":" title"}""")]
+    [InlineData("""{"sort":"Code"}""")]
+    [InlineData("""{"sort":" code"}""")]
+    [InlineData("""{"sort":"title"}""")]
     [InlineData("""{"take":501}""")]
     [InlineData("""{"filter":{"features":[99]}}""")]
     [InlineData("""{"filter":{"status":7}}""")]
@@ -272,6 +273,65 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     public async Task Query_BadBody_Is400(string json)
     {
         await (await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", json)).ProblemAsync(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("ranges", "releaseYear", "min", "0", "must be between 1 and 9999.")]
+    [InlineData("ranges", "releaseYear", "min", "10000", "must be between 1 and 9999.")]
+    [InlineData("ranges", "releaseYear", "max", "-1", "must be between 1 and 9999.")]
+    [InlineData("ranges", "releaseYear", "max", "2147483647", "must be between 1 and 9999.")]
+    [InlineData("ranges", "runtimeMinutes", "min", "-1", "must be 0 or more.")]
+    [InlineData("ranges", "bitrateMbps", "max", "-1", "must be 0 or more.")]
+    [InlineData("ranges", "fileSizeGib", "min", "-1", "must be 0 or more.")]
+    [InlineData("ranges", "castSize", "max", "-1", "must be 0 or more.")]
+    [InlineData("counts", "scenes", "min", "-1", "must be 0 or more.")]
+    [InlineData("counts", "highlights", "min", "-1", "must be 0 or more.")]
+    [InlineData("counts", "apexes", "max", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "heightCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "bustCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "waistCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "hipsCm", "min", "-1", "must be 0 or more.")]
+    [InlineData("actorAttributes", "age", "max", "-1", "must be 0 or more.")]
+    public async Task FilterRange_OutOfBounds_Is400_NamingTheField(string group, string range, string end, string value, string rule)
+    {
+        var body = RangeFilterBody(group, range, $"\"{end}\":{value}");
+        var field = $"filter.{group}.{range}.{end}";
+
+        await AssertFieldErrorAsync(await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", body), field, $"{field} {rule}");
+        await AssertFieldErrorAsync(await PostJsonAsync(factory.CreateApiClient(), "/api/v1/nfo/push", body), field, $"{field} {rule}");
+    }
+
+    private static string RangeFilterBody(string group, string range, string ends) => $"{{\"filter\":{{\"{group}\":{{\"{range}\":{{{ends}}}}}}}}}";
+
+    [Theory]
+    [InlineData("ranges", "releaseYear")]
+    [InlineData("ranges", "bitrateMbps")]
+    [InlineData("counts", "scenes")]
+    [InlineData("actorAttributes", "age")]
+    public async Task FilterRange_MinAboveMax_Is400(string group, string range)
+    {
+        var body = RangeFilterBody(group, range, "\"min\":3,\"max\":2");
+        var field = $"filter.{group}.{range}";
+
+        await AssertFieldErrorAsync(await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", body), $"{field}.max", $"{field}.max must not be below {field}.min.");
+        await AssertFieldErrorAsync(await PostJsonAsync(factory.CreateApiClient(), "/api/v1/nfo/push", body), $"{field}.max", $"{field}.max must not be below {field}.min.");
+    }
+
+    [Theory]
+    [InlineData("""{"releaseYear":{"max":9999}}""")]
+    [InlineData("""{"releaseYear":{"min":1,"max":9999}}""")]
+    [InlineData("""{"releaseYear":{"min":2024,"max":2024}}""")]
+    [InlineData("""{"bitrateMbps":{"min":0,"max":2147483647}}""")]
+    [InlineData("""{"fileSizeGib":{"min":0,"max":2147483647}}""")]
+    public async Task Query_RangeAtItsLimits_FindsTheMovie(string ranges)
+    {
+        var code = $"APIRL-{Guid.NewGuid():N}";
+        await SeedMovieAsync(new Movie { Code = code, Status = MovieStatus.Got, MetaReleaseDate = new DateTime(2024, 5, 1), MediaVideoBitRateKbps = 5500, LocalFileSizeBytes = 100 });
+
+        var page = await (await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query",
+            $$$"""{"filter":{"ranges":{{{ranges}}},"q":"{{{code}}}"}}""")).JsonAsync();
+
+        Assert.Equal(1, page.GetProperty("total").GetInt32());
     }
 
     [Fact]
@@ -306,11 +366,11 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task Lookup_UnknownToEverySource_Is404_AndWritesNothing()
+    public async Task Lookup_UnknownToR18Dev_WithoutJavinizer_Is503_AndWritesNothing()
     {
         var before = await MovieCountAsync();
 
-        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-123")).ProblemAsync(HttpStatusCode.NotFound);
+        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-123")).ProblemAsync(HttpStatusCode.ServiceUnavailable);
 
         Assert.Equal(before, await MovieCountAsync());
     }
@@ -375,7 +435,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         movie.MovieFiles.Add(new MovieFile { FileName = "APIFL-1.mp4", VersionTag = "Original", IsPrimary = true, FileSizeBytes = 1, OverallBitRateKbps = 4000 });
         await SeedMovieAsync(movie);
 
-        var files = (await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/files")).JsonAsync()).EnumerateArray().ToList();
+        var files = (await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/files")).JsonAsync()).GetProperty("items").EnumerateArray().ToList();
 
         Assert.Equal(["APIFL-1.mp4", "APIFL-1-4K.mkv"], files.Select(f => f.GetProperty("fileName").GetString()));
         Assert.True(files[0].GetProperty("isPrimary").GetBoolean());
@@ -393,7 +453,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         var cast = await (await factory.CreateApiClient().GetAsync($"/api/v1/movies/{movie.Id}/cast")).JsonAsync();
 
-        Assert.Equal(["First Actress", "Second Actress"], cast.EnumerateArray().Select(c => c.GetProperty("name").GetString()));
+        Assert.Equal(["First Actress", "Second Actress"], cast.GetProperty("items").EnumerateArray().Select(c => c.GetProperty("name").GetString()));
     }
 
     [Fact]
@@ -489,7 +549,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         var response = await PostJsonAsync(factory.CreateApiClient(), "/api/v1/movies/query", $$$"""{"filter":{"{{{list}}}":[987654,{{{known}}},{{{other}}},987654]}}""");
 
-        await AssertUnknownAsync(response, $"filter.{list}", $"No {kind} has the ids 987654, {other}." + (kind == "actor tag" ? " A tag that isn't an actor tag can't be used here." : ""));
+        await AssertFieldErrorAsync(response, $"filter.{list}", $"No {kind} has the ids 987654, {other}." + (kind == "actor tag" ? " A tag that isn't an actor tag can't be used here." : ""));
     }
 
     [Fact]
@@ -498,7 +558,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var response = await PostJsonAsync(factory.CreateApiClient(), "/api/v1/nfo/push", """{"filter":{"actorIds":[987654],"actorTagIds":[987653]}}""");
 
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        await AssertUnknownAsync(response, "filter.actorIds", "No actor has the id 987654.");
+        await AssertFieldErrorAsync(response, "filter.actorIds", "No actor has the id 987654.");
         Assert.Equal("No actor tag has the id 987653. A tag that isn't an actor tag can't be used here.", problem.RootElement.GetProperty("errors").GetProperty("filter.actorTagIds")[0].GetString());
     }
 
@@ -515,7 +575,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(0, page.GetProperty("total").GetInt32());
     }
 
-    private static async Task AssertUnknownAsync(HttpResponseMessage response, string field, string message)
+    private static async Task AssertFieldErrorAsync(HttpResponseMessage response, string field, string message)
     {
         await response.ProblemAsync(HttpStatusCode.BadRequest);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

@@ -87,6 +87,7 @@ public class ApiMovieMappersTests
         Assert.Contains("\"releaseDate\":\"2024-05-01\"", json);
         Assert.Contains("\"contentType\":\"uncensored\"", json);
         Assert.Contains("\"status\":\"got\"", json);
+        Assert.Contains("\"versionCount\":2", json);
     }
 
     [Fact]
@@ -261,7 +262,7 @@ public class ApiMovieMappersTests
     {
         var filter = ApiMappers.ToGridFilter(new MovieQueryFilter(
             Status: StatusFilter.Got,
-            Text: "abc",
+            Q: "abc",
             Studios: ["S1"],
             ExcludedGenres: ["Drama"],
             ActorIds: [1],
@@ -271,8 +272,9 @@ public class ApiMovieMappersTests
             ContentTypes: [ContentTypeFilter.Decensored],
             NfoDrift: [NfoDriftFilter.ExternalEdit],
             Counts: new CountsFilter(Scenes: new NumberRange(1, null)),
-            Ranges: new RangesFilter(ReleaseYear: new NumberRange(2020, 2021)),
-            ActorAttributes: new ActorAttributesFilter(CupSizes: ["E"], Transgender: TransgenderChoice.Exclude)));
+            Ranges: new RangesFilter(ReleaseYear: new NumberRange(2020, 2021), FileSizeGib: new NumberRange(4, 8)),
+            ActorAttributes: new ActorAttributesFilter(
+                CupSizes: ["E"], HeightCm: new NumberRange(150, 160), BustCm: new NumberRange(80), WaistCm: new NumberRange(Max: 60), HipsCm: new NumberRange(85, 90), Transgender: TransgenderChoice.Exclude)));
 
         Assert.Equal(MovieStatus.Got, filter.Status);
         Assert.Equal("abc", filter.Text);
@@ -286,7 +288,11 @@ public class ApiMovieMappersTests
         Assert.Equal(new IntRange(1, null), filter.Counts!.Scenes);
         Assert.False(filter.Counts.Highlights.IsSet);
         Assert.Equal(new IntRange(2020, 2021), filter.Ranges!.ReleaseYear);
+        Assert.Equal(new IntRange(4, 8), filter.Ranges.FileSizeGb);
         Assert.Equal(["E"], filter.ActorAttributes!.CupSizes);
+        Assert.Equal(
+            (new IntRange(150, 160), new IntRange(80, null), new IntRange(null, 60), new IntRange(85, 90)),
+            (filter.ActorAttributes.Height, filter.ActorAttributes.Bust, filter.ActorAttributes.Waist, filter.ActorAttributes.Hips));
         Assert.Equal(TransgenderFilter.Exclude, filter.ActorAttributes.Transgender);
         Assert.Null(filter.Library);
         Assert.Equal(new MovieGridFilter(), ApiMappers.ToGridFilter(null));

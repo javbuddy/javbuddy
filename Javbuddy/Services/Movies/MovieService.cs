@@ -73,9 +73,8 @@ public sealed record MovieFileEdit(bool SetPrimary = false, bool SetVrType = fal
 /// caller for review until the user confirms which fields to apply via
 /// ApplyJavinizerMetadataAsync. <see cref="Actresses"/> is the scraped cast as applying it would
 /// store it (tracked actors' aliases resolved to their main name), so the preview compares like with like.
-/// <see cref="NotConfigured"/> marks a failure because javinizer-go has no base URL and token, as opposed to a
-/// scrape that failed or found nothing.</summary>
-public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, bool NotConfigured = false);
+/// <see cref="Failure"/> says why a fetch that isn't a <see cref="Success"/> gave nothing.</summary>
+public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed);
 
 /// <summary>The rules a movie's status and favorite flag follow however they're set (a toggle, a setter, a bulk
 /// edit). Each returns whether anything changed.</summary>
@@ -681,7 +680,7 @@ public sealed class MovieService(
     {
         if (await javinizerClient.GetBaseUrlAsync(ct) is null)
         {
-            return new MovieMetadataFetchResult(false, "javinizer-go is not configured. Set a base URL and API token in Settings.", NotConfigured: true);
+            return new MovieMetadataFetchResult(false, "javinizer-go is not configured. Set a base URL and API token in Settings.", Failure: JavinizerScrapeFailure.NotConfigured);
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -694,7 +693,7 @@ public sealed class MovieService(
         var scrapeResult = await javinizerClient.ScrapeAsync(movie.Code, ct);
         if (!scrapeResult.Success || scrapeResult.Movie is null)
         {
-            return new MovieMetadataFetchResult(false, scrapeResult.ErrorMessage ?? $"javinizer-go found no metadata for {movie.Code}.");
+            return new MovieMetadataFetchResult(false, scrapeResult.ErrorMessage ?? $"javinizer-go found no metadata for {movie.Code}.", Failure: scrapeResult.Failure);
         }
 
         var actresses = await MovieActorAssociation.NormalizeCastAsync(
