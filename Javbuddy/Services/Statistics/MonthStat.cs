@@ -1,15 +1,28 @@
 namespace Javbuddy.Services.Statistics;
 
-/// <summary>One month's count (and optionally a byte total). <paramref name="Month"/> is its first day.</summary>
+/// <summary>One month's count (and optionally a byte total). <paramref name="Month"/> is its first day, in the server's time
+/// zone.</summary>
 public sealed record MonthStat(DateTime Month, int Count, long Bytes = 0)
 {
     /// <summary>How many months the per-month statistics cover, the current one included.</summary>
     public const int Months = 12;
 
     /// <summary>The first of the months covered.</summary>
-    public static DateTime Since(DateTime now) => new DateTime(now.Year, now.Month, 1).AddMonths(1 - Months);
+    /// <param name="now">In the server's time zone, like the months.</param>
+    public static DateTime Since(DateTime now) => MonthOf(now).AddMonths(1 - Months);
 
-    /// <summary>Every month covered, oldest first, with a zero for one that isn't in <paramref name="months"/>.</summary>
+    /// <summary>The first day of the month <paramref name="day"/> is in.</summary>
+    public static DateTime MonthOf(DateTime day) => new(day.Year, day.Month, 1);
+
+    public static DateTime Local(DateTime utc, TimeZoneInfo zone) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone);
+
+    /// <summary>The months in <paramref name="zone"/> that something happened in, added up. SQL can't tell them on both
+    /// providers, so this is for rows already read.</summary>
+    public static IEnumerable<MonthStat> PerMonth<T>(IEnumerable<T> items, Func<T, DateTime> utc, Func<T, long> bytes, TimeZoneInfo zone) =>
+        items.GroupBy(i => MonthOf(Local(utc(i), zone))).Select(g => new MonthStat(g.Key, g.Count(), g.Sum(bytes)));
+
+    /// <summary>Every month covered, oldest first, with a zero for one that isn't in <paramref name="months"/>. One that is
+    /// there but not covered is left out.</summary>
     public static IReadOnlyList<MonthStat> FillGaps(DateTime since, IEnumerable<MonthStat> months)
     {
         var byMonth = months.ToDictionary(m => m.Month);

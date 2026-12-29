@@ -58,4 +58,14 @@ public sealed partial class LibraryStatisticsService(
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             return await compute(db, ct);
         }, ct);
+
+    // Months and days are the server's in every statistic, those of its TZ setting. SQL can't tell them on both providers:
+    // a monthly chart reads the times and groups them here, in one pass over the table, unless an index makes a query per
+    // month cheap (the time watched).
+    private DateTime LocalNow => Local(timeProvider.GetUtcNow().UtcDateTime);
+
+    private DateTime Local(DateTime utc) => MonthStat.Local(utc, timeProvider.LocalTimeZone);
+
+    // Not ConvertTimeToUtc, which throws for a midnight that daylight saving skips.
+    private DateTime Utc(DateTime local) => new DateTimeOffset(local, timeProvider.LocalTimeZone.GetUtcOffset(local)).UtcDateTime;
 }

@@ -60,7 +60,7 @@
         $"A play is {PlaybackRules.PlayMinutes} minutes of running time without closing the player, or half of the movie if that is less. Time counts everything, clips too.";
 
     private static string Recorded(DateTime? since) =>
-        since is { } first ? $"Recorded since {first.ToLocalTime():MMM d yyyy}." : "Nothing recorded yet.";
+        since is { } first ? $"Recorded since {DateTimeText.LocalDate(first)}." : "Nothing recorded yet.";
 
     private static List<ChartRow>? MostRows(MostWatched? most, string option)
     {

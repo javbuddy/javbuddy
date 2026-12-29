@@ -1,6 +1,8 @@
 using Javbuddy.Models;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.Services.Movies;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.R18Dev;
@@ -18,12 +20,15 @@ public class ActorFilmographyServiceTests
             await Javbuddy.Services.Movies.DeletedMovieHistory.RecordAsync(db, movie, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
-        var service = new ActorFilmographyService(factory, StoreReturning(true, Entry("MIDE-00001"), Entry("MIDE-002")));
+        var service = Service(factory, StoreReturning(true, Entry("MIDE-00001"), Entry("MIDE-002")));
         var result = await service.GetFilmographyAsync(actorId, "Test Actress", null);
         Assert.True(result.Rows[0].PreviouslyDeleted);
         Assert.False(result.Rows[0].InLibrary);
         Assert.Equal("missing", result.Rows[1].StatusClass);
     }
+
+    private static ActorFilmographyService Service(TestDbContextFactory factory, IR18DevDumpStore store) =>
+        new(factory, store, TestServices.R18DevLibrarySnapshotCache(factory, TimeProvider.System));
 
     private static R18DevFilmographyEntry Entry(string dvdId) => new(dvdId, "Title", null, null, null);
 
@@ -64,7 +69,7 @@ public class ActorFilmographyServiceTests
             new Movie { Code = "MIDE-002", Status = MovieStatus.Missing });
         SeedMovies(factory, new Movie { Code = "OTHER-001", Status = MovieStatus.Got });
         var store = StoreReturning(true);
-        var service = new ActorFilmographyService(factory, store);
+        var service = Service(factory, store);
 
         var result = await service.GetFilmographyAsync(actorId, "Test Actress", "Actress Test");
 
@@ -84,7 +89,7 @@ public class ActorFilmographyServiceTests
         SeedMovies(factory,
             new Movie { Code = "MIDE-001", Status = MovieStatus.Got },
             new Movie { Code = "MIDE-002", Status = MovieStatus.Missing });
-        var service = new ActorFilmographyService(factory, StoreReturning(true, Entry("MIDE-001"), Entry("MIDE-002"), Entry("MIDE-003")));
+        var service = Service(factory, StoreReturning(true, Entry("MIDE-001"), Entry("MIDE-002"), Entry("MIDE-003")));
 
         var result = await service.GetFilmographyAsync(actorId, "Test Actress", null);
 
@@ -101,7 +106,7 @@ public class ActorFilmographyServiceTests
         SeedMovies(factory,
             new Movie { Code = "MIDE-001", Status = MovieStatus.Got },
             new Movie { Code = "MIDE-00001", Status = MovieStatus.Missing });
-        var service = new ActorFilmographyService(factory, StoreReturning(true, Entry("MIDE-00001")));
+        var service = Service(factory, StoreReturning(true, Entry("MIDE-00001")));
 
         var result = await service.GetFilmographyAsync(actorId, "Test Actress", null);
 
@@ -116,7 +121,7 @@ public class ActorFilmographyServiceTests
         using var factory = new TestDbContextFactory();
         var actorId = SeedActor(factory);
         SeedMovies(factory, new Movie { Code = "MIDE-001", Status = MovieStatus.Got });
-        var service = new ActorFilmographyService(factory, StoreReturning(true, Entry("MIDE-00001")));
+        var service = Service(factory, StoreReturning(true, Entry("MIDE-00001")));
 
         var result = await service.GetFilmographyAsync(actorId, "Test Actress", null);
 
@@ -130,7 +135,7 @@ public class ActorFilmographyServiceTests
     {
         using var factory = new TestDbContextFactory();
         var actorId = SeedActor(factory, new Movie { Code = "MIDE-001", Status = MovieStatus.Got });
-        var service = new ActorFilmographyService(factory, StoreReturning(false));
+        var service = Service(factory, StoreReturning(false));
 
         var result = await service.GetFilmographyAsync(actorId, "Test Actress", null);
 
@@ -155,7 +160,7 @@ public class ActorFilmographyServiceTests
         store.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(true, [Entry("MIDE-001")]) { GuessedFrom = ["Someone Else"] });
 
-        var result = await new ActorFilmographyService(factory, store).GetFilmographyAsync(actor.Id, "Example Hana", null);
+        var result = await Service(factory, store).GetFilmographyAsync(actor.Id, "Example Hana", null);
 
         Assert.Equal(["Someone Else"], result.GuessedFrom);
         await store.Received(1).GetFilmographyForActorAsync(
@@ -163,5 +168,38 @@ public class ActorFilmographyServiceTests
             Arg.Is<R18DevActorNames>(names => names.DisplayName == "Example Hana" && names.Kanji == "例花" && names.Kana == "れいはな" && names.Aliases.SequenceEqual(new[] { "Hanachan" })),
             null,
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetFilmographyAsync_ReadsTheLibraryOnceForSeveralActors_AndShowsAnAddedOrDeletedMovieAtOnce()
+    {
+        var selects = new SelectCommandCounter();
+        using var factory = new TestDbContextFactory(selects);
+        var actorId = SeedActor(factory);
+        var notifier = TestServices.MovieChangeNotifier();
+        using var cache = TestServices.R18DevLibrarySnapshotCache(factory, new FakeTimeProvider(), notifier);
+        var service = new ActorFilmographyService(factory, StoreReturning(true, Entry("MIDE-00001")), cache);
+
+        Assert.Equal("missing", await StatusAsync());
+        selects.Reset();
+        Assert.Equal("missing", await StatusAsync());
+        // The actor's own movies and names.
+        Assert.Equal(2, selects.Count);
+
+        Assert.NotNull((await MovieAddServiceTests.CreateService(factory, notifier: notifier).AddIfNotTrackedAsync("MIDE-001")).Added);
+        Assert.Equal("wanted", await StatusAsync());
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = db.Movies.Single();
+            await Javbuddy.Services.Movies.DeletedMovieHistory.RecordAsync(db, movie, DateTime.UtcNow);
+            db.Movies.Remove(movie);
+            await db.SaveChangesAsync();
+        }
+        notifier.NotifyChanged();
+        Assert.Equal("deleted", await StatusAsync());
+
+        async Task<string> StatusAsync() =>
+            Assert.Single((await service.GetFilmographyAsync(actorId, "Test Actress", null)).Rows).StatusClass;
     }
 }

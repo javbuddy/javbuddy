@@ -84,22 +84,6 @@ public class FlareSolverrClientTests
     }
 
     [Fact]
-    public async Task PostFormAsync_SendsRequestPostWithUrlEncodedPostData()
-    {
-        var sent = new List<(string Url, JsonElement Body)>();
-        using var dbFactory = new TestDbContextFactory();
-        var client = await CreateAsync(Capturing(sent, OkBody), dbFactory);
-
-        await client.PostFormAsync(new Uri("https://site.example/search"),
-            [new("recherche_critere", "f"), new("recherche_valeur", "a b&c")], sessionKey: null);
-
-        var body = Assert.Single(sent).Body;
-        Assert.Equal("request.post", body.GetProperty("cmd").GetString());
-        Assert.Equal("recherche_critere=f&recherche_valeur=a%20b%26c", body.GetProperty("postData").GetString());
-        Assert.False(body.TryGetProperty("session", out _));
-    }
-
-    [Fact]
     public async Task GetAsync_WhenSolverReportsAnError_ReturnsItsMessage()
     {
         using var dbFactory = new TestDbContextFactory();

@@ -1044,4 +1044,79 @@ public class LibraryStatisticsServiceTests
         // Of any age, spelled exactly, and those without an indexer together.
         Assert.Equal([("Unknown", 2), ("b", 2), ("B", 1), ("a", 1)], stats.GrabsPerIndexer.Select(r => (r.Label, r.Count)));
     }
+
+    /// <summary>What happened around midnight at the end of November 2026 belongs to the server's month, in every monthly
+    /// chart, and a year back what is just before the first month is left out.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(-5)]
+    [InlineData(5.75)]
+    public async Task Get_EveryMonthlyChart_GoesByTheServersMonths(double offsetHours)
+    {
+        using var factory = new TestDbContextFactory();
+        var offset = TimeSpan.FromHours(offsetHours);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("server", offset, null, null));
+        DateTime AtServerTime(int year, int month, int day, int hour, int minute) =>
+            DateTime.SpecifyKind(new DateTime(year, month, day, hour, minute, 0) - offset, DateTimeKind.Utc);
+        // Too old, the first of the 12 months, November and December, with a size that tells them apart.
+        (DateTime At, int Size)[] events =
+        [
+            (AtServerTime(2025, 12, 31, 23, 30), 1),
+            (AtServerTime(2026, 1, 1, 0, 30), 10),
+            (AtServerTime(2026, 11, 30, 23, 30), 100),
+            (AtServerTime(2026, 12, 1, 0, 30), 1000),
+        ];
+        await factory.AddRangeAsync(events.Select((e, i) => WithFiles($"MID-{i}", FileOf(e.At, e.Size))));
+        await factory.AddRangeAsync(events.Select((e, i) => new MovieFileDeletion { Code = $"DEL-{i}", FreedBytes = e.Size, DeletedAt = e.At }));
+        await factory.AddRangeAsync(events.Select((e, i) => new CompletedSceneRemoval
+        {
+            Movie = new Movie { Code = $"CUT-{i}", LocalFileSizeBytes = 1, MediaDurationSeconds = 3600 },
+            OriginalBytes = 1 + e.Size,
+            NewBytes = 1,
+            OriginalDurationSeconds = 7200,
+            NewDurationSeconds = 3600,
+            RemovedScenes = 1,
+            RemovedAt = e.At,
+        }));
+        await factory.AddRangeAsync(events.Select(e => new TorrentDownload { Movie = new Movie { Code = $"GRB-{e.Size}" }, MovieCode = "GRB", GrabbedAt = e.At, Size = e.Size, Hash = "a" }));
+        await factory.AddRangeAsync(events.Select(e => new MoviePlayback { MovieCode = "GONE-001", StartedAt = e.At, SecondsPlayed = e.Size }));
+        var service = Service(factory, time: time);
+
+        var storage = await service.GetStorageAsync();
+
+        var expected = Enumerable.Range(1, 12).Select(month => new MonthStat(new DateTime(2026, month, 1), month is 1 or 11 or 12 ? 1 : 0, month switch { 1 => 10, 11 => 100, 12 => 1000, _ => 0 })).ToList();
+        Assert.Equal(expected, storage.GrabbedPerMonth);
+        Assert.Equal(expected, storage.Deletions.PerMonth);
+        Assert.Equal(expected, storage.SceneRemovals.PerMonth);
+        Assert.Equal(expected.Select(m => m with { Bytes = 0 }), (await service.GetLibraryAsync()).AddedPerMonth);
+        Assert.Equal(expected.Select(m => (m.Month, (double)m.Bytes)), (await service.GetWatchedAsync()).PerMonth.Select(m => (m.Month, m.Seconds)));
+        // Of the 8 movies with a file, the 4 cut ones have no date and are there from the start, as are their 4 bytes.
+        var growth = (await service.GetOverviewAsync()).Growth;
+        Assert.Equal(
+            [new(new(2025, 12, 1), 5, 5), new(new(2026, 1, 1), 6, 15), new(new(2026, 11, 1), 7, 115), new(new(2026, 12, 1), 8, 1115)],
+            growth.Where(m => m.Month.Month is 1 or 11 or 12));
+        Assert.Equal(13, growth.Count);
+    }
+
+    [Fact]
+    public async Task Get_MonthlyCharts_FollowDaylightSaving()
+    {
+        using var factory = new TestDbContextFactory();
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        time.SetLocalTimeZone(TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        // Two hours ahead of UTC at the end of June, one at the end of November.
+        await factory.AddRangeAsync(
+        [
+            WithFiles("DST-001", FileOf(new DateTime(2026, 6, 30, 21, 59, 0, DateTimeKind.Utc), 1)),
+            WithFiles("DST-002", FileOf(new DateTime(2026, 6, 30, 22, 0, 0, DateTimeKind.Utc), 1)),
+            WithFiles("DST-003", FileOf(new DateTime(2026, 11, 30, 22, 59, 0, DateTimeKind.Utc), 1)),
+            WithFiles("DST-004", FileOf(new DateTime(2026, 11, 30, 23, 0, 0, DateTimeKind.Utc), 1)),
+        ]);
+
+        var added = (await Service(factory, time: time).GetLibraryAsync()).AddedPerMonth;
+
+        Assert.Equal([6, 7, 11, 12], added.Where(m => m.Count == 1).Select(m => m.Month.Month));
+        Assert.Equal(4, added.Sum(m => m.Count));
+    }
 }

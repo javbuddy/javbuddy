@@ -1,12 +1,8 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Trickplay
 @inject ITrickplaySettingsService SettingsService
-@inject ILogger<TrickplaySection> Logger
-@inject IServiceProvider ServiceProvider
-@implements IDisposable
 
-@* Settings > Metadata's Trickplay drawer. A field set by its Trickplay__<Field>
-   environment variable is shown with that value and can't be changed here. *@
+@* Settings > Metadata's Trickplay drawer. *@
 <p class="text-muted">
     Trickplay is the strip of preview thumbnails shown when hovering the player's scrub bar, and the
     stand-in picture for scenes without a screenshot. Javbuddy generates its own from each movie's
@@ -15,82 +11,21 @@
     <strong>Trickplay Backfill</strong> task on System → Tasks queues every movie that has none yet.
 </p>
 
-@if (settings is not null && effective is not null)
-{
-    <EditForm Model="settings" OnValidSubmit="SaveAsync" FormName="trickplay-settings">
-        @Toggle("trickplay-generate-new", nameof(TrickplaySettings.GenerateForNewFiles), effective.GenerateForNewFiles,
-            settings.GenerateForNewFiles, v => settings.GenerateForNewFiles = v,
-            "Generate trickplay for new movie files",
-            "When a library scan finds a new or replaced video file. Rewriting a file in place (chapters, repair) keeps its trickplay.")
-
-        @Toggle("trickplay-keyframe-only", nameof(TrickplaySettings.KeyframeOnly), effective.KeyframeOnly,
-            settings.KeyframeOnly, v => settings.KeyframeOnly = v,
-            "Keyframes only (faster, less exact)",
-            "Decodes only the video's keyframes: over ten times faster, but a thumbnail can come from up to one keyframe gap (often 2–10 s) away from its point. Off, the whole video is decoded.")
-
-        <div class="d-flex gap-2">
-            <button class="btn btn-primary" type="submit" disabled="@allFromEnv">Save</button>
-        </div>
-        @if (saved)
-        {
-            <div class="alert alert-success mt-3 mb-0">Saved.</div>
-        }
-        @if (error is not null)
-        {
-            <div class="alert alert-danger mt-3 mb-0" role="alert">@error</div>
-        }
-    </EditForm>
-}
+<SettingsToggleForm TSettings="TrickplaySettings" SettingsService="SettingsService" Name="trickplay-settings" EnvSection="Trickplay" Toggles="Toggles" OnSaved="OnSaved" />
 
 @code {
     /// <summary>Raised after a save, so the page can refresh its tile.</summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
-    private static readonly string[] Fields =
-        [nameof(TrickplaySettings.GenerateForNewFiles), nameof(TrickplaySettings.KeyframeOnly)];
-
-    private TrickplaySettings? settings;
-    private UnsavedInput<TrickplaySettings> unsaved = null!;
-    private TrickplaySettings? effective;
-    private bool allFromEnv;
-    private bool saved;
-    private string? error;
-
-    protected override async Task OnInitializedAsync()
-    {
-        allFromEnv = Fields.All(SettingsService.IsSetByEnvironment);
-        unsaved = new(ServiceProvider, "trickplay-settings", () => settings, [.. Fields.Where(f => !SettingsService.IsSetByEnvironment(f))]);
-        settings = unsaved.Load(await SettingsService.GetStoredAsync());
-        effective = await SettingsService.GetEffectiveAsync();
-    }
-
-    private RenderFragment Toggle(string id, string field, bool effectiveValue, bool storedValue, Action<bool> set, string label, string help) => @<div class="form-check mb-3">
-        @if (SettingsService.IsSetByEnvironment(field))
-        {
-            <input class="form-check-input" type="checkbox" id="@id" checked="@effectiveValue" disabled />
-        }
-        else
-        {
-            <input class="form-check-input" type="checkbox" id="@id" checked="@storedValue"
-                   @onchange="e => set(e.Value is true)" />
-        }
-        <label class="form-check-label" for="@id">@label</label>
-        <div class="form-text">@help</div>
-        @if (SettingsService.IsSetByEnvironment(field))
-        {
-            <div class="form-text trickplay-env-note">Set by the <code>Trickplay__@field</code> environment variable.</div>
-        }
-    </div>;
-
-    public void Dispose() => unsaved.Dispose();
-
-    private Task SaveAsync() => UiGuard.RunAsync(async () =>
-    {
-        saved = false;
-        await SettingsService.SaveAsync(settings!);
-        effective = await SettingsService.GetEffectiveAsync();
-        unsaved.MarkSaved();
-        saved = true;
-        await OnSaved.InvokeAsync();
-    }, Logger, e => error = e, "Could not save the settings");
+    private static readonly SettingsToggle<TrickplaySettings>[] Toggles =
+    [
+        new("trickplay-generate-new", nameof(TrickplaySettings.GenerateForNewFiles),
+            s => s.GenerateForNewFiles, (s, v) => s.GenerateForNewFiles = v,
+            "Generate trickplay for new movie files",
+            "When a library scan finds a new or replaced video file. Rewriting a file in place (chapters, repair) keeps its trickplay."),
+        new("trickplay-keyframe-only", nameof(TrickplaySettings.KeyframeOnly),
+            s => s.KeyframeOnly, (s, v) => s.KeyframeOnly = v,
+            "Keyframes only (faster, less exact)",
+            "Decodes only the video's keyframes: over ten times faster, but a thumbnail can come from up to one keyframe gap (often 2–10 s) away from its point. Off, the whole video is decoded."),
+    ];
 }

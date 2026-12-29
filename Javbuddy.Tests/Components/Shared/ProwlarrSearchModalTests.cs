@@ -23,6 +23,7 @@ public class ProwlarrSearchModalTests : BunitContext
         prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new ProwlarrSearchResult(true, [release], null));
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
 
@@ -46,6 +47,7 @@ public class ProwlarrSearchModalTests : BunitContext
             new ProwlarrDisabledIndexer(1, "Beta"),
             new ProwlarrDisabledIndexer(2, "Gamma", DateTime.UtcNow.AddHours(1))]);
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
 
@@ -68,6 +70,7 @@ public class ProwlarrSearchModalTests : BunitContext
             .Returns(new ProwlarrSearchResult(true, [new ReleaseResourceDto { Title = "ABC-123 release", Guid = "r1" }], null));
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
 
@@ -87,6 +90,7 @@ public class ProwlarrSearchModalTests : BunitContext
         prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new ProwlarrSearchResult(true, [release], null));
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
 
         var addedMovie = new Movie { Id = 42, Code = "ABC-123" };
         var movieAddService = Substitute.For<IMovieAddService>();
@@ -126,6 +130,7 @@ public class ProwlarrSearchModalTests : BunitContext
         prowlarr.SearchAsync("XYZ-999", Arg.Any<CancellationToken>())
             .Returns(new ProwlarrSearchResult(true, [releaseB], null));
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
 
         var addedMovie = new Movie { Id = 42, Code = "ABC-123" };
         var movieAddService = Substitute.For<IMovieAddService>();
@@ -163,6 +168,7 @@ public class ProwlarrSearchModalTests : BunitContext
         prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(Task.FromException<ProwlarrSearchResult>(new InvalidOperationException("prowlarr down")));
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
 
@@ -181,6 +187,7 @@ public class ProwlarrSearchModalTests : BunitContext
         prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new ProwlarrSearchResult(true, [release], null));
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         var movie = new Movie { Id = 1, Code = "ABC-123" };
         var grab = Substitute.For<ITorrentGrabService>();
         grab.GrabAsync(movie, release, Arg.Any<CancellationToken>())
@@ -483,6 +490,7 @@ public class ProwlarrSearchModalTests : BunitContext
         var grab = Substitute.For<ITorrentGrabService>();
         movieAddService = Substitute.For<IMovieAddService>();
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(grab);
         Services.AddSingleton(movieAddService);
         return (prowlarr, grab);

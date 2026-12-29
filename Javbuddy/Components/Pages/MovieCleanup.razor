@@ -225,7 +225,7 @@
                         <div class="cleanup-meta-props">
                             @if (currentMovie.FileAddedAt is { } addedAt)
                             {
-                                <span>Added @addedAt.ToString("MMM d, yyyy")</span>
+                                <span>Added @DateTimeText.Date(addedAt)</span>
                             }
                             @if (currentMovie.LocalFileSizeDisplay is { } size)
                             {
@@ -369,6 +369,8 @@
     // Bumped whenever a card comes up, so the cast/tags editor starts over (not editing, no error).
     private int editorGeneration;
     private int brokenBFrameCount;
+    // The count reads the whole movie table, and an import or a bulk edit reports its changes in bursts.
+    private readonly RefreshCoalescer brokenBFrameRecount = new(TimeSpan.FromSeconds(1));
     private bool batchRepairing;
     // The movies the batch repair dialog names, null while it is closed. Confirming repairs these, not any flagged since.
     private List<int>? moviesToRepair;
@@ -514,11 +516,12 @@
 
     // Repair jobs clear HasBrokenBFrames (and notify) only when they finish, long after the
     // batch button handler returned, so the flagged count has to be refreshed from here.
-    private void OnMoviesChanged() => UiGuard.Dispatch(InvokeAsync, async () =>
+    private void OnMoviesChanged() => UiGuard.Dispatch(InvokeAsync, () => brokenBFrameRecount.RunAsync(async () =>
     {
+        if (disposed) return;
         brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
         StateHasChanged();
-    }, Logger, "Refreshing the broken B-frame count");
+    }), Logger, "Refreshing the broken B-frame count");
 
     // Review mode's keyboard shortcuts — see MovieCleanup.razor.js. Installed once for
     // the page; the handler itself ignores keys unless a Review card is showing.
@@ -532,6 +535,7 @@
     public async ValueTask DisposeAsync()
     {
         disposed = true;
+        brokenBFrameRecount.Dispose();
         MovieChangeNotifier.Changed -= OnMoviesChanged;
         Nav.LocationChanged -= OnLocationChanged;
 

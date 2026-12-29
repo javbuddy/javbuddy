@@ -313,4 +313,20 @@ public sealed class MovieEditRaceTests : IDisposable
         Assert.Equal(("Unidentified 1", "Unidentified 2"), (first!.Actor!.FirstName, second.Actor!.FirstName));
         Assert.Equal(2, (await ReadAsync(movie.Id)).MovieActors.Count);
     }
+
+    [Fact]
+    public async Task AnUnidentifiedPerformerForAMovieDeletedMeanwhile_IsNotReportedAsANameInUse()
+    {
+        var movie = await SeedAsync(new Movie { Code = "RACE-001" });
+        before.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            await db.Movies.Where(m => m.Id == movie.Id).ExecuteDeleteAsync();
+        });
+
+        var failure = await Assert.ThrowsAsync<DbUpdateException>(() => TestServices.ActorService(factory).CreatePlaceholderAsync(movie.Id));
+
+        Assert.True(before.Ran);
+        Assert.False(DbConstraintErrors.IsDuplicateKey(failure));
+    }
 }

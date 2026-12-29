@@ -553,6 +553,43 @@ public sealed class TorrentSortServiceTests : IDisposable
         Assert.Equal(MovieStatus.Got, (await ReadStateAsync(factory, torrentId)).Status);
     }
 
+    /// <summary>Javbuddy lost contact while javinizer-go moved the files, which then went on and finished.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    // It stays failed, so that it can be tried again.
+    [InlineData(true, false)]
+    public async Task ASortTheQueueGaveUpOn_BecomesSorted_OnceJavinizerHasFinishedIt(bool deleteAfterwards, bool readable)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var gaveUp = new DateTime(2026, 1, 2, 3, 0, 0, DateTimeKind.Utc);
+        var now = gaveUp.AddMinutes(10);
+        await factory.AddAsync(new QueuedSort
+        {
+            TorrentDownloadId = torrentId,
+            JavinizerJobId = "job-1",
+            Destination = "/media",
+            Stage = SortStage.Failed,
+            Error = "timed out",
+            FinishedAt = gaveUp,
+            DeleteAfterwards = deleteAfterwards
+        });
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        if (!readable) localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns<OperationResult>(_ => throw new IOException("unreadable"));
+        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+
+        await CreateService(factory, javinizerClient, localLibraryClient, qBittorrentClient: qBittorrentClient, timeProvider: new SkippingTimeProvider(now, TimeSpan.FromSeconds(2)))
+            .MarkOrganizedTorrentsSortedAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(now, db.TorrentDownloads.Single().SortedAt);
+        var sort = db.QueuedSorts.Single();
+        Assert.Equal(readable ? (SortStage.Sorted, null, now) : (SortStage.Failed, "timed out", gaveUp), (sort.Stage, sort.Error, sort.FinishedAt));
+        Assert.Equal(deleteAfterwards && readable ? "Javbuddy lost contact with javinizer-go while the files were moved." : null, sort.KeptReason);
+        await qBittorrentClient.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+    }
+
     [Fact]
     public async Task PollJobAsync_MarkingSortedFails_StillReturnsTheJob()
     {
@@ -1043,10 +1080,11 @@ public sealed class TorrentSortServiceTests : IDisposable
         var qBittorrentClient = QBittorrentWithMatchingVideo();
         qBittorrentClient.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false));
 
-        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(), qBittorrentClient: qBittorrentClient);
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(folder: MovieFolderOnDisk()), qBittorrentClient: qBittorrentClient);
         var result = await service.CleanupSourceAsync(torrentId);
 
-        Assert.False(result.Success);
+        Assert.Equal(TorrentCleanupResult.NotNow("qBittorrent failed to delete the torrent."), result);
+        await qBittorrentClient.Received(1).DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>());
 
         await using var readDb = await factory.CreateDbContextAsync();
         var updated = await readDb.TorrentDownloads.FindAsync(torrentId);

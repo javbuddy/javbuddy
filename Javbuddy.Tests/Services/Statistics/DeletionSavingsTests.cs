@@ -11,7 +11,7 @@ public class DeletionSavingsTests
         new() { Code = code, FreedBytes = bytes, DeletedAt = at ?? Since };
 
     private static DeletionSavings Compute(MovieFileDeletion[] deletions, params string[] codesWithFile) =>
-        DeletionSavings.Compute(deletions, codesWithFile, Since, 2);
+        DeletionSavings.Compute(deletions, codesWithFile, Since, TimeZoneInfo.Utc, 2);
 
     [Theory]
     [InlineData("ABC-123")]

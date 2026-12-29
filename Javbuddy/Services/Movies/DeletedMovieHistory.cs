@@ -36,18 +36,6 @@ public static class DeletedMovieHistory
         db.DeletedMovies.RemoveRange(deleted);
     }
 
-    public static async Task<List<DeletedMovie>> GetMatchesAsync(AppDbContext db, IEnumerable<string> codes, CancellationToken ct = default)
-    {
-        var candidates = codes.Where(code => !string.IsNullOrWhiteSpace(code)).ToArray();
-        if (candidates.Length == 0) return [];
-
-        var normalized = candidates.Select(CodeNormalization.Normalize).Distinct().ToArray();
-        var canonical = candidates.Select(CodeNormalization.GetCanonicalKey).Distinct().ToArray();
-        return await db.DeletedMovies.AsNoTracking()
-            .Where(m => normalized.Contains(m.NormalizedCode) || canonical.Contains(m.CanonicalKey))
-            .ToListAsync(ct);
-    }
-
     /// <summary>Works the stored keys out again and saves those an older version computed differently, so a change of
     /// <see cref="CodeNormalization.GetCanonicalKey"/> needs no migration. Changes nothing but the key.</summary>
     /// <returns>How many records were changed.</returns>

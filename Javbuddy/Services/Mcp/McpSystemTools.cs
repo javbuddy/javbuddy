@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using ModelContextProtocol.Protocol;
@@ -56,8 +57,6 @@ public sealed class McpSystemTools(
         var lowest = items.Where(i => i.TotalBytes > 0).OrderBy(i => (double)i.FreeBytes / i.TotalBytes).FirstOrDefault();
         return McpToolResults.Ok(new ItemList<DiskSpaceItem>(items), lowest is null
             ? $"{items.Count} locations."
-            : $"{items.Count} locations; the fullest is {lowest.Label} with {FormatBytes(lowest.FreeBytes)} free of {FormatBytes(lowest.TotalBytes)}.");
+            : $"{items.Count} locations; the fullest is {lowest.Label} with {ByteSizeFormatter.Format(lowest.FreeBytes)} free of {ByteSizeFormatter.Format(lowest.TotalBytes)}.");
     }
-
-    private static string FormatBytes(long bytes) => $"{bytes / (1024.0 * 1024 * 1024):0.#} GB";
 }

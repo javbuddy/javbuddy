@@ -3,6 +3,7 @@ using Javbuddy.Services.Backups;
 using Javbuddy.Services.Common;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -207,6 +208,77 @@ public sealed class BackupServiceTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("newer version", result.ErrorMessage);
+    }
+
+    public enum BadDatabase { Garbage, Empty, OfAnotherApp, Damaged }
+
+    /// <summary>The archive itself is fine and has a real manifest. Neither an import nor a restore of one copied into the
+    /// backup folder may get past the check, since the next start would replace the library with it.</summary>
+    [Theory]
+    [InlineData(BadDatabase.Garbage, "readable SQLite database")]
+    [InlineData(BadDatabase.Empty, "doesn't contain a Javbuddy database")] // SQLite opens it as a database without tables
+    [InlineData(BadDatabase.OfAnotherApp, "doesn't contain a Javbuddy database")]
+    [InlineData(BadDatabase.Damaged, "integrity check")]
+    public async Task ABackupWithABadDatabase_IsNeitherImportedNorStaged(BadDatabase kind, string error)
+    {
+        await env.AddTagsAsync(3);
+        var good = await env.Service.CreateAsync(BackupKind.Manual);
+        var goodZip = Path.Combine(env.Location.Folder, good.FileName);
+        using var elsewhere = new TempDirectory();
+        var database = Path.Combine(elsewhere.Path, "bad.db");
+        await WriteBadDatabaseAsync(kind, goodZip, database);
+        var zip = Path.Combine(elsewhere.Path, "bad.zip");
+        await BackupArchive.CreateAsync(zip, database, good.Manifest, CancellationToken.None);
+
+        await using (var stream = File.OpenRead(zip))
+        {
+            var imported = await env.Service.ImportAsync(stream);
+            Assert.False(imported.Success);
+            Assert.Contains(error, imported.ErrorMessage);
+        }
+        Assert.Equal([goodZip], Directory.GetFileSystemEntries(env.Location.Folder));
+
+        const string copied = "javbuddy-manual-20260101-000000.zip";
+        File.Copy(zip, Path.Combine(env.Location.Folder, copied));
+        var staged = await env.Service.StageRestoreAsync(copied);
+
+        Assert.False(staged.Success);
+        Assert.Contains(error, staged.ErrorMessage);
+        Assert.False(env.Service.RestorePending);
+        Assert.False(File.Exists(env.Location.PendingDatabasePath));
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(3, await env.TagCountAsync());
+    }
+
+    private static async Task WriteBadDatabaseAsync(BadDatabase kind, string goodZip, string path)
+    {
+        switch (kind)
+        {
+            case BadDatabase.Garbage:
+                await File.WriteAllTextAsync(path, string.Concat(Enumerable.Repeat("not a database ", 1000)));
+                break;
+            case BadDatabase.Empty:
+                await File.WriteAllBytesAsync(path, []);
+                break;
+            case BadDatabase.OfAnotherApp:
+                await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+                {
+                    await connection.OpenAsync();
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = "CREATE TABLE Movies (Id INTEGER PRIMARY KEY, Title TEXT); INSERT INTO Movies (Title) VALUES ('Something')";
+                    await command.ExecuteNonQueryAsync();
+                }
+                break;
+            case BadDatabase.Damaged:
+                await BackupArchive.ExtractDatabaseAsync(goodZip, path, long.MaxValue, CancellationToken.None);
+                // The start of the file, with the header and the list of tables, stays as it was, so it opens like a good one.
+                await using (var file = new FileStream(path, FileMode.Open))
+                {
+                    file.Position = file.Length / 2;
+                    await file.WriteAsync(Enumerable.Repeat((byte)0xA5, 8192).ToArray());
+                }
+                break;
+        }
     }
 
     [Fact]
@@ -690,15 +762,29 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Equal(3, await env.TagCountAsync());
     }
 
-    /// <summary>Something in the way of moving the database aside, once the restore is claimed.</summary>
-    [Fact]
-    public async Task ApplyPendingAsync_WhenTheSwapFailsAfterTheClaim_StagesTheRestoreAgain()
+    /// <summary>Something in the way of moving the database aside: from the start, or only once that was checked, so that the
+    /// swap itself fails after the restore is claimed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyPendingAsync_WhenTheDatabaseCantBeSetAside_KeepsIt_AndTheRestoreStaysStaged(bool failsAfterTheClaim)
     {
         await StageAsync(tagsInBackup: 2, tagsNow: 5);
-        var blocked = Directory.CreateDirectory(env.Location.DatabasePath + ".replaced").FullName;
+        var blocked = env.Location.DatabasePath + ".replaced";
+        if (!failsAfterTheClaim) Directory.CreateDirectory(blocked);
+        var logger = new ListLogger<BackupServiceTests>();
 
-        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, logger, volumeOf: _ =>
+        {
+            // Asked after the check for leftovers and before the claim.
+            Directory.CreateDirectory(blocked);
+            return ("/", long.MaxValue);
+        }));
 
+        var error = Assert.Single(logger.Entries, e => e.Level == LogLevel.Error).Exception!.Message;
+        Assert.Equal(!failsAfterTheClaim, error.Contains("are in the way"));
+        // Refused at once, it mustn't leave a backup at every start.
+        Assert.Equal(failsAfterTheClaim ? 1 : 0, (await env.Service.ListAsync()).Count(e => e.Kind == BackupKind.PreRestore));
         Assert.Equal(5, await env.TagCountAsync());
         Assert.True(File.Exists(env.Location.PendingDatabasePath));
         Assert.False(File.Exists(env.Location.ClaimedDatabasePath));

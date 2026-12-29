@@ -153,7 +153,9 @@ public sealed class VideoRepairService(
             }
             else
             {
-                targets = [new RepairTarget(movie.MediaVideoFileName, movie.MediaDurationSeconds ?? 0)];
+                targets = string.IsNullOrWhiteSpace(movie.MediaVideoFileName)
+                    ? []
+                    : [new RepairTarget(movie.MediaVideoFileName, movie.MediaDurationSeconds ?? 0)];
             }
 
             // HasBrokenBFrames is per movie, not per file: repairing one version of a multi-version
@@ -167,8 +169,16 @@ public sealed class VideoRepairService(
             return VideoRepairResult.Failed($"Local media folder for {movieCode} was not found.");
         }
 
+        if (targets.Count == 0)
+        {
+            // No file is known, e.g. because the last rescan found the folder empty. Every video, not just the first: the whole
+            // movie loses its broken flag afterwards.
+            targets = [.. MovieVersionParser.FindVideoFiles(folder).Select(path => new RepairTarget(Path.GetFileName(path), 0))];
+            if (targets.Count == 0) return VideoRepairResult.Failed($"No video file found in {folder}.");
+        }
+
         // Before the first file is rewritten: the movie would stay flagged, and the next try would rewrite that file again.
-        if (targets.Select(t => t.FileName).OfType<string>().Select(name => VideoFileReplacer.RefuseSymbolicLink(Path.Combine(folder, name))).FirstOrDefault(r => r is not null) is { } isLink)
+        if (targets.Select(t => VideoFileReplacer.RefuseSymbolicLink(Path.Combine(folder, t.FileName))).FirstOrDefault(r => r is not null) is { } isLink)
         {
             return VideoRepairResult.Failed(isLink);
         }
@@ -180,23 +190,12 @@ public sealed class VideoRepairService(
             for (var i = 0; i < targets.Count; i++)
             {
                 var target = targets[i];
-                var fileName = target.FileName;
-                if (string.IsNullOrWhiteSpace(fileName))
-                {
-                    var detectedFiles = MovieVersionParser.FindVideoFiles(folder);
-                    if (detectedFiles.Count == 0)
-                    {
-                        return VideoRepairResult.Failed($"No video file found in {folder}.");
-                    }
-                    fileName = Path.GetFileName(detectedFiles[0]);
-                }
-
                 var fileProgress = progress is not null && targets.Count > 1
                     ? new SegmentProgress(progress, i, targets.Count)
                     : progress;
                 // The file before this one ended as "finishing", which would stay until ffmpeg reports the first progress.
                 if (i > 0) fileProgress?.Report(new FfmpegProgress(0, TimeSpan.Zero));
-                var result = await RepairFileAsync(folder, fileName, target.DurationSeconds, fileProgress, ct);
+                var result = await RepairFileAsync(folder, target.FileName, target.DurationSeconds, fileProgress, ct);
                 if (!result.Success)
                 {
                     return result;
@@ -317,7 +316,7 @@ public sealed class VideoRepairService(
             }
             else
             {
-                fileName = movie.MediaVideoFileName ?? $"{movie.Code}.mp4";
+                fileName = string.IsNullOrWhiteSpace(movie.MediaVideoFileName) ? "every video in the folder" : movie.MediaVideoFileName;
             }
         }
 
@@ -362,7 +361,7 @@ public sealed class VideoRepairService(
         return startedCount;
     }
 
-    private sealed record RepairTarget(string? FileName, double DurationSeconds);
+    private sealed record RepairTarget(string FileName, double DurationSeconds);
 
     /// <summary>Maps one file's 0–100% progress onto its slice of a multi-file repair job.</summary>
     private sealed class SegmentProgress(IProgress<FfmpegProgress> inner, int index, int count) : IProgress<FfmpegProgress>

@@ -8,8 +8,9 @@ public sealed record DeletionSavings(long Bytes, int Movies, IReadOnlyList<StatR
 {
     /// <param name="codesWithFile">The codes of the movies that have a file. A deleted movie among them was downloaded again.</param>
     /// <param name="since">The first month in <see cref="PerMonth"/> (<see cref="MonthStat.Since"/>).</param>
+    /// <param name="zone">Whose months those are.</param>
     public static DeletionSavings Compute(
-        IEnumerable<MovieFileDeletion> deletions, IEnumerable<string> codesWithFile, DateTime since, int topCount)
+        IEnumerable<MovieFileDeletion> deletions, IEnumerable<string> codesWithFile, DateTime since, TimeZoneInfo zone, int topCount)
     {
         var library = codesWithFile.Select(MovieKey).ToHashSet();
         // Only a movie's latest deletion: it was downloaded in between, which took back what the earlier one freed.
@@ -25,10 +26,7 @@ public sealed record DeletionSavings(long Bytes, int Movies, IReadOnlyList<StatR
                 .Select(d => new StatRow(d.Code, 1, d.FreedBytes))
                 .OrderByDescending(r => r.Bytes).ThenBy(r => r.Label, StringComparer.Ordinal)
                 .Take(topCount)],
-            MonthStat.FillGaps(since, counted
-                .Where(d => d.DeletedAt >= since)
-                .GroupBy(d => new DateTime(d.DeletedAt.Year, d.DeletedAt.Month, 1))
-                .Select(g => new MonthStat(g.Key, g.Count(), g.Sum(d => d.FreedBytes)))));
+            MonthStat.FillGaps(since, MonthStat.PerMonth(counted, d => d.DeletedAt, d => d.FreedBytes, zone)));
     }
 
     // Only the spelling may differ: LibraryCodeIndex would also match distributor variants, like "ABC-123" and "TKABC-123".

@@ -19,7 +19,7 @@ public class SceneRemovalSavingsTests
         RemovedAt = at ?? Since,
     };
 
-    private static SceneRemovalSavings Compute(params TrimmedMovie[] movies) => SceneRemovalSavings.Compute(movies, Since, 2);
+    private static SceneRemovalSavings Compute(params TrimmedMovie[] movies) => SceneRemovalSavings.Compute(movies, Since, TimeZoneInfo.Utc, 2);
 
     [Fact]
     public void MovieCutTwice_CountsOnce_AgainstItsFirstSize()

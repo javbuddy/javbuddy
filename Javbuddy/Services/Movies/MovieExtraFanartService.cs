@@ -160,7 +160,7 @@ public sealed partial class MovieExtraFanartService(
         // ResolveLiveExtraFanartFilePathAsync only ever returns a file inside the extrafanart
         // folder (it rejects path separators and ".."), so fileName can't reach anything else.
         var names = await localLibraryClient.ListExtraFanartFileNamesAsync(code, ct);
-        var index = names.FindIndex(n => string.Equals(n, fileName, StringComparison.OrdinalIgnoreCase));
+        var index = names.IndexOf(fileName);
         var path = await localLibraryClient.ResolveLiveExtraFanartFilePathAsync(code, fileName, ct);
         if (index < 0 || path is null) return ExtraFanartResult.Fail("That image no longer exists.");
 

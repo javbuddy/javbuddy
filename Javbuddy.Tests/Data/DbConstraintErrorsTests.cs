@@ -24,6 +24,7 @@ public class DbConstraintErrorsTests
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => other.SaveChangesAsync());
 
         Assert.True(DbConstraintErrors.IsDuplicateKey(ex));
+        Assert.False(DbConstraintErrors.IsMissingReference(ex));
     }
 
     [Fact]
@@ -42,13 +43,14 @@ public class DbConstraintErrorsTests
     }
 
     [Fact]
-    public async Task IsDuplicateKey_FalseForAForeignKeyViolation()
+    public async Task AForeignKeyViolation_IsAMissingReference_NotADuplicateKey()
     {
         using var factory = new TestDbContextFactory();
         await using var db = await factory.CreateDbContextAsync();
         db.MovieTags.Add(new MovieTag { MovieId = 999, TagId = 999 });
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
 
+        Assert.True(DbConstraintErrors.IsMissingReference(ex));
         Assert.False(DbConstraintErrors.IsDuplicateKey(ex));
     }
 }

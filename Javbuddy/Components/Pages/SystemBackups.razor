@@ -174,7 +174,7 @@
                         <path d="M0 2a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1v7.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 12.5V5a1 1 0 0 1-1-1V2zm2 3v7.5A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5H2zm13-3H1v2h14V2zM5 7.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5z" />
                     </svg>
                     <div class="backups-row-main">
-                        <div class="backups-row-title">@entry.Manifest.CreatedUtc.ToLocalTime().ToString("G")</div>
+                        <div class="backups-row-title">@DateTimeText.LocalDateAndTimeWithSeconds(entry.Manifest.CreatedUtc)</div>
                         <div class="backups-row-sub">@entry.Manifest.AppVersion</div>
                         <div class="backups-badges">
                             <span class="backups-badge backups-badge-kind">@KindLabel(entry.Kind)</span>
@@ -196,7 +196,7 @@
     <ModalShell Title="Restore backup?" OnClose="() => confirmRestore = null" Busy="busy">
         <ChildContent>
             <p>
-                Restore the database from the backup made @restoring.Manifest.CreatedUtc.ToLocalTime().ToString("G")
+                Restore the database from the backup made @DateTimeText.LocalDateAndTimeWithSeconds(restoring.Manifest.CreatedUtc)
                 (@restoring.Manifest.Movies.ToString("N0") movies)? Everything changed since then is lost. The current
                 database is first kept as a pre-restore backup, and the restore applies when Javbuddy restarts. To undo a restore,
                 do it before Library Maintenance runs, or some images added since that backup will be missing.
@@ -303,7 +303,7 @@
     private static bool Matches(BackupEntry entry, string text) =>
         entry.FileName.Contains(text, StringComparison.OrdinalIgnoreCase)
         || entry.Manifest.AppVersion.Contains(text, StringComparison.OrdinalIgnoreCase)
-        || entry.Manifest.CreatedUtc.ToLocalTime().ToString("G").Contains(text, StringComparison.OrdinalIgnoreCase);
+        || DateTimeText.LocalDateAndTimeWithSeconds(entry.Manifest.CreatedUtc).Contains(text, StringComparison.OrdinalIgnoreCase);
 
     private static string KindLabel(BackupKind kind) => kind switch
     {

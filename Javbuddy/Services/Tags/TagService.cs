@@ -63,7 +63,6 @@ public interface ITagService
 {
     Task<IReadOnlyList<TagListItem>> GetTagsAsync(string? search = null, TagSortOrder sort = TagSortOrder.NameAsc, CancellationToken ct = default);
     Task<IReadOnlyList<TagTreeNode>> GetTagTreeAsync(string? search = null, CancellationToken ct = default);
-    Task<IReadOnlyList<int>> GetTagSubtreeIdsAsync(int tagId, CancellationToken ct = default);
     Task<Tag?> GetByIdAsync(int id, CancellationToken ct = default);
 
     /// <summary>Those of <paramref name="ids"/> no actor tag has (a plain tag's id among them), once each, in the order
@@ -183,19 +182,6 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         }
 
         return nodes.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    public async Task<IReadOnlyList<int>> GetTagSubtreeIdsAsync(int tagId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var subtagIds = await db.Tags.AsNoTracking()
-            .Where(t => t.ParentTagId == tagId)
-            .Select(t => t.Id)
-            .ToListAsync(ct);
-
-        var result = new List<int> { tagId };
-        result.AddRange(subtagIds);
-        return result;
     }
 
     public async Task<Tag?> GetByIdAsync(int id, CancellationToken ct = default)

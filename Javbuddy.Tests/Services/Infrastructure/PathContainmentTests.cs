@@ -23,6 +23,44 @@ public class PathContainmentTests
         Assert.Equal(expected, PathContainment.IsInside(folder, path));
     }
 
+    [Theory]
+    [InlineData("/", "/media/a.mp4", true)]
+    [InlineData("//", "/media/a.mp4", true)]
+    [InlineData("/media/..", "/media/a.mp4", true)]
+    [InlineData("/", "/../a.mp4", true)]
+    [InlineData("/", "/", false)]
+    [InlineData("/", "/media/..", false)]
+    [InlineData("/media", "/media2/a.mp4", false)]
+    [InlineData("/media/", "/media2/a.mp4", false)]
+    [InlineData("/media//", "/media/a.mp4", true)]
+    [InlineData("/media//", "/media2/a.mp4", false)]
+    [InlineData("/media/", "/a.mp4", false)]
+    [InlineData("/media", "/", false)]
+    [InlineData("/media", "/media/../media2/a.mp4", false)]
+    [InlineData("/media", "/media/..a.mp4", true)]
+    [InlineData("/media/x/..", "/media2/a.mp4", false)]
+    [InlineData("/media/x/..", "/media/a.mp4", true)]
+    public void IsInside_HandlesAFilesystemRootAndTrailingSeparators(string folder, string path, bool expected)
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        Assert.Equal(expected, PathContainment.IsInside(folder, path));
+        Assert.Equal(expected, PathContainment.IsInsideAny(path, ["", folder]));
+    }
+
+    [Theory]
+    [InlineData(@"C:\", @"C:\media\a.mp4", true)]
+    [InlineData(@"C:\", @"D:\media\a.mp4", false)]
+    [InlineData(@"C:\", @"C:\", false)]
+    [InlineData(@"\\nas\media", @"\\nas\media\a.mp4", true)]
+    [InlineData(@"\\nas\media", @"\\nas\media2\a.mp4", false)]
+    public void IsInside_HandlesAWindowsDriveAndShare(string folder, string path, bool expected)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        Assert.Equal(expected, PathContainment.IsInside(folder, path));
+    }
+
     [Fact]
     public void IsInside_RelativeInputsResolveAgainstTheCurrentDirectory()
     {

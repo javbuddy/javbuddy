@@ -59,21 +59,16 @@ public sealed partial class LibraryStatisticsService
             .OrderByDescending(r => r.Count).ThenBy(r => r.Label, StringComparer.Ordinal)
             .ToList();
 
-        var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
-        var until = since.AddMonths(MonthStat.Months); // a file with a future creation time must not add a 13th month
+        var since = MonthStat.Since(LocalNow);
+        var from = Utc(since);
         // By the movie's own date, as in Library growth: replacing its file or adding a version adds no movie.
-        var addedPerMonth = (await local
-                .Where(m => m.FileAddedAt != null && m.FileAddedAt >= since && m.FileAddedAt < until)
-                .GroupBy(m => new { m.FileAddedAt!.Value.Year, m.FileAddedAt!.Value.Month })
-                .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
-                .ToListAsync(ct))
-            .Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count));
+        var added = await local.Where(m => m.FileAddedAt >= from).Select(m => m.FileAddedAt!.Value).ToListAsync(ct);
 
         var movies = db.Movies.AsNoTracking();
         return new LibraryTabStatistics(
             byResolution,
             byCodec,
-            MonthStat.FillGaps(since, addedPerMonth),
+            MonthStat.FillGaps(since, MonthStat.PerMonth(added, at => at, _ => 0, timeProvider.LocalTimeZone)),
             await local.CountAsync(ct),
             new TopMakers(
                 await TopNamesAsync(movies.Select(m => m.MetaStudio), ct),

@@ -111,6 +111,7 @@ public class MovieDetailTests : InteractiveBunitContext
         // MovieDetail.razor always renders a child ProwlarrSearchModal once a movie is loaded.
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         var cropService = Substitute.For<IMovieCoverCropService>();
         cropService.GetCropSourcesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new MovieCropSources("", null, []));

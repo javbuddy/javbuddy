@@ -71,8 +71,8 @@ public sealed partial class LibraryStatisticsService
             .Take(TopCount)
             .ToListAsync(ct);
 
-        // Months are the server's, which SQL can't tell, so each is a query of its own.
-        var since = MonthStat.Since(Local(timeProvider.GetUtcNow().UtcDateTime));
+        // A query per month, which the index on StartedAt answers alone.
+        var since = MonthStat.Since(LocalNow);
         var months = new List<WatchedMonth>();
         for (var month = since; months.Count < MonthStat.Months; month = month.AddMonths(1))
         {
@@ -100,13 +100,6 @@ public sealed partial class LibraryStatisticsService
             months,
             await playbacks.MinAsync(p => (DateTime?)p.StartedAt, ct));
     }
-
-    private DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeProvider.LocalTimeZone);
-
-    // Not ConvertTimeToUtc, which throws for a midnight that daylight saving skips.
-    private DateTime Utc(DateTime local) => new DateTimeOffset(local, timeProvider.LocalTimeZone.GetUtcOffset(local)).UtcDateTime;
-
-    private static DateTime MonthOf(DateTime day) => new(day.Year, day.Month, 1);
 
     private async Task<MostPlayedClips> MostPlayedClipsAsync(IQueryable<MoviePlayback> clipPlays, CancellationToken ct)
     {

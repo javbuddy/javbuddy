@@ -171,9 +171,8 @@ public sealed class FileSystemObjectStore(string root) : IObjectStore
     /// recreates it.</summary>
     private void PruneEmptyDirectories(string directory)
     {
-        var root = Path.GetFullPath(Root).TrimEnd(Path.DirectorySeparatorChar);
-        var current = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-        while (current.Length > root.Length && current.StartsWith(root, StringComparison.Ordinal))
+        var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        while (PathContainment.IsInside(Root, current))
         {
             try
             {

@@ -78,6 +78,17 @@ public class MovieStreamServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetMainFilePathAsync_ReturnsTheMainFile_WhenTheLibraryIsAWholeDrive()
+    {
+        var movieId = await AddMovieWithFileAsync("ABC-123", "ABC-123.mp4");
+        localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([Path.GetPathRoot(Root)!]);
+
+        Assert.Equal(
+            Path.Combine(Root, "ABC-123", "ABC-123.mp4"),
+            await new MovieStreamService(dbFactory, localLibraryClient).GetMainFilePathAsync(movieId));
+    }
+
+    [Fact]
     public async Task GetMainFilePathAsync_IsNull_ForAnUnknownMovieOrAMissingFolder()
     {
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([Root]);

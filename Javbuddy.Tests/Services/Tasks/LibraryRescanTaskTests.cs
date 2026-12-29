@@ -1378,4 +1378,72 @@ public class LibraryRescanTaskTests
             Assert.Empty(warnings);
         }
     }
+
+    private static async Task<int> AddPlaybackOfADeletedMovieAsync(TestDbContextFactory factory, string code)
+    {
+        var playback = await factory.AddAsync(new MoviePlayback { MovieCode = code, StartedAt = DateTime.UtcNow, SecondsPlayed = 60 });
+        return playback.Id;
+    }
+
+    [Fact]
+    public async Task RunAsync_NewMovies_GetThePlaysOfDeletedOnes_ReadingThemOncePerChunk()
+    {
+        var reads = new SelectCommandCounter("MoviePlaybacks");
+        using var factory = TestDbContextFactory.WithConnectionPerContext(reads);
+        await AddPlaybackOfADeletedMovieAsync(factory, "IMP-005");
+        await AddPlaybackOfADeletedMovieAsync(factory, "IMP-00005");
+        await AddPlaybackOfADeletedMovieAsync(factory, "imp-105");
+        await AddPlaybackOfADeletedMovieAsync(factory, "OTHER-001");
+        var client = CreateLocalLibraryClient(folderCodes: [.. Enumerable.Range(0, 130).Select(i => $"IMP-{i:000}")]);   // Two chunks.
+        reads.Reset();
+
+        await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        // Before the first chunk and after each.
+        Assert.Equal(3, reads.Count);
+        await using var db = await factory.CreateDbContextAsync();
+        var plays = await db.MoviePlaybacks.Include(p => p.Movie).OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal(["IMP-005", "IMP-005", "IMP-105"], plays.Where(p => p.Movie is not null).Select(p => p.Movie!.Code));
+        Assert.Equal(["IMP-005", "IMP-005", "IMP-105", "OTHER-001"], plays.Select(p => p.MovieCode));
+    }
+
+    [Fact]
+    public async Task RunAsync_AMovieDeletedWhileItsChunkIsImported_HandsItsPlaysOver()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var client = CreateLocalLibraryClient(folderCodes: ["ABC-123", "ABC-124"]);
+        // The plays were read by the time the first folder is looked into.
+        client.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(async Task<string?> (_) =>
+        {
+            await AddPlaybackOfADeletedMovieAsync(factory, "ABC-00123");
+            return Path.GetTempPath();
+        });
+
+        await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("ABC-123", await db.MoviePlaybacks.Select(p => p.Movie!.Code).SingleAsync());
+    }
+
+    [Fact]
+    public async Task RunAsync_PlaysAnotherMovieGotWhileTheChunkIsImported_StayWithIt()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var playbackId = await AddPlaybackOfADeletedMovieAsync(factory, "ABC-123");
+        var otherId = 0;
+        var client = CreateLocalLibraryClient(folderCodes: ["ABC-123"]);
+        client.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(async Task<string?> (_) =>
+        {
+            otherId = await AddMovieAsync(factory, new Movie { Code = "ABC-00123" });
+            await using var otherDb = await factory.CreateDbContextAsync();
+            await otherDb.MoviePlaybacks.Where(p => p.Id == playbackId).ExecuteUpdateAsync(u => u.SetProperty(p => p.MovieId, otherId));
+            return Path.GetTempPath();
+        });
+
+        await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(2, await db.Movies.CountAsync());
+        Assert.Equal(otherId, (await db.MoviePlaybacks.SingleAsync()).MovieId);
+    }
 }

@@ -37,7 +37,10 @@ public sealed class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDb
         "derived_director", "derived_video_director", "derived_category", "derived_video_category", "source_dmm_trailer",
     };
 
-    private const int ProgressEveryRows = 10_000;
+    public const int ProgressEveryRows = 10_000;
+
+    /// <summary>How many rows one transaction holds.</summary>
+    public const int BatchSize = 50_000;
 
     /// <summary>How long the download may deliver nothing before the import gives up.</summary>
     public TimeSpan DownloadIdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
@@ -335,7 +338,6 @@ public sealed class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDb
         // still guaranteed by the temp-file-then-rename swap in ImportCoreAsync, not by this
         // transaction, so committing along the way is safe: a failure partway through just
         // discards the whole temp file, committed batches and all.
-        const int batchSize = 50_000;
         var pendingInBatch = 0;
         var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(ct);
 
@@ -516,7 +518,7 @@ public sealed class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDb
                     break;
             }
 
-            if (++pendingInBatch >= batchSize)
+            if (++pendingInBatch >= BatchSize)
             {
                 await transaction.CommitAsync(ct);
                 await transaction.DisposeAsync();

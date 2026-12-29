@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
@@ -28,6 +29,8 @@ public sealed class SortQueueTests : IDisposable
     private readonly IVrMergeService mergeService = Substitute.For<IVrMergeService>();
     private readonly SortQueueSignal signal = new();
     private readonly TorrentSyncMemory syncMemory = new();
+    private readonly SignalingFakeTimeProvider clock = new();
+    private readonly DatabaseMaintenanceGate gate = new();
     // Its clock stands still, so finished activities stay listed.
     private readonly TaskActivityTracker activities = TestServices.TaskActivityTracker(timeProvider: new FakeTimeProvider());
     private readonly ServiceProvider services;
@@ -41,13 +44,11 @@ public sealed class SortQueueTests : IDisposable
     {
         factory = new TestDbContextFactory(beforeChoiceIsUsed);
         services = new ServiceCollection().AddSingleton(sortService).AddSingleton(mergeService).BuildServiceProvider();
-        var gate = new DatabaseMaintenanceGate();
         jobRunner = new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance, gate);
         mergeJobs = new VrMergeJobTracker(TestServices.JavbuddyMetrics(), TestServices.TaskActivityTracker(), jobRunner, NullLogger<VrMergeJobTracker>.Instance);
-        queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), TimeProvider.System);
-        overview = new SortQueueOverviewService(factory, syncMemory, TimeProvider.System);
-        worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, activities,
-            TestServices.TorrentChangeNotifier(), syncMemory, gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
+        queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), clock);
+        overview = new SortQueueOverviewService(factory, syncMemory, clock);
+        worker = CreateWorker(factory);
 
         sortService.PollJobAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         sortService.OrganizeAsync(Arg.Any<int>(), Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
@@ -62,6 +63,35 @@ public sealed class SortQueueTests : IDisposable
                 File.WriteAllBytes(path, new byte[30]);
                 return VrMergeResult.Ok(path);
             });
+    }
+
+    private SortQueueWorker CreateWorker(IDbContextFactory<AppDbContext> dbFactory, TimeProvider? timeProvider = null) =>
+        new(services.GetRequiredService<IServiceScopeFactory>(), dbFactory, mergeJobs, signal, activities,
+            TestServices.TorrentChangeNotifier(), syncMemory, gate, NullLogger<SortQueueWorker>.Instance, timeProvider ?? clock);
+
+    private async Task AssertWaitsOnTheClockAsync() =>
+        Assert.True(await clock.TryWaitForTimerAsync(TimeSpan.FromSeconds(30)), "The worker didn't start waiting on the clock.");
+
+    /// <summary>Counts the waits that are over. The fake clock ends them while it is being advanced, so the count is right
+    /// as soon as that returns, whatever the worker's own thread is doing.</summary>
+    private sealed class CountingClock(TimeProvider inner) : TimeProvider
+    {
+        private int waitsOver;
+
+        public int WaitsOver => Volatile.Read(ref waitsOver);
+
+        public override long TimestampFrequency => inner.TimestampFrequency;
+
+        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        public override long GetTimestamp() => inner.GetTimestamp();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            inner.CreateTimer(s =>
+            {
+                Interlocked.Increment(ref waitsOver);
+                callback(s);
+            }, state, dueTime, period);
     }
 
     public void Dispose()
@@ -110,6 +140,102 @@ public sealed class SortQueueTests : IDisposable
         var retried = await queue.FindAsync(first);
         Assert.Equal((SortStage.Waiting, null), (retried!.Stage, retried.Error));
         Assert.False((await queue.RetryAsync(second)).Success);
+    }
+
+    [Fact]
+    public async Task OrganizeThrows_FailsThatSort_AndTheNextOneRuns()
+    {
+        int first = await DownloadAsync("ABCD-001"), second = await DownloadAsync("ABCD-002");
+        await queue.AddAsync(Request(first, delete: true));
+        await queue.AddAsync(Request(second));
+        sortService.OrganizeAsync(first, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns<OperationResult>(_ => throw new IOException("unreadable"));
+
+        Assert.True(await worker.RunNextAsync(CancellationToken.None));
+        Assert.True(await worker.RunNextAsync(CancellationToken.None));
+
+        var failed = await queue.FindAsync(first);
+        Assert.Equal((SortStage.Failed, "unreadable"), (failed!.Stage, failed.Error));
+        await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default, default);
+        Assert.Equal(SortStage.Sorted, (await queue.FindAsync(second))!.Stage);
+        Assert.Equal([true, false], activities.GetAll().OrderBy(a => a.Activity.Name).Select(a => a.Activity.Failed));
+    }
+
+    /// <summary>After a restart both may come up together.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task JavinizerIsDown_WaitsFiveMinutesForIt(bool comesBack)
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        var up = false;
+        sortService.PollJobAsync(id, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(_ => up
+            ? new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null)
+            : new JavinizerBatchJobResult(false, null, "Could not reach javinizer-go.", Unreachable: true));
+
+        var run = worker.RunNextAsync(CancellationToken.None);
+        for (var i = 0; i < 29; i++)
+        {
+            await AssertWaitsOnTheClockAsync();
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        await AssertWaitsOnTheClockAsync();
+        Assert.Equal(SortStage.Organizing, (await queue.FindAsync(id))!.Stage);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default!, default);
+
+        up = comesBack;
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var sort = (await queue.FindAsync(id))!;
+        Assert.Equal(comesBack ? (SortStage.Sorted, null) : (SortStage.Failed, "Could not reach javinizer-go."), (sort.Stage, sort.Error));
+        await sortService.Received(comesBack ? 1 : 0).OrganizeAsync(id, "/media", "job-1", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task JavinizerNoLongerHasTheJob_FailsAtOnce()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        sortService.PollJobAsync(id, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(false, null, "javinizer-go returned 404: Job not found", NotFound: true));
+
+        await worker.RunNextAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        var sort = (await queue.FindAsync(id))!;
+        Assert.Equal((SortStage.Failed, "javinizer-go no longer has this sorting job. Look up the movie again."), (sort.Stage, sort.Error));
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task TheDatabaseFails_TheQueueGoesOnAfterHalfAMinute()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        var broken = true;
+        var database = Substitute.For<IDbContextFactory<AppDbContext>>();
+        database.CreateDbContextAsync(Arg.Any<CancellationToken>()).Returns(_ => broken ? throw new IOException("disk I/O error") : factory.CreateDbContextAsync());
+        // Not read from the database, whose one connection the worker is using by then.
+        var organizing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sortService.OrganizeAsync(id, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            organizing.TrySetResult();
+            return OperationResult.Ok();
+        });
+        var counting = new CountingClock(clock);
+        using var looping = CreateWorker(database, counting);
+
+        await looping.StartAsync(CancellationToken.None);
+        await AssertWaitsOnTheClockAsync();
+        clock.Advance(TimeSpan.FromSeconds(29));
+        Assert.Equal(0, counting.WaitsOver);
+        Assert.Single(database.ReceivedCalls());
+
+        broken = false;
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        await organizing.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await looping.StopAsync(CancellationToken.None);
     }
 
     [Fact]

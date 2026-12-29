@@ -487,4 +487,68 @@ public sealed class VideoFileReplacerTests : IDisposable
 
         Assert.Equal(matches, error is null);
     }
+
+    [Theory]
+    [InlineData(100, 101, null, true)] // 1 s floor
+    [InlineData(100, 98.9, null, false)]
+    [InlineData(100, 101.1, null, false)]
+    [InlineData(1800, 1809, null, true)] // 0.5% of what is left, not of the hour the original has
+    [InlineData(1800, 1790.9, null, false)]
+    [InlineData(1800, 3600, null, false)] // nothing was cut out
+    [InlineData(100, 130, 100.0, true)] // a subtitle outlasts the video
+    [InlineData(100, 100, 60.0, false)] // the video ends early, a subtitle doesn't
+    public void CompareWithOriginal_MeantToBeShorter_ComparesTheVideoWithTheExpectedLength(double expected, double fileSeconds, double? mediaSeconds, bool matches)
+    {
+        var error = VideoFileReplacer.CompareWithOriginal(
+            Original with { MediaSeconds = 3600 },
+            Original with { DurationSeconds = fileSeconds, MediaSeconds = mediaSeconds },
+            expected);
+
+        Assert.Equal(matches, error is null);
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_IntendedChange_TruncatedOutput_KeepsTheOriginal()
+    {
+        var recorded = false;
+        stagingProbe = Original with { DurationSeconds = 60 };
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            videoPath,
+            ffmpeg,
+            async (staging, _) =>
+            {
+                await File.WriteAllTextAsync(staging, "cut off");
+                return FfmpegRunResult.Ok();
+            },
+            _ => null,
+            NullLogger.Instance,
+            TestServices.LibraryStagingJournal(),
+            CancellationToken.None,
+            new IntendedChange(100, (_, _) =>
+            {
+                recorded = true;
+                return Task.FromResult<string?>(null);
+            }, FileStamp.Of(videoPath)!.Value));
+
+        Assert.False(result.Success);
+        Assert.Equal("The new video file is 60.0 s long instead of 100.0 s; the original was kept.", result.ErrorMessage);
+        Assert.False(recorded);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_NotEnoughFreeSpace_FailsWithoutProducing()
+    {
+        // A sparse 10 TB file: a copy of it can't fit on the machine running the tests.
+        using (var video = new FileStream(videoPath, FileMode.Open)) video.SetLength(10L << 40);
+
+        var result = await ReplaceAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("Not enough free disk space", result.ErrorMessage);
+        Assert.False(produced);
+        Assert.Equal([videoPath], Directory.GetFiles(folder));
+        Assert.Equal(10L << 40, new FileInfo(videoPath).Length);
+    }
 }

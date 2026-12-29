@@ -181,6 +181,29 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AddAsync_ALaterImageCannotBePutInPlace_RemovesTheOnesAlreadyAdded()
+    {
+        Directory.CreateDirectory(ExtraDir);
+        var existing = Image(SKEncodedImageFormat.Png);
+        await File.WriteAllBytesAsync(Path.Combine(ExtraDir, "fanart1.jpg"), existing);
+        // The second new image would get this name: a folder is neither a file to skip nor one to replace.
+        var blocker = Directory.CreateDirectory(Path.Combine(ExtraDir, "fanart3.jpg")).FullName;
+        await SeedCacheRowsAsync(0, 1);
+        var jpeg = Image(SKEncodedImageFormat.Jpeg);
+        var staged = 0;
+
+        var result = await CreateService().AddAsync(movieId, [Item(jpeg), Item(jpeg), Item(jpeg)], new ImmediateProgress<int>(count => staged = count));
+
+        Assert.False(result.Success);
+        Assert.StartsWith("Could not write to the movie folder:", result.ErrorMessage);
+        Assert.Equal(3, staged);
+        // No fanart2.jpg and no temp file.
+        Assert.Equal(new[] { Path.Combine(ExtraDir, "fanart1.jpg"), blocker }, Directory.GetFileSystemEntries(ExtraDir).Order(StringComparer.Ordinal));
+        Assert.Equal(existing, await File.ReadAllBytesAsync(Path.Combine(ExtraDir, "fanart1.jpg")));
+        await AssertCachedIndexesAsync([0, 1]);
+    }
+
+    [Fact]
     public async Task AddAsync_ConcurrentBatches_NeverShareAFanartNumber()
     {
         var jpeg = Image(SKEncodedImageFormat.Jpeg);
@@ -313,6 +336,49 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         Assert.Equal(["fanart1.jpg", "fanart3.jpg"], ListExtra());
         await AssertCachedIndexesAsync([0]);
         await client.Received(1).SyncImagesSignatureAsync(movieId, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>As from a second tab that still shows the image.</summary>
+    [Fact]
+    public async Task DeleteAsync_SameNameTwice_LeavesTheImageWhoseNameDiffersOnlyInCase()
+    {
+        Directory.CreateDirectory(ExtraDir);
+        foreach (var name in new[] { "fanart1.jpg", "Fanart1.jpg" }) await File.WriteAllBytesAsync(Path.Combine(ExtraDir, name), Image(SKEncodedImageFormat.Jpeg));
+        // One file where the file system ignores case.
+        if (ListExtra().Count < 2) return;
+        using var root = new TempDirectory();
+        Directory.Move(movieDir, Path.Combine(root.Path, "IPX-535"));
+        var library = TestLocalLibrary.Over(factory, root.Path);
+        var service = TestServices.MovieExtraFanartService(factory, library, library, library, cache, Substitute.For<IHttpClientFactory>());
+
+        var first = await service.DeleteAsync(movieId, "fanart1.jpg");
+        var second = await service.DeleteAsync(movieId, "fanart1.jpg");
+
+        Assert.True(first.Success, first.ErrorMessage);
+        Assert.Equal((false, "That image no longer exists."), (second.Success, second.ErrorMessage));
+        Assert.Equal(["Fanart1.jpg"], await library.ListExtraFanartFileNamesAsync("IPX-535"));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_FileCannotBeDeleted_SaysSoAndKeepsItsCachedImages()
+    {
+        if (!RestrictedFolder.Applies) return;
+        Directory.CreateDirectory(ExtraDir);
+        var path = Path.Combine(ExtraDir, "fanart1.jpg");
+        await File.WriteAllBytesAsync(path, Image(SKEncodedImageFormat.Jpeg));
+        client.ResolveLiveExtraFanartFilePathAsync("IPX-535", "fanart1.jpg", Arg.Any<CancellationToken>()).Returns(path);
+        await SeedCacheRowsAsync(0);
+
+        ExtraFanartResult result;
+        using (new RestrictedFolder(ExtraDir, UnixFileMode.UserRead | UnixFileMode.UserExecute))
+        {
+            result = await CreateService().DeleteAsync(movieId, "fanart1.jpg");
+        }
+
+        Assert.False(result.Success);
+        Assert.StartsWith("Could not delete the image:", result.ErrorMessage);
+        Assert.Equal(["fanart1.jpg"], ListExtra());
+        await AssertCachedIndexesAsync([0]);
     }
 
     [Theory]

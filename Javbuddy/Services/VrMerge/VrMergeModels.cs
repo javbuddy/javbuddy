@@ -28,7 +28,7 @@ public sealed record VrMergeCandidatePart
     public required string ChapterTitle { get; init; }
 }
 
-/// <summary>Result of DetectAsync: the parts found in merge order, plus any stream-mismatch warnings
+/// <summary>Result of ProbeAsync: the parts in merge order, plus any stream-mismatch warnings
 /// (shown on the sort page, where the user decides whether to proceed). MergeAsync refuses the ones that
 /// <see cref="VrMergeService.CheckTracks"/> finds.</summary>
 public sealed record VrMergeCandidate

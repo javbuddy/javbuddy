@@ -194,7 +194,8 @@ public static partial class VrPartDetector
 
     /// <summary>Splits both names into digit/non-digit runs and compares the first run where they
     /// differ — numerically for digit runs, ordinally otherwise — falling back to a full ordinal
-    /// comparison if every run matches (should only happen for identical names).</summary>
+    /// comparison if every run matches (should only happen for identical names). It decides the order parts are merged in, and
+    /// unlike PhotoFileNameOrder and LocalLibraryClient's extrafanart order it reads full-width digits and keeps case.</summary>
     private static int CompareNatural(string? a, string? b)
     {
         var tokensA = TokenPattern().Matches(a ?? "").Select(m => m.Value).ToList();

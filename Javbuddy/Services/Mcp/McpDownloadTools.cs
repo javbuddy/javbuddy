@@ -17,7 +17,7 @@ namespace Javbuddy.Services.Mcp;
 public sealed class McpDownloadTools(
     ILibraryCodeMatcher matcher,
     IMovieDetailQueryService details,
-    IProwlarrClient prowlarr,
+    IReleaseSearchService releases,
     IQBittorrentClient qBittorrent,
     ITorrentQueueService queue,
     ITorrentHistoryService history,
@@ -42,7 +42,7 @@ public sealed class McpDownloadTools(
         {
             return McpToolResults.Error(movie.Error);
         }
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value.Movie.Id, MaxReleases, details, prowlarr, handoffs, ct);
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value.Movie.Id, MaxReleases, details, releases, handoffs, ct);
         if (!outcome.IsSuccess)
         {
             return McpToolResults.Error(outcome.Error);

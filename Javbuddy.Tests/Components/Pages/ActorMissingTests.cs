@@ -35,8 +35,10 @@ public class ActorMissingTests : InteractiveBunitContext
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty, TimeProvider.System));
         Services.AddSingleton(dumpStore ?? Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
+        Services.AddSingleton(TestServices.R18DevLibrarySnapshotCache(factory, TimeProvider.System));
         Services.AddSingleton<IActorFilmographyService, ActorFilmographyService>();
         return factory;
     }

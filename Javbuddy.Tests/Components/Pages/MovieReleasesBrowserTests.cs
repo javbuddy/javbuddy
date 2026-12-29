@@ -22,6 +22,7 @@ public class MovieReleasesBrowserTests : BunitContext
         Services.AddSingleton(browseService);
         Services.AddSingleton(movieAddService);
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         browseService.CountAsync(default!, default).ReturnsForAnyArgs(new R18DevCatalogCounts(10, 7, 2, 1));
     }

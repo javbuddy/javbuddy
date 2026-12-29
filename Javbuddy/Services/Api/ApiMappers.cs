@@ -111,7 +111,7 @@ public static partial class ApiMappers
         string.IsNullOrWhiteSpace(movie.MetaSourceName) ? null : PosterThumbUrl(movie.Code, movie.PosterVersion),
         MovieWebUrl(movie.Code));
 
-    public static string MovieWebUrl(string code) => $"/movies/{Uri.EscapeDataString(code)}";
+    public static string MovieWebUrl(string code) => MovieLinks.Movie(code);
 
     // The version makes a changed poster a new URL, as on the Movies grid.
     public static string PosterThumbUrl(string code, string? posterVersion) =>

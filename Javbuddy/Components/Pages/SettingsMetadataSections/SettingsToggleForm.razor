@@ -1,0 +1,88 @@
+@typeparam TSettings where TSettings : class
+@using Javbuddy.Services.Infrastructure
+@inject ILogger<SettingsToggleForm<TSettings>> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
+
+@* A form of checkboxes. A field set by its environment variable is shown with that value and can't be changed here. *@
+@if (settings is not null && effective is not null)
+{
+    <EditForm Model="settings" OnValidSubmit="SaveAsync" FormName="@Name">
+        @foreach (var toggle in Toggles)
+        {
+            var fromEnv = SettingsService.IsSetByEnvironment(toggle.Field);
+            <div class="form-check mb-3" @key="toggle.Id">
+                @if (fromEnv)
+                {
+                    <input class="form-check-input" type="checkbox" id="@toggle.Id" checked="@toggle.Get(effective)" disabled />
+                }
+                else
+                {
+                    <input class="form-check-input" type="checkbox" id="@toggle.Id" checked="@toggle.Get(settings)"
+                           @onchange="e => toggle.Set(settings, e.Value is true)" />
+                }
+                <label class="form-check-label" for="@toggle.Id">@toggle.Label</label>
+                <div class="form-text">@toggle.Help</div>
+                @if (fromEnv)
+                {
+                    <div class="form-text settings-env-note">Set by the <code>@(EnvSection)__@toggle.Field</code> environment variable.</div>
+                }
+            </div>
+        }
+
+        <div class="d-flex gap-2">
+            <button class="btn btn-primary" type="submit" disabled="@allFromEnv">Save</button>
+        </div>
+        @if (saved)
+        {
+            <div class="alert alert-success mt-3 mb-0">Saved.</div>
+        }
+        @if (error is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@error</div>
+        }
+    </EditForm>
+}
+
+@code {
+    [Parameter, EditorRequired] public IEnvOverridableSettingsService<TSettings> SettingsService { get; set; } = null!;
+
+    /// <summary>The form's name, unique in the app: its unsaved input is kept under it too.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = null!;
+
+    /// <summary>What the environment variables start with, before the "__".</summary>
+    [Parameter, EditorRequired] public string EnvSection { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<SettingsToggle<TSettings>> Toggles { get; set; } = null!;
+
+    /// <summary>Raised after a save, so the page can refresh its tile.</summary>
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private TSettings? settings;
+    private UnsavedInput<TSettings> unsaved = null!;
+    private TSettings? effective;
+    private bool allFromEnv;
+    private bool saved;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        string[] editable = [.. Toggles.Select(t => t.Field).Where(f => !SettingsService.IsSetByEnvironment(f))];
+        allFromEnv = editable.Length == 0;
+        unsaved = new(ServiceProvider, Name, () => settings, editable);
+        settings = unsaved.Load(await SettingsService.GetStoredAsync());
+        effective = await SettingsService.GetEffectiveAsync();
+    }
+
+    public void Dispose() => unsaved.Dispose();
+
+    private Task SaveAsync() => UiGuard.RunAsync(async () =>
+    {
+        saved = false;
+        await SettingsService.SaveAsync(settings!);
+        effective = await SettingsService.GetEffectiveAsync();
+        unsaved.MarkSaved();
+        saved = true;
+        await OnSaved.InvokeAsync();
+    }, Logger, e => error = e, "Could not save the settings");
+}

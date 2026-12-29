@@ -170,6 +170,9 @@ public sealed class ActorDiscoveryService(
 {
     private const int NfoReadConcurrency = 4;
 
+    /// <summary>How many actors an import adds at a time.</summary>
+    public const int ImportChunkSize = 50;
+
     public async Task<ActorScanResult> ScanFromMoviesAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -344,8 +347,63 @@ public sealed class ActorDiscoveryService(
         var addedCandidates = new List<(int ActorId, DiscoveredActorCandidate Candidate)>();
         var addedActorIds = new List<int>();
         var importedNames = new List<string>();
-        var failures = new List<ActorImportFailure>();
+        var failures = new List<(int Position, ActorImportFailure Failure)>();
         var imageFailures = new List<ActorImageImportFailure>();
+
+        // Checked and saved together. The check comes right before the save, so it also sees the actors somebody else added meanwhile.
+        var pending = new List<(int Position, DiscoveredActorCandidate Candidate)>();
+        var pendingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        async Task SavePendingAsync(CancellationToken saveCt)
+        {
+            // Kept when the save is cancelled, for the one after the loop is.
+            if (pending.Count > 0) await SaveAsync(pending, saveCt);
+            pending.Clear();
+            pendingNames.Clear();
+        }
+
+        async Task SaveAsync(List<(int Position, DiscoveredActorCandidate Candidate)> batch, CancellationToken saveCt)
+        {
+            try
+            {
+                var actors = batch.Select(item => CreateActorFromCandidate(item.Candidate)).ToList();
+                await using var batchDb = await dbFactory.CreateDbContextAsync(saveCt);
+                // Matching two Latin names compares neither the reversed order nor the Japanese and r18.dev names.
+                var clashes = await ActorAliasClashes.FindForNewActorsAsync(batchDb, actors, saveCt);
+                batchDb.Actors.AddRange(actors.Where((_, n) => clashes[n] is null));
+                await batchDb.SaveChangesAsync(saveCt);
+
+                for (var n = 0; n < batch.Count; n++)
+                {
+                    var (position, candidate) = batch[n];
+                    if (clashes[n] is { } clash)
+                    {
+                        failures.Add((position, new ActorImportFailure(candidate.DisplayName, ActorAliasClashes.RefuseOwnName(clash))));
+                        continue;
+                    }
+                    addedCandidates.Add((actors[n].Id, candidate));
+                    addedActorIds.Add(actors[n].Id);
+                    importedNames.Add(actors[n].DisplayName);
+                }
+            }
+            catch (Exception ex) when (batch.Count > 1 && ex is not OperationCanceledException)
+            {
+                logger.LogDebug(ex, "Actor discovery import could not add {Count} actors together, adding them one by one", batch.Count);
+                foreach (var item in batch) await SaveAsync([item], saveCt);
+            }
+            catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+            {
+                var (position, candidate) = batch[0];
+                logger.LogWarning(ex, "Actor discovery import rejected candidate {ActorName} due to a database constraint", candidate.DisplayName);
+                failures.Add((position, new ActorImportFailure(candidate.DisplayName, "An actor with the same first and last name already exists.")));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var (position, candidate) = batch[0];
+                logger.LogWarning(ex, "Actor discovery import failed for candidate {ActorName}", candidate.DisplayName);
+                failures.Add((position, new ActorImportFailure(candidate.DisplayName, ex.GetBaseException().Message)));
+            }
+        }
 
         var totalCandidates = candidates.Count;
         progress?.Report(new TaskProgress(0, totalCandidates, "Importing actors"));
@@ -358,6 +416,7 @@ public sealed class ActorDiscoveryService(
                 var candidate = candidates[i];
                 progress?.Report(new TaskProgress(i + 1, totalCandidates, "Importing actors"));
                 await Task.Yield();
+                ct.ThrowIfCancellationRequested();
 
                 // Double-check not already tracked prior to import
                 if (FindActor(actorIndex, initialExistingActors, candidate) >= 0)
@@ -365,41 +424,23 @@ public sealed class ActorDiscoveryService(
                     continue;
                 }
 
-                try
+                var newActor = CreateActorFromCandidate(candidate);
+                if (ActorDisplayName.RefuseNameSeparators(newActor.FirstName, newActor.LastName) is { } refusal)
                 {
-                    var newActor = CreateActorFromCandidate(candidate);
-                    if (ActorDisplayName.RefuseNameSeparators(newActor.FirstName, newActor.LastName) is { } refusal)
-                    {
-                        failures.Add(new ActorImportFailure(candidate.DisplayName, refusal));
-                        continue;
-                    }
+                    failures.Add((i, new ActorImportFailure(candidate.DisplayName, refusal)));
+                    continue;
+                }
 
-                    await using var candidateDb = await dbFactory.CreateDbContextAsync(ct);
-                    // Matching two Latin names compares neither the reversed order nor the Japanese and r18.dev names.
-                    if (await ActorAliasClashes.FindForOwnNamesAsync(candidateDb, null,
-                        ActorAliasClashes.OwnNames(newActor.FirstName, newActor.LastName), ct) is { } clash)
-                    {
-                        failures.Add(new ActorImportFailure(candidate.DisplayName, ActorAliasClashes.RefuseOwnName(clash)));
-                        continue;
-                    }
-                    candidateDb.Actors.Add(newActor);
-                    await candidateDb.SaveChangesAsync(ct);
-
-                    addedCandidates.Add((newActor.Id, candidate));
-                    addedActorIds.Add(newActor.Id);
-                    importedNames.Add(newActor.DisplayName);
-                }
-                catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+                // One that may clash with an actor still to be saved is checked once that one is.
+                if (pending.Count == ImportChunkSize
+                    || ActorAliasClashes.OwnNames(newActor.FirstName, newActor.LastName).Any(name => pendingNames.Contains(name.CompactName())))
                 {
-                    logger.LogWarning(ex, "Actor discovery import rejected candidate {ActorName} due to a database constraint", candidate.DisplayName);
-                    failures.Add(new ActorImportFailure(candidate.DisplayName, "An actor with the same first and last name already exists."));
+                    await SavePendingAsync(ct);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.LogWarning(ex, "Actor discovery import failed for candidate {ActorName}", candidate.DisplayName);
-                    failures.Add(new ActorImportFailure(candidate.DisplayName, ex.GetBaseException().Message));
-                }
+                pending.Add((i, candidate));
+                pendingNames.UnionWith(ActorAliasClashes.CompactNames(newActor));
             }
+            await SavePendingAsync(ct);
 
             if (addedActorIds.Count > 0)
             {
@@ -451,10 +492,12 @@ public sealed class ActorDiscoveryService(
 
             progress?.Report(new TaskProgress(totalCandidates, totalCandidates, "Import complete"));
 
-            return new ActorImportResult(addedActorIds.Count, imagesFound, importedNames, failures, imageFailures);
+            return new ActorImportResult(addedActorIds.Count, imagesFound, importedNames, [.. failures.OrderBy(f => f.Position).Select(f => f.Failure)], imageFailures);
         }
         catch (OperationCanceledException)
         {
+            // The progress already counted these candidates.
+            await SavePendingAsync(CancellationToken.None);
             if (addedActorIds.Count > 0)
             {
                 try

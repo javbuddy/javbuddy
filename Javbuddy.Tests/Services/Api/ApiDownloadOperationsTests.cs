@@ -59,7 +59,7 @@ public sealed class ApiDownloadOperationsTests
         GivenSearch("ABP-123", Release("few", 2), Release("none", null), Release("many", 40));
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([new ProwlarrDisabledIndexer(9, "Broken", new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc))]);
 
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None);
 
         var search = Assert.IsType<ReleaseSearch>(outcome.Value);
         Assert.Equal(["many", "few", "none"], search.Releases.Select(r => r.Title));
@@ -79,10 +79,10 @@ public sealed class ApiDownloadOperationsTests
         GivenMovie(8, "ABP-124");
         GivenSearch("ABP-123", Release("a", 2));
         GivenSearch("ABP-124", Release("b", 2));
-        var first = (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Value!;
-        var other = (await ApiDownloadOperations.SearchReleasesAsync(8, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+        var first = (await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None)).Value!;
+        var other = (await ApiDownloadOperations.SearchReleasesAsync(8, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None)).Value!;
 
-        var second = (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+        var second = (await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None)).Value!;
 
         Assert.Null(handoffs.Find<ReleaseResourceDto>(first.Releases[0].ReleaseId, 7));
         Assert.NotNull(handoffs.Find<ReleaseResourceDto>(second.Releases[0].ReleaseId, 7));
@@ -95,7 +95,7 @@ public sealed class ApiDownloadOperationsTests
         GivenMovie(7, "ABP-123");
         GivenSearch("ABP-123");
 
-        var search = (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+        var search = (await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None)).Value!;
 
         Assert.Empty(search.Releases);
         Assert.Null(search.ExpiresAt);
@@ -104,7 +104,7 @@ public sealed class ApiDownloadOperationsTests
     [Fact]
     public async Task SearchReleases_UnknownMovie_IsNotFound_WithoutSearching()
     {
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None);
 
         Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
         await prowlarr.DidNotReceiveWithAnyArgs().SearchAsync(default!, default);
@@ -116,7 +116,7 @@ public sealed class ApiDownloadOperationsTests
         GivenMovie(7, "ABP-123");
         prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
 
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None);
 
         Assert.Equal(ApiErrorKind.Unavailable, outcome.Error?.Kind);
         await prowlarr.DidNotReceiveWithAnyArgs().SearchAsync(default!, default);
@@ -128,7 +128,7 @@ public sealed class ApiDownloadOperationsTests
         GivenMovie(7, "ABP-123");
         prowlarr.SearchAsync("ABP-123", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(false, null, "Prowlarr returned 500: /srv/prowlarr/config.xml broken"));
 
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None);
 
         Assert.Equal(ApiErrorKind.BadGateway, outcome.Error?.Kind);
         Assert.DoesNotContain("/srv/prowlarr", outcome.Error!.Message);
@@ -139,7 +139,7 @@ public sealed class ApiDownloadOperationsTests
     {
         GivenMovie(7, null);
 
-        Assert.Equal(ApiErrorKind.Unprocessable, (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Error?.Kind);
+        Assert.Equal(ApiErrorKind.Unprocessable, (await ApiDownloadOperations.SearchReleasesAsync(7, details, new ReleaseSearchService(prowlarr), handoffs, CancellationToken.None)).Error?.Kind);
     }
 
     // ---- grab ----

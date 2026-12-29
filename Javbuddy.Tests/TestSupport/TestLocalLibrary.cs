@@ -99,7 +99,6 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<UnreachableFolders> FindUnreachableFoldersAsync(MovieLocation? movie, CancellationToken ct = default) => nfo.FindUnreachableFoldersAsync(movie, ct);
 
     public Task<LocalLookupResult> TryGetMetadataAsync(string code, CancellationToken ct = default, bool includeMediaInfo = true) => client.TryGetMetadataAsync(code, ct, includeMediaInfo);
-    public Task<string?> ResolveLiveLocalFilePathAsync(string code, string fileName, CancellationToken ct = default) => client.ResolveLiveLocalFilePathAsync(code, fileName, ct);
     public Task<string?> ResolveFirstExistingLocalFilePathAsync(string code, IReadOnlyList<string> fileNames, CancellationToken ct = default) => client.ResolveFirstExistingLocalFilePathAsync(code, fileNames, ct);
     public Task<List<string>> ListExtraFanartFileNamesAsync(string code, CancellationToken ct = default) => client.ListExtraFanartFileNamesAsync(code, ct);
     public Task<string?> ResolveLiveExtraFanartFilePathAsync(string code, string fileName, CancellationToken ct = default) => client.ResolveLiveExtraFanartFilePathAsync(code, fileName, ct);

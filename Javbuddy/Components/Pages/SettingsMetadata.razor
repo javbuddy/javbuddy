@@ -118,7 +118,7 @@
                 }
                 else
                 {
-                    <div class="text-muted">Last imported: @settings.LastImportedAt.Value.ToLocalTime().ToString("MMM d, yyyy, h:mm tt")</div>
+                    <div class="text-muted">Last imported: @DateTimeText.LocalDateAndTime(settings.LastImportedAt.Value)</div>
                     <div class="text-muted">Dump dated: @FormatDumpDate(settings.LastImportSourceDate) · @settings.LastImportSummary</div>
                 }
                 @if (settings.LastImportError is not null)
@@ -242,7 +242,7 @@
                 }
                 else
                 {
-                    <div class="text-muted">Last batch enrichment: @minnanoAvSettings.LastEnrichedAt.Value.ToLocalTime().ToString("MMM d, yyyy, h:mm tt")</div>
+                    <div class="text-muted">Last batch enrichment: @DateTimeText.LocalDateAndTime(minnanoAvSettings.LastEnrichedAt.Value)</div>
                     @if (!string.IsNullOrWhiteSpace(minnanoAvSettings.LastEnrichSummary))
                     {
                         <div class="text-muted">@minnanoAvSettings.LastEnrichSummary</div>
@@ -323,7 +323,7 @@
 
     private static string FormatDumpDate(string? sourceDate) =>
         DateTime.TryParseExact(sourceDate, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var parsed)
-            ? parsed.ToString("MMM d, yyyy")
+            ? DateTimeText.Date(parsed)
             : sourceDate ?? "unknown";
 
     /// <summary>What the tiles and drawers show, handed from the prerender to the interactive render, so an in-app

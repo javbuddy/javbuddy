@@ -13,21 +13,7 @@ public static class TrickplayEnvConfig
         EnvConfig.GetBool(configuration, $"Trickplay:{field}");
 }
 
-public interface ITrickplaySettingsService
-{
-    /// <summary>The settings in effect: each field from its environment variable when set, else the
-    /// saved row, else the defaults.</summary>
-    Task<TrickplaySettings> GetEffectiveAsync(CancellationToken ct = default);
-
-    /// <summary>The saved row (or the defaults), for the Settings form.</summary>
-    Task<TrickplaySettings> GetStoredAsync(CancellationToken ct = default);
-
-    Task SaveAsync(TrickplaySettings settings, CancellationToken ct = default);
-
-    /// <summary>Whether a field (by its property name) is set by its environment variable, so
-    /// the Settings form shows it read-only.</summary>
-    bool IsSetByEnvironment(string field);
-}
+public interface ITrickplaySettingsService : IEnvOverridableSettingsService<TrickplaySettings>;
 
 public sealed class TrickplaySettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ITrickplaySettingsService
 {

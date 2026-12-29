@@ -1,6 +1,4 @@
 using Javbuddy.Data;
-using Javbuddy.Models;
-using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.R18Dev;
@@ -20,7 +18,7 @@ public interface IActorFilmographyService
 
 /// <summary>Backs the actor Missing page: joins the sidecar dump store (which can't see the main
 /// database) with the local library.</summary>
-public sealed class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, IR18DevDumpStore dumpStore) : IActorFilmographyService
+public sealed class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFactory, IR18DevDumpStore dumpStore, R18DevLibrarySnapshotCache libraryCache) : IActorFilmographyService
 {
     public async Task<ActorFilmographyResult> GetFilmographyAsync(int actorId, string displayName, string? r18DevName, CancellationToken ct = default)
     {
@@ -46,18 +44,8 @@ public sealed class ActorFilmographyService(IDbContextFactory<AppDbContext> dbFa
             return new ActorFilmographyResult(false, linkedCodes.Count, Array.Empty<R18DevReleaseRow>());
         }
 
-        List<Movie> localMovies;
-        List<DeletedMovie> deletedMovies;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            localMovies = await db.Movies
-                .AsNoTracking()
-                .Select(m => new Movie { Code = m.Code, Status = m.Status })
-                .ToListAsync(ct);
-            deletedMovies = await DeletedMovieHistory.GetMatchesAsync(db, result.Movies.Select(m => m.DvdId), ct);
-        }
-
-        return new ActorFilmographyResult(true, linkedCodes.Count, R18DevReleaseMatcher.Classify(result.Movies, localMovies, deletedMovies))
+        var library = await libraryCache.GetAsync(ct);
+        return new ActorFilmographyResult(true, linkedCodes.Count, R18DevReleaseMatcher.Classify(result.Movies, library.Index))
         {
             GuessedFrom = result.GuessedFrom
         };

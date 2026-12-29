@@ -80,7 +80,7 @@
         else
         {
             <p class="text-muted mb-0">
-                Last run @lastLinkSyncAt.Value.ToLocalTime().ToString("g") —
+                Last run @DateTimeText.LocalDateAndTime(lastLinkSyncAt.Value) —
                 checked @lastLinkSyncChecked, linked @lastLinkSyncMatched.
             </p>
         }

@@ -13,19 +13,7 @@ public static class NewMovieArtworkEnvConfig
         EnvConfig.GetBool(configuration, $"NewMovieArtwork:{field}");
 }
 
-public interface INewMovieArtworkSettingsService
-{
-    /// <summary>The settings in effect: each field from its environment variable when set, else the saved row, else the defaults.</summary>
-    Task<NewMovieArtworkSettings> GetEffectiveAsync(CancellationToken ct = default);
-
-    /// <summary>The saved row (or the defaults), for the Settings form.</summary>
-    Task<NewMovieArtworkSettings> GetStoredAsync(CancellationToken ct = default);
-
-    Task SaveAsync(NewMovieArtworkSettings settings, CancellationToken ct = default);
-
-    /// <summary>Whether a field (by its property name) is set by its environment variable, so the Settings form shows it read-only.</summary>
-    bool IsSetByEnvironment(string field);
-}
+public interface INewMovieArtworkSettingsService : IEnvOverridableSettingsService<NewMovieArtworkSettings>;
 
 public sealed class NewMovieArtworkSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : INewMovieArtworkSettingsService
 {

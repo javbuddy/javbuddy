@@ -1,7 +1,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Common
 @using Javbuddy.Services.Prowlarr
-@inject IProwlarrClient ProwlarrClient
+@inject IReleaseSearchService ReleaseSearchService
 @inject ITorrentGrabService TorrentGrabService
 @inject IMovieAddService MovieAddService
 @inject ILogger<ProwlarrSearchModal> Logger
@@ -128,7 +128,7 @@ else
     private CancellationTokenSource? searchCts;
     private bool searching;
     private string? searchError;
-    private List<ReleaseResourceDto>? results;
+    private IReadOnlyList<ReleaseResourceDto>? results;
     private readonly HashSet<string> grabbingKeys = new(StringComparer.OrdinalIgnoreCase);
     private string? grabError;
     private string? grabSuccessMessage;
@@ -185,20 +185,12 @@ else
 
         try
         {
-            var disabledTask = ProwlarrClient.GetDisabledIndexersAsync(token);
-            var result = await ProwlarrClient.SearchAsync(code, token);
-            var disabled = await disabledTask;
+            var result = await ReleaseSearchService.SearchAsync(code, token);
             if (token.IsCancellationRequested) return;
 
-            disabledIndexers = disabled;
-            if (!result.Success || result.Releases is null)
-            {
-                searchError = result.ErrorMessage ?? "Search failed.";
-            }
-            else
-            {
-                results = result.Releases.OrderByDescending(r => r.Seeders ?? 0).ToList();
-            }
+            disabledIndexers = result.DisabledIndexers;
+            results = result.Releases;
+            if (results is null) searchError = result.ErrorMessage ?? "Search failed.";
         }
         catch (Exception) when (token.IsCancellationRequested)
         {

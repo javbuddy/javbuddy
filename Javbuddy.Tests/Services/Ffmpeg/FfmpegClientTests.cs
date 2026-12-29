@@ -545,4 +545,79 @@ public class FfmpegClientTests
             [new VideoPacket(8.5, true), new VideoPacket(9, false)],
             FfmpegClient.ParseVideoPackets("""{"packets":[{"pts_time":"10.000000","flags":"K__"},{"pts_time":"10.500000","flags":"___"},{"flags":"___"}]}""", 1.5));
     }
+
+    /// <summary>A client whose ffmpeg and ffprobe are this shell script, in <paramref name="dir"/>.</summary>
+    private static async Task<FfmpegClient> ScriptedClientAsync(TempDirectory dir, string script)
+    {
+        var path = Path.Combine(dir.Path, "tool");
+        await File.WriteAllTextAsync(path, "#!/bin/sh\n" + script);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var resolver = Substitute.For<IFfmpegBinaryResolver>();
+        resolver.FfmpegPath.Returns(path);
+        resolver.FfprobePath.Returns(path);
+        return TestServices.FfmpegClient(resolver);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task CutAsync_GivesFfmpegTheChapters_AndDeletesTheirFileAfterwards(int exitCode)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var (passed, seen) = (Path.Combine(dir.Path, "passed"), Path.Combine(dir.Path, "seen"));
+        // The second input, after "-hide_banner -nostdin -y -i in.mp4 -i".
+        var client = await ScriptedClientAsync(dir, $"printf %s \"$7\" > '{passed}'\ncat \"$7\" > '{seen}'\necho 'no space left' >&2\nexit {exitCode}\n");
+        const string chapters = ";FFMETADATA1\n[CHAPTER]\ntitle=日本語\n";
+
+        var result = await client.CutAsync(
+            new FfmpegCutRequest("in.mp4", new FfprobeMediaInfo { DurationSeconds = 200 }, [(0, 20)], chapters, Path.Combine(dir.Path, "out.mp4")), progress: null);
+
+        Assert.Equal(exitCode == 0, result.Success);
+        Assert.Equal(chapters, await File.ReadAllTextAsync(seen));
+        var metadataPath = await File.ReadAllTextAsync(passed);
+        Assert.EndsWith(".metadata.txt", metadataPath);
+        Assert.False(File.Exists(metadataPath));
+    }
+
+    [Theory]
+    [InlineData("""{"packets":[{"pts_time":"11.500000","flags":"K__"},{"pts_time":"12.000000","flags":"___"}]}""", 0, true)]
+    [InlineData("""{"packets":[{"pts_time":"11.5""", 0, false)] // cut off
+    [InlineData("""{"packets":[{"pts_time":"11.500000","flags":"K__"}]}""", 1, false)]
+    public async Task ProbeVideoPacketsAsync_ReturnsThePackets_OrNullWhenFfprobeFails(string output, int exitCode, bool readable)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        var asked = Path.Combine(dir.Path, "asked");
+        var client = await ScriptedClientAsync(dir, $"echo \"$@\" > '{asked}'\necho '{output}'\nexit {exitCode}\n");
+
+        var packets = await client.ProbeVideoPacketsAsync("in.mkv", new FfprobeMediaInfo { VideoStreamCount = 1, StartSeconds = 1.5 }, 10, 14);
+
+        Assert.Equal(readable ? [new VideoPacket(10, true), new VideoPacket(10.5, false)] : null, packets);
+        Assert.Contains("-read_intervals 11.5%15.5", await File.ReadAllTextAsync(asked));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)] // broke off, so the frames that did come out say nothing about the rest
+    public async Task DecodeFrameTimesAsync_CountsFromTheStartOfTheFile_OrReturnsNullWhenFfmpegFails(int exitCode)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var dir = new TempDirectory();
+        // Lines as ffmpeg writes them; it counts from where it was told to seek to.
+        var client = await ScriptedClientAsync(dir, $"""
+            cat >&2 <<'END'
+            Stream mapping:
+            [Parsed_showinfo_0 @ 0x7f7de800fdc0] config in time_base: 1/12800, frame_rate: 25/1
+            [Parsed_showinfo_0 @ 0x7f7de800fdc0] n:   0 pts:      0 pts_time:0       duration:    512 duration_time:0.04    fmt:yuv420p
+            [Parsed_showinfo_0 @ 0x7f7de800fdc0] n:   1 pts:    512 pts_time:0.04    duration:    512 duration_time:0.04    fmt:yuv420p
+            END
+            exit {exitCode}
+
+            """);
+
+        var times = await client.DecodeFrameTimesAsync("in.mp4", 98.5, 103);
+
+        Assert.Equal(exitCode == 0 ? [98.5, 98.54] : null, times);
+    }
 }

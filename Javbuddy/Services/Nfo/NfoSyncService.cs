@@ -172,6 +172,9 @@ public sealed class NfoSyncService(
     DatabaseMaintenanceGate maintenanceGate,
     TimeProvider timeProvider) : INfoSyncService
 {
+    /// <summary>How many movies <see cref="SyncActorAsync"/> loads at a time.</summary>
+    public const int ActorSyncChunkSize = 100;
+
     public async Task<ActorNfoSyncPreviewResult> PreviewSyncActorAsync(
         int actorId,
         IReadOnlyList<string>? extraNamesToMatch = null,
@@ -260,31 +263,39 @@ public sealed class NfoSyncService(
         var canonicalName = actor.DisplayName;
         var nameMatcher = CreateNameMatcher(actor, extraNamesToMatch);
 
-        var movieIds = await db.MovieActors
-            .AsNoTracking()
-            .Where(ma => ma.ActorId == actorId)
-            .Select(ma => ma.MovieId)
-            .Distinct()
+        var movieIds = await db.Movies
+            .Where(m => m.MovieActors.Any(ma => ma.ActorId == actorId))
+            .OrderBy(m => m.Code)
+            .Select(m => m.Id)
             .ToListAsync(ct);
 
-        // Actors and tags loaded for the post-write drift re-check (RecordWrite).
-        var movies = await db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies)
-            .Where(m => movieIds.Contains(m.Id))
-            .OrderBy(m => m.Code)
-            .ToListAsync(ct), ct);
-
         var results = new List<ActorNfoMovieResult>();
+        int totalMovies = 0;
         int updatedCount = 0;
         int upToDateCount = 0;
         int skippedCount = 0;
         int failedCount = 0;
 
-        foreach (var movie in movies)
+        // Every save looks for changes in all the movies its context tracks, so each chunk has a context of its own. It is
+        // read only when its turn comes: a movie edited or unlinked while the earlier ones were written is seen as it is now.
+        foreach (var chunkIds in movieIds.Chunk(ActorSyncChunkSize))
+        {
+            await using var chunkDb = await dbFactory.CreateDbContextAsync(ct);
+            // Actors and tags loaded for the post-write drift re-check (RecordWrite).
+            var movies = await chunkDb.ReadSnapshotAsync(() => WithActorsAndTags(chunkDb.Movies)
+                .Where(m => chunkIds.Contains(m.Id) && m.MovieActors.Any(ma => ma.ActorId == actorId))
+                .OrderBy(m => m.Code)
+                .ToListAsync(ct), ct);
+            totalMovies += movies.Count;
+            foreach (var movie in movies) await SyncMovieAsync(chunkDb, movie);
+        }
+
+        async Task SyncMovieAsync(AppDbContext movieDb, Movie movie)
         {
             if (string.IsNullOrWhiteSpace(movie.Code))
             {
                 skippedCount++;
-                continue;
+                return;
             }
 
             var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
@@ -303,7 +314,7 @@ public sealed class NfoSyncService(
                     else if (check.Status is ActorNfoMovieStatus.NoNfoFound or ActorNfoMovieStatus.NoMatchingActorInNfo) skippedCount++;
                     else failedCount++;
                     results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, check.Status, check.Message));
-                    continue;
+                    return;
                 }
 
                 var (preWrite, root, written) = rename;
@@ -312,11 +323,11 @@ public sealed class NfoSyncService(
                     failedCount++;
                     results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ToActorNfoStatus(written.Status),
                         written.Status == NfoWriteStatus.FileChanged ? "Something else kept changing the file, so it was left as it is. Try again." : "File could not be written."));
-                    continue;
+                    return;
                 }
 
                 // Update timestamps and MetaActresses in database
-                await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync,
+                await SaveWriteAsync(movieDb, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync,
                     m => UpdateMovieMetaActresses(m, nameMatcher, canonicalName), ct);
 
                 updatedCount++;
@@ -326,7 +337,7 @@ public sealed class NfoSyncService(
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 // Its unsaved changes mustn't fail the next movie's save too.
-                db.StopTracking([movie.Id]);
+                movieDb.StopTracking([movie.Id]);
                 failedCount++;
                 results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.Error, ex.Message));
                 logger.LogWarning(ex, "Failed to synchronize actor name in {Code} ({NfoPath})", movie.Code, nfoPath);
@@ -336,7 +347,7 @@ public sealed class NfoSyncService(
         return new ActorNfoSyncResult(
             actorId,
             canonicalName,
-            movies.Count,
+            totalMovies,
             updatedCount,
             upToDateCount,
             skippedCount,
@@ -574,7 +585,8 @@ public sealed class NfoSyncService(
             await SaveAsync(db, movie);
             return movie;
         }
-        catch (MovieConflictException)
+        // Postgres reports a movie deleted meanwhile as the history row that refers to it.
+        catch (DbUpdateException ex) when (ex is MovieConflictException || DbConstraintErrors.IsMissingReference(ex))
         {
             db.StopTracking([movie.Id]);
         }
@@ -584,7 +596,15 @@ public sealed class NfoSyncService(
             await using var retryDb = await dbFactory.CreateDbContextAsync(ct);
             // Deleted meanwhile: nothing left to record it on.
             if (await LoadForNfoAsync(retryDb, movie.Id, ct) is not { } current) return movie;
-            await SaveAsync(retryDb, current);
+            try
+            {
+                await SaveAsync(retryDb, current);
+            }
+            // Deleted since it was read again.
+            catch (DbUpdateException ex) when (DbConstraintErrors.IsMissingReference(ex))
+            {
+                return movie;
+            }
             return current;
         });
     }

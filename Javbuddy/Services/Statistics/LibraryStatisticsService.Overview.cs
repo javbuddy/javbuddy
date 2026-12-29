@@ -68,25 +68,20 @@ public sealed partial class LibraryStatisticsService
     {
         if (localMovies == 0) return [];
 
-        var bytes = await db.MovieFiles.AsNoTracking()
+        var files = await db.MovieFiles.AsNoTracking()
             .Where(f => f.Movie.LocalFileSizeBytes != null && f.FileAddedAt != null)
-            .GroupBy(f => new { f.FileAddedAt!.Value.Year, f.FileAddedAt!.Value.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Bytes = g.Sum(f => f.FileSizeBytes) })
+            .Select(f => new { AddedAt = f.FileAddedAt!.Value, f.FileSizeBytes })
             .ToListAsync(ct);
         // The movie's own date, which replacing its file doesn't change.
-        var movies = await local
-            .Where(m => m.FileAddedAt != null)
-            .GroupBy(m => new { m.FileAddedAt!.Value.Year, m.FileAddedAt!.Value.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
-            .ToListAsync(ct);
+        var movies = await local.Where(m => m.FileAddedAt != null).Select(m => m.FileAddedAt!.Value).ToListAsync(ct);
+        var zone = timeProvider.LocalTimeZone;
         List<MonthStat> added =
         [
-            .. bytes.Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), 0, r.Bytes)),
-            .. movies.Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count)),
+            .. MonthStat.PerMonth(files, f => f.AddedAt, f => f.FileSizeBytes, zone).Select(m => m with { Count = 0 }),
+            .. MonthStat.PerMonth(movies, at => at, _ => 0, zone),
         ];
 
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var last = new DateTime(now.Year, now.Month, 1);
+        var last = MonthStat.MonthOf(LocalNow);
         var first = added.Select(m => m.Month).Append(last).Min();
         if (first < last.AddMonths(1 - GrowthMonths)) first = last.AddMonths(1 - GrowthMonths);
 
