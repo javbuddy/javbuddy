@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
@@ -6,6 +7,7 @@ using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Scenes;
@@ -410,5 +412,47 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         await sceneService.AddSceneTagAsync(seed.SceneId, bath);
         await sceneService.DeleteSceneAsync(seed.SceneId);
         Assert.Empty(await MovieTagFlagsAsync(seed.MovieId));
+    }
+
+    [Fact]
+    public async Task RemovingATag_FromAMissingScene_SaysSo_AndOneItDoesNotHave_IsFine()
+    {
+        var seed = await SeedAsync();
+        var bath = await AddTagAsync("Bath");
+
+        Assert.Equal("Scene not found.", (await sceneService.RemoveSceneTagAsync(9999, bath)).ErrorMessage);
+        Assert.True((await sceneService.RemoveSceneTagAsync(seed.SceneId, bath)).Success);
+    }
+
+    [Theory]
+    [InlineData("DELETE FROM \"SceneTags\"")]
+    [InlineData("UPDATE \"Movies\"")]
+    public async Task RemovingASceneTag_ThatFailsHalfway_ChangesNothing(string failing)
+    {
+        var fail = new FailingCommand();
+        using var database = new TestDbContextFactory(fail);
+        var movie = await database.AddAsync(new Movie { Code = "ABC-123" });
+        var scene = await database.AddAsync(new Scene { MovieId = movie.Id });
+        var tag = await database.AddAsync(new Tag { Name = "Bath" });
+        await database.AddAsync(new SceneTag { SceneId = scene.Id, TagId = tag.Id });
+        await using var db = await database.CreateDbContextAsync();
+        await db.Movies.ExecuteUpdateAsync(u => u.SetProperty(m => m.ClipActorsStale, false));
+
+        fail.StartsWith = failing;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TestServices.MovieSceneService(database).RemoveSceneTagAsync(scene.Id, tag.Id));
+
+        Assert.Equal(1, await db.SceneTags.CountAsync());
+        Assert.False(await db.Movies.Select(m => m.ClipActorsStale).SingleAsync());
+    }
+
+    private sealed class FailingCommand : DbCommandInterceptor
+    {
+        public string? StartsWith { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            StartsWith is { } start && command.CommandText.StartsWith(start, StringComparison.Ordinal)
+                ? throw new InvalidOperationException("boom")
+                : ValueTask.FromResult(result);
     }
 }

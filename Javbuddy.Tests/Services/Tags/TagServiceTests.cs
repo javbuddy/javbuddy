@@ -968,6 +968,22 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task GetMergeCandidatesAsync_SuggestsATagBehindTheFiftyMostUsed()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Tag { Name = "Solowork" };
+        var movie = new Movie { Code = "ABC-001" };
+        await factory.AddRangeAsync(source, new Tag { Name = "Solo" }, movie);
+        await factory.AddRangeAsync([.. Enumerable.Range(1, 60).Select(i => new Tag { Name = $"Used{i:00}", MovieTags = { new MovieTag { MovieId = movie.Id } } })]);
+
+        var candidates = await CreateService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(50, candidates.Count);
+        Assert.Equal(("Solo", true), (candidates[0].Name, candidates[0].IsSuggested));
+        Assert.Equal(Enumerable.Range(1, 49).Select(i => $"Used{i:00}"), candidates.Skip(1).Select(c => c.Name));
+    }
+
+    [Fact]
     public async Task CreateTagAsync_WithParent_Succeeds()
     {
         using var factory = new TestDbContextFactory();
@@ -1178,6 +1194,78 @@ public class TagServiceTests
         Assert.False(await verifyDb.Tags.AnyAsync(t => t.Id == leaf1.Tag.Id));
         Assert.False(await verifyDb.Tags.AnyAsync(t => t.Id == leaf2.Tag.Id));
         Assert.True(await verifyDb.Tags.AnyAsync(t => t.Id == subTag.Tag!.Id));
+    }
+
+    [Fact]
+    public async Task MergeManyAsync_ReparentsTheSubtagsOfEverySourceToTarget()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = CreateService(factory);
+
+        var target = await service.CreateTagAsync("CosplayNew");
+        var firstParent = await service.CreateTagAsync("CosplayOld");
+        var secondParent = await service.CreateTagAsync("Costumes");
+        var leaf = await service.CreateTagAsync("Leaf");
+        await service.CreateTagAsync("ram", firstParent.Tag!.Id);
+        await service.CreateTagAsync("nurse", secondParent.Tag!.Id);
+
+        var mergeResult = await service.MergeManyAsync([firstParent.Tag.Id, leaf.Tag!.Id, secondParent.Tag.Id], target.Tag!.Id);
+        Assert.True(mergeResult.Success, mergeResult.ErrorMessage);
+
+        Assert.Equal(
+            [("CosplayNew", null), ("nurse", target.Tag.Id), ("ram", target.Tag.Id)],
+            await ParentsAsync(factory));
+    }
+
+    [Fact]
+    public async Task MergeManyAsync_IntoSubTag_WhenASourceIsCategory_PromotesItsSubtagsToRoot()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = CreateService(factory);
+
+        var category = await service.CreateTagAsync("TargetCategory");
+        var target = await service.CreateTagAsync("TargetSubTag", category.Tag!.Id);
+        var sourceCategory = await service.CreateTagAsync("SourceCategory");
+        await service.CreateTagAsync("SourceChild", sourceCategory.Tag!.Id);
+        var leaf = await service.CreateTagAsync("Leaf");
+
+        var mergeResult = await service.MergeManyAsync([sourceCategory.Tag.Id, leaf.Tag!.Id], target.Tag!.Id);
+        Assert.True(mergeResult.Success, mergeResult.ErrorMessage);
+
+        Assert.Equal(
+            [("SourceChild", null), ("TargetCategory", null), ("TargetSubTag", category.Tag.Id)],
+            await ParentsAsync(factory));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MergeManyAsync_IntoASubtagOfASource_KeepsItAndItsSiblings(bool targetIsOlderThanItsSibling)
+    {
+        using var factory = new TestDbContextFactory();
+        var service = CreateService(factory);
+
+        var parent = await service.CreateTagAsync("Parent");
+        var older = await service.CreateTagAsync("Older", parent.Tag!.Id);
+        var newer = await service.CreateTagAsync("Newer", parent.Tag.Id);
+        var leaf = await service.CreateTagAsync("Leaf");
+        var target = (targetIsOlderThanItsSibling ? older : newer).Tag!;
+
+        var mergeResult = await service.MergeManyAsync([parent.Tag.Id, leaf.Tag!.Id], target.Id);
+        Assert.True(mergeResult.Success, mergeResult.ErrorMessage);
+
+        var tags = await ParentsAsync(factory);
+        Assert.Equal(["Newer", "Older"], tags.Select(tag => tag.Name));
+        Assert.Null(tags.Single(tag => tag.Name == target.Name).ParentTagId);
+        // The target is loaded before its parent, so it is the parent's first subtag: it is at the root by the time its
+        // siblings are moved, and they go under it, whichever is older.
+        Assert.Equal(target.Id, tags.Single(tag => tag.Name != target.Name).ParentTagId);
+    }
+
+    private static async Task<List<(string Name, int? ParentTagId)>> ParentsAsync(TestDbContextFactory factory)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return [.. (await db.Tags.AsNoTracking().ToListAsync()).OrderBy(tag => tag.Name, StringComparer.OrdinalIgnoreCase).Select(tag => (tag.Name, tag.ParentTagId))];
     }
 
     [Fact]

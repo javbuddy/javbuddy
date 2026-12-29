@@ -1,14 +1,20 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Mcp;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Startup;
+using Javbuddy.Startup.Api;
 using Javbuddy.Tests.TestSupport;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 
 namespace Javbuddy.Tests.Startup;
 
 /// <summary>Holds /api/v1 and the MCP tools to the contract in docs/compatibility.md: a route, parameter, field, tool or
-/// argument that is renamed, removed or retyped fails here. How to accept an intended change is in the failure message
+/// argument that is renamed, removed or retyped, and a value, default or limit that changes, fails here. How to accept an intended change is in the failure message
 /// and in CONTRIBUTING.md, "Contract snapshots".</summary>
 public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory destructiveFactory)
     : IClassFixture<ApiAppFactory>, IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
@@ -31,6 +37,21 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
     {
         var tools = await ToolsAsync(factory);
         var withDestructive = await ToolsAsync(destructiveFactory);
+        // The limits only a tool's descriptions state go next to the argument they belong to, so a new tool or argument
+        // brings its own along, and one on an argument that was there already shows as the restriction it is.
+        foreach (var limit in McpLimits(withDestructive))
+        {
+            foreach (var tool in tools.Concat(withDestructive).Where(t => t.Key == limit.Tool))
+            {
+                var argument = Arguments(tool.Value!)[limit.Argument]!.AsObject();
+                Assert.DoesNotContain(argument, member => member.Key is "maximum" or "maxItems" || (member.Key == "default" && member.Value is not null));
+                argument[limit.Default is null ? "maxItems" : "maximum"] = limit.Max;
+                if (limit.Default is { } fallback)
+                {
+                    argument["default"] = fallback;
+                }
+            }
+        }
 
         // Apart, because moving a tool from one to the other is a breaking change too.
         ContractSnapshot.Verify("mcp-tools.json", new JsonObject
@@ -40,9 +61,141 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
         });
     }
 
+    /// <summary>What the two schemas can't say, read from the code that decides it: which way each sort goes when
+    /// <c>desc</c> is left out, and the limits that belong to no parameter, field or argument.</summary>
+    [Fact]
+    public void ValuesNoSchemaStates_AreTheCommittedOnes()
+    {
+        var descending = ApiMovieOperations.SortFields.Select(field =>
+        {
+            ApiMovieOperations.ResolveSort(field, null, [], out var sort);
+            return KeyValuePair.Create(field, (JsonNode?)sort.Descending);
+        });
+        var years = Enumerable.Range(-1, 10_003).Where(year => ApiMovieOperations.YearError("year", year) is null).ToList();
+
+        ContractSnapshot.Verify("contract-values.json", new JsonObject
+        {
+            ["api"] = new JsonObject
+            {
+                ["descendingByDefault"] = new JsonObject(descending),
+                ["limits"] = new JsonObject
+                {
+                    ["filter.ranges.releaseYear"] = new JsonObject { ["minimum"] = years[0], ["maximum"] = years[^1] },
+                    ["minutes a releaseId or fetchId lasts"] = ApiHandoffCache.Lifetime.TotalMinutes,
+                    ["bytes of a JSON body of POST /actors/{id}/photos"] = new JsonObject { ["maximum"] = ActorPhotoApiEndpoints.MaxPhotoJsonBytes },
+                    ["finished .nfo pushes kept"] = NfoDriftPushLauncher.KeptJobs,
+                },
+            },
+            ["mcp"] = new JsonObject
+            {
+                ["limits"] = new JsonObject
+                {
+                    ["search_releases: releases returned"] = new JsonObject { ["maximum"] = McpDownloadTools.MaxReleases },
+                },
+            },
+        });
+    }
+
+    /// <summary>What a tool takes at most of an argument, and its default when it's a <c>take</c>: every tool's
+    /// <c>take</c>, and each list that has a limit. <see cref="McpLists_WithALimit_AreAllListed"/> notices a list left
+    /// out here.</summary>
+    private static List<(string Tool, string Argument, int Max, int? Default)> McpLimits(IEnumerable<KeyValuePair<string, JsonNode?>> tools) =>
+    [
+        .. tools.Where(t => Arguments(t.Value!)["take"] is not null).Select(t => t.Key == "search_library"
+            ? (t.Key, "take", ApiSystemOperations.MaxSearchTake, (int?)ApiSystemOperations.DefaultSearchTake)
+            : (t.Key, "take", McpPaging.MaxTake, McpPaging.DefaultTake)),
+        ("approve_tags", "tagIds", McpLibraryTools.MaxBulkTags, null),
+        ("bulk_update_movies", "movieIds", McpMovieWriteTools.MaxBulkMovies, null),
+        ("check_codes", "codes", ApiMovieOperations.MaxStatusCodes, null),
+        ("ignore_tags", "tagIds", McpLibraryTools.MaxBulkTags, null),
+        ("merge_tags", "sourceTagIds", McpLibraryDestructiveTools.MaxMergeTags, null),
+        ("remove_download", "downloadIds", McpDownloadDestructiveTools.MaxRemoveDownloads, null),
+    ];
+
+    private static JsonObject Arguments(JsonNode tool) => tool["inputSchema"]!["properties"]!.AsObject();
+
+    private static bool IsList(JsonNode argument) => argument["items"] is not null;
+
+    /// <summary><paramref name="count"/> times the same value the list <paramref name="argument"/> takes, an id nothing
+    /// has.</summary>
+    private static object[] Repeated(JsonNode argument, int count) => [.. Enumerable.Repeat(ValueFor(argument["items"]!), count)];
+
+    private static object ValueFor(JsonNode schema) =>
+        IsList(schema) ? Repeated(schema, 1)
+        : schema["enum"] is { } values ? (string)values[0]!
+        : (string?)schema["type"] == "string" ? "a"
+        : 1_000_001;
+
+    private static async Task<(bool IsError, string Text)> CallAsync(McpClient client, KeyValuePair<string, JsonNode?> tool, string argument, object value)
+    {
+        var arguments = (tool.Value!["inputSchema"]!["required"]?.AsArray() ?? [])
+            .ToDictionary(name => (string)name!, name => (object?)ValueFor(Arguments(tool.Value)[(string)name!]!));
+        arguments[argument] = value;
+        var result = await client.CallToolAsync(tool.Key, arguments, cancellationToken: CancellationToken.None);
+        return (result.IsError == true, Assert.IsType<TextContentBlock>(result.Content[0]).Text);
+    }
+
+    /// <summary>The limits the snapshot gives the tools are the ones they go by and the ones their descriptions state: one
+    /// more is refused with an error that says the limit.</summary>
+    [Fact]
+    public async Task McpLimits_AreTheToolsOwn()
+    {
+        var tools = await ToolsAsync(destructiveFactory);
+        await using var client = await ConnectAsync(destructiveFactory);
+
+        foreach (var (name, argument, max, fallback) in McpLimits(tools))
+        {
+            var tool = tools.Single(t => t.Key == name);
+            var schema = Arguments(tool.Value!)[argument]!;
+
+            var (isError, text) = await CallAsync(client, tool, argument, IsList(schema) ? Repeated(schema, max + 1) : max + 1);
+
+            Assert.True(isError && Regex.IsMatch(text, $@"between 1 and {max}\b"), $"{name} with {max + 1} {argument}: {text}");
+            if (fallback is not null)
+            {
+                Assert.Contains($"(1-{max}, default {fallback})", (string)schema["description"]!, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Matches($@"(\(1-|up to ){max}\b", $"{schema["description"]} {tool.Value!["description"]}");
+            }
+        }
+    }
+
+    /// <summary>A list argument <see cref="McpLimits"/> doesn't name has no limit: many times the same value is answered as
+    /// one is.</summary>
+    [Fact]
+    public async Task McpLists_WithALimit_AreAllListed()
+    {
+        var tools = await ToolsAsync(destructiveFactory);
+        var limited = McpLimits(tools).Select(l => (l.Tool, l.Argument)).ToHashSet();
+        await using var client = await ConnectAsync(destructiveFactory);
+        var tried = 0;
+
+        foreach (var tool in tools)
+        {
+            foreach (var (argument, schema) in Arguments(tool.Value!).Where(a => IsList(a.Value!) && !limited.Contains((tool.Key, a.Key))))
+            {
+                var one = await CallAsync(client, tool, argument, Repeated(schema!, 1));
+                var many = await CallAsync(client, tool, argument, Repeated(schema!, 1001));
+                Assert.True(one == many, $"{tool.Key} answers 1001 {argument} with \"{many.Text}\". If that's a limit, add it to McpLimits.");
+                tried++;
+            }
+        }
+        Assert.NotEqual(0, tried);
+    }
+
     /// <summary>The tools as the server lists them, by name. Every one has an output schema, which the SDK derives from
     /// the result type with the options the result is written with, so it pins the result's fields.</summary>
     private static async Task<List<KeyValuePair<string, JsonNode?>>> ToolsAsync(ApiAppFactory app)
+    {
+        await using var client = await ConnectAsync(app);
+        var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
+        Assert.All(tools, tool => Assert.True(tool.ProtocolTool.OutputSchema is not null, $"{tool.Name} has no output schema, so nothing pins its result fields."));
+        return [.. tools.Select(tool => KeyValuePair.Create(tool.Name, JsonSerializer.SerializeToNode(tool.ProtocolTool, McpJsonUtilities.DefaultOptions)))];
+    }
+
+    internal static async Task<McpClient> ConnectAsync(ApiAppFactory app)
     {
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
@@ -54,9 +207,6 @@ public sealed class ContractSnapshotTests(ApiAppFactory factory, McpAllowDestruc
             app.CreateClient(),
             loggerFactory: null,
             ownsHttpClient: true);
-        await using var client = await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
-        var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
-        Assert.All(tools, tool => Assert.True(tool.ProtocolTool.OutputSchema is not null, $"{tool.Name} has no output schema, so nothing pins its result fields."));
-        return [.. tools.Select(tool => KeyValuePair.Create(tool.Name, JsonSerializer.SerializeToNode(tool.ProtocolTool, McpJsonUtilities.DefaultOptions)))];
+        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
     }
 }

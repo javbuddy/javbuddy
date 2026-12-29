@@ -64,6 +64,7 @@ public sealed class BackupSettingsServiceTests
         var effective = await env.Settings.GetEffectiveAsync();
 
         Assert.Equal(BackupSettings.MaxDays, effective.FrequencyDays);
+        Assert.True(env.Settings.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays)));
         Assert.Equal(BackupSettings.MaxDays, effective.RetentionDays);
         // The capped values are ones a TimeSpan computed from now can hold.
         _ = DateTime.UtcNow - TimeSpan.FromDays(effective.RetentionDays);

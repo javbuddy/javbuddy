@@ -84,6 +84,22 @@ public class ScheduledTaskRunTrackerTests
     }
 
     [Fact]
+    public void ARunRecordedWhileTheClockWasAhead_IsLeftOut_AndReplacedByTheNextOne()
+    {
+        var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
+        var ahead = DateTime.UtcNow.AddYears(1);
+        tracker.End("a", Ran(ahead));
+
+        Assert.Equal(ScheduledTaskLastRuns.None, tracker.Merge("a", ScheduledTaskLastRuns.None));
+
+        var ended = DateTime.UtcNow;
+        tracker.End("a", Ran(ended));
+        var merged = tracker.Merge("a", ScheduledTaskLastRuns.None);
+        Assert.Equal(ended, merged.LastSuccessEndedUtc);
+        Assert.Equal(ended, merged.LastFinished?.EndedUtc);
+    }
+
+    [Fact]
     public async Task WaitUntilIdleAsync_ReturnsOnceTheTaskEnds()
     {
         var tracker = new ScheduledTaskRunTracker(TimeProvider.System);

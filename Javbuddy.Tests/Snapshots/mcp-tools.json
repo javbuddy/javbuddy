@@ -273,6 +273,7 @@
             "items": {
               "type": "integer"
             },
+            "maxItems": 500,
             "type": "array"
           }
         },
@@ -514,6 +515,7 @@
             "items": {
               "type": "integer"
             },
+            "maxItems": 500,
             "type": "array"
           },
           "targetTagId": {
@@ -568,6 +570,7 @@
             "items": {
               "type": "integer"
             },
+            "maxItems": 200,
             "type": "array"
           }
         },
@@ -1571,6 +1574,7 @@
             "items": {
               "type": "integer"
             },
+            "maxItems": 500,
             "type": "array"
           }
         },
@@ -1687,7 +1691,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -1852,6 +1857,7 @@
             "items": {
               "type": "integer"
             },
+            "maxItems": 200,
             "type": "array"
           },
           "removeTagIds": {
@@ -1930,6 +1936,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 500,
             "type": "array"
           }
         },
@@ -2394,7 +2401,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -2794,7 +2802,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -2925,7 +2934,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -3224,7 +3234,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -3484,7 +3495,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -4785,7 +4797,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -4900,7 +4913,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -5071,7 +5085,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -5287,7 +5302,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -5436,7 +5452,8 @@
             ]
           },
           "take": {
-            "default": null,
+            "default": 25,
+            "maximum": 100,
             "type": [
               "integer",
               "null"
@@ -6723,7 +6740,8 @@
             "type": "string"
           },
           "take": {
-            "default": null,
+            "default": 10,
+            "maximum": 50,
             "type": [
               "integer",
               "null"

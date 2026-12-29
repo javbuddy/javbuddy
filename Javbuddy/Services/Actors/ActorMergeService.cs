@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
+/// <param name="IsSuggested">Shares at least one name with the actor to merge.</param>
+/// <param name="IsFullNameMatch">Has the same whole name, not just one name in common: sure enough to be preselected.</param>
 public sealed record ActorMergeCandidate(
     int Id,
     string DisplayName,
@@ -16,7 +18,8 @@ public sealed record ActorMergeCandidate(
     string? JapaneseNameKana,
     int MovieCount,
     bool HasImage,
-    bool IsSuggested);
+    bool IsSuggested,
+    bool IsFullNameMatch);
 
 /// <summary>Merging one actor into another, and who to suggest as the target.</summary>
 public interface IActorMergeService
@@ -33,6 +36,19 @@ public sealed class ActorMergeService(
     DatabaseMaintenanceGate maintenanceGate,
     TimeProvider timeProvider) : IActorMergeService
 {
+    private const int MaxMergeCandidates = 50;
+
+    /// <summary>How well an actor's names match those of the one to merge, from worst to best.</summary>
+    private enum NameMatch
+    {
+        None,
+        /// <summary>Only the first or the last name, or a part of the Japanese name.</summary>
+        OneName,
+        /// <summary>The whole Japanese name, both the first and the last name in either order, or a one-word name that is
+        /// a whole name of the other.</summary>
+        FullName
+    }
+
     public async Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -41,6 +57,8 @@ public sealed class ActorMergeService(
         if (source is null) return [];
 
         var sourceTokens = GetNameTokens(source);
+        var compactSourceTokens = CompactNames(sourceTokens);
+        var wholeSourceNames = GetWholeNames(source);
 
         var query = db.Actors
             .AsNoTracking()
@@ -51,7 +69,41 @@ public sealed class ActorMergeService(
             query = query.Where(ActorSearch.Matches(search));
         }
 
-        var actors = await query
+        // Matched in memory, over every actor: a match ignores spaces and case in ways the two databases don't agree on.
+        var names = await query
+            .OrderBy(a => a.LastName)
+            .ThenBy(a => a.FirstName)
+            .Select(a => new { a.Id, a.FirstName, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana })
+            .ToListAsync(ct);
+
+        // A placeholder's label and movie code say nothing about who they are, so nobody is suggested for them.
+        var ranked = names
+            .Select(a => (a.Id, Match: source.IsPlaceholder
+                ? NameMatch.None
+                : MatchNames(sourceTokens, compactSourceTokens, wholeSourceNames, a.FirstName, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana)))
+            .ToList();
+
+        // Only when some suggested ones have to go does it matter who has the most movies.
+        var suggestedIds = ranked.Where(a => a.Match != NameMatch.None).Select(a => a.Id).ToList();
+        var movieCounts = suggestedIds.Count > MaxMergeCandidates
+            ? await db.MovieActors
+                .Where(ma => suggestedIds.Contains(ma.ActorId))
+                .GroupBy(ma => ma.ActorId)
+                .Select(g => new { ActorId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.ActorId, g => g.Count, ct)
+            : [];
+
+        // The best matches come first, then those with the most movies; the rest is filled up by name (the sort keeps
+        // the order of equals).
+        var matches = ranked
+            .OrderByDescending(a => a.Match)
+            .ThenByDescending(a => movieCounts.GetValueOrDefault(a.Id))
+            .Take(MaxMergeCandidates)
+            .ToDictionary(a => a.Id, a => a.Match);
+
+        var candidates = await db.Actors
+            .AsNoTracking()
+            .Where(a => matches.Keys.Contains(a.Id))
             .Select(a => new
             {
                 a.Id,
@@ -60,32 +112,25 @@ public sealed class ActorMergeService(
                 a.JapaneseNameKanji,
                 a.JapaneseNameKana,
                 MovieCount = a.MovieActors.Count,
-                HasCustomOrCachedImage = db.ActorImages.Any(ai => ai.ActorId == a.Id)
+                HasImage = db.ActorImages.Any(ai => ai.ActorId == a.Id)
             })
-            .OrderBy(a => a.LastName)
-            .ThenBy(a => a.FirstName)
-            .Take(50)
             .ToListAsync(ct);
 
-        return actors.Select(a =>
-        {
-            var displayName = ActorDisplayName.Format(a.FirstName, a.LastName);
-            var hasImage = a.HasCustomOrCachedImage;
-            // A placeholder's label and movie code say nothing about who they are, so nobody is suggested for them.
-            var isSuggested = !source.IsPlaceholder && IsSuggestedMatch(sourceTokens, a.FirstName, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana);
-            return new ActorMergeCandidate(
+        // The dialog preselects the first one when it is a full match, so a better match goes before more movies.
+        return candidates
+            .Select(a => new ActorMergeCandidate(
                 a.Id,
-                displayName,
+                ActorDisplayName.Format(a.FirstName, a.LastName),
                 a.JapaneseNameKanji,
                 a.JapaneseNameKana,
                 a.MovieCount,
-                hasImage,
-                isSuggested);
-        })
-        .OrderByDescending(c => c.IsSuggested)
-        .ThenByDescending(c => c.MovieCount)
-        .ThenBy(c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
-        .ToList();
+                a.HasImage,
+                IsSuggested: matches[a.Id] != NameMatch.None,
+                IsFullNameMatch: matches[a.Id] == NameMatch.FullName))
+            .OrderByDescending(c => matches[c.Id])
+            .ThenByDescending(c => c.MovieCount)
+            .ThenBy(c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public Task<ActorOperationResult> MergeAsync(
@@ -373,22 +418,33 @@ public sealed class ActorMergeService(
         return tokens;
     }
 
-    private static bool IsSuggestedMatch(HashSet<string> sourceTokens, string firstName, string? lastName, string? kanji, string? kana)
+    /// <summary>The names the actor goes by as a whole, compacted, unlike the single words in <see cref="GetNameTokens"/>.
+    /// The first name is one only for an actor without a last name.</summary>
+    private static HashSet<string> GetWholeNames(Actor actor) => CompactNames(
+        new[] { string.IsNullOrWhiteSpace(actor.LastName) ? actor.FirstName : null, actor.JapaneseNameKanji, actor.JapaneseNameKana, actor.R18DevName }
+            .Concat(actor.Aliases.Select(alias => alias.Name)));
+
+    private static HashSet<string> CompactNames(IEnumerable<string?> names) =>
+        names.OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.CompactName()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static NameMatch MatchNames(HashSet<string> sourceTokens, HashSet<string> compactSourceTokens, HashSet<string> wholeSourceNames,
+        string firstName, string? lastName, string? kanji, string? kana)
     {
-        if (sourceTokens.Contains(firstName)) return true;
-        if (!string.IsNullOrWhiteSpace(lastName) && sourceTokens.Contains(lastName)) return true;
-        if (!string.IsNullOrWhiteSpace(kanji))
+        var hasLastName = !string.IsNullOrWhiteSpace(lastName);
+        var firstMatches = sourceTokens.Contains(firstName);
+        var lastMatches = hasLastName && sourceTokens.Contains(lastName!);
+
+        if (IsIn(wholeSourceNames, kanji) || IsIn(wholeSourceNames, kana)
+            || (firstMatches && (hasLastName ? lastMatches : IsIn(wholeSourceNames, firstName))))
         {
-            if (sourceTokens.Contains(kanji)) return true;
-            var compact = kanji.CompactName();
-            if (sourceTokens.Any(t => t.CompactName().Equals(compact, StringComparison.OrdinalIgnoreCase))) return true;
+            return NameMatch.FullName;
         }
-        if (!string.IsNullOrWhiteSpace(kana))
-        {
-            if (sourceTokens.Contains(kana)) return true;
-            var compact = kana.CompactName();
-            if (sourceTokens.Any(t => t.CompactName().Equals(compact, StringComparison.OrdinalIgnoreCase))) return true;
-        }
-        return false;
+
+        return firstMatches || lastMatches || IsIn(compactSourceTokens, kanji) || IsIn(compactSourceTokens, kana)
+            ? NameMatch.OneName
+            : NameMatch.None;
+
+        static bool IsIn(HashSet<string> compactNames, string? name) =>
+            !string.IsNullOrWhiteSpace(name) && compactNames.Contains(name.CompactName());
     }
 }

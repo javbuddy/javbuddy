@@ -225,6 +225,7 @@ public sealed class SortReadinessService(
         var selection = new SortSelection { MergeUnavailableReason = await planService.GetMergeUnavailableReasonAsync(folder, ct) };
         selection.SuggestDownload(path, scan.Files ?? []);
         if (selection.Videos.Count == 0) return SortReadiness.NeedsYou(jobId, "No video found in this download.");
+        if (selection.LibraryWarning is { } warning) return SortReadiness.NeedsYou(jobId, warning);
         if (!selection.IsClear) return SortReadiness.NeedsYou(jobId, "It isn't clear which files belong to the movie.");
 
         var started = await planService.LookUpAsync(id, selection.ToPlan(), destination, ct);

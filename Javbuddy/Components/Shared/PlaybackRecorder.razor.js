@@ -2,14 +2,29 @@
 // sample, because switching versions replaces it.
 const SAMPLE_MS = 250;
 const REPORT_MS = 15000;
+// The first report comes sooner, or a short clip would only count when its player is closed properly.
+const FIRST_REPORT_SECONDS = 3;
 const GONE_MS = 10000;
 const recorders = new Map();
 
 export function start(key, selector, target) {
     stop(key);
-    const recorder = { seconds: 0, reported: 0, last: null, seenAt: performance.now() };
-    recorder.sampler = setInterval(() => sample(recorder, document.querySelector(selector)), SAMPLE_MS);
+    const recorder = { seconds: 0, reported: 0, last: null, seenAt: performance.now(), started: false };
+    const measure = () => sample(recorder, document.querySelector(selector));
+    recorder.sampler = setInterval(() => {
+        measure();
+        if (recorder.started || recorder.seconds < FIRST_REPORT_SECONDS) return;
+        recorder.started = true;
+        report(key, recorder, target);
+    }, SAMPLE_MS);
     recorder.reporter = setInterval(() => report(key, recorder, target), REPORT_MS);
+    // The tab is closed or goes to another page. Best effort: the report may not get out any more. Not on 'pagehide'
+    // itself, as Blazor's listener for that comes first and ends the circuit (see app-shell.js).
+    recorder.leave = () => {
+        measure();
+        report(key, recorder, target);
+    };
+    window.addEventListener('javbuddy:leave', recorder.leave);
     recorders.set(key, recorder);
 }
 
@@ -25,6 +40,7 @@ export function stop(key) {
 function halt(recorder) {
     clearInterval(recorder.sampler);
     clearInterval(recorder.reporter);
+    window.removeEventListener('javbuddy:leave', recorder.leave);
 }
 
 function sample(recorder, video) {

@@ -450,11 +450,9 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
 
         var candidates = await query
             .Select(t => new { t.Id, t.Name, MovieCount = t.MovieTags.Count, t.ParentTagId, ParentTagName = t.ParentTag != null ? t.ParentTag.Name : null })
-            .OrderByDescending(t => t.MovieCount)
-            .ThenBy(t => t.Name)
-            .Take(50)
             .ToListAsync(ct);
 
+        // Cut to 50 only after the suggested ones are first: a likely duplicate is often a rarely used tag.
         return candidates
             .Select(t => new TagMergeCandidate(
                 t.Id,
@@ -467,6 +465,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             .OrderByDescending(c => c.IsSuggested)
             .ThenByDescending(c => c.MovieCount)
             .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(50)
             .ToList();
     }
 

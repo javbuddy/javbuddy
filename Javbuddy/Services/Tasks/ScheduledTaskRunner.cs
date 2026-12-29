@@ -272,21 +272,25 @@ public sealed class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactor
     /// successful run is kept too, so the last-success metric can be restored after a restart however long the task has been failing.</summary>
     public async Task<int> PruneOldRunsAsync(TimeSpan? retention = null, CancellationToken ct = default)
     {
-        var cutoff = timeProvider.GetUtcNow().UtcDateTime - (retention ?? RunRetention);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var cutoff = now - (retention ?? RunRetention);
+        // A run recorded while the system clock was ahead isn't the newest one, for them or here.
+        var latestEnd = ScheduledTaskSchedule.LatestCountedEnd(now);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var newestIds = await db.ScheduledTaskRuns
+            .Where(r => r.EndedAt == null || r.EndedAt <= latestEnd)
             .GroupBy(r => r.TaskName)
             .Select(g => g.OrderByDescending(r => r.QueuedAt).Select(r => r.Id).First())
             .ToListAsync(ct);
         var newestFinishedIds = await db.ScheduledTaskRuns
-            .Where(r => r.EndedAt != null)
+            .Where(r => r.EndedAt <= latestEnd)
             .GroupBy(r => r.TaskName)
             .Select(g => g.OrderByDescending(r => r.EndedAt).Select(r => r.Id).First())
             .ToListAsync(ct);
 
         var newestSuccessIds = await db.ScheduledTaskRuns
-            .Where(r => r.Success && r.EndedAt != null)
+            .Where(r => r.Success && r.EndedAt <= latestEnd)
             .GroupBy(r => r.TaskName)
             .Select(g => g.OrderByDescending(r => r.EndedAt).Select(r => r.Id).First())
             .ToListAsync(ct);

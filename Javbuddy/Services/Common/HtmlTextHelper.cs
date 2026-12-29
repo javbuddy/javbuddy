@@ -33,4 +33,16 @@ public static partial class HtmlTextHelper
 
         return $"{baseUrl.TrimEnd('/')}/{relativeOrAbsolute.TrimStart('/')}";
     }
+
+    /// <summary>The address of a page linked from a scraped one, for a request to the configured site: a relative link is
+    /// joined onto <paramref name="baseUrl"/>, and an absolute one to the same host keeps only its path, so scheme and port
+    /// stay the configured ones. Null for a link to another host, which a scraped page must not make Javbuddy request.</summary>
+    public static string? ResolvePageUrl(string pathOrUrl, string baseUrl)
+    {
+        var url = ResolveUrl(pathOrUrl.Trim(), baseUrl);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var page) || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var site)) return null;
+        return string.Equals(page.Host, site.Host, StringComparison.OrdinalIgnoreCase)
+            ? site.GetLeftPart(UriPartial.Authority) + page.PathAndQuery
+            : null;
+    }
 }

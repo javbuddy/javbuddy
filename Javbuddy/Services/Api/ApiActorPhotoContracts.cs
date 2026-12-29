@@ -50,7 +50,7 @@ public sealed record ActorPhotoMoveRequest(int? AlbumId);
 
 /// <summary>POST /actors/{id}/albums and PATCH /actors/{id}/albums/{albumId}: the album's name (at most 100
 /// characters, unique among the actor's albums).</summary>
-public sealed record ActorAlbumRequest([ApiNotNull] string? Name);
+public sealed record ActorAlbumRequest([ApiNotNull, ApiLimits(Max = ApiActorPhotoOperations.MaxAlbumNameLength)] string? Name);
 
 /// <summary>PUT /actors/{id}/portrait as JSON: the image to make the actor's portrait, either fetched from
 /// <c>url</c> (a JPEG, PNG or WebP) or one of the actor's gallery photos by <c>photoId</c> (an animation or a clip

@@ -6,14 +6,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Backups;
 
 /// <summary>Reads the backup environment overrides: <c>Backup__Enabled</c>, <c>Backup__RetentionDays</c> and
-/// <c>Backup__FrequencyDays</c>, each overriding just its own Settings field.</summary>
+/// <c>Backup__FrequencyDays</c>, each overriding just its own Settings field. More days than <see cref="BackupSettings.MaxDays"/> count as
+/// that many: ignoring "keep forever" would delete backups.</summary>
 public static class BackupEnvConfig
 {
     public static bool? GetBool(IConfiguration configuration, string field) =>
         EnvConfig.GetBool(configuration, $"Backup:{field}");
 
     public static int? GetDays(IConfiguration configuration, string field) =>
-        EnvConfig.GetInt(configuration, $"Backup:{field}", minimum: 1) is { } days ? Math.Min(days, BackupSettings.MaxDays) : null;
+        EnvConfig.GetCappedInt(configuration, $"Backup:{field}", minimum: 1, maximum: BackupSettings.MaxDays);
 }
 
 public interface IBackupSettingsService

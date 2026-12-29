@@ -3,6 +3,8 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tags;
 using Javbuddy.Startup.Api;
@@ -241,6 +243,116 @@ public class ApiOperationsTests
         var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(Javbuddy.Services.Mcp.McpToolResults.Error(outcome.Error!).Content)).Text;
         Assert.Equal($"Conflict: {OperationResult.ChangedElsewhereMessage}", text);
     }
+
+    public static TheoryData<OperationResult, int, string> RefusedMetadataEdits => new()
+    {
+        { OperationResult.ChangedElsewhere(), 409, $"Conflict: {OperationResult.ChangedElsewhereMessage}" },
+        { OperationResult.Fail("The studio can't be saved."), 422, "Refused: The studio can't be saved." },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedMetadataEdits))]
+    public async Task ARefusedMetadataEdit_SaysWhy_OverRestAndMcp(OperationResult refusal, int status, string message)
+    {
+        var (movies, details) = MovieToEdit(refusal);
+
+        var rest = await PatchTitleAsync(movies, details);
+        var mcp = await MovieTools(movies, details).UpdateMovieMetadata(5, title: "New");
+
+        Assert.Equal(status, Assert.IsType<ProblemHttpResult>(rest.Error!.ToProblem()).StatusCode);
+        Assert.True(mcp.IsError);
+        Assert.Equal(message, TextOf(mcp));
+    }
+
+    // Deleted right after the edit was saved: gone when the operation reads it back, or only when the MCP tool reads the
+    // fields it answers. The movie was still there when the edit started.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AMovieDeletedRightAfterItsMetadataEdit_IsNotFound_OverRestAndMcp(int readsBeforeItIsGone)
+    {
+        var (movies, details) = MovieToEdit(OperationResult.Ok());
+        var movie = new Movie { Id = 5, Code = "ABP-5", MetaTitle = "New" };
+        var reads = 0;
+        details.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(_ => ++reads <= readsBeforeItIsGone ? movie : null);
+
+        var mcp = await MovieTools(movies, details).UpdateMovieMetadata(5, title: "New");
+
+        Assert.True(mcp.IsError);
+        Assert.Contains("No movie has the id 5.", TextOf(mcp));
+        Assert.Equal(readsBeforeItIsGone + 1, reads);
+
+        details.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns((Movie?)null);
+        var rest = await PatchTitleAsync(movies, details);
+
+        Assert.Equal(404, Assert.IsType<ProblemHttpResult>(rest.Error!.ToProblem()).StatusCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(RefusedMetadataEdits))]
+    public async Task ARefusedApplyOfFetchedMetadata_SaysWhy_OverMcp(OperationResult refusal, int status, string message)
+    {
+        var (movies, details) = MovieToEdit(OperationResult.Ok());
+        details.ExistsAsync(5, Arg.Any<CancellationToken>()).Returns(true);
+        movies.ApplyJavinizerMetadataAsync(5, Arg.Any<MovieViewDto>(), Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>()).Returns(refusal);
+        var handoffs = new ApiHandoffCache(TimeProvider.System);
+
+        var rest = await ApiMovieWriteOperations.ApplyJavinizerAsync(5, Fetched(handoffs), [JavinizerField.Title], movies, details, handoffs, default);
+        var mcp = await MovieTools(movies, details, handoffs).ApplyMovieMetadata(Fetched(handoffs), [JavinizerField.Title]);
+
+        Assert.Equal(status, Assert.IsType<ProblemHttpResult>(rest.Error!.ToProblem()).StatusCode);
+        Assert.True(mcp.IsError);
+        Assert.Equal(message, TextOf(mcp));
+    }
+
+    // Gone before the fields are applied, when the operation reads the movie back, or when the tool reads the fields it answers.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AMovieDeletedAroundAnApplyOfFetchedMetadata_IsNotFound_OverMcp(int? readsBeforeItIsGone)
+    {
+        var (movies, details) = MovieToEdit(OperationResult.Ok());
+        details.ExistsAsync(5, Arg.Any<CancellationToken>()).Returns(readsBeforeItIsGone is not null);
+        var reads = 0;
+        details.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(_ => ++reads <= readsBeforeItIsGone ? new Movie { Id = 5, Code = "ABP-5" } : null);
+        movies.ApplyJavinizerMetadataAsync(5, Arg.Any<MovieViewDto>(), Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        var handoffs = new ApiHandoffCache(TimeProvider.System);
+
+        var mcp = await MovieTools(movies, details, handoffs).ApplyMovieMetadata(Fetched(handoffs), [JavinizerField.Title]);
+
+        Assert.True(mcp.IsError);
+        Assert.Contains("No movie has the id 5.", TextOf(mcp));
+        Assert.Equal(readsBeforeItIsGone + 1 ?? 0, reads);
+        await movies.Received(readsBeforeItIsGone is null ? 0 : 1)
+            .ApplyJavinizerMetadataAsync(5, Arg.Any<MovieViewDto>(), Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>());
+    }
+
+    private static string Fetched(ApiHandoffCache handoffs) =>
+        handoffs.Add(5, new MovieMetadataFetchResult(true, Scraped: new MovieViewDto { Title = "New" })).Id;
+
+    private static (IMovieService Movies, IMovieDetailQueryService Details) MovieToEdit(OperationResult result)
+    {
+        var details = Substitute.For<IMovieDetailQueryService>();
+        details.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(new Movie { Id = 5, Code = "ABP-5", MetaTitle = "Old" });
+        details.GetCastAsync(Arg.Any<Movie>(), Arg.Any<CancellationToken>()).Returns([]);
+        var movies = Substitute.For<IMovieService>();
+        movies.UpdateMetadataAsync(5, Arg.Is<MovieMetadataUpdate>(update => update.MetaTitle == "New"), Arg.Any<bool>(),
+            Arg.Is<MovieMetadataUpdate?>(loaded => loaded != null), Arg.Any<CancellationToken>()).Returns(result);
+        return (movies, details);
+    }
+
+    /// <summary>What the REST route does once it has found the movie.</summary>
+    private static Task<ApiOutcome<MovieMetadataPatchResult>> PatchTitleAsync(IMovieService movies, IMovieDetailQueryService details) =>
+        ApiMovieWriteOperations.PatchMetadataAsync(new Movie { Id = 5, Code = "ABP-5", MetaTitle = "Old" },
+            System.Text.Json.JsonSerializer.SerializeToElement(new { title = "New" }), createMissingNfo: true, movies, details, default);
+
+    private static McpMovieWriteTools MovieTools(IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache? handoffs = null) => new(
+        Substitute.For<IMovieAddService>(), movies, details, Substitute.For<IMovieCleanupService>(), Substitute.For<IMovieRescanService>(),
+        Substitute.For<IMovieBulkEditService>(), Substitute.For<ITagService>(), Substitute.For<IActorService>(), handoffs ?? new ApiHandoffCache(TimeProvider.System));
+
+    private static string TextOf(ModelContextProtocol.Protocol.CallToolResult result) =>
+        Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text;
 
     [Fact]
     public async Task AStatusOrFavoriteThatKeepsLosing_IsAConflict()

@@ -102,8 +102,8 @@ public sealed record QueueList(IReadOnlyList<QueueItem> Items, bool LiveProgress
 /// is finished and stopped, waiting to be sorted.</summary>
 public sealed record QueueStatus(int Count, int Queued, int Downloading, int Seeding, int Completed, int Errors);
 
-/// <summary>DELETE /queue: up to 500 queue ids.</summary>
-public sealed record QueueRemoveRequest([ApiNotNull] IReadOnlyList<int>? Ids);
+/// <summary>POST /queue/remove: up to 500 queue ids.</summary>
+public sealed record QueueRemoveRequest([ApiNotNull, ApiLimits(Min = 1, Max = ApiDownloadOperations.MaxRemoveIds)] IReadOnlyList<int>? Ids);
 
 /// <summary>The downloads taken out of the queue: removed from qBittorrent (the torrent only; downloaded files stay),
 /// or for a taken-over torrent, no longer tracked.</summary>
@@ -173,4 +173,4 @@ public sealed record ClientTorrentItem(
 
 /// <summary>POST /torrents/{hash}/takeover: the code of the movie the torrent is (added as wanted when the library
 /// doesn't track it, matched as in /movies/status).</summary>
-public sealed record TorrentTakeoverRequest([ApiNotNull] string? Code);
+public sealed record TorrentTakeoverRequest([ApiNotNull, ApiLimits(Max = ApiMovieWriteOperations.MaxCodeLength)] string? Code);

@@ -12,6 +12,8 @@ namespace Javbuddy.Services.Api;
 /// <see cref="ApiErrorKind.Unprocessable"/> with its reason.</summary>
 public static class ApiActorOperations
 {
+    public const bool UpdateNfoOnDiskByDefault = false;
+
     /// <summary>The actor as the API answers it, or null when there's no such actor.</summary>
     public static async Task<ActorDetail?> ToDetailAsync(int id, IActorService actors, CancellationToken ct) =>
         await actors.GetByIdAsync(id, ct) is { } actor && await actors.GetActorCardAsync(id, ct) is { } card

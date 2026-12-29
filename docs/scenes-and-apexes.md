@@ -17,7 +17,7 @@ Each level stores only its **own** (explicit) tags and actors. Everything else a
 
 ### Scenes partition the movie
 
-Scenes may leave gaps but never overlap (`SceneRanges.Validate`, enforced by `MovieSceneService`), since chapter export needs non-overlapping ranges. `SceneRanges.ResolveEffectiveRanges` orders a movie's scenes by start (id as tiebreak) and fills each null end in, giving the **effective range** every other rule uses. An empty title displays as "Scene N", N being the position by start time.
+Scenes may leave gaps but never overlap (`SceneRanges.Validate`, enforced by `MovieSceneService`), since chapter export needs non-overlapping ranges. Whatever adds scenes or changes their times holds `SceneEditLock` from reading the others to saving. `SceneRanges.ResolveEffectiveRanges` orders a movie's scenes by start (id as tiebreak) and fills each null end in, giving the **effective range** every other rule uses. An empty title displays as "Scene N", N being the position by start time.
 
 ### Highlights and apexes are independent of scenes
 

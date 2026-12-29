@@ -98,17 +98,17 @@ public static class MovieApiEndpoints
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(
-        string? status,
+        [ApiValues(typeof(ApiMovieStatus))] string? status,
         string? q,
         string? studio,
         string? genre,
         int? actorId,
         int? tagId,
         bool? favorite,
-        string? sort,
+        [ApiValues(typeof(ApiMovieOperations), nameof(ApiMovieOperations.SortFields)), ApiDefault(ApiMovieOperations.DefaultSort)] string? sort,
         bool? desc,
-        int? skip,
-        int? take,
+        [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip,
+        [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take,
         IMovieGridQueryService grid,
         IActorService actors,
         ITagService tags,
@@ -129,7 +129,7 @@ public static class MovieApiEndpoints
     /// <param name="desc">Newest release first (default false: oldest first; undated counts as oldest).</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static Task<IResult> GetMissingAsync(bool? desc, int? skip, int? take, IMovieGridQueryService grid, CancellationToken ct) =>
+    public static Task<IResult> GetMissingAsync([ApiDefault(ApiMovieOperations.MissingDescendingByDefault)] bool? desc, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, IMovieGridQueryService grid, CancellationToken ct) =>
         ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="code">The release code to look up.</param>

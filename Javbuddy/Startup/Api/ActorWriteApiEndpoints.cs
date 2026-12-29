@@ -108,7 +108,7 @@ public static class ActorWriteApiEndpoints
         ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> MergeAsync(int id, ActorMergeRequest? request, IActorService actors, IActorMergeService merges, CancellationToken ct) =>
-        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, merges, ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk ?? ApiActorOperations.UpdateNfoOnDiskByDefault, actors, merges, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> DeleteAsync(int id, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.DeleteAsync(id, actors, ct).ToResultAsync(_ => TypedResults.NoContent());

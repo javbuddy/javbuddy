@@ -113,6 +113,22 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Contains(preUpgrade.FileName, names);
     }
 
+    [Theory]
+    [InlineData("99999")]
+    [InlineData("99999999999")]
+    public async Task PruneAsync_KeepsEveryBackup_WhenTheEnvironmentAsksForMoreDaysThanTheMaximum(string retentionDays)
+    {
+        // "Forever" must not fall back to the saved number of days, which would delete the old backups (#685).
+        using var forever = new BackupTestEnvironment(new() { ["Backup:RetentionDays"] = retentionDays });
+        await forever.Settings.SaveAsync(new Javbuddy.Models.BackupSettings { RetentionDays = 5, FrequencyDays = 1 });
+        await forever.Service.CreateAsync(BackupKind.Auto);
+        forever.Time.Advance(TimeSpan.FromDays(400));
+        await forever.Service.CreateAsync(BackupKind.Auto);
+
+        Assert.Equal(0, await forever.Service.PruneAsync());
+        Assert.Equal(2, (await forever.Service.ListAsync()).Count);
+    }
+
     [Fact]
     public async Task PruneAsync_KeepsTheNewestAutomaticBackupEvenWhenItIsPastRetention()
     {

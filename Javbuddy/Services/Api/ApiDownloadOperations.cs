@@ -263,6 +263,8 @@ public static class ApiDownloadOperations
         return ApiOutcome.Ok(new Page<DeletedMovieItem>([.. range.Movies.Select(m => ApiMappers.ToDeletedMovieItem(m))], range.TotalCount, resolvedSkip, resolvedTake));
     }
 
+    public const string DefaultTorrentStatus = "all";
+
     /// <summary>The status filter names <see cref="ListTorrentsAsync"/> takes.</summary>
     public static readonly IReadOnlyDictionary<string, ClientTorrentStatus> TorrentStatuses =
         new Dictionary<string, ClientTorrentStatus>(StringComparer.OrdinalIgnoreCase)
@@ -287,8 +289,7 @@ public static class ApiDownloadOperations
         CancellationToken ct)
     {
         var pagingValid = ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
-        var statusFilter = ClientTorrentStatus.All;
-        if (!string.IsNullOrWhiteSpace(status) && !TorrentStatuses.TryGetValue(status.Trim(), out statusFilter))
+        if (!TorrentStatuses.TryGetValue(string.IsNullOrWhiteSpace(status) ? DefaultTorrentStatus : status.Trim(), out var statusFilter))
         {
             errors["status"] = [$"status must be one of {string.Join(", ", TorrentStatuses.Keys)}."];
         }

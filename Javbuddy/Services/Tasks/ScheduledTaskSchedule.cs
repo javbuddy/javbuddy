@@ -24,6 +24,17 @@ public static class ScheduledTaskSchedule
     /// <summary>How far apart the scheduler sets the first runs of tasks it sees for the first time together.</summary>
     public static readonly TimeSpan FirstRunStagger = TimeSpan.FromMinutes(30);
 
+    /// <summary>How far ahead of now a run may have ended and still count. One that ended later was recorded while the
+    /// system clock was wrong: counting it would hold the task back until the real date catches up, so it's left out.</summary>
+    public static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>The latest end a run can have at <paramref name="nowUtc"/> and still count (<see cref="ClockTolerance"/>).</summary>
+    public static DateTime LatestCountedEnd(DateTime nowUtc) => nowUtc + ClockTolerance;
+
+    /// <summary>The latest first-seen time <see cref="NewBaselines"/> can have given one of <paramref name="taskCount"/>
+    /// tasks by <paramref name="nowUtc"/>. A later one was stored while the system clock was ahead.</summary>
+    public static DateTime LatestFirstSeen(int taskCount, DateTime nowUtc) => nowUtc + ClockTolerance + FirstRunStagger * taskCount;
+
     /// <summary>The interval to work out the task's next due time with: its own, or <see cref="OffRecheckInterval"/> when
     /// that's shorter and <paramref name="lastFinishedRun"/> only found the feature off.</summary>
     public static TimeSpan IntervalAfter(IScheduledTask task, ScheduledTaskRun? lastFinishedRun)
@@ -73,12 +84,14 @@ public static class ScheduledTaskSchedule
             return due;
         }
 
+        // A clock set back during the run leaves a start after the end.
+        var started = last.StartedUtc < last.EndedUtc ? last.StartedUtc : last.EndedUtc;
         var heldUntil = last.Outcome switch
         {
             ScheduledTaskOutcome.Succeeded or ScheduledTaskOutcome.Cancelled => last.EndedUtc + interval,
-            ScheduledTaskOutcome.Failed => last.StartedUtc + (interval < FailureRetryDelay ? interval : FailureRetryDelay),
+            ScheduledTaskOutcome.Failed => started + (interval < FailureRetryDelay ? interval : FailureRetryDelay),
             ScheduledTaskOutcome.Interrupted when runs.PreviousFinishedOutcome == ScheduledTaskOutcome.Interrupted =>
-                last.StartedUtc + (interval < FailureRetryDelay ? interval : FailureRetryDelay),
+                started + (interval < FailureRetryDelay ? interval : FailureRetryDelay),
             _ => DateTime.MinValue,
         };
         return heldUntil > due ? heldUntil : due;
@@ -88,25 +101,27 @@ public static class ScheduledTaskSchedule
         nowUtc >= NextDueUtc(runs, firstSeenUtc, interval, runImmediatelyWhenNeverRun);
 
     /// <summary>The task's latest finished run row (null when none) and its last runs read from it (and the run before
-    /// it), from the persisted history. Only looks up the latest success separately when neither is one.</summary>
-    public static async Task<(ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)> LoadLastRunsAsync(AppDbContext db, string taskName, CancellationToken ct) =>
-        (await LoadLastRunsAsync(db, [taskName], ct))[taskName];
+    /// it), from the persisted history, leaving out runs that ended after <see cref="LatestCountedEnd"/>.
+    /// Only looks up the latest success separately when neither is one.</summary>
+    public static async Task<(ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)> LoadLastRunsAsync(AppDbContext db, string taskName, DateTime nowUtc, CancellationToken ct) =>
+        (await LoadLastRunsAsync(db, [taskName], nowUtc, ct))[taskName];
 
-    /// <summary>The batch form of <see cref="LoadLastRunsAsync(AppDbContext, string, CancellationToken)"/>, with the same
+    /// <summary>The batch form of <see cref="LoadLastRunsAsync(AppDbContext, string, DateTime, CancellationToken)"/>, with the same
     /// result for each of <paramref name="taskNames"/> (every one of them is in the result), in one query for all of them
     /// rather than one or two per task, plus one for the latest successes of those whose last two runs weren't.</summary>
     public static async Task<Dictionary<string, (ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)>> LoadLastRunsAsync(
-        AppDbContext db, IReadOnlyCollection<string> taskNames, CancellationToken ct)
+        AppDbContext db, IReadOnlyCollection<string> taskNames, DateTime nowUtc, CancellationToken ct)
     {
         var names = taskNames.Distinct(StringComparer.Ordinal).ToList();
+        var latestEnd = LatestCountedEnd(nowUtc);
         // Top two per task as one statement (a ROW_NUMBER() window on both providers).
         var latestByTask = (await db.ScheduledTaskRuns
-                .Where(r => names.Contains(r.TaskName) && r.EndedAt != null)
+                .Where(r => names.Contains(r.TaskName) && r.EndedAt <= latestEnd)
                 .Select(r => r.TaskName)
                 .Distinct()
                 .SelectMany(name => db.ScheduledTaskRuns
                     .AsNoTracking()
-                    .Where(r => r.TaskName == name && r.EndedAt != null)
+                    .Where(r => r.TaskName == name && r.EndedAt <= latestEnd)
                     .OrderByDescending(r => r.EndedAt)
                     .ThenByDescending(r => r.Id)
                     .Take(2))
@@ -124,7 +139,7 @@ public static class ScheduledTaskSchedule
         var lastSuccesses = needLastSuccess.Count == 0
             ? []
             : await db.ScheduledTaskRuns
-                .Where(r => needLastSuccess.Contains(r.TaskName) && r.EndedAt != null && r.Success)
+                .Where(r => needLastSuccess.Contains(r.TaskName) && r.EndedAt <= latestEnd && r.Success)
                 .GroupBy(r => r.TaskName)
                 .Select(g => new { TaskName = g.Key, EndedAt = g.Max(r => r.EndedAt) })
                 .ToDictionaryAsync(x => x.TaskName, x => x.EndedAt, StringComparer.Ordinal, ct);

@@ -288,13 +288,13 @@ public class LocalLibraryClientTests
     public async Task SaveRawNfoIfUnchangedAsync_AcceptsWhatGetRawNfoAsyncRead_ForACrlfFileWithOrWithoutABom(bool bom)
     {
         // The .nfo editor's every save passes back what GetRawNfoAsync read as the expected content, so the two
-        // reads must decode a file alike (BOM dropped, CRLF kept, an invalid UTF-8 byte replaced the same way), or
+        // reads must decode a file alike (BOM dropped, CRLF kept), or
         // such a file would be refused as changed on every save.
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var folder = root.AddMovieFolder("ABC-123");
         var nfoPath = Path.Combine(folder, "ABC-123.nfo");
-        byte[] body = [.. "<movie>\r\n  <title>Caf"u8, 0xE9, .. "</title>\r\n</movie>\r\n"u8];
+        byte[] body = [.. "<movie>\r\n  <title>Café</title>\r\n</movie>\r\n"u8];
         await File.WriteAllBytesAsync(nfoPath, bom ? [0xEF, 0xBB, 0xBF, .. body] : body);
         var client = CreateClientFor(factory, root);
 

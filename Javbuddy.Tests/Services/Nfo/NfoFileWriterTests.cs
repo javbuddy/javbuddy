@@ -143,7 +143,7 @@ public sealed class NfoFileWriterTests : IDisposable
         var doc = new XDocument(new XElement("movie", "bad \u0001 char"));
 
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            NfoFileWriter.WriteXmlAsync(path, doc, CancellationToken.None));
+            NfoFileWriter.WriteXmlAsync(path, new NfoDocument(doc, "<movie>old</movie>"), CancellationToken.None));
 
         Assert.Equal("<movie>old</movie>", File.ReadAllText(path));
         Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
@@ -157,7 +157,7 @@ public sealed class NfoFileWriterTests : IDisposable
         var doc = XDocument.Parse(original, LoadOptions.PreserveWhitespace);
         doc.Root!.Element("title")!.Value = "New";
 
-        var result = await NfoFileWriter.WriteXmlAsync(path, doc, CancellationToken.None);
+        var result = await NfoFileWriter.WriteXmlAsync(path, new NfoDocument(doc, original), CancellationToken.None);
 
         Assert.Equal(NfoWriteStatus.Saved, result.Status);
         var bytes = File.ReadAllBytes(path);
@@ -166,6 +166,38 @@ public sealed class NfoFileWriterTests : IDisposable
             "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n<movie>\n  <title>New</title>\n</movie>",
             Encoding.UTF8.GetString(bytes));
         Assert.Equal(original, result.PreviousContent);
+    }
+
+    [Fact]
+    public async Task WriteXmlAsync_RefusesAFileThatChangedSinceItWasLoaded()
+    {
+        var path = CreateNfo("<movie><title>Old</title></movie>");
+        var nfo = await NfoText.LoadAsync(path, LoadOptions.PreserveWhitespace, CancellationToken.None);
+        nfo.Xml.Root!.Element("title")!.Value = "Ours";
+        const string outside = "<movie><title>Edited</title></movie>";
+        File.WriteAllText(path, outside);
+
+        var result = await NfoFileWriter.WriteXmlAsync(path, nfo, CancellationToken.None);
+
+        Assert.Equal(NfoWriteStatus.FileChanged, result.Status);
+        Assert.Equal(outside, File.ReadAllText(path));
+        Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task WriteTextAsync_LeavesAFileWhoseTextCantBeKept()
+    {
+        // Without a declaration, 0xE9 is no UTF-8: the history could only store a replacement character for it.
+        var path = Path.Combine(dir, "ABC-123.nfo");
+        byte[] original = [.. "<movie>Caf"u8, 0xE9, .. "</movie>"u8];
+        File.WriteAllBytes(path, original);
+
+        await Assert.ThrowsAsync<NfoEncodingException>(() => NfoFileWriter.WriteTextAsync(path, "<movie>new</movie>", null, CancellationToken.None));
+        var expecting = await NfoFileWriter.WriteTextAsync(path, "<movie>new</movie>", "<movie>old</movie>", CancellationToken.None);
+
+        Assert.Equal(NfoWriteStatus.FileChanged, expecting.Status);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
     }
 
     // Big enough that each write spans many buffer flushes, so writers really overlap in time.

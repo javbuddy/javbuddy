@@ -21,6 +21,7 @@ public class MetricsGaugeRefreshServiceTests
             Run("sync", success: true, ended: new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc)),
             Run("sync", success: true, ended: new DateTime(2026, 11, 12, 0, 0, 0, DateTimeKind.Utc)),
             Run("sync", success: false, ended: new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)),
+            Run("sync", success: true, ended: new DateTime(2027, 11, 12, 0, 0, 0, DateTimeKind.Utc)), // recorded while the clock was ahead
             Run("never-ok", success: false, ended: new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc)),
             Run("retired", success: true, ended: new DateTime(2026, 11, 15, 0, 0, 0, DateTimeKind.Utc)));
 

@@ -156,6 +156,20 @@ public class MovieStreamServiceTests : IDisposable
     }
 
     [Fact]
+    public void PlayerUrl_ChangesWhenTheFileALinkPointsToIsRewritten()
+    {
+        var stored = Path.Combine(tempFolder, "stored.mp4");
+        File.WriteAllText(stored, "original");
+        var link = Path.Combine(tempFolder, "a.mp4");
+        File.CreateSymbolicLink(link, stored);
+        var before = MovieStreamService.PlayerUrl(7, link);
+
+        File.WriteAllText(stored, "cut");
+
+        Assert.NotEqual(before, MovieStreamService.PlayerUrl(7, link));
+    }
+
+    [Fact]
     public void PlayerUrl_ChangesWhenTheFileIsRewritten()
     {
         var folder = Directory.CreateTempSubdirectory("javbuddy-player-url-").FullName;

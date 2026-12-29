@@ -37,8 +37,8 @@ public static partial class ApiMappers
     };
 
     /// <summary>Overlays a PATCH /actors/{id} body (see <see cref="ActorPatch"/>) onto <paramref name="current"/>, read
-    /// with its dated cup sizes, which are kept. A field left out keeps its value; a text field, <c>birthDate</c> or a
-    /// measurement sent as null or "" is cleared. Field names match ignoring case. False, with
+    /// with its dated cup sizes, which are kept. A field left out keeps its value; a text field or <c>birthDate</c> sent as
+    /// null or "", or a measurement sent as null, is cleared. Field names match ignoring case. False, with
     /// <paramref name="errors"/> keyed by field, for a body that isn't an object, holds no field, or has an unknown
     /// field or a value of the wrong type or out of range.</summary>
     public static bool TryReadActorPatch(JsonElement body, Actor current, out ActorUpdateModel update, out Dictionary<string, string[]> errors)

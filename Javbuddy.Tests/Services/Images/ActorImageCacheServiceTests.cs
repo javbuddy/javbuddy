@@ -754,6 +754,37 @@ public class ActorImageCacheServiceTests
         Assert.Equal(2, await db.ActorImages.CountAsync());
     }
 
+    [Theory]
+    [InlineData(ActorImageCacheService.SourceMovieCodeCustom)]
+    [InlineData(ActorImageCacheService.SourceMovieCodeRemote)]
+    [InlineData("SRC-001")]
+    public async Task TransferImagesAsync_TargetsUploadedPortraitWinsOverAnyOfTheSource(string sourceMovieCode)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { FlatLayout = true };
+        var dataStore = Substitute.For<IActorImageDataStore>();
+        var source = new Actor { FirstName = "Source" };
+        var target = new Actor { FirstName = "Target" };
+        await factory.AddRangeAsync(source, target);
+        Guid sourceOriginal = Guid.NewGuid(), targetOriginal = Guid.NewGuid();
+        await factory.AddRangeAsync(
+            new ActorImage { ActorId = source.Id, Variant = "thumb", SourceMovieCode = sourceMovieCode, StorageId = Guid.NewGuid(), SourceStorageId = sourceOriginal, SourceExtension = ".png" },
+            new ActorImage { ActorId = source.Id, Variant = "full", SourceMovieCode = sourceMovieCode, StorageId = Guid.NewGuid(), SourceStorageId = sourceOriginal, SourceExtension = ".png" },
+            new ActorImage { ActorId = target.Id, Variant = "thumb", SourceMovieCode = ActorImageCacheService.SourceMovieCodeCustom, StorageId = Guid.NewGuid(), SourceStorageId = targetOriginal, SourceExtension = ".png" },
+            new ActorImage { ActorId = target.Id, Variant = "full", SourceMovieCode = ActorImageCacheService.SourceMovieCodeCustom, StorageId = Guid.NewGuid(), SourceStorageId = targetOriginal, SourceExtension = ".png" });
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+            Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
+
+        await TransferAsync(factory, service, source.Id, target.Id);
+
+        await dataStore.Received(1).DeleteAsync(sourceOriginal, ".png", Arg.Any<CancellationToken>());
+        Assert.Single(dataStore.ReceivedCalls());
+        await using var db = await factory.CreateDbContextAsync();
+        var rows = await db.ActorImages.ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.Equal((target.Id, (Guid?)targetOriginal), (row.ActorId, row.SourceStorageId)));
+    }
+
     [Fact]
     public async Task TransferImagesAsync_LocalImageOnSourceSupersedesRemoteFallbackOnTarget()
     {

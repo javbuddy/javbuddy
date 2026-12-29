@@ -43,7 +43,7 @@ public static class ActorApiEndpoints
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for every actor.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static Task<IResult> ListAsync(string? q, bool? favorite, int? skip, int? take, IActorService actors, CancellationToken ct) =>
+    public static Task<IResult> ListAsync(string? q, bool? favorite, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.ListAsync(q, favorite, skip, take, actors, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByIdAsync(int id, IActorService actors, CancellationToken ct) =>
@@ -55,10 +55,10 @@ public static class ActorApiEndpoints
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMoviesAsync(
         int id,
-        string? sort,
+        [ApiValues(typeof(ApiMovieOperations), nameof(ApiMovieOperations.SortFields)), ApiDefault(ApiMovieOperations.DefaultSort)] string? sort,
         bool? desc,
-        int? skip,
-        int? take,
+        [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip,
+        [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take,
         IActorService actors,
         IMovieGridQueryService grid,
         CancellationToken ct) =>
@@ -68,8 +68,8 @@ public static class ActorApiEndpoints
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMissingReleasesAsync(
         int id,
-        int? skip,
-        int? take,
+        [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip,
+        [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take,
         IActorService actors,
         IActorFilmographyService filmography,
         IMovieGridQueryService grid,

@@ -124,4 +124,15 @@ public class ScheduledTaskDueTests
 
         Assert.Equal(success + Day, ScheduledTaskSchedule.NextDueUtc(runs, LongAgo, Day, false));
     }
+
+    [Fact]
+    public void AFailedRunDuringWhichTheClockWasSetBack_IsRetriedAnHourAfterItEnded()
+    {
+        var ended = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var runs = new ScheduledTaskLastRuns(null, new ScheduledTaskCompletion(ended.AddYears(1), ended, ScheduledTaskOutcome.Failed));
+
+        var due = ScheduledTaskSchedule.NextDueUtc(runs, ended.AddDays(-7), TimeSpan.FromDays(1), runImmediatelyWhenNeverRun: false);
+
+        Assert.Equal(ended + ScheduledTaskSchedule.FailureRetryDelay, due);
+    }
 }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 
@@ -47,6 +48,10 @@ public static class JavbuddyDatabase
         {
             case DatabaseProvider.Sqlite:
                 options.UseSqlite(connectionString, ConfigureSqlite);
+                // SQLite changes a column by rebuilding its table, which can't run in a transaction. EF Core warns about each
+                // such migration, so a new install's log would start with alarming lines nobody can act on. An existing
+                // database is protected by the backup made before an upgrade (DatabaseStartup); a new one has nothing to lose.
+                options.ConfigureWarnings(w => w.Ignore(RelationalEventId.NonTransactionalMigrationOperationWarning));
                 break;
             case DatabaseProvider.Postgres:
                 options.UseNpgsql(connectionString, npgsql => npgsql

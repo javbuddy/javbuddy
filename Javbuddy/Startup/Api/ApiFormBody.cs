@@ -43,6 +43,13 @@ public sealed record ApiFormBody(string FileField, bool ManyFiles, IReadOnlyDict
         {
             return (null, tooLarge());
         }
+        // The multipart reader has no type of its own for a form that ends early, before or within its closing boundary. Any
+        // other I/O error isn't the form's: a full disk, a lost connection.
+        catch (IOException ex) when (ex.Message.StartsWith("Unexpected end of Stream", StringComparison.OrdinalIgnoreCase)
+            || ex.Message.StartsWith("Unexpected data found on the boundary line", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, ApiError.Invalid("", "The form couldn't be read: it is cut off or malformed.").ToProblem());
+        }
         var errors = body.FindErrors(form);
         return errors.Count == 0 ? (form, null) : (null, ApiError.Invalid(errors).ToProblem());
     }

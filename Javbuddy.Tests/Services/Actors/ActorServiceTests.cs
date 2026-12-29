@@ -554,6 +554,104 @@ public class ActorServiceTests
     }
 
     [Fact]
+    public async Task GetMergeCandidatesAsync_SuggestsAnActorBehindTheFirstFiftyNames()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        var duplicate = new Actor { FirstName = "Yua", LastName = "Zaizen" };
+        await factory.AddRangeAsync([source, duplicate, .. Enumerable.Range(1, 60).Select(i => new Actor { FirstName = $"First{i:00}", LastName = $"Abe{i:00}" })]);
+
+        var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(50, candidates.Count);
+        Assert.Equal((duplicate.Id, true), (candidates[0].Id, candidates[0].IsSuggested));
+        // The rest of the list is filled up by name.
+        Assert.Equal(Enumerable.Range(1, 49).Select(i => $"Abe{i:00} First{i:00}"), candidates.Skip(1).Select(c => c.DisplayName));
+        Assert.All(candidates.Skip(1), c => Assert.False(c.IsSuggested));
+    }
+
+    [Fact]
+    public async Task GetMergeCandidatesAsync_PutsAJapaneseOrFullNameMatchBeforeASharedFirstName()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Actor { FirstName = "Yua", LastName = "Mikami", JapaneseNameKanji = "三上悠亜" };
+        var sameKanji = new Actor { FirstName = "Momona", LastName = "Zaizen", JapaneseNameKanji = "三上 悠亜" };
+        var swappedName = new Actor { FirstName = "Mikami", LastName = "Yua" };
+        await factory.AddRangeAsync([source, sameKanji, swappedName, .. Enumerable.Range(1, 60).Select(i => new Actor { FirstName = "Yua", LastName = $"Abe{i:00}" })]);
+        // The one who only shares the first name has more movies than either.
+        await factory.AddRangeAsync(new Movie { Code = "ABC-001", MovieActors = { new MovieActor { ActorId = await ActorIdAsync(factory, "Abe01") } } });
+
+        var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(50, candidates.Count);
+        Assert.All(candidates, c => Assert.True(c.IsSuggested));
+        Assert.Equal(["Yua Mikami", "Zaizen Momona", "Abe01 Yua"], candidates.Take(3).Select(c => c.DisplayName));
+        Assert.Equal([true, true, false], candidates.Take(3).Select(c => c.IsFullNameMatch));
+        Assert.Equal(1, candidates[2].MovieCount);
+    }
+
+    [Fact]
+    public async Task GetMergeCandidatesAsync_KeepsTheOneWithTheMostMovies_AmongMoreEqualMatchesThanItLists()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        var busy = new Actor { FirstName = "Yui", LastName = "Zaizen" };
+        await factory.AddRangeAsync([source, busy, .. Enumerable.Range(1, 60).Select(i => new Actor { FirstName = "Yui", LastName = $"Abe{i:00}" })]);
+        await factory.AddRangeAsync([.. Enumerable.Range(1, 3).Select(i => new Movie { Code = $"ABC-{i:000}", MovieActors = { new MovieActor { ActorId = busy.Id } } })]);
+
+        var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal((busy.Id, 3), (candidates[0].Id, candidates[0].MovieCount));
+        // Without movies to tell them apart, the others are taken by name.
+        Assert.Equal(Enumerable.Range(1, 49).Select(i => $"Abe{i:00} Yui"), candidates.Skip(1).Select(c => c.DisplayName));
+    }
+
+    [Theory]
+    [InlineData("Julia", null)]
+    [InlineData(null, "Julia")]
+    public async Task GetMergeCandidatesAsync_TakesAOneWordNameForAFullMatch_OnlyWhenItIsAWholeName(string? r18DevName, string? alias)
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Actor { FirstName = "Kyoka", LastName = "Tachibana", R18DevName = r18DevName };
+        if (alias is not null) source.Aliases.Add(new ActorAlias { Name = alias });
+        await factory.AddRangeAsync(source,
+            new Actor { FirstName = "Kyoka", LastName = "Abe" },
+            new Actor { FirstName = "JULIA" },
+            // Only a part of the source's name, so no better than Abe Kyoka.
+            new Actor { FirstName = "Tachibana" });
+
+        var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(["JULIA", "Abe Kyoka", "Tachibana"], candidates.Select(c => c.DisplayName));
+        Assert.Equal([true, false, false], candidates.Select(c => c.IsFullNameMatch));
+        Assert.All(candidates, c => Assert.True(c.IsSuggested));
+    }
+
+    [Fact]
+    public async Task GetMergeCandidatesAsync_PutsAPartOfAJapaneseNameBehindTheWholeOne()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Actor { FirstName = "Yua", LastName = "Mikami", JapaneseNameKanji = "三上 悠亜", JapaneseNameKana = "みかみ ゆあ" };
+        await factory.AddRangeAsync(source,
+            new Actor { FirstName = "Aoi", LastName = "Abe", JapaneseNameKanji = "悠亜" },
+            new Actor { FirstName = "Emi", LastName = "Baba", JapaneseNameKana = "ゆあ" },
+            new Actor { FirstName = "Momona", LastName = "Yoshida", JapaneseNameKana = "みかみゆあ" },
+            new Actor { FirstName = "Rin", LastName = "Zaizen", JapaneseNameKanji = "三上悠亜" });
+
+        var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(["Yoshida Momona", "Zaizen Rin", "Abe Aoi", "Baba Emi"], candidates.Select(c => c.DisplayName));
+        Assert.Equal([true, true, false, false], candidates.Select(c => c.IsFullNameMatch));
+        Assert.All(candidates, c => Assert.True(c.IsSuggested));
+    }
+
+    private static async Task<int> ActorIdAsync(TestDbContextFactory factory, string lastName)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Actors.Where(a => a.LastName == lastName).Select(a => a.Id).SingleAsync();
+    }
+
+    [Fact]
     public async Task SearchActorsAsync_ReturnsEmpty_ForBlankSearch()
     {
         using var factory = new TestDbContextFactory();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -24,7 +25,12 @@ internal static class ContractSnapshot
     /// <summary>Objects whose members each stand on their own, so one more changes nothing for a client. A new member of
     /// any other object (a <c>maximum</c>, a <c>requestBody</c>) says something new about what was there already. So does a
     /// new status code: docs/compatibility.md allows one only for a request that wasn't accepted before.</summary>
-    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools"];
+    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools", "descendingByDefault"];
+
+    /// <summary>Limits on what a request may hold. Raising an upper one, lowering a lower one or dropping either takes
+    /// nothing from a client; a new one on something that was there already does.</summary>
+    private static readonly HashSet<string> UpperLimits = ["maximum", "maxItems", "maxLength"];
+    private static readonly HashSet<string> LowerLimits = ["minimum", "minItems", "minLength"];
 
     /// <summary>What a schema or an operation leaves out when it's empty.</summary>
     private static readonly HashSet<string> LeftOutWhenEmpty = ["properties", "parameters", "required"];
@@ -56,11 +62,11 @@ internal static class ContractSnapshot
         var text = $"The public contract differs from Javbuddy.Tests/Snapshots/{fileName}.\n";
         if (differences.Breaking.Count > 0)
         {
-            text += $"\nREMOVED OR CHANGED. A renamed field shows as one removed and one added. This breaks clients, and docs/compatibility.md rules it out within a major version, unless clients can't notice: a request may now hold more than before (a larger limit, a field no longer required), a response field is never null any more, a new status code only answers requests that were refused before, or only a schema's name changed. Otherwise undo it:\n{Lines(differences.Breaking)}\n";
+            text += $"\nREMOVED OR CHANGED. A renamed field shows as one removed and one added. This breaks clients, and docs/compatibility.md rules it out within a major version, unless clients can't notice: a request field is no longer required, a response field is never null any more, a new status code only answers requests that were refused before, a new limit belongs to a route that is new too, or only a schema's name changed. Otherwise undo it:\n{Lines(differences.Breaking)}\n";
         }
-        if (differences.Added.Count > 0)
+        if (differences.Allowed.Count > 0)
         {
-            text += $"\nADDED. Fine to accept in a minor release:\n{Lines(differences.Added)}\n";
+            text += $"\nADDED OR LOOSENED. Fine to accept in a minor release:\n{Lines(differences.Allowed)}\n";
         }
         return text + $"\nIf every difference is intended, update the file, check its git diff and commit it with your change:\n  {UpdateCommand}";
     }
@@ -83,7 +89,8 @@ internal static class ContractSnapshot
     private static bool IsProse(string key, JsonNode? value) =>
         (key is "summary" or "description" && value is JsonValue) || (key is "tags" && value is JsonArray);
 
-    public sealed record Differences(List<string> Breaking, List<string> Added);
+    /// <param name="Allowed">Additions and loosened limits.</param>
+    public sealed record Differences(List<string> Breaking, List<string> Allowed);
 
     /// <summary>What changed between two normalized nodes, each difference once, at the outermost place it shows.</summary>
     public static Differences Compare(JsonNode before, JsonNode after)
@@ -110,7 +117,12 @@ internal static class ContractSnapshot
                     (oldValue, newValue, had, has) = (oldValue ?? empty, newValue ?? empty, true, true);
                 }
 
-                if (!has)
+                // Under a collection "maximum" is a field's name, not a limit.
+                if (had && !Collections.Contains(key) && IsLoosened(name, oldValue, newValue))
+                {
+                    differences.Allowed.Add($"{place}: {(has ? $"loosened from {Short(oldValue)} to {Short(newValue)}" : $"removed (was {Short(oldValue)})")}");
+                }
+                else if (!has)
                 {
                     differences.Breaking.Add($"{place}: removed (was {Short(oldValue)})");
                 }
@@ -118,7 +130,7 @@ internal static class ContractSnapshot
                 {
                     // A path's members are its methods.
                     var standsAlone = Collections.Contains(key) || parentKey == "paths";
-                    (standsAlone ? differences.Added : differences.Breaking).Add($"{place}: added {Short(newValue)}");
+                    (standsAlone ? differences.Allowed : differences.Breaking).Add($"{place}: added {Short(newValue)}");
                 }
                 else if (name is "required" or "enum" or "parameters" && oldValue is JsonArray oldItems && newValue is JsonArray newItems)
                 {
@@ -144,6 +156,18 @@ internal static class ContractSnapshot
         }
     }
 
+    private static bool IsLoosened(string name, JsonNode? before, JsonNode? after)
+    {
+        if (!(UpperLimits.Contains(name) || LowerLimits.Contains(name)) || before?.GetValueKind() != JsonValueKind.Number)
+        {
+            return false;
+        }
+        return after is null || after.GetValueKind() == JsonValueKind.Number
+            && Math.Sign(Number(after).CompareTo(Number(before))) == (UpperLimits.Contains(name) ? 1 : -1);
+
+        static decimal Number(JsonNode node) => decimal.Parse(node.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
     private static void CompareLists(string where, string key, bool isInput, JsonArray before, JsonArray after, Differences differences)
     {
         var old = before.ToDictionary(ItemName);
@@ -157,7 +181,7 @@ internal static class ContractSnapshot
             else if (!old.TryGetValue(name, out var oldItem))
             {
                 var nowNeeded = key == "required" ? isInput : newItem is JsonObject parameter && parameter["required"]?.GetValue<bool>() == true;
-                (nowNeeded ? differences.Breaking : differences.Added).Add($"{where}: {name} added{(nowNeeded ? ", so a request without it is now refused" : "")}");
+                (nowNeeded ? differences.Breaking : differences.Allowed).Add($"{where}: {name} added{(nowNeeded ? ", so a request without it is now refused" : "")}");
             }
             else
             {

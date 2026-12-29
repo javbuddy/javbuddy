@@ -9,15 +9,19 @@ namespace Javbuddy.Services.DeoVr;
 /// overrides just its own Settings field.</summary>
 public static class DeoVrEnvConfig
 {
-    public static string? Get(IConfiguration configuration, string field) =>
-        configuration[$"DeoVr:{field}"] is { Length: > 0 } value ? value : null;
-
     public static bool? GetBool(IConfiguration configuration, string field) =>
         EnvConfig.GetBool(configuration, $"DeoVr:{field}");
 }
 
+/// <summary>Whether DeoVR is on (<see cref="IDeoVrSettingsService.IsEnabledAsync"/>), which every request to its routes
+/// asks: a playing video sends many.</summary>
+public sealed class DeoVrEnabledCache : EnabledFlagCache;
+
 public interface IDeoVrSettingsService
 {
+    /// <summary>Whether the integration is on, as <see cref="GetEffectiveAsync"/> has it, without reading the database each time.</summary>
+    Task<bool> IsEnabledAsync(CancellationToken ct = default);
+
     /// <summary>The settings in effect: each field from its environment variable when set, else the
     /// saved row, else the defaults.</summary>
     Task<DeoVrSettings> GetEffectiveAsync(CancellationToken ct = default);
@@ -32,10 +36,18 @@ public interface IDeoVrSettingsService
     bool IsSetByEnvironment(string field);
 }
 
-public sealed class DeoVrSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IDeoVrSettingsService
+public sealed class DeoVrSettingsService(
+    IDbContextFactory<AppDbContext> dbFactory,
+    IConfiguration configuration,
+    DeoVrEnabledCache enabledCache) : IDeoVrSettingsService
 {
     private readonly SingleRowSettingsRepository<DeoVrSettings> repository = new(dbFactory,
         (existing, form) => existing.Enabled = form.Enabled);
+
+    private bool? EnabledFromEnvironment => DeoVrEnvConfig.GetBool(configuration, nameof(DeoVrSettings.Enabled));
+
+    public async Task<bool> IsEnabledAsync(CancellationToken ct = default) =>
+        EnabledFromEnvironment ?? await enabledCache.GetOrLoadAsync(async token => (await GetStoredAsync(token)).Enabled, ct);
 
     public async Task<DeoVrSettings> GetEffectiveAsync(CancellationToken ct = default)
     {
@@ -43,17 +55,19 @@ public sealed class DeoVrSettingsService(IDbContextFactory<AppDbContext> dbFacto
         return new DeoVrSettings
         {
             Id = stored.Id,
-            Enabled = DeoVrEnvConfig.GetBool(configuration, nameof(DeoVrSettings.Enabled)) ?? stored.Enabled,
+            Enabled = EnabledFromEnvironment ?? stored.Enabled,
         };
     }
 
     public Task<DeoVrSettings> GetStoredAsync(CancellationToken ct = default) =>
         repository.GetAsync(() => new DeoVrSettings(), ct);
 
-    public Task SaveAsync(DeoVrSettings settings, CancellationToken ct = default) =>
-        repository.SaveAsync(settings, ct);
+    public async Task SaveAsync(DeoVrSettings settings, CancellationToken ct = default)
+    {
+        await repository.SaveAsync(settings, ct);
+        enabledCache.Invalidate();
+    }
 
-    public bool IsSetByEnvironment(string field) => field == nameof(DeoVrSettings.Enabled)
-        ? DeoVrEnvConfig.GetBool(configuration, field) is not null
-        : DeoVrEnvConfig.Get(configuration, field) is not null;
+    public bool IsSetByEnvironment(string field) =>
+        field == nameof(DeoVrSettings.Enabled) && EnabledFromEnvironment is not null;
 }

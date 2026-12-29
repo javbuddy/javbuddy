@@ -41,11 +41,15 @@ public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory
     public static string PlayerUrl(int movieId, string path, int? fileId = null)
     {
         var url = StreamUrl(movieId, fileId);
-        var file = new FileInfo(path);
+        var file = FileOnDisk(path);
         return file.Exists ? $"{url}{(fileId is null ? '?' : '&')}v={FileVersion(file)}" : url;
     }
 
-    /// <summary>Changes whenever the file is rewritten; also the stream's ETag.</summary>
+    /// <summary>The file that is streamed for <paramref name="path"/>: the one a symbolic link points to, as the link itself keeps
+    /// its time and size when that file is rewritten.</summary>
+    public static FileInfo FileOnDisk(string path) => LibraryFile.Resolve(new FileInfo(path));
+
+    /// <summary>Changes whenever the file (see <see cref="FileOnDisk"/>) is rewritten; also the stream's ETag.</summary>
     public static string FileVersion(FileInfo file) => $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}";
 
     public async Task<string?> GetMainFilePathAsync(int movieId, CancellationToken ct = default) =>

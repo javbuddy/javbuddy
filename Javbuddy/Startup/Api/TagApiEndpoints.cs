@@ -29,7 +29,7 @@ public static class TagApiEndpoints
     /// <param name="sort">name (A–Z, the default), mostUsed, leastUsed (by movie count) or newest.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static Task<IResult> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct) =>
+    public static Task<IResult> ListAsync(string? q, [ApiValues(typeof(ApiTagOperations), nameof(ApiTagOperations.Sorts)), ApiDefault(ApiTagOperations.DefaultSort)] string? sort, [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip, [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.ListAsync(q, sort, skip, take, tags, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByIdAsync(int id, ITagService tags, CancellationToken ct) =>

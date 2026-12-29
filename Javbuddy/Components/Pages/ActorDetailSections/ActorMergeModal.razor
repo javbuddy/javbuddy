@@ -263,7 +263,8 @@
     protected override void OnInitialized() => picker = new(
         () => SourceActor is not null,
         (query, ct) => ActorMergeService.GetMergeCandidatesAsync(SourceActor!.Id, query, ct),
-        candidate => candidate.IsSuggested);
+        // One shared name is common in a large library: too little to preselect somebody for a merge.
+        candidate => candidate.IsFullNameMatch);
 
     protected override async Task OnParametersSetAsync()
     {

@@ -35,7 +35,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 - **Remove scenes** you don't want from a movie's video file to save disk space, without re-encoding. This is permanent: the original is deleted once the shortened file has been checked.
 - The **Scenes** wall (`/movies/scenes`) shows clips from the whole library, filterable by actor and tag, with Play all and Shuffle.
 - **VR 2D** unwarps side-by-side 180° equirectangular or fisheye video into a flat view you can drag around, for watching VR releases without a headset. It opens automatically for movies tagged VR180 SBS or Fisheye SBS, with the matching projection. The button is offered for VR videos only.
-- Optional **DeoVR** support (off by default): browse and play your movies in the DeoVR player, with every version as a source, scenes as chapters, and your own filtered and sorted lists (**Settings > DeoVR**).
+- Optional **DeoVR** support (off by default): browse and play your movies in the DeoVR player, with a movie's versions as sources (those in the same VR or 3D format as the primary one), scenes as chapters, and your own filtered and sorted lists (**Settings > DeoVR**).
 
 ### Actors
 - A tracked actor directory with profile data (birth date, height, measurements) from javinizer-go, r18.dev and minnano-av.

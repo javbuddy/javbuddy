@@ -113,7 +113,9 @@ public static partial class ApiBindingErrors
 
     private const string NotJson = "The body isn't valid JSON.";
 
-    private static string ExpectedOf(string type) => type.TrimEnd('?') switch
+    /// <summary>What a parameter of the type takes. The type is as ASP.NET writes it: an optional number is a
+    /// "Nullable&lt;int&gt;".</summary>
+    private static string ExpectedOf(string type) => NullablePattern().Replace(type, "${type}") switch
     {
         "int" or "long" or "short" => "a whole number",
         "double" or "float" or "decimal" => "a number",
@@ -126,6 +128,9 @@ public static partial class ApiBindingErrors
 
     [GeneratedRegex("parameter \"(?<type>[^\"]+) (?<name>[^ \"]+)\"")]
     private static partial Regex ParameterPattern();
+
+    [GeneratedRegex("^Nullable<(?<type>.+)>$")]
+    private static partial Regex NullablePattern();
 
     [GeneratedRegex(@"\['(?<name>(?:\\'|[^'])*)'\]")]
     private static partial Regex QuotedNamePattern();

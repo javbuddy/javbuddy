@@ -7,7 +7,8 @@ namespace Javbuddy.Services.LocalLibrary;
 public interface ILocalNfoStore
 {
     /// <summary>Returns the raw text of the movie's .nfo file, or null if no local folder/.nfo
-    /// was found or it can't be read.</summary>
+    /// was found or it can't be read. Throws <see cref="NfoEncodingException"/> when its encoding isn't certain:
+    /// saving a wrong guess would destroy the text.</summary>
     Task<string?> GetRawNfoAsync(string code, CancellationToken ct = default);
 
     /// <summary>Creates "{code}.nfo" in the movie's local folder when it has no .nfo at all. Returns false (changing
@@ -61,9 +62,9 @@ public sealed class LocalNfoStore(ILibraryFolderResolver folderResolver, ILogger
 
         try
         {
-            return await File.ReadAllTextAsync(nfoPath, ct);
+            return await NfoText.ReadAsync(nfoPath, ct);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is (IOException or UnauthorizedAccessException) and not NfoEncodingException)
         {
             logger.LogWarning(ex, "Failed to read .nfo {Path}", nfoPath);
             return null;

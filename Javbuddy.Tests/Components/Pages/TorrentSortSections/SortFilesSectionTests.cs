@@ -89,6 +89,15 @@ public sealed class SortFilesSectionTests : BunitContext
     }
 
     [Fact]
+    public async Task AVideoTheLibraryDoesntRecognize_IsSelected_WithAWarning()
+    {
+        var cut = await RenderAsync(Video("ABCD-123.flv", 2_900_000_000));
+
+        Assert.Equal("true", Check(cut, "Select ABCD-123.flv"));
+        Assert.Contains("doesn't recognize .flv files", cut.Find(".sort-row-reason").TextContent);
+    }
+
+    [Fact]
     public async Task ALargeVideoWithoutACode_AndOneInAFolder_AreMarkedAndCounted()
     {
         var cut = await RenderAsync(new FileInfoDto { Name = "Bonus", Path = "/dl/Bonus", IsDir = true }, Video("ABCD-123.mp4", 2_900_000_000),

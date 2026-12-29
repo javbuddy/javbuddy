@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Tasks;
 
 namespace Javbuddy.Services.Metrics;
 
@@ -241,11 +242,13 @@ public sealed class JavbuddyMetrics : IDisposable
     }
 
     /// <summary>Notes a successful scheduled task run. Keeps the later of the recorded and given times, so seeding
-    /// from persisted history can never move a task's timestamp backwards.</summary>
+    /// from persisted history can never move a task's timestamp backwards. A
+    /// recorded time in the future came from a system clock that was ahead, and is replaced.</summary>
     public void RecordScheduledTaskSuccess(string taskSlug, DateTime whenUtc)
     {
         var unix = new DateTimeOffset(DateTime.SpecifyKind(whenUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
-        taskLastSuccessUnixSeconds.AddOrUpdate(taskSlug, unix, (_, existing) => Math.Max(existing, unix));
+        var latest = new DateTimeOffset(ScheduledTaskSchedule.LatestCountedEnd(time.GetUtcNow().UtcDateTime)).ToUnixTimeSeconds();
+        taskLastSuccessUnixSeconds.AddOrUpdate(taskSlug, unix, (_, existing) => existing > latest ? unix : Math.Max(existing, unix));
     }
 
     /// <summary>Records whether both ffmpeg and ffprobe were found and, when known, the ffmpeg version (independent of

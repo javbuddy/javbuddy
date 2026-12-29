@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Services.Api;
 
@@ -9,7 +10,7 @@ namespace Javbuddy.Services.Api;
 // bodies are read field by field and are as strict about values; an MCP tool that sends one spells them first.
 
 /// <summary>POST /movies: the code to add, as typed (any case, with or without a hyphen).</summary>
-public sealed record MovieAddRequest([ApiNotNull] string? Code);
+public sealed record MovieAddRequest([ApiNotNull, ApiLimits(Max = ApiMovieWriteOperations.MaxCodeLength)] string? Code);
 
 /// <summary>PUT /movies/{id}/status. Setting the status the movie already has changes nothing.</summary>
 public sealed record MovieStatusRequest(
@@ -24,7 +25,7 @@ public sealed record MovieTagRequest([ApiNotNull] int? TagId);
 /// <summary>POST /movies/bulk: one edit for up to 500 movies. Each part left out isn't changed; at least one is needed,
 /// and a tag can't be both added and removed. Repeated ids count once.</summary>
 public sealed record MovieBulkEditRequest(
-    [ApiNotNull] IReadOnlyList<int>? MovieIds,
+    [ApiNotNull, ApiLimits(Min = 1, Max = ApiMovieWriteOperations.MaxBulkMovies)] IReadOnlyList<int>? MovieIds,
     ApiMovieStatus? Status = null,
     bool? IsFavorite = null,
     IReadOnlyList<int>? AddTagIds = null,
@@ -43,7 +44,7 @@ public sealed record MovieBulkEditItem(int MovieId, bool Success, string? Error)
 /// be cleared. <c>title</c> is the display title (shown throughout the app and written to the .nfo);
 /// <c>manualTitle</c> is Javbuddy's own override, used only while <c>title</c> is empty. An unknown field is a 400.</summary>
 public sealed record MovieMetadataPatch(
-    string? ManualTitle = null,
+    [ApiLimits(Max = ApiMappers.MaxManualTitleLength)] string? ManualTitle = null,
     string? Title = null,
     string? OriginalTitle = null,
     DateOnly? ReleaseDate = null,
@@ -65,7 +66,7 @@ public sealed record MovieMetadataPatchResult(MovieDetail Movie, string? Warning
 /// <c>vrType</c>). <c>contentType</c> can't be cleared. Only Javbuddy's data changes; no file is renamed.</summary>
 public sealed record MovieFilePatch(
     [ApiNotNull] bool? IsPrimary = null,
-    string? VrType = null,
+    [ApiValues(typeof(VrFormat), nameof(VrFormat.All))] string? VrType = null,
     [ApiNotNull] bool? DetectVr = null,
     [ApiNotNull] ApiContentType? ContentType = null);
 
@@ -114,7 +115,7 @@ public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, s
 
 /// <summary>POST /movies/{id}/metadata/javinizer/apply: the <c>fetchId</c> a fetch returned and the fields to take
 /// from it.</summary>
-public sealed record JavinizerApplyRequest([ApiNotNull] string? FetchId, [ApiNotNull] IReadOnlyList<JavinizerField>? Fields);
+public sealed record JavinizerApplyRequest([ApiNotNull] string? FetchId, [ApiNotNull, ApiLimits(Min = 1)] IReadOnlyList<JavinizerField>? Fields);
 
 /// <summary>POST /movies/{id}/nfo/sync. <c>written</c> is false when nothing was written: the movie has no .nfo, it's
 /// read-only, or it already matched. <c>nfoDrift</c> is the .nfo drift recorded afterwards.</summary>
@@ -127,7 +128,7 @@ public sealed record NfoSyncResult(
 /// movies whose .nfo drifts because Javbuddy changed are written, and with <c>includeExternal</c> also those edited
 /// outside Javbuddy (overwriting those edits; the replaced .nfo is kept in its history). An id in <c>movieIds</c> no movie has is
 /// skipped, though <c>movieCount</c> includes it; an unknown actor or actor tag id in <c>filter</c> is refused.</summary>
-public sealed record NfoPushRequest(IReadOnlyList<int>? MovieIds = null, MovieQueryFilter? Filter = null, bool IncludeExternal = false);
+public sealed record NfoPushRequest([ApiLimits(Min = 1, Max = ApiMovieWriteOperations.MaxBulkMovies)] IReadOnlyList<int>? MovieIds = null, MovieQueryFilter? Filter = null, bool IncludeExternal = false);
 
 /// <summary>POST /nfo/push and GET /nfo/push/{id}: one bulk .nfo push over <c>movieCount</c> movies (for a filter, those
 /// drifting in an included direction when it started). <c>status</c> is <c>running</c>, then <c>succeeded</c> or

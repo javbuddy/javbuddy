@@ -9,6 +9,12 @@ namespace Javbuddy.Services.Api;
 /// <see cref="ApiErrorKind.Unprocessable"/> with its reason.</summary>
 public static class ApiTagOperations
 {
+    /// <summary>The most tags POST /tags/bulk takes.</summary>
+    public const int MaxBulkTags = 500;
+
+    public const bool CreateReplacementRuleByDefault = false;
+    public const string DefaultSort = "name";
+
     /// <summary>The Tags page's sorts.</summary>
     public static readonly IReadOnlyDictionary<string, TagSortOrder> Sorts = new Dictionary<string, TagSortOrder>(StringComparer.OrdinalIgnoreCase)
     {
@@ -23,7 +29,7 @@ public static class ApiTagOperations
     public static async Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct)
     {
         ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
-        var sortName = string.IsNullOrWhiteSpace(sort) ? "name" : sort.Trim();
+        var sortName = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim();
         if (!Sorts.TryGetValue(sortName, out var order))
         {
             errors["sort"] = [$"sort must be one of {string.Join(", ", Sorts.Keys)}."];
@@ -178,7 +184,7 @@ public static class ApiTagOperations
         return request!.Action switch
         {
             TagBulkAction.Ignore => IgnoreManyAsync(request.TagIds, maxTags, tags, ct),
-            TagBulkAction.Merge => MergeManyAsync(request.TagIds, request.TargetTagId, request.CreateReplacementRule == true, maxTags, tags, ct),
+            TagBulkAction.Merge => MergeManyAsync(request.TagIds, request.TargetTagId, request.CreateReplacementRule ?? CreateReplacementRuleByDefault, maxTags, tags, ct),
             _ => ApproveManyAsync(request.TagIds, maxTags, tags, ct),
         };
     }

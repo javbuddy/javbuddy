@@ -14,12 +14,42 @@ public class ApiBindingErrorsTests
     public void FieldOf_DropsTheRoot(string? path, string field) =>
         Assert.Equal(field, ApiBindingErrors.FieldOf(path));
 
-    [Fact]
-    public void ToErrors_AQueryValueThatDoesntParse_NamesTheParameter()
+    // ASP.NET names an optional parameter's type "Nullable<int>", not "int?".
+    [Theory]
+    [InlineData("Nullable<int>", "a whole number")]
+    [InlineData("int", "a whole number")]
+    [InlineData("long", "a whole number")]
+    [InlineData("short", "a whole number")]
+    [InlineData("Nullable<double>", "a number")]
+    [InlineData("float", "a number")]
+    [InlineData("decimal", "a number")]
+    [InlineData("Nullable<bool>", "true or false")]
+    [InlineData("Nullable<DateTime>", "an ISO-8601 time")]
+    [InlineData("DateTimeOffset", "an ISO-8601 time")]
+    [InlineData("Nullable<DateOnly>", "a date (yyyy-mm-dd)")]
+    [InlineData("Guid", "a GUID")]
+    [InlineData("Nullable<TimeSpan>", "a valid value")]
+    public void ToErrors_AQueryValueThatDoesntParse_NamesTheParameterAndWhatItTakes(string type, string expected)
     {
-        var errors = ApiBindingErrors.ToErrors(new BadHttpRequestException("Failed to bind parameter \"int? take\" from \"abc\"."));
+        var errors = ApiBindingErrors.ToErrors(new BadHttpRequestException($"Failed to bind parameter \"{type} since\" from \"abc\"."));
 
-        Assert.Equal(["take must be a whole number; \"abc\" isn't."], errors["take"]);
+        Assert.Equal([$"since must be {expected}; \"abc\" isn't."], errors["since"]);
+    }
+
+    [Fact]
+    public void ToErrors_ABodyThatCantBeRead_IsTheBodysError()
+    {
+        var errors = ApiBindingErrors.ToErrors(new BadHttpRequestException("Failed to read parameter \"FlagRequest request\" from the request body as JSON."));
+
+        Assert.Equal(["The body must be a JSON object."], errors[""]);
+    }
+
+    [Fact]
+    public void ToErrors_AMessageThatNamesNoParameter_IsPassedOn()
+    {
+        var errors = ApiBindingErrors.ToErrors(new BadHttpRequestException("Unexpected end of request content."));
+
+        Assert.Equal(["Unexpected end of request content."], errors[""]);
     }
 
     [Fact]

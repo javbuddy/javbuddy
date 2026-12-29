@@ -7,11 +7,12 @@ namespace Javbuddy.Components.Shared;
 /// load applies its result.</summary>
 /// <param name="hasSource">Whether the dialog has something to merge; without it a load does nothing.</param>
 /// <param name="load">Looks the candidates up for the search text, which is empty when the dialog opens.</param>
-/// <param name="isSuggested">Whether a candidate is a suggested target: a suggested first one is picked when none is yet.</param>
+/// <param name="preselect">Whether a candidate is a sure enough target to pick by itself: asked of the first one, when none is
+/// picked yet.</param>
 public sealed class MergeCandidatePicker<TCandidate>(
     Func<bool> hasSource,
     Func<string, CancellationToken, Task<IReadOnlyList<TCandidate>>> load,
-    Func<TCandidate, bool> isSuggested) : IDisposable where TCandidate : class
+    Func<TCandidate, bool> preselect) : IDisposable where TCandidate : class
 {
     private readonly Debouncer searchDebouncer = new();
     private bool isSearching;
@@ -56,7 +57,7 @@ public sealed class MergeCandidatePicker<TCandidate>(
             var loaded = await load(Query, ct);
             if (version != Version) return;
             Candidates = loaded;
-            if (Selected is null && Candidates.Count > 0 && isSuggested(Candidates[0]))
+            if (Selected is null && Candidates.Count > 0 && preselect(Candidates[0]))
             {
                 Selected = Candidates[0];
             }

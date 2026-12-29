@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in Javbuddy doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look through the [existing issues](https://github.com/javbuddy/javbuddy/issues) first. Report a security problem [privately](https://github.com/javbuddy/javbuddy/security/advisories/new) instead.
+
+        This page is public: leave out API keys and passwords, and don't attach explicit images.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Also say what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+  - type: input
+    id: version
+    attributes:
+      label: Javbuddy version
+      description: Shown on System > Status.
+      placeholder: 0.21.0
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database provider
+      description: SQLite, unless you set `Database__Provider`.
+      options:
+        - SQLite
+        - PostgreSQL
+    validations:
+      required: true
+  - type: input
+    id: image-tag
+    attributes:
+      label: Image tag
+      description: The tag of the Docker image you run, or how you run Javbuddy without Docker.
+      placeholder: ghcr.io/javbuddy/javbuddy:latest
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: Remove API keys, passwords and anything else you don't want to be public.
+      render: text

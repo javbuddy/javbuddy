@@ -11,8 +11,6 @@ namespace Javbuddy.Startup.Api;
 /// the tag as it is afterwards (a merge with the tag merged into), except ignore and delete, which answer 204.</summary>
 public static class TagWriteApiEndpoints
 {
-    public const int MaxBulkTags = 500;
-
     public static void MapTagWriteApiEndpoints(this RouteGroupBuilder api)
     {
         var tags = api.MapGroup("/tags").WithTags("Tags");
@@ -94,11 +92,11 @@ public static class TagWriteApiEndpoints
         ApiTagOperations.IgnoreAsync(id, tags, ct).ToResultAsync(_ => TypedResults.NoContent());
 
     public static Task<IResult> MergeAsync(int id, TagMergeRequest? request, ITagService tags, CancellationToken ct) =>
-        ApiTagOperations.MergeAsync(id, request?.TargetTagId, request?.CreateReplacementRule == true, tags, ct).ToResultAsync(TypedResults.Ok);
+        ApiTagOperations.MergeAsync(id, request?.TargetTagId, request?.CreateReplacementRule ?? ApiTagOperations.CreateReplacementRuleByDefault, tags, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> DeleteAsync(int id, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.DeleteAsync(id, tags, ct).ToResultAsync(_ => TypedResults.NoContent());
 
     public static Task<IResult> BulkAsync(TagBulkRequest? request, ITagService tags, CancellationToken ct) =>
-        ApiTagOperations.BulkAsync(request, MaxBulkTags, tags, ct).ToResultAsync(TypedResults.Ok);
+        ApiTagOperations.BulkAsync(request, ApiTagOperations.MaxBulkTags, tags, ct).ToResultAsync(TypedResults.Ok);
 }

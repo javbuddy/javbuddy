@@ -8,13 +8,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.DeoVr;
 
 /// <summary>Builds DeoVR's JSON documents: the /deovr list (one list per group, in
-/// order) and one movie's document, with every version as an encoding and the
+/// order) and one movie's document, with its versions as encodings and the
 /// movie's scenes as chapters and its trickplay as the timeline preview.</summary>
 public interface IDeoVrService
 {
-    /// <summary>The effective settings, or null while the integration is off.</summary>
-    Task<DeoVrSettings?> GetEnabledSettingsAsync(CancellationToken ct = default);
-
     /// <param name="baseUrl">The address the request came in on, without a trailing slash.</param>
     Task<DeoVrScenesResponse> GetScenesAsync(string baseUrl, CancellationToken ct = default);
 
@@ -24,18 +21,11 @@ public interface IDeoVrService
 
 public sealed class DeoVrService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IDeoVrSettingsService settingsService,
     IDeoVrGroupService groupService,
     IMovieGridQueryService gridQuery,
     ITrickplayStore trickplayStore,
     IMovieSubtitleService subtitleService) : IDeoVrService
 {
-    public async Task<DeoVrSettings?> GetEnabledSettingsAsync(CancellationToken ct = default)
-    {
-        var settings = await settingsService.GetEffectiveAsync(ct);
-        return settings.Enabled ? settings : null;
-    }
-
     public async Task<DeoVrScenesResponse> GetScenesAsync(string baseUrl, CancellationToken ct = default)
     {
         // With every group deleted this is an empty list; DeoVR then shows nothing to browse.
@@ -63,6 +53,9 @@ public sealed class DeoVrService(
         var files = movie.MovieFiles.MainFirst().ToList();
         var primary = files[0];
         var projection = DeoVrProjection.FromVrType(primary.VrType, primary.FileName);
+        // DeoVR takes one projection per video too, so a version with another one would play distorted. An unknown format
+        // isn't another one.
+        if (IsFormatKnown(primary)) files.RemoveAll(f => IsFormatKnown(f) && DeoVrProjection.FromVrType(f.VrType, f.FileName) != projection);
 
         // DeoVR takes one timeline per video, so every version shares the main file's trickplay
         //; only a locally generated set has sheets to build it from.
@@ -106,6 +99,11 @@ public sealed class DeoVrService(
             IsFavorite: movie.IsFavorite ? true : null,
             Subtitles: subtitles.Count == 0 ? null : subtitles);
     }
+
+    // Without a format a version is flat video, but only once it was probed (VrFormat.Detect goes by the frame too) or the user
+    // said so.
+    private static bool IsFormatKnown(MovieFile file) =>
+        file.VrType is not null || file.VrTypePinned || file is { Width: not null, Height: not null };
 
     private static List<DeoVrListItem> ToListItems(IEnumerable<Movie> movies, string baseUrl) =>
         movies

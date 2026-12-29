@@ -55,7 +55,7 @@ public class ScheduledTaskOverviewServiceTests
         var task = Task("import", TimeSpan.FromDays(7));
         task.OffSummary.Returns("it's off");
 
-        var overview = await new ScheduledTaskOverviewService(factory, [task], new ScheduledTaskRunTracker(TimeProvider.System)).GetOverviewAsync();
+        var overview = await new ScheduledTaskOverviewService(factory, [task], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System).GetOverviewAsync();
 
         Assert.Equal(endedAt.AddDays(expectedDays), Assert.Single(overview.Rows).NextExecution);
     }
@@ -68,7 +68,7 @@ public class ScheduledTaskOverviewServiceTests
         await AddRunAsync(factory, "sync", t0.AddHours(-3), t0.AddHours(-3), t0.AddHours(-3).AddMinutes(2));
         await AddRunAsync(factory, "sync", t0, t0, t0.AddMinutes(5));
         await AddRunAsync(factory, "sync", t0.AddHours(1));
-        var service = new ScheduledTaskOverviewService(factory, [Task("sync", TimeSpan.FromHours(6))], new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, [Task("sync", TimeSpan.FromHours(6))], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
 
         var overview = await service.GetOverviewAsync();
 
@@ -84,7 +84,7 @@ public class ScheduledTaskOverviewServiceTests
     {
         using var factory = new TestDbContextFactory();
         var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
-        var service = new ScheduledTaskOverviewService(factory, [Task("new", TimeSpan.FromHours(1))], tracker);
+        var service = new ScheduledTaskOverviewService(factory, [Task("new", TimeSpan.FromHours(1))], tracker, TimeProvider.System);
 
         var first = Assert.Single((await service.GetOverviewAsync()).Rows);
         var second = Assert.Single((await service.GetOverviewAsync()).Rows);
@@ -106,7 +106,7 @@ public class ScheduledTaskOverviewServiceTests
             await AddRunAsync(factory, "visible", t0.AddMinutes(i));
         }
         await AddRunAsync(factory, "hidden", t0.AddDays(1));
-        var service = new ScheduledTaskOverviewService(factory, [Task("visible", TimeSpan.FromHours(1)), Task("hidden", TimeSpan.FromHours(1), show: false)], new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, [Task("visible", TimeSpan.FromHours(1)), Task("hidden", TimeSpan.FromHours(1), show: false)], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
 
         var overview = await service.GetOverviewAsync();
 
@@ -125,7 +125,7 @@ public class ScheduledTaskOverviewServiceTests
         await AddRunAsync(factory, "visible", t0.AddMinutes(1), t0.AddMinutes(6));
         await AddRunAsync(factory, "visible", t0, t0, t0.AddMinutes(2));
         await AddRunAsync(factory, "hidden", t0, t0.AddMinutes(9));
-        var service = new ScheduledTaskOverviewService(factory, [Task("visible", TimeSpan.FromHours(1)), Task("hidden", TimeSpan.FromHours(1), show: false)], new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, [Task("visible", TimeSpan.FromHours(1)), Task("hidden", TimeSpan.FromHours(1), show: false)], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
 
         var active = await service.GetActiveRunsAsync();
 
@@ -141,13 +141,30 @@ public class ScheduledTaskOverviewServiceTests
         await AddRunAsync(factory, "sync", t0, t0, t0.AddMinutes(1));
         await AddRunAsync(factory, "sync", t0.AddHours(1));
         await AddRunAsync(factory, "other", t0.AddHours(5), t0.AddHours(5), t0.AddHours(6));
-        var service = new ScheduledTaskOverviewService(factory, [], new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, [], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
 
         var state = await service.GetRunStateAsync("sync");
 
         Assert.Equal(t0.AddHours(1), state.Latest?.QueuedAt);
         Assert.Null(state.Latest?.EndedAt);
         Assert.Equal(t0.AddMinutes(1), state.LastCompleted?.EndedAt);
+    }
+
+    [Fact]
+    public async Task GetRunStateAsync_ShowsTheRunningRun_NotAFinishedOneDatedInTheFuture()
+    {
+        using var factory = new TestDbContextFactory();
+        var now = DateTime.UtcNow;
+        await AddRunAsync(factory, "sync", now.AddYears(1), now.AddYears(1), now.AddYears(1).AddMinutes(1));
+        await AddRunAsync(factory, "sync", now.AddHours(-2), now.AddHours(-2), now.AddHours(-1));
+        await AddRunAsync(factory, "sync", now, now);
+        var service = new ScheduledTaskOverviewService(factory, [], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
+
+        var state = await service.GetRunStateAsync("sync");
+
+        Assert.NotNull(state.Latest);
+        Assert.Null(state.Latest.EndedAt);
+        Assert.Equal(now.AddHours(-1), state.LastCompleted!.EndedAt!.Value, TimeSpan.FromMilliseconds(1));
     }
 
     [Fact]
@@ -158,7 +175,7 @@ public class ScheduledTaskOverviewServiceTests
         await AddRunAsync(factory, "sync", t0, t0, t0.AddMinutes(5));
         var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         tracker.End("sync", new ScheduledTaskCompletion(t0, t0.AddMinutes(5).AddMilliseconds(3), ScheduledTaskOutcome.Succeeded));
-        var service = new ScheduledTaskOverviewService(factory, [Task("sync", TimeSpan.FromHours(6))], tracker);
+        var service = new ScheduledTaskOverviewService(factory, [Task("sync", TimeSpan.FromHours(6))], tracker, TimeProvider.System);
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);
 
@@ -175,7 +192,7 @@ public class ScheduledTaskOverviewServiceTests
         var tracker = new ScheduledTaskRunTracker(TimeProvider.System);
         var done = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         tracker.End("sync", new ScheduledTaskCompletion(done.AddSeconds(-5), done, ScheduledTaskOutcome.Succeeded));
-        var service = new ScheduledTaskOverviewService(factory, [task], tracker);
+        var service = new ScheduledTaskOverviewService(factory, [task], tracker, TimeProvider.System);
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);
 
@@ -191,7 +208,7 @@ public class ScheduledTaskOverviewServiceTests
         var t0 = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         await AddRunAsync(factory, "rescan", t0, t0, t0.AddMinutes(5));
         await AddRunAsync(factory, "rescan", t0.AddDays(1), t0.AddDays(1), t0.AddDays(1).AddMinutes(30), ScheduledTaskOutcome.Interrupted);
-        var service = new ScheduledTaskOverviewService(factory, [Task("rescan", TimeSpan.FromDays(1))], new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, [Task("rescan", TimeSpan.FromDays(1))], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);
 
@@ -206,7 +223,7 @@ public class ScheduledTaskOverviewServiceTests
         using var factory = new TestDbContextFactory();
         var firstSeen = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         await factory.AddAsync(new ScheduledTaskBaseline { TaskName = "weekly", FirstSeenAt = firstSeen });
-        var service = new ScheduledTaskOverviewService(factory, [Task("weekly", TimeSpan.FromDays(7))], new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, [Task("weekly", TimeSpan.FromDays(7))], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);
 
@@ -227,7 +244,7 @@ public class ScheduledTaskOverviewServiceTests
             await AddRunAsync(factory, task.Name, t0.AddHours(1), t0.AddHours(1), t0.AddHours(1).AddMinutes(1), ScheduledTaskOutcome.Failed);
             await AddRunAsync(factory, task.Name, t0.AddHours(2), t0.AddHours(2), t0.AddHours(2).AddMinutes(1), ScheduledTaskOutcome.Failed);
         }
-        var service = new ScheduledTaskOverviewService(factory, tasks, new ScheduledTaskRunTracker(TimeProvider.System));
+        var service = new ScheduledTaskOverviewService(factory, tasks, new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
         counter.Reset();
 
         var overview = await service.GetOverviewAsync();
@@ -237,5 +254,21 @@ public class ScheduledTaskOverviewServiceTests
         Assert.All(overview.Rows, r => Assert.Equal(t0.AddHours(2).AddMinutes(1), r.LastExecution));
         // Each failure holds the next try back an hour from its start, but no earlier than the interval after the success.
         Assert.All(overview.Rows, r => Assert.Equal(t0.AddMinutes(1).AddHours(6), r.NextExecution));
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_LeavesOutARunRecordedWhileTheClockWasAhead()
+    {
+        using var factory = new TestDbContextFactory();
+        var t0 = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ahead = DateTime.UtcNow.AddYears(1);
+        await AddRunAsync(factory, "sync", t0, t0, t0.AddMinutes(5));
+        await AddRunAsync(factory, "sync", ahead, ahead, ahead.AddMinutes(5));
+        var service = new ScheduledTaskOverviewService(factory, [Task("sync", TimeSpan.FromHours(6))], new ScheduledTaskRunTracker(TimeProvider.System), TimeProvider.System);
+
+        var row = Assert.Single((await service.GetOverviewAsync()).Rows);
+
+        Assert.Equal(t0.AddMinutes(5), row.LastExecution);
+        Assert.Equal(t0.AddMinutes(5).AddHours(6), row.NextExecution);
     }
 }
