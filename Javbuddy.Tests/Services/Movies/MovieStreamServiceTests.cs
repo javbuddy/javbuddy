@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Movies;
@@ -157,6 +158,20 @@ public class MovieStreamServiceTests : IDisposable
         Assert.Equal([primaryId, otherId], versions.Select(v => v.FileId));
         Assert.True(versions[0].IsPrimary);
         Assert.StartsWith("4K · ", versions[1].Label);
+    }
+
+    [Fact]
+    public async Task GetVersionsAsync_MarksTheOneNoBrowserPlays()
+    {
+        var (movieId, primaryId, _) = await AddMovieWithTwoVersionsAsync();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            await db.MovieFiles.Where(f => f.Id == primaryId).ExecuteUpdateAsync(s => s.SetProperty(f => f.VideoCodec, "VC-1"));
+        }
+
+        var versions = await new MovieStreamService(dbFactory, localLibraryClient).GetVersionsAsync(movieId);
+
+        Assert.Equal([true, false], versions.Select(v => v.PlaysInNoBrowser));
     }
 
     [Fact]

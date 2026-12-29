@@ -39,7 +39,7 @@
                                 @bind:get="pickedFileId" @bind:set="SwitchVersionAsync">
                             @foreach (var version in versions)
                             {
-                                <option value="@version.FileId">@version.Label@(version.IsPrimary ? " (Primary)" : null)</option>
+                                <option value="@version.FileId">@version.Label@(version.IsPrimary ? " (Primary)" : null)@(version.PlaysInNoBrowser ? $" · {BrowserPlayback.Label}" : null)</option>
                             }
                         </select>
                         @if (versionError is not null)

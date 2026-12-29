@@ -27,7 +27,7 @@ public interface IMovieStreamService
 }
 
 /// <summary>One of a movie's versions in the player's picker.</summary>
-public sealed record MovieVersionOption(int FileId, string Label, bool IsPrimary);
+public sealed record MovieVersionOption(int FileId, string Label, bool IsPrimary, bool PlaysInNoBrowser = false);
 
 public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver) : IMovieStreamService
 {
@@ -79,7 +79,8 @@ public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory
         var files = await db.MovieFiles.AsNoTracking().Where(f => f.MovieId == movieId).ToListAsync(ct);
         return files
             .MainFirst()
-            .Select(f => new MovieVersionOption(f.Id, MovieVersionParser.FormatVersionLabel(f), f.IsPrimary))
+            .Select(f => new MovieVersionOption(f.Id, MovieVersionParser.FormatVersionLabel(f), f.IsPrimary,
+                BrowserPlayback.UnplayableFormat(f.ContainerFormat, f.VideoCodec) is not null))
             .ToList();
     }
 

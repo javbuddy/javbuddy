@@ -96,7 +96,7 @@ public class DeoVrGroupFilterTests
         Assert.Equal(
             ["HasSubtitles", "HasTrailers", "MultipleVersions", "LegacyNfoConflict", "UnmatchedActors", "MissingCast", "BrokenBFrames",
              "Favorites", "LegacyNfoDriftJavbuddyChanged", "LegacyNfoDriftExternalEdit", "LegacyNfoDriftBothChanged", "HasFavoriteScene",
-             "HasScenes", "Vr", "HasFavoriteActor", "HasRetiredActor", "MetadataIncomplete", "HasUnidentifiedActor", "HasTrickplay", "NeverWatched"],
+             "HasScenes", "Vr", "HasFavoriteActor", "HasRetiredActor", "MetadataIncomplete", "HasUnidentifiedActor", "HasTrickplay", "NeverWatched", "UnplayableInBrowser"],
             Enum.GetNames<MovieFeatureFilterOption>());
         Assert.Equal(["None", "JavbuddyChanged", "ExternalEdit", "BothChanged", "Unreadable"], Enum.GetNames<NfoDriftKind>());
         Assert.Equal(["Missing", "Got"], Enum.GetNames<MovieStatus>());

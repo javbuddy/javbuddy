@@ -79,6 +79,7 @@ public sealed class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFa
                     MediaWidth = m.MediaWidth,
                     MediaHeight = m.MediaHeight,
                     MediaScanType = m.MediaScanType,
+                    MediaContainerFormat = m.MediaContainerFormat,
                     MediaVideoCodec = m.MediaVideoCodec,
                     MediaVideoBitRateKbps = m.MediaVideoBitRateKbps,
                     MediaOverallBitRateKbps = m.MediaOverallBitRateKbps,

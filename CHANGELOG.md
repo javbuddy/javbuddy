@@ -15,6 +15,8 @@ Conventions:
 
 - **A staged restore can be cancelled.** After **Restore** on **System > Backups**, the notice about the staged restore has a **Cancel restore** button. The next start then keeps the current database. Until now a backup restored by mistake replaced the database at the next start, and nothing in the app could stop that. (#639)
 - **MCP: an assistant can look up your actor tags.** The new tool `list_actor_tags` lists the tags you give one actor within a movie or clip, like blonde or brunette, with how many movies have each. `list_movies` and `find_clips` could already filter by such a tag, but an assistant had no way to find its id. (#626)
+- **Javbuddy shows which videos won't play in a browser.** Movie Detail has the badge **Won't play in a browser** in place of **Play** for a movie whose video no common browser can play, and the Review and Cleanup pages have it too: VC-1 and other Windows Media video, and DivX, Xvid or MPEG-2 in an AVI or MKV file. The version lists mark such a version, so you can make another one the primary version, and the same name under **Features** in the **Filter** menu finds these movies. A format that only some browsers play, like HEVC, gets no badge. (#738)
+- **API: the movie filter has the feature `unplayableInBrowser`,** in `POST /movies/query` and `POST /nfo/push`. (#738)
 
 ### Changed
 

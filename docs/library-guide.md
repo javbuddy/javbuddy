@@ -138,7 +138,7 @@ If Torrent sort finds no files, the path is the first thing to check: edit it to
 
 ## When a video doesn't play
 
-Javbuddy streams your files as they are and doesn't convert them, so the browser has to support the format. MP4 with H.264 video and AAC audio plays everywhere. Many browsers can't play `.wmv` or `.avi` files, and some can't play `.mkv` files or HEVC (H.265) video.
+Javbuddy streams your files as they are and doesn't convert them, so the browser has to support the format. MP4 with H.264 video and AAC audio plays everywhere. Many browsers can't play `.avi` files, and some can't play `.mkv` files or HEVC (H.265) video. A movie whose video no common browser can play, such as VC-1 or another Windows Media format, has the badge **Won't play in a browser** instead of **Play**. If it has another version that plays, make that the primary one under **Versions**. **Won't play in a browser** under **Features** in the **Filter** menu of the Movies page finds all such movies.
 
 - **"This browser can't play this video"**: the browser doesn't support the format, or couldn't read the file. Try another browser, pick another version in the player's version list, or use **Open in Jellyfin** if you set Jellyfin up, which can convert a video while it plays.
 - **"This browser plays this video's sound but can't show its picture"**: the browser supports the file's sound but not its video format, for example HEVC on a computer that can't decode it. The same ways on apply.

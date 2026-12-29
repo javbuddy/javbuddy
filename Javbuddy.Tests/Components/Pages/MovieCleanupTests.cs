@@ -81,6 +81,21 @@ public class MovieCleanupTests : BunitContext
         return factory;
     }
 
+    [Theory]
+    [InlineData("VC-1", 1)]
+    [InlineData("AVC", 0)]
+    public void AFormatNoBrowserPlays_HasABadge(string codec, int badges)
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+            Queued([new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1, MediaVideoCodec = codec }]));
+        using var factory = SetUpServices(cleanupService);
+
+        var cut = Render<MovieCleanup>();
+
+        Assert.Equal(badges, cut.FindAll(".cleanup-unplayable-badge").Count);
+    }
+
     [Fact]
     public void UntilTheQueueIsBuilt_ShowsTheCardsFrame_NotTheEmptyState()
     {

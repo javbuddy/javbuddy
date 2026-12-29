@@ -629,7 +629,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("ApiDiscoverStatus", new[] { "new", "dismissed", "added" })]
     [InlineData("TaskRunStatus", new[] { "queued", "running", "succeeded", "failed" })]
     [InlineData("StatusFilter", new[] { "wanted", "got" })]
-    [InlineData("FeatureFilter", new[] { "hasSubtitles", "hasTrailers", "multipleVersions", "unmatchedActors", "missingCast", "brokenBFrames", "favorites", "hasFavoriteScene", "vr", "hasFavoriteActor", "hasRetiredActor", "metadataIncomplete", "hasUnidentifiedActor", "hasTrickplay" })]
+    [InlineData("FeatureFilter", new[] { "hasSubtitles", "hasTrailers", "multipleVersions", "unmatchedActors", "missingCast", "brokenBFrames", "favorites", "hasFavoriteScene", "vr", "hasFavoriteActor", "hasRetiredActor", "metadataIncomplete", "hasUnidentifiedActor", "hasTrickplay", "unplayableInBrowser" })]
     public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
     {
         var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();

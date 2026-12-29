@@ -159,6 +159,29 @@ public class MovieDetailBadgesTests : BunitContext
     }
 
     [Fact]
+    public void AFormatNoBrowserPlays_HasABadgeInsteadOfPlay_AndIsMarkedInTheVersionMenu()
+    {
+        var movie = GotMovie();
+        movie.LocalFileSizeBytes = 1;
+        movie.MediaContainerFormat = "Windows Media";
+        movie.MediaVideoCodec = "VC-1";
+        movie.MovieFiles.Add(new MovieFile { Id = 1, FileName = "a.wmv", VersionTag = "Old", IsPrimary = true, ContainerFormat = "Windows Media", VideoCodec = "VC-1" });
+        movie.MovieFiles.Add(new MovieFile { Id = 2, FileName = "b.mp4", VersionTag = "New", ContainerFormat = "MPEG-4", VideoCodec = "AVC" });
+        var cut = RenderBadges(movie, p => p.Add(x => x.CanPlay, true));
+
+        Assert.Equal("VC-1 video: no common browser can play it", cut.Find(".movie-detail-badge-unplayable").GetAttribute("title"));
+        Assert.Empty(cut.FindAll(".movie-detail-badge-play"));
+        cut.Find(".movie-detail-badge-versions").Click();
+        Assert.Equal(["Old · Won't play in a browser", "New"], cut.FindAll(".movie-detail-version-label").Select(l => l.TextContent));
+
+        movie.MediaContainerFormat = "MPEG-4";
+        movie.MediaVideoCodec = "AVC";
+        var playable = RenderBadges(movie, p => p.Add(x => x.CanPlay, true));
+        Assert.Empty(playable.FindAll(".movie-detail-badge-unplayable"));
+        Assert.Single(playable.FindAll(".movie-detail-badge-play"));
+    }
+
+    [Fact]
     public async Task TheCleanupBlacklistBadge_RemovesTheMovieFromItAndReloadsTheCore()
     {
         var movie = GotMovie();
