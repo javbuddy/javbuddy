@@ -1093,8 +1093,8 @@ public class MovieDetailTests : InteractiveBunitContext
                 null, null, null, null, null, null, [], [], null, [], []));
         using var factory = SetUpServices(r18DevDumpStore: dumpStore);
         await factory.AddAsync(new R18DevSettings { Enabled = true });
-        Services.GetRequiredService<IMovieAddService>().AddAsync("MGMJ-077", Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<MovieAddResult>(new InvalidOperationException("lookup exploded")));
+        Services.GetRequiredService<IMovieAddService>().AddIfNotTrackedAsync("MGMJ-077", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<MovieAddOutcome>(new InvalidOperationException("lookup exploded")));
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));
 
         await cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Add to Library")).ClickAsync(new());
@@ -1114,12 +1114,12 @@ public class MovieDetailTests : InteractiveBunitContext
                 null, null, null, null, null, null, [], [], null, [], []));
         using var factory = SetUpServices(r18DevDumpStore: dumpStore);
         await factory.AddAsync(new R18DevSettings { Enabled = true });
-        Services.GetRequiredService<IMovieAddService>().AddAsync("MGMJ-077", Arg.Any<CancellationToken>())
+        Services.GetRequiredService<IMovieAddService>().AddIfNotTrackedAsync("MGMJ-077", Arg.Any<CancellationToken>())
             .Returns(_ =>
             {
                 var movie = new Movie { Code = "MGMJ-077" };
                 factory.Add(movie);
-                return new MovieAddResult(movie, true, null);
+                return new MovieAddOutcome(new MovieAddResult(movie, true, null), null);
             });
         history.GetMovieAsync(default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "MGMJ-077"));

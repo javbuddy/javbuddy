@@ -487,7 +487,6 @@ public class MovieDiscoveryServiceTests
 
         Assert.Null(outcome.Added);
         Assert.Same(existing, outcome.Existing);
-        await movieAddService.DidNotReceive().AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         await using var db2 = await factory.CreateDbContextAsync();
         Assert.Equal(DiscoveredMovieStatus.Added, (await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId)).Status);
     }

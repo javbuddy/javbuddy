@@ -113,6 +113,6 @@ public static class ActivityApiEndpoints
     public static Task<IResult> ListTorrentsAsync(string? status, bool? tracked, int? skip, int? take, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, CancellationToken ct) =>
         ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> TakeOverAsync(string hash, TorrentTakeoverRequest? request, ITorrentTakeoverService takeover, ILibraryCodeMatcher matcher, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
-        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, matcher, qBittorrent, queue, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> TakeOverAsync(string hash, TorrentTakeoverRequest? request, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
+        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, qBittorrent, queue, ct).ToResultAsync(TypedResults.Ok);
 }

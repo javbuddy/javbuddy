@@ -68,8 +68,8 @@ public class MovieAddTests : BunitContext
     [Fact]
     public void Adding_ShowsSearchingStatusUntilLookupFinishes()
     {
-        var gate = new TaskCompletionSource<MovieAddResult>();
-        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
+        var gate = new TaskCompletionSource<MovieAddOutcome>();
+        addService.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(gate.Task);
         var cut = Render<MovieAdd>();
         Assert.DoesNotContain("Searching for metadata", cut.Markup);
 
@@ -82,8 +82,8 @@ public class MovieAddTests : BunitContext
     [Fact]
     public void Adding_WhenTheServiceThrows_ShowsTheErrorAndLetsTheUserRetry()
     {
-        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<MovieAddResult>(new InvalidOperationException("database is locked")));
+        addService.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<MovieAddOutcome>(new InvalidOperationException("database is locked")));
         var cut = Render<MovieAdd>();
 
         cut.Find("input.form-control").Change("IPX-535");
@@ -96,14 +96,33 @@ public class MovieAddTests : BunitContext
     [Fact]
     public void AddingAMovieWhoseNfoCantBeRead_SaysSo()
     {
-        addService.AddAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Javbuddy.Models.Movie { Code = "ABC-123" }, false, "it isn't valid XML", NfoUnreadable: true));
+        addService.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Javbuddy.Models.Movie { Code = "ABC-123" }, false, "it isn't valid XML", NfoUnreadable: true), null));
         var cut = Render<MovieAdd>();
         cut.Find("input.form-control").Change("ABC-123");
 
         cut.Find("form").Submit();
 
         cut.WaitForAssertion(() => Assert.Contains("the .nfo in its folder couldn't be read (it isn't valid XML)", cut.Find(".alert").TextContent));
+    }
+
+    [Theory]
+    [InlineData(Javbuddy.Models.MovieStatus.Got, "Got")]
+    [InlineData(Javbuddy.Models.MovieStatus.Missing, "Wanted")]
+    public async Task AddingAMovieTheLibraryHas_LinksToIt_AndStays(Javbuddy.Models.MovieStatus status, string label)
+    {
+        addService.AddIfNotTrackedAsync("SIVR0505", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(null, new Javbuddy.Models.Movie { Id = 7, Code = "SIVR-505", Status = status }));
+        var cut = Render<MovieAdd>();
+        var address = Services.GetRequiredService<NavigationManager>().Uri;
+        cut.Find("input.form-control").Change("SIVR0505");
+
+        await cut.Find("form").SubmitAsync();
+
+        Assert.Equal($"Already in your library as SIVR-505 ({label}).", cut.Find(".already-in-library").TextContent.Trim());
+        Assert.Equal("/movies/SIVR-505", cut.Find(".already-in-library a").GetAttribute("href"));
+        Assert.False(cut.Find("button[type=submit]").HasAttribute("disabled"));
+        Assert.Equal(address, Services.GetRequiredService<NavigationManager>().Uri);
     }
 
     [Fact]
@@ -125,8 +144,8 @@ public class MovieAddTests : BunitContext
     public async Task SuggestionError_GoesWhenTheBoxIsEmptied_AndWhenAMovieIsAdded()
     {
         catalog.SuggestAsync("ssis", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
-        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Javbuddy.Models.Movie { Code = "SSIS-001" }, false, "not found"));
+        addService.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Javbuddy.Models.Movie { Code = "SSIS-001" }, false, "not found"), null));
         var cut = Render<MovieAdd>();
 
         await cut.Find("input.form-control").InputAsync("ssis");
@@ -143,8 +162,8 @@ public class MovieAddTests : BunitContext
     [Fact]
     public async Task TypingTheNextCode_KeepsWhatBecameOfTheLastMovie_WhetherOrNotTheSuggestionsLoad()
     {
-        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Javbuddy.Models.Movie { Code = "ABC-123" }, false, "not found"));
+        addService.AddIfNotTrackedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Javbuddy.Models.Movie { Code = "ABC-123" }, false, "not found"), null));
         catalog.SuggestAsync("bad", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
         var cut = Render<MovieAdd>();
         cut.Find("input.form-control").Change("ABC-123");

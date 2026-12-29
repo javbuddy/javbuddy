@@ -1,3 +1,4 @@
+@using Javbuddy.Models
 @using Javbuddy.Services.Movies
 @using Javbuddy.Services.R18Dev
 @inject IMovieAddService MovieAddService
@@ -21,6 +22,7 @@
     </button>
 </div>
 
+<AlreadyInLibraryNotice Movie="existing" CssClass="py-2" />
 @if (previewAddError is not null)
 {
     <div class="alert alert-danger py-2 movie-cover-save-notice" role="alert">@previewAddError</div>
@@ -46,17 +48,27 @@
 
     private bool addingPreview;
     private string? previewAddError;
+    private Movie? existing;
 
     private async Task AddToLibrary()
     {
         addingPreview = true;
-        var added = await UiGuard.RunAsync(() => MovieAddService.AddAsync(Preview.DvdId),
+        existing = null;
+        MovieAddOutcome? outcome = null;
+        var added = await UiGuard.RunAsync(async () => outcome = await MovieAddService.AddIfNotTrackedAsync(Preview.DvdId),
             Logger, e => previewAddError = e, $"Couldn't add {Preview.DvdId} to the library");
         addingPreview = false;
         if (!added) return;
+        // Tracked under another form of the code: reloading would show this preview again. Under the same code
+        // (added elsewhere since the page opened), the reload shows the movie.
+        if (outcome!.Existing is { } tracked && !string.Equals(tracked.Code, Preview.DvdId, StringComparison.OrdinalIgnoreCase))
+        {
+            existing = tracked;
+            return;
+        }
 
         // The movie now exists — the page's reload switches it from this preview to the normal detail view
-        // (ownership/ ownership+metadata already applied by AddAsync).
+        // (ownership and metadata are already applied by the add).
         await UiGuard.RunAsync(() => OnAdded.InvokeAsync(), Logger, e => previewAddError = e, $"{Preview.DvdId} was added to the library, but the page could not be reloaded");
     }
 

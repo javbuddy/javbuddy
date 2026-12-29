@@ -28,7 +28,7 @@ public class ActorPlaceholderIntegrationTests
         using var factory = new TestDbContextFactory();
         await SeedAsync(factory, label: "Redhead");
 
-        var result = await new SearchService(factory).SearchAsync("Redhead");
+        var result = await TestServices.SearchService(factory).SearchAsync("Redhead");
 
         Assert.Empty(result.Actors);
     }

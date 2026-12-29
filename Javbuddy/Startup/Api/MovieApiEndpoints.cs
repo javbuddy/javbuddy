@@ -87,7 +87,7 @@ public static class MovieApiEndpoints
         ApiMovieOperations.GetStatusesAsync(request?.Codes, statuses, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="status">wanted (one that is downloading included) or got.</param>
-    /// <param name="q">Text in the code or title.</param>
+    /// <param name="q">Text in the code (hyphens and spaces ignored) or title.</param>
     /// <param name="studio">An exact studio name (see /movies/options).</param>
     /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23; the value of a genreItems entry in /movies/options or a movie is ready to send); a parent also matches its subtags. tagId filters by the tag's id instead.</param>
     /// <param name="actorId">A tracked actor in the cast. An id no actor has is a 400.</param>

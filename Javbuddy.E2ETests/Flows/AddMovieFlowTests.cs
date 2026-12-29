@@ -20,7 +20,8 @@ public class AddMovieFlowTests
     [Fact]
     public async Task AddByCode_ScrapesMetadataFromJavinizerAndLandsOnMovieDetail()
     {
-        const string code = "E2E-001";
+        // Not "E2E-001": code matching takes that for the seeded "E2E-IMPORT-1" (see CodeNormalization), so nothing would be added.
+        const string code = "ADDFLOW-001";
         var page = await fixture.NewPageAsync();
 
         await page.GotoInteractiveAsync("/add/new");

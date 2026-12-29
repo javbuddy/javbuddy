@@ -207,6 +207,40 @@ public class CodeNormalizationTests
         Assert.Null(CodeNormalization.GetZeroPaddingToleranceKey(code));
     }
 
+    [Theory]
+    [InlineData("SIVR-505")]
+    [InlineData(" sivr505 ")]
+    [InlineData("SIVR-0505")]
+    [InlineData("T28-585")]
+    [InlineData("118ABW-001")]
+    [InlineData("h_068OFJE-600")]
+    [InlineData("OFJE-600DOD")]
+    [InlineData("OFJE-600_4K")]
+    [InlineData("IESP-049-F")]
+    [InlineData("FC2-PPV-1234567")]
+    [InlineData("010120_001")]
+    [InlineData("carib-010120-001")]
+    [InlineData("010120-001-CARIB")]
+    [InlineData("heydouga-4017-123")]
+    [InlineData("H4610-ORI1234")]
+    [InlineData("tokyo-hot-n1234")]
+    [InlineData("1000GIRI-130101-ABC")]
+    public void LooksLikeCode_AWholeCode_IsTrue(string text) => Assert.True(CodeNormalization.LooksLikeCode(text));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    [InlineData("-")]
+    [InlineData("SIVR")]
+    [InlineData("SIVR-")]
+    [InlineData("SIVR-5")]
+    [InlineData("505")]
+    [InlineData("2024")]
+    [InlineData("summer 2024")]
+    [InlineData("the 100 best")]
+    [InlineData("ひみつ2")]
+    public void LooksLikeCode_AnythingElse_IsFalse(string? text) => Assert.False(CodeNormalization.LooksLikeCode(text));
+
     [Fact]
     public void GetZeroPaddingToleranceKey_BlankInput_ReturnsNull()
     {

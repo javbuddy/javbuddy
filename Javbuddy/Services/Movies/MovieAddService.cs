@@ -20,21 +20,16 @@ public sealed record MovieAddOutcome(MovieAddResult? Added, Movie? Existing);
 
 public interface IMovieAddService
 {
-    /// <summary>Adds a new Missing movie by code and runs the same lookup chain as the manual
-    /// "Add a movie" page: media server link lookup (never marks it Got), then metadata from
-    /// the local library first, falling back to javinizer-go. A movie added under the same code meanwhile is returned
-    /// as it is.</summary>
-    Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default);
-
-    /// <summary><see cref="AddAsync"/>, unless the library already tracks a movie the code matches the way codes match
-    /// everywhere else (<see cref="ILibraryCodeMatcher"/>: exact, then ignoring zero-padding and distributor prefixes),
-    /// in which case nothing is added and that movie is returned. A code only in the delete history is added.</summary>
+    /// <summary>Adds a new Missing movie by code and looks it up: media server link (never marks it Got), then metadata
+    /// from the local library first, falling back to javinizer-go. When the library already tracks a movie the code
+    /// matches the way codes match everywhere else (<see cref="ILibraryCodeMatcher"/>: exact, then ignoring zero-padding
+    /// and distributor prefixes), nothing is added and that movie is returned. A code only in the delete history is
+    /// added.</summary>
     Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default);
 }
 
-/// <summary>Shared by MovieAdd.razor (manual add) and MovieDetail.razor's r18.dev preview branch
-/// ("Add to Library" on a movie not yet in the library) — both need the identical
-/// local-library-then-javinizer-go metadata pipeline, not two copies that can drift apart.</summary>
+/// <summary>The one way to add a movie by code, for the pages, the API, MCP, discovery and torrents: the same code
+/// matching and the same lookup.</summary>
 public sealed class MovieAddService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMediaServerClient mediaServerClient,
@@ -79,23 +74,6 @@ public sealed class MovieAddService(
             .Where(m => m.Code == code)
             .Select(m => new Movie { Id = m.Id, Code = m.Code, Status = m.Status })
             .FirstOrDefaultAsync(ct);
-    }
-
-    public async Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default)
-    {
-        Movie movie;
-        try
-        {
-            movie = await InsertAsync(code, ct);
-        }
-        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
-        {
-            // The caller found no movie with this code, so another add or a rescan was first. Its own lookup fills it.
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            if (await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct) is { } added) return new MovieAddResult(added, true, null);
-            throw;
-        }
-        return await LookUpAsync(movie, code, ct);
     }
 
     /// <summary>Saves the new Missing movie (the unique code index refuses a code already tracked) and clears its

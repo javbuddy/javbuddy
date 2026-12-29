@@ -257,7 +257,8 @@
     private async Task SearchAsync(string term, CancellationToken ct)
     {
         SearchResults? found = null;
-        var searched = await UiGuard.RunAsync(async () => found = await SearchService.SearchAsync(term, ct: ct), Logger, e =>
+        // Off the circuit's sync context, since Microsoft.Data.Sqlite's async calls complete synchronously.
+        var searched = await UiGuard.RunAsync(async () => found = await Task.Run(() => SearchService.SearchAsync(term, ct: ct), ct), Logger, e =>
         {
             if (ct.IsCancellationRequested) return;
             // Whatever is still listed, an earlier query found.
@@ -271,8 +272,7 @@
         actorResults = found.Actors;
         await InvokeAsync(StateHasChanged);
 
-        // After the library results, which shouldn't wait on the dump. Off the circuit's sync
-        // context, since Microsoft.Data.Sqlite's async calls complete synchronously.
+        // After the library results, which shouldn't wait on the dump, and off the circuit's sync context as above.
         await UiGuard.RunAsync(async () =>
         {
             var catalog = await Task.Run(() => ReleaseBrowseService.SuggestAsync(term, CatalogResultCount * 2, ct), ct);

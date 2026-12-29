@@ -533,7 +533,12 @@ public static class TestServices
         new(timeProvider ?? TimeProvider.System);
 
     public static MovieGridQueryService MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache? optionsCache = null) =>
-        new(dbFactory, optionsCache ?? new MovieLibraryOptionsCache(TimeProvider.System, MovieChangeNotifier()), TimeProvider.System);
+        new(dbFactory, optionsCache ?? new MovieLibraryOptionsCache(TimeProvider.System, MovieChangeNotifier()), LibraryCodeMatcher(dbFactory), TimeProvider.System);
+
+    public static LibraryCodeMatcher LibraryCodeMatcher(IDbContextFactory<AppDbContext> dbFactory) =>
+        new(new R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System, MovieChangeNotifier()));
+
+    public static SearchService SearchService(IDbContextFactory<AppDbContext> dbFactory) => new(dbFactory, LibraryCodeMatcher(dbFactory));
 
     public static MovieHighlightService MovieHighlightService(
         IDbContextFactory<AppDbContext> dbFactory,

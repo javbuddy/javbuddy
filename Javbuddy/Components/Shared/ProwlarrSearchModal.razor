@@ -87,6 +87,7 @@
                 </table>
             }
 
+            <AlreadyInLibraryNotice Movie="existing" CssClass="mt-3 mb-0" />
             @if (grabError is not null)
             {
                 <div class="alert alert-danger mt-3 mb-0">@grabError</div>
@@ -111,11 +112,11 @@ else
     [Parameter] public Movie? Movie { get; set; }
     /// <summary>Code to search when the movie is not tracked yet. A release row then offers
     /// "Add & Download" instead of "Grab", which adds the movie via <see cref="IMovieAddService"/>
-    /// before grabbing.</summary>
+    /// before grabbing, or grabs for the tracked movie the code turns out to be.</summary>
     [Parameter] public string? Code { get; set; }
     [Parameter] public bool Show { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
-    /// <summary>Raised after "Add & Download" adds the movie (before the grab step runs), so a
+    /// <summary>Raised after "Add & Download" adds the movie or finds it tracked (before the grab step runs), so a
     /// parent showing this modal over an untracked/preview movie can update without a full reload.</summary>
     [Parameter] public EventCallback<Movie> OnMovieAdded { get; set; }
 
@@ -131,6 +132,8 @@ else
     private readonly HashSet<string> grabbingKeys = new(StringComparer.OrdinalIgnoreCase);
     private string? grabError;
     private string? grabSuccessMessage;
+    // The tracked movie "Add & Download" grabbed for instead of adding one.
+    private Movie? existing;
     // A grab that failed after the dialog was closed or switched to another movie. Names its movie, and
     // outlives the searches in between: nothing else would tell the user the download never started.
     private string? leftGrabError;
@@ -177,6 +180,7 @@ else
         disabledIndexers = [];
         grabError = null;
         grabSuccessMessage = null;
+        existing = null;
         StateHasChanged();
 
         try
@@ -244,13 +248,18 @@ else
 
     private Task AddAndGrab(string code, ReleaseResourceDto release) => RunGrabAsync(code, release, async () =>
     {
-        var added = (await MovieAddService.AddAsync(code)).Movie;
-        // Only while the dialog is still on this code; otherwise its Grab buttons would file under this movie.
-        if (string.Equals(Code, code, StringComparison.OrdinalIgnoreCase)) Movie = added;
-        await OnMovieAdded.InvokeAsync(added);
+        var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
+        var movie = outcome.Existing ?? outcome.Added!.Movie;
+        if (IsShowing(code)) existing = outcome.Existing;
+        // Only while the dialog is still on this code; otherwise its Grab buttons would file under this movie. A movie
+        // tracked under another form of the code would make the dialog search again, for that code.
+        if (string.Equals(Code, code, StringComparison.OrdinalIgnoreCase) && string.Equals(movie.Code, code, StringComparison.OrdinalIgnoreCase)) Movie = movie;
+        await OnMovieAdded.InvokeAsync(movie);
 
-        var result = await TorrentGrabService.GrabAsync(added, release);
-        return (result, $"Added {code} to library and grabbed \"{release.Title}\".");
+        var result = await TorrentGrabService.GrabAsync(movie, release);
+        return (result, outcome.Existing is null
+            ? $"Added {code} to library and grabbed \"{release.Title}\"."
+            : $"Grabbed \"{release.Title}\" for {movie.Code}.");
     });
 
     private async Task RunGrabAsync(string? code, ReleaseResourceDto release, Func<Task<(OperationResult Result, string SuccessMessage)>> grab)
@@ -262,6 +271,7 @@ else
         {
             grabError = null;
             grabSuccessMessage = null;
+            existing = null;
         }
         StateHasChanged();
 

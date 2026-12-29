@@ -29,7 +29,7 @@ public sealed class McpMovieTools(
 {
     [McpServerTool(Name = "search_library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SearchResponse))]
-    [Description("Search the library as the header search box does: movies by code or title and actors by name, prefix matches first.")]
+    [Description("Search the library as the header search box does: movies by code (hyphens and spaces ignored) or title and actors by name, Japanese name or alias; the movie whose code was given comes first, then codes and names starting with the text.")]
     public async Task<CallToolResult> SearchLibrary(
         [Description("The text to look for.")] string query,
         [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? take = null,
@@ -73,7 +73,7 @@ public sealed class McpMovieTools(
     [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
-        [Description("Text in the code or title.")] string? query = null,
+        [Description("Text in the code (hyphens and spaces ignored) or title.")] string? query = null,
         [Description("An exact studio name.")] string? studio = null,
         [Description("A genre: a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
         [Description("Only movies with this tracked actor in the cast, by id.")] int? actorId = null,

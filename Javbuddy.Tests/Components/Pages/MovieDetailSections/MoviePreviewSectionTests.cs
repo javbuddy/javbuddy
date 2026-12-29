@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
+using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
@@ -48,19 +49,20 @@ public class MoviePreviewSectionTests : BunitContext
     [Fact]
     public async Task AddToLibrary_AddsTheRelease_AndTellsThePage()
     {
+        addService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "MIDE-001" }, true, null), null));
         var added = 0;
         var cut = RenderSection(p => p.Add(x => x.OnAdded, () => added++));
 
         await cut.InvokeAsync(() => cut.FindAll(".page-toolbar-btn").First(b => b.TextContent.Contains("Add to Library")).Click());
 
-        await addService.Received(1).AddAsync("MIDE-001", Arg.Any<CancellationToken>());
+        await addService.Received(1).AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>());
         Assert.Equal(1, added);
     }
 
     [Fact]
     public async Task AFailedAdd_ShowsTheReason_AndDoesNotTellThePage()
     {
-        addService.AddAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns<Task<MovieAddResult>>(_ => throw new InvalidOperationException("no source"));
+        addService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns<Task<MovieAddOutcome>>(_ => throw new InvalidOperationException("no source"));
         var added = 0;
         var cut = RenderSection(p => p.Add(x => x.OnAdded, () => added++));
 
@@ -69,6 +71,37 @@ public class MoviePreviewSectionTests : BunitContext
         Assert.Contains("Couldn't add MIDE-001 to the library: no source", cut.Find(".alert-danger").TextContent);
         Assert.Equal(0, added);
         Assert.Contains("Add to Library", cut.FindAll(".page-toolbar-btn").Select(b => b.TextContent).First(t => t.Contains("Add")));
+    }
+
+    [Theory]
+    [InlineData("MIDE-01", 0)]
+    [InlineData("mide-001", 1)]
+    public async Task AReleaseTheLibraryHas_IsLinked_OrShownByTheReloadWhenItsCodeIsTheSame(string trackedCode, int reloads)
+    {
+        addService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, new Movie { Id = 7, Code = trackedCode }));
+        var added = 0;
+        var cut = RenderSection(p => p.Add(x => x.OnAdded, () => added++));
+
+        await cut.InvokeAsync(() => cut.FindAll(".page-toolbar-btn").First(b => b.TextContent.Contains("Add to Library")).Click());
+
+        Assert.Equal(reloads, added);
+        Assert.Equal(reloads == 0 ? ["/movies/MIDE-01"] : [], cut.FindAll(".already-in-library a").Select(a => a.GetAttribute("href")!));
+        Assert.False(cut.FindAll(".page-toolbar-btn").First(b => b.TextContent.Contains("Add to Library")).HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task ARelatedReleaseTheLibraryHas_IsLinked_AndItsCardFlips()
+    {
+        addService.AddIfNotTrackedAsync("MIDE-002", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(null, new Movie { Id = 7, Code = "MIDE-02", Status = MovieStatus.Got }));
+        var row = new R18DevReleaseRow(new R18DevFilmographyEntry("MIDE-002", "Another", null, new DateOnly(2020, 1, 1), null), "missing", "2020-01-01", "/movies/MIDE-002", "MIDE-2");
+        var cut = RenderSection(p => p.Add(x => x.Related, new R18DevRelatedReleases(new R18DevCatalogRef(20, "Series A"), null, [row], 1)));
+
+        await cut.InvokeAsync(() => cut.Find("button.missing-poster-add").Click());
+
+        Assert.Equal("/movies/MIDE-02", cut.Find(".already-in-library a").GetAttribute("href"));
+        Assert.NotNull(cut.Find(".poster-image.status-got"));
+        Assert.Empty(cut.FindAll("button.missing-poster-add"));
     }
 
     [Fact]
@@ -100,6 +133,8 @@ public class MoviePreviewSectionTests : BunitContext
     [Fact]
     public async Task APageThatFailsToReloadAfterAdding_SaysThatTheReleaseWasAdded()
     {
+        addService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "MIDE-001" }, true, null), null));
         var cut = RenderSection(p => p.Add(x => x.OnAdded, () => throw new InvalidOperationException("database is locked")));
 
         await cut.FindAll(".page-toolbar-btn").First(b => b.TextContent.Contains("Add to Library")).ClickAsync();

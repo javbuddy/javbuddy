@@ -16,7 +16,7 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public class MovieAddServiceTests
 {
-    private static MovieAddService CreateService(
+    internal static MovieAddService CreateService(
         TestDbContextFactory factory,
         IJellyfinClient? jellyfinClient = null,
         ITestLocalLibrary? localLibraryClient = null,
@@ -51,11 +51,11 @@ public class MovieAddServiceTests
     }
 
     [Fact]
-    public async Task AddAsync_CreatesAMissingMovie_WithTheGivenCode()
+    public async Task AddIfNotTrackedAsync_CreatesAMissingMovie_WithTheGivenCode()
     {
         using var factory = new TestDbContextFactory();
 
-        var result = await CreateService(factory).AddAsync("ABC-123");
+        var result = (await CreateService(factory).AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.Equal("ABC-123", result.Movie.Code);
 
@@ -66,18 +66,18 @@ public class MovieAddServiceTests
     [Theory]
     [InlineData("carib-010120-001", MovieContentType.Uncensored)]
     [InlineData("SSNI-081", MovieContentType.Censored)]
-    public async Task AddAsync_SetsTheContentTypeFromTheCode(string code, MovieContentType expected)
+    public async Task AddIfNotTrackedAsync_SetsTheContentTypeFromTheCode(string code, MovieContentType expected)
     {
         using var factory = new TestDbContextFactory();
 
-        await CreateService(factory).AddAsync(code);
+        await CreateService(factory).AddIfNotTrackedAsync(code);
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await db.Movies.SingleAsync(m => m.Code == code)).ContentType);
     }
 
     [Fact]
-    public async Task AddAsync_ClearsAllMatchingCanonicalHistoryOnly()
+    public async Task AddIfNotTrackedAsync_ClearsAllMatchingCanonicalHistoryOnly()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -87,7 +87,7 @@ public class MovieAddServiceTests
             await db.SaveChangesAsync();
         }
 
-        await CreateService(factory).AddAsync("abc123");
+        await CreateService(factory).AddIfNotTrackedAsync("abc123");
 
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal("XYZ-999", (await readDb.DeletedMovies.SingleAsync()).Code);
@@ -95,27 +95,7 @@ public class MovieAddServiceTests
     }
 
     [Fact]
-    public async Task AddAsync_CodeAddedElsewhereMeanwhile_ReturnsThatMovieAndKeepsMatchingHistory()
-    {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.Movies.Add(new Movie { Code = "ABC-123", MetaTitle = "Added first" });
-            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123" }, DateTime.UtcNow);
-            await db.SaveChangesAsync();
-        }
-
-        var result = await CreateService(factory).AddAsync("ABC-123");
-
-        Assert.Equal("Added first", result.Movie.MetaTitle);
-
-        await using var readDb = await factory.CreateDbContextAsync();
-        Assert.Equal("ABC-123", (await readDb.DeletedMovies.SingleAsync()).Code);
-        Assert.Single(await readDb.Movies.ToListAsync());
-    }
-
-    [Fact]
-    public async Task AddAsync_JellyfinMatchFound_LinksTheMovieWithoutMarkingItGot()
+    public async Task AddIfNotTrackedAsync_JellyfinMatchFound_LinksTheMovieWithoutMarkingItGot()
     {
         using var factory = new TestDbContextFactory();
         var jellyfinClient = Substitute.For<IJellyfinClient>();
@@ -126,7 +106,7 @@ public class MovieAddServiceTests
                     new JellyfinItemDto { Id = "item-1", ServerId = "server-1", Name = "ABC-123" },
                 ], null));
 
-        await CreateService(factory, jellyfinClient: jellyfinClient).AddAsync("ABC-123");
+        await CreateService(factory, jellyfinClient: jellyfinClient).AddIfNotTrackedAsync("ABC-123");
 
         await using var db = await factory.CreateDbContextAsync();
         var movie = await db.Movies.SingleAsync();
@@ -135,7 +115,7 @@ public class MovieAddServiceTests
     }
 
     [Fact]
-    public async Task AddAsync_LocalFolderFound_FileSyncThrows_StillSucceeds()
+    public async Task AddIfNotTrackedAsync_LocalFolderFound_FileSyncThrows_StillSucceeds()
     {
         using var factory = new TestDbContextFactory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
@@ -144,33 +124,33 @@ public class MovieAddServiceTests
         localLibraryClient.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns<OperationResult>(_ => throw new UnauthorizedAccessException());
 
-        var result = await CreateService(factory, localLibraryClient: localLibraryClient).AddAsync("ABC-123");
+        var result = (await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.True(result.MetadataFound);
     }
 
     [Fact]
-    public async Task AddAsync_LocalFolderFound_SyncsTheMovieFiles()
+    public async Task AddIfNotTrackedAsync_LocalFolderFound_SyncsTheMovieFiles()
     {
         using var factory = new TestDbContextFactory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title" }, null));
 
-        var result = await CreateService(factory, localLibraryClient: localLibraryClient).AddAsync("ABC-123");
+        var result = (await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123")).Added!;
 
         await localLibraryClient.Received(1).RefreshMediaInfoOnlyAsync(result.Movie.Id, Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task AddAsync_NoJellyfinMatch_LocalMetadataFound_AppliesLocalMetadata()
+    public async Task AddIfNotTrackedAsync_NoJellyfinMatch_LocalMetadataFound_AppliesLocalMetadata()
     {
         using var factory = new TestDbContextFactory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title" }, null));
 
-        var result = await CreateService(factory, localLibraryClient: localLibraryClient).AddAsync("ABC-123");
+        var result = (await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.True(result.MetadataFound);
 
@@ -183,7 +163,7 @@ public class MovieAddServiceTests
     [Theory]
     [InlineData(false, 90)]
     [InlineData(true, null)]
-    public async Task AddAsync_LocalMetadataWithoutRuntime_FillsRuntimeFromVideoDurationOnlyWhenAnNfoExists(bool isGenerated, int? expectedRuntime)
+    public async Task AddIfNotTrackedAsync_LocalMetadataWithoutRuntime_FillsRuntimeFromVideoDurationOnlyWhenAnNfoExists(bool isGenerated, int? expectedRuntime)
     {
         using var factory = new TestDbContextFactory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
@@ -196,7 +176,7 @@ public class MovieAddServiceTests
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", metadata, null));
 
-        await CreateService(factory, localLibraryClient: localLibraryClient).AddAsync("ABC-123");
+        await CreateService(factory, localLibraryClient: localLibraryClient).AddIfNotTrackedAsync("ABC-123");
 
         await using var db = await factory.CreateDbContextAsync();
         var movie = await db.Movies.SingleAsync();
@@ -204,7 +184,7 @@ public class MovieAddServiceTests
     }
 
     [Fact]
-    public async Task AddAsync_NoLocalMetadata_FallsBackToJavinizerScrape()
+    public async Task AddIfNotTrackedAsync_NoLocalMetadata_FallsBackToJavinizerScrape()
     {
         using var factory = new TestDbContextFactory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
@@ -215,8 +195,8 @@ public class MovieAddServiceTests
         javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", Runtime = 120, SourceName = "javinizer-go" }, null));
 
-        var result = await CreateService(factory, localLibraryClient: localLibraryClient, javinizerClient: javinizerClient)
-            .AddAsync("ABC-123");
+        var result = (await CreateService(factory, localLibraryClient: localLibraryClient, javinizerClient: javinizerClient)
+            .AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.True(result.MetadataFound);
 
@@ -228,7 +208,7 @@ public class MovieAddServiceTests
     }
 
     [Fact]
-    public async Task AddAsync_NoLocalMetadataAndScrapeFails_ReturnsMetadataNotFoundWithError()
+    public async Task AddIfNotTrackedAsync_NoLocalMetadataAndScrapeFails_ReturnsMetadataNotFoundWithError()
     {
         using var factory = new TestDbContextFactory();
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
@@ -239,8 +219,8 @@ public class MovieAddServiceTests
         javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(false, null, "javinizer-go is not configured."));
 
-        var result = await CreateService(factory, localLibraryClient: localLibraryClient, javinizerClient: javinizerClient)
-            .AddAsync("ABC-123");
+        var result = (await CreateService(factory, localLibraryClient: localLibraryClient, javinizerClient: javinizerClient)
+            .AddIfNotTrackedAsync("ABC-123")).Added!;
 
         Assert.False(result.MetadataFound);
         Assert.Equal("javinizer-go is not configured.", result.MetadataError);
@@ -294,20 +274,29 @@ public class MovieAddServiceTests
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
         Assert.Null((await matcher.MatchAsync("ABC-123")).Tracked);
         var existingId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123" }, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
 
         var outcome = await CreateService(factory, notifier: notifier, matcher: matcher).AddIfNotTrackedAsync("abc-123");
 
         Assert.Null(outcome.Added);
         Assert.Equal(existingId, outcome.Existing?.Id);
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.Single(await readDb.Movies.ToListAsync());
+        // The refused add leaves the delete history alone.
+        Assert.Single(await readDb.DeletedMovies.ToListAsync());
     }
 
     [Fact]
-    public async Task AddAsync_GivesTheMovieTheWatchHistoryOfTheDeletedOne()
+    public async Task AddIfNotTrackedAsync_GivesTheMovieTheWatchHistoryOfTheDeletedOne()
     {
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new MoviePlayback { MovieCode = "ABC-123", SecondsPlayed = 400 });
 
-        var result = await CreateService(factory).AddAsync("abc-123");
+        var result = (await CreateService(factory).AddIfNotTrackedAsync("abc-123")).Added!;
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(result.Movie.Id, (await db.MoviePlaybacks.SingleAsync()).MovieId);

@@ -266,7 +266,7 @@ public sealed class UnreadableNfoTests : IDisposable
 
         using (AddFolder("malformed"))
         {
-            var result = await add.AddAsync("ABC-123");
+            var result = (await add.AddIfNotTrackedAsync("ABC-123")).Added!;
             Assert.Equal((false, true), (result.MetadataFound, result.NfoUnreadable));
             Assert.Contains("isn't valid XML", result.MetadataError);
         }

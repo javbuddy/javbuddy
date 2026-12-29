@@ -10,7 +10,7 @@ public static class SearchApiEndpoints
     {
         api.MapGet("/search", SearchAsync)
             .WithTags("Search")
-            .WithSummary("Movies (by code or title) and actors (by name) matching the text, prefix matches first")
+            .WithSummary("Movies (by code, hyphens and spaces ignored, or title) and actors (by name, Japanese name or alias) matching the text: the movie whose code was given first, then codes and names starting with the text")
             .Produces<SearchResponse>()
             .ProducesValidationProblem();
 

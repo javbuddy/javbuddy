@@ -21,16 +21,24 @@ public static class DbText
     /// <summary>A case-insensitive <c>LIKE</c>; build the pattern with <c>SqlLike</c> and pass <c>SqlLike.EscapeChar</c>.</summary>
     public static bool Like(string? matchExpression, string pattern, string escapeCharacter) => throw Untranslated(nameof(Like));
 
+    /// <summary><paramref name="value"/> without hyphens and spaces, for comparing codes however they are punctuated. On
+    /// Postgres <c>Replace</c> on a citext column runs citext's own <c>replace</c>, a regular expression per row; this
+    /// replaces in plain text.</summary>
+    public static string WithoutSeparators(string value) => throw Untranslated(nameof(WithoutSeparators));
+
     private static InvalidOperationException Untranslated(string name) =>
         new($"{nameof(DbText)}.{name} only works inside an EF Core query.");
 
     internal static void RegisterSqlite(ModelBuilder modelBuilder, IRelationalTypeMappingSource typeMappings)
     {
         var boolMapping = typeMappings.FindMapping(typeof(bool))!;
+        var text = typeMappings.FindMapping(typeof(string))!;
         modelBuilder.HasDbFunction(typeof(DbText).GetMethod(nameof(NoCase))!)
             .HasTranslation(args => new CollateExpression(args[0], "NOCASE"));
         modelBuilder.HasDbFunction(typeof(DbText).GetMethod(nameof(Like))!)
             .HasTranslation(args => new LikeExpression(args[0], args[1], args[2], boolMapping));
+        modelBuilder.HasDbFunction(typeof(DbText).GetMethod(nameof(WithoutSeparators))!)
+            .HasTranslation(args => RemoveSeparators(args[0], text));
     }
 
     internal static void RegisterPostgres(ModelBuilder modelBuilder, IRelationalTypeMappingSource typeMappings)
@@ -48,5 +56,19 @@ public static class DbText
         // citext's LIKE is ILIKE; the cast also makes a plain text column (titles) match case-insensitively, like SQLite.
         modelBuilder.HasDbFunction(typeof(DbText).GetMethod(nameof(Like))!)
             .HasTranslation(args => new LikeExpression(AsCitext(args[0]), args[1], args[2], boolMapping));
+        modelBuilder.HasDbFunction(typeof(DbText).GetMethod(nameof(WithoutSeparators))!)
+            .HasTranslation(args => RemoveSeparators(Cast(args[0], text), text));
+    }
+
+    private static SqlExpression RemoveSeparators(SqlExpression value, RelationalTypeMapping text)
+    {
+        SqlExpression Remove(SqlExpression from, string separator) => new SqlFunctionExpression(
+            "replace",
+            [from, new SqlConstantExpression(separator, text), new SqlConstantExpression("", text)],
+            nullable: true,
+            argumentsPropagateNullability: [true, false, false],
+            typeof(string),
+            text);
+        return Remove(Remove(value, "-"), " ");
     }
 }

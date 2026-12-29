@@ -208,8 +208,8 @@ public class MovieReleasesBrowserTests : BunitContext
     public void AddButton_AddsTheMovieAndTheCardBecomesInLibrary()
     {
         Returns(new R18DevReleaseBrowseResult(true, Ready, [Row("MIDE-001")]));
-        movieAddService.AddAsync("MIDE-001", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Movie { Code = "MIDE-001", Status = MovieStatus.Missing }, true, null));
+        movieAddService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "MIDE-001", Status = MovieStatus.Missing }, true, null), null));
         var cut = RenderBrowser();
         cut.WaitForAssertion(() => cut.Find("button.missing-poster-add"));
 
@@ -217,14 +217,29 @@ public class MovieReleasesBrowserTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("button.missing-poster-add")));
         Assert.NotNull(cut.Find(".poster-image.status-wanted"));
-        movieAddService.Received(1).AddAsync("MIDE-001", Arg.Any<CancellationToken>());
+        movieAddService.Received(1).AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void AddingAReleaseTheLibraryHas_LinksToIt_AndTheCardFlips()
+    {
+        Returns(new R18DevReleaseBrowseResult(true, Ready, [Row("MIDE-001")]));
+        movieAddService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(null, new Movie { Id = 7, Code = "MIDE001", Status = MovieStatus.Got }));
+        var cut = RenderBrowser();
+        cut.WaitForAssertion(() => cut.Find("button.missing-poster-add"));
+
+        cut.Find("button.missing-poster-add").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("/movies/MIDE001", cut.Find(".already-in-library a").GetAttribute("href")));
+        Assert.NotNull(cut.Find(".poster-image.status-got"));
     }
 
     [Fact]
     public void AddFailure_ShowsErrorAndKeepsTheCardMissing()
     {
         Returns(new R18DevReleaseBrowseResult(true, Ready, [Row("MIDE-001")]));
-        movieAddService.AddAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns<Task<MovieAddResult>>(_ => throw new InvalidOperationException("boom"));
+        movieAddService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>()).Returns<Task<MovieAddOutcome>>(_ => throw new InvalidOperationException("boom"));
         var cut = RenderBrowser();
         cut.WaitForAssertion(() => cut.Find("button.missing-poster-add"));
 
@@ -279,8 +294,8 @@ public class MovieReleasesBrowserTests : BunitContext
     public void PreviouslyDeletedRelease_CanBeExplicitlyReAdded()
     {
         Returns(new R18DevReleaseBrowseResult(true, Ready, [Row("MIDE-001", "deleted")]));
-        movieAddService.AddAsync("MIDE-001", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Movie { Code = "MIDE-001" }, false, null));
+        movieAddService.AddIfNotTrackedAsync("MIDE-001", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "MIDE-001" }, false, null), null));
         var cut = RenderBrowser(new R18DevCatalogFilter { CodePrefix = "MIDE", HidePreviouslyDeleted = false });
         cut.WaitForAssertion(() => cut.Find(".status-deleted"));
 

@@ -1,0 +1,17 @@
+@using Javbuddy.Models
+
+@* What an add says when the library already tracks the release, perhaps under another form of its code: nothing was
+   added, and here is the movie with its status. Shows nothing while Movie is null. *@
+@if (Movie is not null)
+{
+    <div class="alert alert-info already-in-library @CssClass" role="status">
+        Already in your library as <a class="alert-link" href="@($"/movies/{Uri.EscapeDataString(Movie.Code)}")">@Movie.Code</a> (@Movie.Status.ToDisplayName()).
+    </div>
+}
+
+@code {
+    /// <summary><see cref="MovieAddOutcome.Existing"/>.</summary>
+    [Parameter, EditorRequired] public Movie? Movie { get; set; }
+
+    [Parameter] public string? CssClass { get; set; }
+}
