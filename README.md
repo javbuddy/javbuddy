@@ -100,7 +100,7 @@ docker compose up -d
 
 `PUID` and `PGID` are the numeric user and group the container runs as (default `1000:1000`). Set them to the owner of your media library and of the folders you just created, which is usually you: `id -u` and `id -g` print them. Put `PUID=…` and `PGID=…` in a `.env` file next to the compose file, or export them before `docker compose up`. If you leave `user:` out (named volumes, Kubernetes), the image runs as its default user, UID `1654`.
 
-`:latest` is the newest published release. To pin a version, use `:X.Y.Z` (or `:X.Y` for the newest patch of a minor); `:edge` is the unreleased `main` build, for testing only, and it may carry database migrations that no release has yet. `:sha-<short>` pins one `main` build.
+`:latest` is the published release with the highest version. To pin a version, use `:X.Y.Z` (or `:X.Y` for the newest patch of a minor); `:edge` is the unreleased `main` build, for testing only, and it may carry database migrations that no release has yet. `:sha-<short>` pins one `main` build.
 
 Open <http://localhost:8080>. Javbuddy needs javinizer-go, and Prowlarr and qBittorrent for downloads. **[docs/getting-started.md](docs/getting-started.md)** walks through deploying them and the first run end to end.
 

@@ -263,8 +263,8 @@ docker compose pull && docker compose up -d
 
 The image tag decides what `pull` fetches:
 
-- `:latest` (the default in the examples) is the newest published release. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
-- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. Use it only to test unreleased changes, never on a library you can't restore.
+- `:latest` (the default in the examples) is the published release with the highest version; a later patch for an older version doesn't move it back. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
+- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. **System > Status** shows the commit it was built from after the version. Use it only to test unreleased changes, never on a library you can't restore.
 - Versions before the `:edge` channel existed published `:latest` from `main`; it now moves only on releases.
 
 Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your library itself lives outside the container.

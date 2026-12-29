@@ -27,6 +27,35 @@ env:
   RestoreLockedMode: true
 
 jobs:
+  # docker-build needs this job, so a release with a wrong version builds no image. The tests don't wait for it and
+  # run anyway. It runs on every event, with only its second step for releases alone: a skipped job would skip
+  # docker-build.
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the choice of image tags
+        run: .github/scripts/release-tags.test.sh
+      # The tag must match <Version> in Directory.Build.props, so the image's tags and the version the app reports
+      # agree. (That a version has its changelog section is also a unit test, which fails before the release is public.)
+      - name: Check the version and the changelog
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props | head -n 1)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Release tag '$TAG' does not match <Version> '$version' in Directory.Build.props (expected 'v$version')."
+            exit 1
+          fi
+          if ! grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no dated section for $version (expected '## [$version] - YYYY-MM-DD')."
+            exit 1
+          fi
+
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -241,7 +270,7 @@ jobs:
   # Each platform builds natively on its own runner (compiling ffmpeg under QEMU emulation would be
   # far too slow) and pushes by digest; docker-merge then stitches the digests into one multi-arch tag.
   docker-build:
-    needs: [format, test, test-postgres, e2e]
+    needs: [release-check, format, test, test-postgres, e2e]
     strategy:
       fail-fast: false
       matrix:
@@ -279,6 +308,13 @@ jobs:
           # rest, as THIRD-PARTY-NOTICES.md (shipped in the image) defines.
           labels: |
             org.opencontainers.image.licenses=MIT AND LGPL-2.1-or-later AND GPL-2.0-only AND LicenseRef-Third-Party-Notices
+      # The value the Dockerfile installs its Ubuntu packages anew for: every release gets the current ones, other
+      # builds reuse a week's. Set once, so the image that is tested and the one that is pushed share their layers.
+      - name: Choose how old the Ubuntu packages may be
+        id: apt
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = release ]; then refresh=release-$GITHUB_RUN_ID; else refresh=$(date -u +%G-W%V); fi
+          echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
       # Build into the runner's Docker first and start it, so an image that doesn't come up is never
       # pushed. The push below reuses this build from the builder's cache. (The attestations it adds
       # can't be loaded into Docker.)
@@ -289,12 +325,17 @@ jobs:
           load: true
           tags: javbuddy:smoke
           provenance: false
+          build-args: |
+            APT_REFRESH=${{ steps.apt.outputs.refresh }}
+            SOURCE_REVISION=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.platform }}
       - name: Smoke test the image
-        timeout-minutes: 3
+        timeout-minutes: 5
+        env:
+          KEY: smoke-test-key-0123456789
         run: |
           # The image's own HEALTHCHECK, only more often; it has a minute to pass.
-          docker run -d --name smoke --health-interval 2s javbuddy:smoke
+          docker run -d --name smoke --health-interval 2s -e "Api__Key=$KEY" -e LocalLibrary__RootPaths__0=/tmp/library javbuddy:smoke
           trap 'docker logs --tail 100 smoke; docker rm -f smoke' EXIT
           for _ in $(seq 60); do
             state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' smoke)
@@ -324,12 +365,47 @@ jobs:
             echo "::error::/app has files the app can write to or not everyone can read: $bad"
             exit 1
           fi
+          # The native libraries load: rescan a library of one movie, whose video MediaInfo has to read and whose
+          # poster SkiaSharp has to convert. The video is two black seconds, the poster a red 16x24 PNG.
+          movie=/tmp/library/SMOKE-001
+          docker exec smoke mkdir -p "$movie"
+          docker exec -e SVT_LOG=1 smoke ffmpeg -hide_banner -loglevel error -f rawvideo -pixel_format yuv420p \
+            -video_size 320x240 -framerate 25 -i /dev/zero -t 2 -c:v libsvtav1 "$movie/SMOKE-001.mp4"
+          base64 -d <<< iVBORw0KGgoAAAANSUhEUgAAABAAAAAYCAIAAAB8wupbAAAAGklEQVR42mM4IWdDEmIY1TCqYVTDqAbaagAANTCzEFiFjqAAAAAASUVORK5CYII= |
+            docker exec -i smoke sh -c "cat > $movie/poster.png"
+          api() { docker exec smoke wget -q -O - --header "X-Api-Key: $KEY" "${@:2}" "http://127.0.0.1:8080/api/v1/$1"; }
+          api system/tasks/library-rescan/run --post-data ""
+          for _ in $(seq 60); do
+            rescan=$(api system/tasks/library-rescan)
+            [ "$(jq -r .lastCompleted.outcome <<< "$rescan")" = null ] || break
+            sleep 1
+          done
+          if [ "$(jq -r .lastCompleted.outcome <<< "$rescan")" != succeeded ]; then
+            echo "::error::The library rescan did not succeed: $rescan"
+            exit 1
+          fi
+          details=$(api movies/by-code/SMOKE-001)
+          if ! jq -e '.versions[0] | .width == 320 and .height == 240 and .videoCodec == "AV1"' <<< "$details"; then
+            echo "::error::MediaInfo did not read the test video: $details"
+            exit 1
+          fi
+          # Not into the checkout: that is the build context, and a new file there would make the push below build the
+          # app again instead of pushing what was tested.
+          poster=$RUNNER_TEMP/poster.webp
+          if ! docker exec smoke wget -q -O - http://127.0.0.1:8080/image-cache/SMOKE-001/poster/thumb > "$poster" ||
+            [ "$(head -c 4 "$poster")$(tail -c +9 "$poster" | head -c 4)" != RIFFWEBP ]; then
+            echo "::error::SkiaSharp did not convert the test poster to WebP."
+            exit 1
+          fi
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APT_REFRESH=${{ steps.apt.outputs.refresh }}
+            SOURCE_REVISION=${{ github.sha }}
           outputs: ${{ github.event_name != 'pull_request' && 'type=image,name=ghcr.io/javbuddy/javbuddy,push-by-digest=true,name-canonical=true,push=true' || '' }}
           sbom: true
           provenance: mode=max
@@ -358,29 +434,19 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # main runs publish one at a time, none dropped while waiting (queue: max), so the check of what :edge
-    # holds and the push that replaces it can't interleave. A release doesn't move :edge and doesn't wait.
+    # One at a time, none dropped while waiting (queue: max), so the check of what a tag holds and the push that
+    # replaces it can't interleave. main and releases move different tags and don't wait for each other.
     concurrency:
-      group: ci-publish-${{ github.event_name == 'push' && 'edge' || github.run_id }}
+      group: ci-publish-${{ github.event_name == 'push' && 'edge' || 'release' }}
       cancel-in-progress: false
       queue: max
+    env:
+      IMAGE: ghcr.io/javbuddy/javbuddy
     steps:
-      # A release's tag must match <Version> in Directory.Build.props, so the image's tags and the
-      # app's reported version agree. Runs on releases only; main pushes (:edge) are untouched.
       - if: github.event_name == 'release'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the release tag matches <Version>
-        if: github.event_name == 'release'
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          version=$(sed -n 's|.*<Version>\(.*\)</Version>.*|\1|p' Directory.Build.props | head -n 1)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::Release tag '$TAG' does not match <Version> '$version' in Directory.Build.props (expected 'v$version')."
-            exit 1
-          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/digests
@@ -399,10 +465,9 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          IMAGE: ghcr.io/javbuddy/javbuddy:edge
         run: |
           move=true
-          if images=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2> inspect.err); then
+          if images=$(docker buildx imagetools inspect "$IMAGE:edge" --format '{{json .Image}}' 2> inspect.err); then
             published=$(jq -r '."linux/amd64".config.Labels."org.opencontainers.image.revision" // empty' <<< "$images")
             if [ -n "$published" ]; then
               # "behind": this commit is an ancestor of the published one. A published commit GitHub no longer
@@ -425,17 +490,29 @@ jobs:
             exit 1
           fi
           echo "move=$move" >> "$GITHUB_OUTPUT"
+      # A release run again must not replace its :X.Y.Z, which never moves, and an older one must not take :X.Y, :X
+      # or :latest from a newer one. The version tag may exist without the others, when a run failed in between; so
+      # they are still set, on the image that is already published.
+      - name: Choose the tags of the release
+        id: release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')
+          tags=$(.github/scripts/release-tags.sh "$TAG" "$IMAGE" <<< "$releases")
+          echo "$tags" | tee -a "$GITHUB_OUTPUT"
       # main pushes -> :edge + :sha-<short> only (never :latest);
-      # published releases (tag vX.Y.Z) -> :X.Y.Z, :X.Y, :X and, when not a pre-release, :latest.
-      # A pre-release (e.g. v1.0.0-rc.1) gets only its full version tag: metadata-action extends only
-      # {{version}} for pre-releases, and the explicit latest rule below is gated on !prerelease.
+      # published releases (tag vX.Y.Z) -> :X.Y.Z, and :X.Y, :X and :latest where this is the highest version of its
+      # minor, of its major and of all. A pre-release (e.g. v1.0.0-rc.1) gets only its full version tag.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         env:
           # The multi-arch index's own OCI annotations, which GHCR shows on the package page.
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
-          images: ghcr.io/javbuddy/javbuddy
+          images: ${{ env.IMAGE }}
           # As the images' label in docker-build.
           annotations: |
             org.opencontainers.image.licenses=MIT AND LGPL-2.1-or-later AND GPL-2.0-only AND LicenseRef-Third-Party-Notices
@@ -444,16 +521,30 @@ jobs:
           tags: |
             type=raw,value=edge,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.edge.outputs.move == 'true' }}
             type=sha,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=semver,pattern={{version}},enable=${{ steps.release.outputs.published == 'false' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.release.outputs.minor == 'true' }}
+            type=semver,pattern={{major}},enable=${{ steps.release.outputs.major == 'true' }}
+            type=raw,value=latest,enable=${{ steps.release.outputs.latest == 'true' }}
       - name: Create multi-arch manifest
         working-directory: ${{ runner.temp }}/digests
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PUBLISHED: ${{ steps.release.outputs.published }}
         run: |
-          # One argument per line, as annotation values hold spaces.
-          mapfile -t args < <(jq -r '(.tags[] | "--tag", .), (.annotations[] | "--annotation", .)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          docker buildx imagetools create "${args[@]}" \
-            $(printf 'ghcr.io/javbuddy/javbuddy@sha256:%s ' *)
-      - name: Inspect
-        run: docker buildx imagetools inspect ghcr.io/javbuddy/javbuddy:${{ steps.meta.outputs.version }}
+          mapfile -t tags < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          if [ ${#tags[@]} -eq 0 ]; then
+            echo "::notice::Newer releases hold all the other tags; nothing to publish."
+            exit 0
+          fi
+          args=()
+          for tag in "${tags[@]}"; do args+=(--tag "$tag"); done
+          if [ "$PUBLISHED" = true ]; then
+            # Without annotations, which would make it a new image: the tags get the very digest :X.Y.Z has.
+            docker buildx imagetools create "${args[@]}" "$IMAGE:${TAG#v}"
+          else
+            # One argument per line, as annotation values hold spaces.
+            mapfile -t annotations < <(jq -r '.annotations[] | "--annotation", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+            digests=(*)
+            docker buildx imagetools create "${args[@]}" "${annotations[@]}" "${digests[@]/#/$IMAGE@sha256:}"
+          fi
+          docker buildx imagetools inspect "${tags[0]}"

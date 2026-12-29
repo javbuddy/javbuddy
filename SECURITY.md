@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives security fixes.
+Only the latest release receives security fixes. Its image is scanned every week for known vulnerabilities in the packages it contains, and those of medium severity or higher that a new build fixes lead to a patch release. The packages of Microsoft's .NET base image (such as glibc, OpenSSL and .NET itself) can only be updated once Microsoft has rebuilt that image. FFmpeg is built from source, which the scan can't see; its version is checked by hand for each release.
 
 ## Reporting a vulnerability
 

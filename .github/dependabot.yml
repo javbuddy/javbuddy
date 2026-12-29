@@ -1,13 +1,39 @@
 version: 2
+# Packages that are released together come in one pull request. A package is in the first group that matches it.
 updates:
   - package-ecosystem: nuget
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      dotnet:
+        patterns:
+          - Microsoft.AspNetCore.*
+          - Microsoft.EntityFrameworkCore.*
+          - Microsoft.Extensions.*
+          - Npgsql.EntityFrameworkCore.PostgreSQL
+      opentelemetry:
+        patterns:
+          - OpenTelemetry.*
+      skiasharp:
+        patterns:
+          - SkiaSharp*
+      tests:
+        patterns:
+          - bunit
+          - Microsoft.NET.Test.Sdk
+          - Microsoft.Playwright
+          - NSubstitute
+          - xunit*
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns:
+          - '*'
   - package-ecosystem: docker
     directory: /
     schedule:

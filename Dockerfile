@@ -49,21 +49,25 @@ COPY Javbuddy/Javbuddy.csproj Javbuddy/packages.lock.json Javbuddy/
 # it would replace the project's RuntimeIdentifiers with one, which no longer matches the lock file.
 RUN dotnet restore Javbuddy/Javbuddy.csproj --locked-mode
 
-# License files that ship inside the NuGet packages of the native libraries (SkiaSharp's bundled
-# third-party notices, SQLite's public-domain statement) but not in the publish output. Taken right
-# after the restore, so a source change doesn't redo it; a missing file fails the build.
-# hadolint ignore=DL4006
-RUN pkgs="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" \
-    && mkdir -p /licenses/skiasharp /licenses/sqlite \
-    && cp "$pkgs"/skiasharp.nativeassets.linux/*/LICENSE.txt "$pkgs"/skiasharp.nativeassets.linux/*/THIRD-PARTY-NOTICES.txt /licenses/skiasharp/ \
-    && cp "$pkgs"/sqlite/*/LICENSE.txt /licenses/sqlite/
-
 COPY . .
+# SOURCE_REVISION is the commit being built, which System > Status shows after the version; .git isn't in the
+# build context, so without it the version has no commit.
+ARG SOURCE_REVISION=
 # The chmod makes the files readable for any `user:` and writable only for their owner, root in the final
 # image, whatever modes the checkout and the NuGet packages have.
 RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; esac \
-    && dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$rid" --self-contained false --no-restore -o /app/publish \
+    && dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$rid" --self-contained false --no-restore -p:SourceRevisionId="$SOURCE_REVISION" -o /app/publish \
     && chmod -R u=rwX,go=rX /app/publish
+
+# The license files of every published NuGet package. Fails for a package without one.
+# hadolint ignore=DL4006
+RUN licenses/collect.sh /app/publish "$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" /licenses
+
+
+# The image Javbuddy runs on. chiseled-extra: distroless (no shell, apt or root-owned writable dirs) with ICU and
+# tzdata, so culture handling and TZ keep working. Its own packages (glibc, OpenSSL, libstdc++, ...) have no apt to
+# update them: their security fixes arrive when Microsoft rebuilds it. image-scan.yml reads its name from this line.
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra AS runtime-base
 
 
 # Collects everything the chiseled runtime image can't install itself (it has no shell or apt):
@@ -75,9 +79,15 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS native-libs
 # busybox-static: a ~3 MB shell and basic tools. Required, not optional: docker-entrypoint.sh runs on
 # its sh and the HEALTHCHECK uses its wget; it also makes `docker exec <container> sh` work. It is
 # GPL-2.0 (see THIRD-PARTY-NOTICES.md; its copyright file is shipped below).
+# The upgrade is for the packages the aspnet image already has, which an install leaves at their old version.
+# Every value of APT_REFRESH installs the packages anew instead of reusing the cached layer: CI passes the week,
+# and a value of its own for each release. (The ffmpeg stage needs no such thing: of its apt packages, nothing
+# ends up in the image.)
+ARG APT_REFRESH=
 # Unpinned apt packages: the base image tag floats, and exact distro versions disappear from the archive.
 # hadolint ignore=DL3008
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         libfontconfig1 libcurl3-gnutls libmms0 libwebp7 libsvtav1enc2 libdav1d7 busybox-static \
     && rm -rf /var/lib/apt/lists/*
@@ -87,20 +97,31 @@ COPY --from=ffmpeg /out/licenses/ /rootfs/usr/share/licenses/ffmpeg/
 COPY --from=build /app/publish/libSkiaSharp.so /app/publish/libmediainfo.so /app/publish/libzen.so.0 /tmp/
 
 # Copy each binary's resolved shared-library closure into /rootfs at the same paths, minus the
-# libraries the chiseled base already ships (glibc, libgcc, libstdc++, zlib). cp -L stores the real
-# file under the soname the loader asks for. libmediainfo.so ships in the app folder (from the NuGet
+# libraries the chiseled base (/base) already ships (glibc, libstdc++, OpenSSL, zlib, zstd). cp -L stores
+# the real file under the soname the loader asks for. libmediainfo.so ships in the app folder (from the NuGet
 # package) and is loaded from there, but it has no RUNPATH, so its libzen.so.0 must sit in a system
 # library directory (copied below); both are resolved from /tmp here and the libmediainfo.so copy is
 # not repeated. /etc/fonts is fontconfig's configuration. ldd fails the build if a dependency is
-# missing, so a broken closure can't ship.
+# missing, so a broken closure can't ship. The second loop resolves the binaries again as in the final image, with
+# the base's own loader and libraries: these can be older than the ones upgraded here, and the build fails if
+# a library needs a symbol the base doesn't have yet.
 # hadolint ignore=DL4006
-RUN set -eu; \
+RUN --mount=type=bind,from=runtime-base,target=/base set -eu; \
     for bin in /rootfs/usr/local/bin/ffmpeg /rootfs/usr/local/bin/ffprobe /tmp/libSkiaSharp.so /tmp/libmediainfo.so; do \
         LD_LIBRARY_PATH=/tmp ldd "$bin" | grep -q "not found" && { LD_LIBRARY_PATH=/tmp ldd "$bin"; exit 1; }; \
-        LD_LIBRARY_PATH=/tmp ldd "$bin" | awk '$3 ~ /^\// {print $3}' | grep -Ev '^/tmp/|/(libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libz)\.so' \
-            | while read -r lib; do cp -L --parents "$lib" /rootfs; echo "$lib" >> /tmp/copied-libs; done; \
+        LD_LIBRARY_PATH=/tmp ldd "$bin" | awk '$3 ~ /^\// {print $3}' | grep -v '^/tmp/' \
+            | while read -r lib; do [ -e "/base$lib" ] && continue; cp -L --parents "$lib" /rootfs; echo "$lib" >> /tmp/copied-libs; done; \
     done; \
     libdir="/rootfs/usr/lib/$(uname -m)-linux-gnu"; mkdir -p "$libdir"; cp /tmp/libzen.so.0 "$libdir/"; \
+    arch="$(uname -m)-linux-gnu"; \
+    loader="$(ls /base/usr/lib/"$arch"/ld-linux-*.so.*)"; \
+    for bin in /rootfs/usr/local/bin/ffmpeg /rootfs/usr/local/bin/ffprobe /tmp/libSkiaSharp.so /tmp/libmediainfo.so; do \
+        resolved="$(LD_WARN=yes LD_BIND_NOW=yes "$loader" --inhibit-cache \
+            --library-path "/base/usr/lib/$arch:/rootfs/usr/lib/$arch:/rootfs/lib/$arch" --list "$bin" 2>&1)" || { echo "$resolved"; exit 1; }; \
+        if echo "$resolved" | grep -E 'not found|undefined symbol' || echo "$resolved" | awk '$3 ~ /^\// {print $3}' | grep -Ev '^/(base|rootfs)/'; then \
+            echo "error: $bin doesn't load with the base image's libraries" >&2; exit 1; \
+        fi; \
+    done; \
     cp -a --parents /etc/fonts /usr/share/fontconfig /rootfs; \
     mkdir -p /rootfs/usr/bin && cp /bin/busybox /rootfs/usr/bin/busybox && for a in $(/rootfs/usr/bin/busybox --list); do [ "$a" = busybox ] || ln -sf busybox "/rootfs/usr/bin/$a"; done; \
     mkdir -p /dirs/data /dirs/cache /dirs/objects
@@ -113,26 +134,30 @@ RUN set -eu; \
 # printed (for packages still registered under /lib) and the file name. /usr/share/common-licenses
 # (~300 KB) holds the GPL/LGPL texts those files refer to. busybox-static's copyright file must exist
 # (the build fails otherwise); an unowned library or a package without a copyright file only warns.
+# Each package is also recorded in /var/lib/dpkg/status.d: vulnerability scanners read the installed packages from
+# there, and without it they don't know about these libraries (.github/workflows/image-scan.yml). The base has records
+# of its own, so none of its packages may turn up here: that would be one package in two versions.
 # The final `ls` lists the packages in the build log.
 # hadolint ignore=DL4006
-RUN set -eu; \
-    lic=/rootfs/usr/share/licenses; mkdir -p "$lic"; \
+RUN --mount=type=bind,from=runtime-base,target=/base set -eu; \
+    lic=/rootfs/usr/share/licenses; status=/rootfs/var/lib/dpkg/status.d; mkdir -p "$lic" "$status"; \
     cp -a --parents /usr/share/common-licenses /rootfs; \
     mkdir -p "$lic/busybox-static"; cp -L /usr/share/doc/busybox-static/copyright "$lic/busybox-static/copyright"; \
+    dpkg-query -s busybox-static > "$status/busybox-static"; \
     { cat /tmp/copied-libs; echo /etc/fonts/fonts.conf; } | sort -u | while read -r f; do \
         real="$(readlink -f "$f")"; \
         dpkg-query -S "$real" 2>/dev/null || dpkg-query -S "$f" 2>/dev/null || dpkg-query -S "*/${real##*/}" 2>/dev/null \
             || echo "warning: no package owns $f" >&2; \
     done | grep -v 'diversion' | sed 's|: /.*$||' | tr ',' '\n' | sed 's/^ *//; s/:.*//' | sort -u | while read -r p; do \
             [ -d "$lic/$p" ] && continue; \
+            if grep -qx "Package: $p" /base/var/lib/dpkg/status; then echo "error: $p is also in the base image" >&2; exit 1; fi; \
+            dpkg-query -s "$p" > "$status/$p"; \
             if [ -f "/usr/share/doc/$p/copyright" ]; then mkdir -p "$lic/$p"; cp -L "/usr/share/doc/$p/copyright" "$lic/$p/copyright"; \
             else echo "warning: no copyright file for $p" >&2; fi; \
         done; \
     ls "$lic"
 
-# chiseled-extra: distroless (no shell, apt or root-owned writable dirs) with ICU and tzdata, so
-# culture handling and TZ keep working.
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra AS final
+FROM runtime-base AS final
 
 COPY --from=native-libs /rootfs/ /
 
@@ -149,8 +174,8 @@ COPY --from=build --chmod=755 /src/docker-entrypoint.sh /usr/local/bin/docker-en
 COPY --from=build /app/publish /app
 WORKDIR /app
 
-# Javbuddy's own license, the third-party notices and the license files NuGet packages carry for the
-# native libraries bundled in the image (see THIRD-PARTY-NOTICES.md for the full list and sources).
+# Javbuddy's own license, the third-party notices and the license files of the NuGet packages and web assets
+# (see THIRD-PARTY-NOTICES.md for the full list and sources).
 COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/javbuddy/
 COPY --from=build /licenses/ /usr/share/licenses/
 
