@@ -200,6 +200,7 @@ Conventions:
 - **Merging two actors while one of their movies is being deleted no longer fails with a database error.** Javbuddy does the merge again without that movie. If that keeps failing, it asks you to try again. Other edits that meet a deletion do the same. (#725)
 - **Rescanning a movie copes with a movie or actor that is deleted meanwhile.** It ended with "An error occurred while saving the entity changes". It now goes on without what is gone. (#725)
 - **The movie page shows when a rescan failed.** Until now the page just reloaded, and only the log and the activity list said so. (#725)
+- **The yellow badges on Movie Detail are readable again.** "Blacklisted from Cleanup" and the badge for a conflict with the `.nfo` file showed black text on the dark background instead of on yellow.
 
 ### Security
 

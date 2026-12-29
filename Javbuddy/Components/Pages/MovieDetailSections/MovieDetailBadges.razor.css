@@ -1,4 +1,5 @@
-.movie-detail-badge-warning {
+/* Compound selectors so they beat the base .movie-detail-badge rules declared further down. */
+.movie-detail-badge.movie-detail-badge-warning {
     background-color: #ffc107;
     color: #000000 !important;
     border: none;
@@ -7,7 +8,7 @@
     cursor: pointer;
 }
 
-    .movie-detail-badge-warning:hover {
+    .movie-detail-badge.movie-detail-badge-warning:hover {
         background-color: #ffd54f;
         color: #000000 !important;
     }
