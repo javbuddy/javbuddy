@@ -59,7 +59,7 @@ A movie's folder sits directly in a root, or inside one or two group folders, fo
 - **Nothing is looked for inside a movie's folder** except `extrafanart/` and `.actors/`. Videos in `ABCD-123/ABCD-123/` or `ABCD-123/CD1/` aren't found.
 - **A file directly in a root** isn't picked up.
 - **Ignored**, with everything in them: folders whose name starts with a dot, and those named `extrafanart`, `extrathumbs`, `sample`, `samples`, `proof`, `subs`, `subtitles`, `featurettes`, `actors` or `actor`, in any case. More names may be added in a minor release.
-- **Symbolic links** to a folder or a video are followed, as if it were there itself.
+- **Symbolic links** to a folder or a video are followed, as if it were there itself. A video that is itself a link is never rewritten, though: repairing it, writing chapters into it and removing scenes from it are refused.
 
 Not guaranteed:
 

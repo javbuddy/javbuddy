@@ -116,7 +116,8 @@ public sealed class LocalLibraryClient(
 
             foreach (var vPath in videoPaths)
             {
-                var fInfo = new FileInfo(vPath);
+                var entry = new FileInfo(vPath);
+                var fInfo = LibraryFile.Resolve(entry);
                 var fName = Path.GetFileName(vPath);
                 var isPrimary = vPath == primaryPath;
                 var vTag = MovieVersionParser.ExtractVersionTag(fName, code);
@@ -125,7 +126,8 @@ public sealed class LocalLibraryClient(
                     FileName = fName,
                     VersionTag = vTag,
                     FileSizeBytes = fInfo.Length,
-                    FileAddedAt = fInfo.CreationTimeUtc,
+                    // When it came into the library, so of a symbolic link the link's own.
+                    FileAddedAt = entry.CreationTimeUtc,
                     LastWriteUtc = fInfo.LastWriteTimeUtc,
                     IsPrimary = isPrimary,
                     MediaProbe = includeMediaInfo ? await mediaInfoProber.ProbeAsync(vPath, ct) : null,

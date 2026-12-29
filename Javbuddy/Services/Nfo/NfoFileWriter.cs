@@ -146,10 +146,7 @@ public static class NfoFileWriter
             // process umask's default mode instead of the .nfo's own (e.g. a group-writable
             // 0664 shared library file silently turning 0644). Windows' ReplaceFile already
             // carries the original's attributes/ACLs over itself.
-            if (!OperatingSystem.IsWindows())
-            {
-                TryCopyUnixFileMode(nfoPath, tempPath);
-            }
+            LibraryFile.TryCopyUnixMode(nfoPath, tempPath);
 
             // Read as late as possible, so the returned history is what the swap really replaced.
             previousContent = await ReadTextAsync(nfoPath, ct);
@@ -243,24 +240,5 @@ public static class NfoFileWriter
     {
         using var reader = new StreamReader(path, detectEncodingFromByteOrderMarks: true);
         return await reader.ReadToEndAsync(ct);
-    }
-
-    /// <summary>Best effort: some NFS/ZFS shares with inherited ACLs refuse chmod (EPERM) even on a
-    /// file the process just created, and there the temp file already carries the folder's
-    /// inherited ACL — the right permissions — so a refused chmod must not fail the write.</summary>
-    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    private static void TryCopyUnixFileMode(string sourcePath, string targetPath)
-    {
-        try
-        {
-            var mode = File.GetUnixFileMode(sourcePath);
-            if (File.GetUnixFileMode(targetPath) != mode)
-            {
-                File.SetUnixFileMode(targetPath, mode);
-            }
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
     }
 }

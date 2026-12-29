@@ -770,6 +770,49 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
+    public async Task LinkedVideo_HasTheSizeAndTimeOfTheVideoItLeadsTo()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating a link needs a privilege there
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var stored = Path.Combine(root.AddMovieFolder("elsewhere"), "stored.bin");
+        await File.WriteAllBytesAsync(stored, new byte[5000]);
+        var written = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(stored, written);
+        File.CreateSymbolicLink(Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.mp4"), stored);
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got })).Id;
+        var prober = ProberReturning(new MediaProbeResult { Success = true });
+        var client = CreateClientFor(factory, root, prober);
+
+        var video = Assert.Single((await client.TryGetMetadataAsync("ABC-123")).Metadata!.VideoFiles);
+        prober.ClearReceivedCalls();
+        await client.RefreshMediaInfoOnlyAsync(movieId);
+        await client.RefreshMediaInfoOnlyAsync(movieId);
+
+        Assert.Equal((5000, written), (video.FileSizeBytes, video.LastWriteUtc));
+        await using var db = await factory.CreateDbContextAsync();
+        var file = await db.MovieFiles.SingleAsync();
+        Assert.Equal(("ABC-123.mp4", 5000, written), (file.FileName, file.FileSizeBytes, file.LastWriteUtc));
+        // The second refresh found the file unchanged.
+        await prober.ReceivedWithAnyArgs(1).ProbeAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task VideoLinksThatPointAtEachOther_DontFailTheRead()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        File.CreateSymbolicLink(Path.Combine(folder, "ABC-123.mp4"), Path.Combine(folder, "ABC-123.mkv"));
+        File.CreateSymbolicLink(Path.Combine(folder, "ABC-123.mkv"), Path.Combine(folder, "ABC-123.mp4"));
+
+        var result = await CreateClientFor(factory, root).TryGetMetadataAsync("ABC-123");
+
+        Assert.NotNull(result.Metadata);
+    }
+
+    [Fact]
     public async Task RefreshMediaInfoOnlyAsync_AlreadySucceededAndFileUnchanged_SkipsExpensiveProbe()
     {
         using var factory = new TestDbContextFactory();

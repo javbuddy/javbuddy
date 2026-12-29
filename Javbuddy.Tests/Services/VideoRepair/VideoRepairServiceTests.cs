@@ -94,6 +94,30 @@ public class VideoRepairServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RepairAsync_OneVersionIsASymbolicLink_RewritesNone()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating one needs a privilege there
+        using var dbFactory = new TestDbContextFactory();
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true, MediaDurationSeconds = 10 };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123-4K.mp4" });
+        await dbFactory.AddAsync(movie);
+        await File.WriteAllTextAsync(Path.Combine(tempFolder, "ABC-123.mp4"), "video");
+        await File.WriteAllTextAsync(Path.Combine(tempFolder, "stored.bin"), "4k video");
+        File.CreateSymbolicLink(Path.Combine(tempFolder, "ABC-123-4K.mp4"), Path.Combine(tempFolder, "stored.bin"));
+        var localLibrary = Substitute.For<ITestLocalLibrary>();
+        localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(tempFolder);
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+
+        var result = await TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>()).RepairAsync(1);
+
+        Assert.False(result.Success);
+        Assert.Contains("\"ABC-123-4K.mp4\" is a symbolic link", result.ErrorMessage);
+        await ffmpegClient.DidNotReceiveWithAnyArgs().RemuxDts2PtsAsync(default!, default!, default!, default, default, default);
+        Assert.Equal("video", await File.ReadAllTextAsync(Path.Combine(tempFolder, "ABC-123.mp4")));
+    }
+
+    [Fact]
     public async Task RepairAsync_FolderNotFound_ReturnsFailed()
     {
         using var dbFactory = new TestDbContextFactory();

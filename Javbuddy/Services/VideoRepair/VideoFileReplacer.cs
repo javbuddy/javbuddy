@@ -10,7 +10,8 @@ namespace Javbuddy.Services.VideoRepair;
 /// library scans ignore it), probe-verify the result against a probe of the original taken
 /// beforehand (CompareWithOriginal), then rotate original → a backup name of its own
 /// ("&lt;file&gt;.javbuddy-&lt;guid&gt;.bak", see BackupPath), staging → original, delete the backup —
-/// restoring the original if anything fails or is cancelled. A file the app didn't create (say a
+/// restoring the original if anything fails or is cancelled. A symbolic link is refused, and so is a file that something
+/// else replaced or changed in the meantime. A file the app didn't create (say a
 /// user's own "&lt;file&gt;.bak") is never touched. Shared by the lossless B-frame repair
 /// and writing scene chapters.</summary>
 public static class VideoFileReplacer
@@ -28,6 +29,11 @@ public static class VideoFileReplacer
     public const string BackupInfix = ".javbuddy-";
 
     public const string BackupSuffix = ".bak";
+
+    /// <summary>Why a video that is a symbolic link can't be rewritten; null when <paramref name="path"/> isn't one.</summary>
+    public static string? RefuseSymbolicLink(string path) => LibraryFile.IsSymbolicLink(path)
+        ? $"\"{Path.GetFileName(path)}\" is a symbolic link to a video stored elsewhere. Rewriting it would replace the link with a second full-size copy and leave the linked video as it is, so nothing was changed. Put the video itself in the movie's folder first."
+        : null;
 
     /// <summary>A fresh backup name for <paramref name="targetPath"/>: "&lt;file&gt;.javbuddy-&lt;guid&gt;.bak".</summary>
     public static string BackupPath(string targetPath) => $"{targetPath}{BackupInfix}{Guid.NewGuid():N}{BackupSuffix}";
@@ -54,6 +60,14 @@ public static class VideoFileReplacer
         {
             return VideoRepairResult.Failed($"Target file \"{Path.GetFileName(targetPath)}\" not found at {targetPath}.");
         }
+
+        if (RefuseSymbolicLink(targetPath) is { } isLink) return VideoRepairResult.Failed(isLink);
+
+        // Taken before anything is read from the file. The rewrite can take many minutes, and what is at this path at the end
+        // may be another file by then, such as a better copy.
+        var original = change?.Original ?? FileStamp.Of(targetPath);
+        var fileChanged = $"\"{Path.GetFileName(targetPath)}\" was changed, replaced or removed in the meantime, so nothing was replaced. Try again.";
+        if (FileStamp.Of(targetPath) != original) return VideoRepairResult.Failed(fileChanged);
 
         var dir = Path.GetDirectoryName(targetPath) ?? ".";
         var freeSpaceError = DiskSpaceGuard.CheckFreeSpace(
@@ -135,10 +149,24 @@ public static class VideoFileReplacer
                 return VideoRepairResult.Failed(verifyError);
             }
 
+            // Before a scene removal records the swap, and once more right before it.
+            if (FileStamp.Of(targetPath) != original)
+            {
+                BestEffortFile.TryDeleteFile(stagingPath);
+                return VideoRepairResult.Failed(fileChanged);
+            }
+
             if (change is not null && await change.BeforeSwap(stagingPath, stagingLength) is { } refusal)
             {
                 BestEffortFile.TryDeleteFile(stagingPath);
                 return VideoRepairResult.Failed(refusal);
+            }
+
+            LibraryFile.TryCopyUnixMode(targetPath, stagingPath);
+            if (FileStamp.Of(targetPath) != original)
+            {
+                BestEffortFile.TryDeleteFile(stagingPath);
+                return VideoRepairResult.Failed(fileChanged);
             }
 
             // The verified length goes in the journal before the original is moved aside: it is the
@@ -147,6 +175,15 @@ public static class VideoFileReplacer
 
             // Rotation. The backup name is new, so nothing already there is overwritten or deleted.
             File.Move(targetPath, bakPath);
+            // The parked file is the one that will be deleted, so it is the one that has to be the original: another could have
+            // taken its place between the check above and the move.
+            if (FileStamp.Of(bakPath) != original)
+            {
+                BestEffortFile.TryDeleteFile(stagingPath);
+                RestoreBackup(targetPath, bakPath);
+                return VideoRepairResult.Failed(fileChanged);
+            }
+
             File.Move(stagingPath, targetPath);
             BestEffortFile.TryDeleteFile(bakPath);
 
@@ -170,7 +207,7 @@ public static class VideoFileReplacer
 
     /// <summary>Checks a rewritten (stream-copied) file against the original's probe: duration
     /// within DurationToleranceSeconds or DurationToleranceFraction of it, whichever is larger,
-    /// and the same number of video, audio, subtitle and cover art streams. Returns an error message, or null
+    /// the same number of video, audio, subtitle and cover art streams, and no lost VR or Dolby Vision data. Returns an error message, or null
     /// when it matches. <paramref name="expectedSeconds"/>, for a file that is meant to be shorter, is checked against its
     /// video and audio only: a subtitle still on screen at the end can make the file as a whole longer.</summary>
     public static string? CompareWithOriginal(FfprobeMediaInfo original, FfprobeMediaInfo replacement, double? expectedSeconds = null)
@@ -199,9 +236,19 @@ public static class VideoFileReplacer
         AddMismatch(mismatch, "subtitle", original.SubtitleStreamCount, replacement.SubtitleStreamCount);
         // A cover that became an ordinary video track leaves the video count as it was (e.g. an MP4's chapter thumbnails).
         AddMismatch(mismatch, "cover art", original.CoverStreamPositions.Count, replacement.CoverStreamPositions.Count);
-        return mismatch.Count == 0
-            ? null
-            : $"The new video file has {string.Join(", ", mismatch)}; the original was kept.";
+        if (mismatch.Count > 0) return $"The new video file has {string.Join(", ", mismatch)}; the original was kept.";
+
+        return LostSideData(original.VideoSideData, replacement.VideoSideData) is { } lost
+            ? $"The new video file has lost information that players need to show it right ({lost}); the original was kept."
+            : null;
+    }
+
+    /// <summary>The original's <see cref="FfprobeMediaInfo.VideoSideData"/> that the replacement doesn't have, for a message;
+    /// null when it has all of it.</summary>
+    public static string? LostSideData(IReadOnlyList<VideoSideData> original, IReadOnlyList<VideoSideData> replacement)
+    {
+        var lost = original.Except(replacement).Select(d => d.Description).Distinct().ToList();
+        return lost.Count == 0 ? null : string.Join(", ", lost);
     }
 
     private static void AddMismatch(List<string> mismatch, string kind, int original, int replacement)

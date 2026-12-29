@@ -1,4 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.VideoRepair;
 
@@ -16,7 +17,9 @@ public sealed record VideoRepairResult
 /// <param name="ExpectedSeconds">How long the new file's video and audio must be, instead of the original's length.</param>
 /// <param name="BeforeSwap">Runs once the new file is verified, just before it takes the original's place, with its path and
 /// size; an error message keeps the original.</param>
-public sealed record IntendedChange(double ExpectedSeconds, Func<string, long, Task<string?>> BeforeSwap);
+/// <param name="Original">The file the change was worked out for. Anything else at the path when the rewrite starts or ends is
+/// left alone.</param>
+public sealed record IntendedChange(double ExpectedSeconds, Func<string, long, Task<string?>> BeforeSwap, FileStamp Original);
 
 public sealed record VideoRepairCandidate
 {

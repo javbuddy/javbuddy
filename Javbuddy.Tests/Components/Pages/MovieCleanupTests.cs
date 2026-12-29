@@ -1628,7 +1628,7 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
-    public void BrokenBFrameCountGreaterThanZero_ShowsBatchRepairButton()
+    public void BatchRepair_AsksFirst_ThenSaysHowManyStarted()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
@@ -1644,8 +1644,20 @@ public class MovieCleanupTests : BunitContext
         var batchBtn = cut.Find(".cleanup-batch-repair-btn");
         Assert.Contains("Repair Broken B-Frames (3)", batchBtn.TextContent);
 
+        repairService.StartBatchRepairAsync(Arg.Any<IReadOnlyList<int>>(), Arg.Any<CancellationToken>()).Returns(2);
+
         batchBtn.Click();
-        _ = repairService.Received(1).StartBatchRepairAsync(Arg.Is<IReadOnlyList<int>>(ids => ids.Count == 3), Arg.Any<CancellationToken>());
+        Assert.Contains("Repair the videos of 3 movies?", cut.Markup);
+        cut.Find(".delete-confirm-cancel-btn").Click();
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+        _ = repairService.DidNotReceiveWithAnyArgs().StartBatchRepairAsync(default!, default);
+
+        cut.Find(".cleanup-batch-repair-btn").Click();
+        cut.Find(".delete-confirm-confirm-btn").Click();
+
+        _ = repairService.Received(1).StartBatchRepairAsync(Arg.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { 10, 20, 30 })), Arg.Any<CancellationToken>());
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+        Assert.Contains("Started 2 of 3 repairs.", cut.Find(".cleanup-notice").TextContent);
     }
 
     [Fact]

@@ -385,7 +385,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
             {
                 FolderPath = library,
                 CodeBase = "ABC-123",
-                OrderedParts = parts.Select(p => new VrMergeCandidatePart { Path = p, Name = Path.GetFileName(p), SizeBytes = 4, DurationSeconds = 10, ChapterTitle = "x" }).ToList(),
+                OrderedParts = parts.Select(p => new VrMergeCandidatePart { Path = p, Name = Path.GetFileName(p), SizeBytes = 4, DurationSeconds = 10, ChapterTitle = "x", MediaStreams = [new MediaStream(0, "video", "hevc")] }).ToList(),
             },
             progress: null);
 

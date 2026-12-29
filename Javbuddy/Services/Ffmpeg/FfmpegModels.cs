@@ -31,6 +31,14 @@ public sealed record FfprobeMediaInfo
     /// positions among the video streams (ffmpeg's v:N). A cover can come before the real video.</summary>
     public IReadOnlyList<int> CoverStreamPositions { get; init; } = [];
 
+    /// <summary>What the container says about how to show each video track (cover art left out), which a player can't tell
+    /// from the picture: the VR layout ("Stereo 3D", "Spherical Mapping"), Dolby Vision, rotation, HDR levels. A rewrite must
+    /// keep it all.</summary>
+    public IReadOnlyList<VideoSideData> VideoSideData { get; init; } = [];
+
+    /// <summary>The video (cover art left out), audio and subtitle streams in file order.</summary>
+    public IReadOnlyList<MediaStream> MediaStreams { get; init; } = [];
+
     /// <summary>Number of chapters ffprobe reports (via -show_chapters) — used by VrMergeService to
     /// verify a just-merged file really got one chapter per source part before trusting it.</summary>
     public int ChapterCount { get; init; }
@@ -39,6 +47,13 @@ public sealed record FfprobeMediaInfo
     /// SceneChapterImportService.</summary>
     public IReadOnlyList<FfprobeChapterInfo> Chapters { get; init; } = [];
 }
+
+/// <summary>One entry of a video track's side data, e.g. "Stereo 3D (side by side)". Track counts the real video tracks from 0.</summary>
+public sealed record VideoSideData(int Track, string Description);
+
+/// <summary>A stream worth keeping in a merge. Index is its position among all the file's streams (ffmpeg's 0:N), Kind
+/// ffprobe's codec_type: "video", "audio" or "subtitle".</summary>
+public sealed record MediaStream(int Index, string Kind, string? Codec);
 
 /// <summary>One embedded chapter as ffprobe reports it; Title is null when the chapter has none.</summary>
 public sealed record FfprobeChapterInfo(double StartSeconds, double EndSeconds, string? Title);
@@ -69,7 +84,9 @@ public sealed record FfmpegRunResult
 /// VrPartDetector.BuildFfMetadata for why microseconds and how it's rounded).</summary>
 public sealed record FfmpegConcatPart(string AbsolutePath, string ChapterTitle, long DurationMicroseconds);
 
-public sealed record FfmpegConcatRequest(IReadOnlyList<FfmpegConcatPart> Parts, string OutputPath);
+/// <param name="StreamIndexes">The streams of the first part to keep; ffmpeg takes the streams at the same positions from the
+/// other parts.</param>
+public sealed record FfmpegConcatRequest(IReadOnlyList<FfmpegConcatPart> Parts, IReadOnlyList<int> StreamIndexes, string OutputPath);
 
 /// <summary>A stretch of (near-)black frames found by ffmpeg's blackdetect filter.</summary>
 public sealed record FfmpegBlackStretch(double StartSeconds, double EndSeconds);

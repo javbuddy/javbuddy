@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
@@ -174,13 +175,14 @@ public sealed class MovieLocalRefreshService(
             return new OperationResult(false, warning);
         }
 
-        var diskFileInfos = new List<(string Path, string FileName, FileInfo Info)>();
+        // Added is when the file came into the library, so of a symbolic link the link's own time; Info is the video it leads to.
+        var diskFileInfos = new List<(string Path, string FileName, FileInfo Info, DateTime Added)>();
         foreach (var path in videoPaths)
         {
             try
             {
-                var info = new FileInfo(path);
-                diskFileInfos.Add((path, Path.GetFileName(path), info));
+                var entry = new FileInfo(path);
+                diskFileInfos.Add((path, Path.GetFileName(path), LibraryFile.Resolve(entry), entry.CreationTimeUtc));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -193,7 +195,7 @@ public sealed class MovieLocalRefreshService(
         // upgrade/replacement shouldn't reset when the movie was originally added).
         if (movie.FileAddedAt is null && diskFileInfos.Count > 0)
         {
-            movie.FileAddedAt = diskFileInfos.Min(d => d.Info.CreationTimeUtc);
+            movie.FileAddedAt = diskFileInfos.Min(d => d.Added);
             await db.SaveChangesAsync(ct);
         }
 
@@ -249,7 +251,7 @@ public sealed class MovieLocalRefreshService(
                     FileName = single.FileName,
                     VersionTag = MovieVersionParser.ExtractVersionTag(single.FileName, movie.Code),
                     FileSizeBytes = single.Info.Length,
-                    FileAddedAt = movie.FileAddedAt ?? single.Info.CreationTimeUtc,
+                    FileAddedAt = movie.FileAddedAt ?? single.Added,
                     LastWriteUtc = single.Info.LastWriteTimeUtc,
                     IsPrimary = true,
                     ContentType = movie.ContentType,
@@ -267,7 +269,7 @@ public sealed class MovieLocalRefreshService(
 
         // Both read the rows as they were, before any of them is removed.
         var newVersionContentType = ContentTypeForNewVersion(movie);
-        var renamedFrom = MatchRenamedFiles(movie.MovieFiles, diskFileInfos.Select(d => d.Info).ToList());
+        var renamedFrom = MatchRenamedFiles(movie.MovieFiles, diskFileInfos.Select(d => (d.FileName, d.Info)).ToList());
 
         // Remove deleted files
         var filesToRemove = movie.MovieFiles.Where(mf => !diskFileMap.ContainsKey(mf.FileName)).ToList();
@@ -278,7 +280,7 @@ public sealed class MovieLocalRefreshService(
         }
 
         // Process disk files: add new or re-probe changed
-        foreach (var (vPath, fName, fInfo) in diskFileInfos)
+        foreach (var (vPath, fName, fInfo, added) in diskFileInfos)
         {
             if (!existingFileMap.TryGetValue(fName, out var mf))
             {
@@ -288,7 +290,7 @@ public sealed class MovieLocalRefreshService(
                     FileName = fName,
                     VersionTag = MovieVersionParser.ExtractVersionTag(fName, movie.Code),
                     FileSizeBytes = fInfo.Length,
-                    FileAddedAt = fInfo.CreationTimeUtc,
+                    FileAddedAt = added,
                     LastWriteUtc = fInfo.LastWriteTimeUtc,
                     ContentType = newVersionContentType,
                 };
@@ -307,7 +309,7 @@ public sealed class MovieLocalRefreshService(
             else
             {
                 mf.VersionTag = MovieVersionParser.ExtractVersionTag(fName, movie.Code);
-                mf.FileAddedAt ??= fInfo.CreationTimeUtc;
+                mf.FileAddedAt ??= added;
 
                 var probedAsOnDisk = ProbedAsOnDisk(mf, fInfo);
 
@@ -385,12 +387,12 @@ public sealed class MovieLocalRefreshService(
 
     /// <summary>The rows whose file was renamed, keyed by the new file name. A rename keeps size and
     /// last-write time; only a one-to-one match between a vanished row and a new file counts.</summary>
-    private static Dictionary<string, MovieFile> MatchRenamedFiles(ICollection<MovieFile> rows, IReadOnlyCollection<FileInfo> disk)
+    private static Dictionary<string, MovieFile> MatchRenamedFiles(ICollection<MovieFile> rows, IReadOnlyCollection<(string Name, FileInfo Info)> disk)
     {
         var diskNames = disk.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rowNames = rows.Select(r => r.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var vanished = rows.Where(r => !diskNames.Contains(r.FileName)).ToLookup(r => (r.FileSizeBytes, r.LastWriteUtc));
-        var added = disk.Where(f => !rowNames.Contains(f.Name)).ToLookup(f => (f.Length, (DateTime?)f.LastWriteTimeUtc));
+        var added = disk.Where(f => !rowNames.Contains(f.Name)).ToLookup(f => (f.Info.Length, (DateTime?)f.Info.LastWriteTimeUtc));
 
         var matches = new Dictionary<string, MovieFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in added)

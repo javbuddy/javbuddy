@@ -46,7 +46,15 @@ public class VrMergeServiceTests : IDisposable
             SizeBytes = sizeBytes,
             DurationSeconds = durationSeconds,
             ChapterTitle = chapterTitle,
+            MediaStreams = Tracks(),
         };
+
+    private static List<MediaStream> Tracks(int audio = 1, int subtitles = 0, string subtitleCodec = "mov_text") =>
+    [
+        new(0, "video", "hevc"),
+        .. Enumerable.Range(1, audio).Select(i => new MediaStream(i, "audio", "aac")),
+        .. Enumerable.Range(audio + 1, subtitles).Select(i => new MediaStream(i, "subtitle", subtitleCodec)),
+    ];
 
     [Fact]
     public async Task MergeAsync_PartNameWithALineBreak_FailsWithoutRunningFfmpeg()
@@ -238,7 +246,7 @@ public class VrMergeServiceTests : IDisposable
                 return Task.FromResult(FfmpegRunResult.Ok());
             });
         ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
-            .Returns(new FfprobeMediaInfo { ChapterCount = 2, DurationSeconds = 20 });
+            .Returns(new FfprobeMediaInfo { ChapterCount = 2, DurationSeconds = 20, MediaStreams = Tracks() });
         ffmpegClient.ProbePacketTimesAsync(default!, default!, default).ReturnsForAnyArgs([9.5, 9.98, 19.5, 19.98]);
 
         var service = TestServices.VrMergeService(ffmpegClient);
@@ -318,7 +326,7 @@ public class VrMergeServiceTests : IDisposable
     }
 
     /// <summary>An ffmpeg that reports a successful merge, with this length and these packet start times.</summary>
-    private static IFfmpegClient FfmpegReportingSuccess(double mergedSeconds, IReadOnlyList<double>? packetTimes)
+    private static IFfmpegClient FfmpegReportingSuccess(double mergedSeconds, IReadOnlyList<double>? packetTimes, FfprobeMediaInfo? merged = null)
     {
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         ffmpegClient.ConcatWithChaptersAsync(default!, default, default).ReturnsForAnyArgs(callInfo =>
@@ -326,7 +334,7 @@ public class VrMergeServiceTests : IDisposable
             File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]);
             return Task.FromResult(FfmpegRunResult.Ok());
         });
-        ffmpegClient.ProbeAsync(default!, default).ReturnsForAnyArgs(new FfprobeMediaInfo { ChapterCount = 2, DurationSeconds = mergedSeconds });
+        ffmpegClient.ProbeAsync(default!, default).ReturnsForAnyArgs((merged ?? new FfprobeMediaInfo { MediaStreams = Tracks() }) with { ChapterCount = 2, DurationSeconds = mergedSeconds });
         ffmpegClient.ProbePacketTimesAsync(default!, default!, default).ReturnsForAnyArgs(packetTimes);
         return ffmpegClient;
     }
@@ -371,6 +379,85 @@ public class VrMergeServiceTests : IDisposable
         var result = await TestServices.VrMergeService(FfmpegReportingSuccess(16, [5.5, 10.0, 15.5])).MergeAsync(request, progress: null);
 
         Assert.True(result.Success, result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task MergeAsync_KeepsEveryTrackOfTheParts()
+    {
+        var request = TwoPartRequest();
+        request = request with { OrderedParts = [.. request.OrderedParts.Select(p => p with { MediaStreams = Tracks(audio: 2, subtitles: 1) })] };
+        var ffmpegClient = FfmpegReportingSuccess(20, [9.5, 19.5], new FfprobeMediaInfo { MediaStreams = Tracks(audio: 2, subtitles: 1) });
+
+        var result = await TestServices.VrMergeService(ffmpegClient).MergeAsync(request, progress: null);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        await ffmpegClient.Received(1).ConcatWithChaptersAsync(
+            Arg.Is<FfmpegConcatRequest>(r => r.StreamIndexes.SequenceEqual(new[] { 0, 1, 2, 3 })), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(1, 1, "it has 1 audio track(s) but the parts have 2")]
+    [InlineData(2, 0, "it has 0 subtitle track(s) but the parts have 1")]
+    public async Task MergeAsync_MergedFileLacksATrack_FailsAndKeepsOnlyTheParts(int audio, int subtitles, string expectedError)
+    {
+        var request = TwoPartRequest();
+        request = request with { OrderedParts = [.. request.OrderedParts.Select(p => p with { MediaStreams = Tracks(audio: 2, subtitles: 1) })] };
+
+        var result = await TestServices.VrMergeService(FfmpegReportingSuccess(20, [9.5, 19.5], new FfprobeMediaInfo { MediaStreams = Tracks(audio, subtitles) }))
+            .MergeAsync(request, progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains(expectedError, result.ErrorMessage);
+        Assert.Equal(request.OrderedParts.Select(p => p.Path).Order(), Directory.GetFiles(tempFolder).Order());
+    }
+
+    [Fact]
+    public async Task MergeAsync_MergedFileLostTheVrLayout_FailsAndKeepsOnlyTheParts()
+    {
+        var request = TwoPartRequest();
+        request = request with { OrderedParts = [.. request.OrderedParts.Select(p => p with { VideoSideData = [new(0, "Stereo 3D (side by side)")] })] };
+
+        var result = await TestServices.VrMergeService(FfmpegReportingSuccess(20, [9.5, 19.5])).MergeAsync(request, progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains("Stereo 3D (side by side)", result.ErrorMessage);
+        Assert.Equal(request.OrderedParts.Select(p => p.Path).Order(), Directory.GetFiles(tempFolder).Order());
+    }
+
+    public static TheoryData<MediaStream[], MediaStream[], string> PartsThatDontFit => new()
+    {
+        { [.. Tracks(audio: 2)], [.. Tracks(audio: 1)], "\"release_1.mp4\" has 1 video, 2 audio and 0 subtitle track(s), but \"release_2.mp4\" has 1 video, 1 audio" },
+        { [.. Tracks(audio: 1)], [.. Tracks(audio: 1, subtitles: 1)], "don't have the same tracks" },
+        { [new(0, "video", "hevc"), new(1, "audio", "aac")], [new(0, "audio", "aac"), new(1, "video", "hevc")], "in another order" },
+        { [.. Tracks(1, 1, "subrip")], [.. Tracks(1, 1, "subrip")], "embedded subtitles (subrip) that the merged MP4 file can't hold" },
+        { [new(0, "audio", "aac")], [new(0, "audio", "aac")], "has no video track" },
+    };
+
+    [Theory]
+    [MemberData(nameof(PartsThatDontFit))]
+    public async Task MergeAsync_PartsWhoseTracksDontFit_FailsWithoutRunningFfmpeg(MediaStream[] first, MediaStream[] second, string expectedError)
+    {
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        var request = TwoPartRequest();
+        request = request with { OrderedParts = [request.OrderedParts[0] with { MediaStreams = first }, request.OrderedParts[1] with { MediaStreams = second }] };
+
+        var result = await TestServices.VrMergeService(ffmpegClient).MergeAsync(request, progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains(expectedError, result.ErrorMessage);
+        await ffmpegClient.DidNotReceiveWithAnyArgs().ConcatWithChaptersAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task ProbeAsync_PartsWithDifferentTracks_WarnsBeforeTheMerge()
+    {
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        ffmpegClient.ProbeAsync("1.mp4", Arg.Any<CancellationToken>()).Returns(new FfprobeMediaInfo { DurationSeconds = 10, MediaStreams = Tracks(audio: 2) });
+        ffmpegClient.ProbeAsync("2.mp4", Arg.Any<CancellationToken>()).Returns(new FfprobeMediaInfo { DurationSeconds = 10, MediaStreams = Tracks(audio: 1) });
+
+        var candidate = await TestServices.VrMergeService(ffmpegClient).ProbeAsync(tempFolder, "X", [new("1.mp4", "1.mp4", 1), new("2.mp4", "2.mp4", 1)]);
+
+        Assert.Contains("don't have the same tracks", Assert.Single(candidate.Warnings));
     }
 
     [Fact]

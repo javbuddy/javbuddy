@@ -167,7 +167,9 @@ public sealed class SceneRemovalFinisher(
             if (!File.Exists(staging)) continue;
             try
             {
-                File.Move(staging, Path.Combine(folder, Path.GetFileName(subtitle.Path)), overwrite: true);
+                var target = Path.Combine(folder, Path.GetFileName(subtitle.Path));
+                LibraryFile.TryCopyUnixMode(target, staging);
+                File.Move(staging, target, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

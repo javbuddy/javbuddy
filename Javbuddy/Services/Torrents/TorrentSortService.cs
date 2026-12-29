@@ -500,7 +500,7 @@ public sealed class TorrentSortService(
             if (lookup is not { Found: true, FolderPath: { } folder, Metadata: { } metadata }) continue;
             // The merged video itself, when the download's folder is the movie's, by whatever path.
             if (TorrentLibraryOverlap.CanBeMovieFolder(folderFiles, TorrentLibraryOverlap.ListMovieFiles(folder))) continue;
-            if (metadata.VideoFiles.Any(v => v.FileSizeBytes == merge.MergedSize && !IsSymbolicLink(Path.Combine(folder, v.FileName)))) return true;
+            if (metadata.VideoFiles.Any(v => v.FileSizeBytes == merge.MergedSize && !LibraryFile.IsSymbolicLink(Path.Combine(folder, v.FileName)))) return true;
         }
 
         return false;
@@ -981,7 +981,7 @@ public sealed class TorrentSortService(
             }
 
             var videos = lookup.Metadata.VideoFiles
-                .Select(v => new TorrentCleanupFile(v.FileName, v.FileSizeBytes, IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)), v.LastWriteUtc))
+                .Select(v => new TorrentCleanupFile(v.FileName, v.FileSizeBytes, LibraryFile.IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)), v.LastWriteUtc))
                 .OrderBy(v => v.Name, StringComparer.Ordinal)
                 .ToList();
             // A link may lead to the very files the delete removes.
@@ -1134,22 +1134,6 @@ public sealed class TorrentSortService(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return ($"Javbuddy can't read the movie's library folder ({movieFolder}), so it can't check that the torrent's files aren't the library's own. Check the folder's permissions.", listings);
-        }
-    }
-
-    private static bool IsSymbolicLink(string path)
-    {
-        try
-        {
-            return new FileInfo(path).LinkTarget is not null;
-        }
-        catch (IOException)
-        {
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return true;
         }
     }
 

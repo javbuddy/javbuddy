@@ -51,7 +51,7 @@
             <div class="cleanup-controls">
                 @if (brokenBFrameCount > 0)
                 {
-                    <button type="button" class="cleanup-btn cleanup-batch-repair-btn" @onclick="BatchRepairBrokenBFramesAsync" disabled="@(acting || batchRepairing)" title="Repair all movies flagged with broken B-frames in background">
+                    <button type="button" class="cleanup-btn cleanup-batch-repair-btn" @onclick="RequestBatchRepairAsync" disabled="@(acting || batchRepairing)" title="Repair all movies flagged with broken B-frames in background">
                         @(batchRepairing ? "Repairing…" : $"Repair Broken B-Frames ({brokenBFrameCount})")
                     </button>
                 }
@@ -83,6 +83,10 @@
     @if (pageError is not null)
     {
         <p class="cleanup-action-error" role="alert">@pageError</p>
+    }
+    @if (batchRepairNotice is not null)
+    {
+        <p class="cleanup-notice" role="status">@batchRepairNotice</p>
     }
     @if (queue is null)
     {
@@ -297,6 +301,17 @@
                                 OnClose="CloseCoverLightbox" />
         }
     }
+
+    @if (moviesToRepair is not null)
+    {
+        <div class="cleanup-repair-theme">
+            <DeleteConfirmDialog Title="@($"Repair the videos of {MovieCount(moviesToRepair.Count)}?")"
+                                 ConfirmText="@($"Repair {MovieCount(moviesToRepair.Count)}")"
+                                 Themed="true"
+                                 Message="This rewrites the video files in your library, one movie after the other, which can take a while. The video isn't re-encoded. Each new file is checked before it replaces the original, which is then deleted."
+                                 OnConfirm="BatchRepairBrokenBFramesAsync" OnCancel="() => moviesToRepair = null" />
+        </div>
+    }
 </div>
 
 @code {
@@ -355,6 +370,9 @@
     private int editorGeneration;
     private int brokenBFrameCount;
     private bool batchRepairing;
+    // The movies the batch repair dialog names, null while it is closed. Confirming repairs these, not any flagged since.
+    private List<int>? moviesToRepair;
+    private string? batchRepairNotice;
     private bool sessionEnded;
     private MovieCleanupSessionSummary summary = MovieCleanupSessionSummary.Empty;
 
@@ -676,16 +694,34 @@
         acting = false;
     }
 
-    private async Task BatchRepairBrokenBFramesAsync()
+    private async Task RequestBatchRepairAsync()
     {
-        batchRepairing = true;
+        batchRepairNotice = null;
         await UiGuard.RunAsync(async () =>
         {
             var ids = await CleanupService.GetBrokenBFrameMovieIdsAsync();
-            await RepairService.StartBatchRepairAsync(ids);
+            brokenBFrameCount = ids.Count;
+            moviesToRepair = ids.Count > 0 ? ids : null;
+        }, Logger, e => pageError = e, "Could not look up the movies to repair");
+    }
+
+    private async Task BatchRepairBrokenBFramesAsync()
+    {
+        // A second click can arrive before the browser has removed the dialog.
+        if (moviesToRepair is not { } ids) return;
+        moviesToRepair = null;
+        batchRepairing = true;
+        await UiGuard.RunAsync(async () =>
+        {
+            var started = await RepairService.StartBatchRepairAsync(ids);
+            batchRepairNotice = started == ids.Count
+                ? $"Started {started} of {ids.Count} repairs. They run one after the other; the sidebar shows the one that is running, and any that fails."
+                : $"Started {started} of {ids.Count} repairs. The others already have a job running on their video, or couldn't be started; the log says why.";
         }, Logger, e => pageError = e, "Could not start the batch repair");
         batchRepairing = false;
     }
+
+    private static string MovieCount(int count) => count == 1 ? "1 movie" : $"{count} movies";
 
     private async Task Skip(Movie movie)
     {

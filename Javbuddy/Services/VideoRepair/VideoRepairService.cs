@@ -167,6 +167,12 @@ public sealed class VideoRepairService(
             return VideoRepairResult.Failed($"Local media folder for {movieCode} was not found.");
         }
 
+        // Before the first file is rewritten: the movie would stay flagged, and the next try would rewrite that file again.
+        if (targets.Select(t => t.FileName).OfType<string>().Select(name => VideoFileReplacer.RefuseSymbolicLink(Path.Combine(folder, name))).FirstOrDefault(r => r is not null) is { } isLink)
+        {
+            return VideoRepairResult.Failed(isLink);
+        }
+
         var repairedCount = 0;
         string? lastRepairedPath = null;
         try

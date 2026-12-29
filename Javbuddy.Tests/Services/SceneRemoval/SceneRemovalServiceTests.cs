@@ -227,6 +227,58 @@ public sealed class SceneRemovalServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Remove_AnotherFileTookItsPlaceWhileCutting_KeepsThatOneAndTheClips()
+    {
+        var movieId = await SeedAsync();
+        ffmpeg.CutAsync(Arg.Any<FfmpegCutRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                cut = call.ArgAt<FfmpegCutRequest>(0);
+                File.WriteAllText(cut.OutputPath, "shorter");
+                File.WriteAllText(videoPath, "a better copy of the video");
+                return FfmpegRunResult.Ok();
+            });
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.False(result.Success);
+        Assert.Contains("nothing was replaced", result.ErrorMessage);
+        Assert.Equal("a better copy of the video", File.ReadAllText(videoPath));
+        var state = await StateAsync(movieId);
+        Assert.Equal(UntouchedScenes, state.Scenes);
+        Assert.Equal(0, state.Pending);
+        Assert.Equal([videoPath], Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public async Task Overview_SymbolicLink_SaysWhyScenesCantBeRemoved()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var movieId = await SeedAsync();
+        var stored = Path.Combine(folder, "stored.bin");
+        File.Move(videoPath, stored);
+        File.CreateSymbolicLink(videoPath, stored);
+
+        Assert.Contains("is a symbolic link", (await CreateService().GetOverviewAsync(movieId)).ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Remove_KeepsTheSubtitlesPermissions()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const UnixFileMode shared = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
+        var movieId = await SeedAsync();
+        var subtitle = Path.Combine(folder, "ABC-123.en.srt");
+        File.WriteAllText(subtitle, "1\n00:05:00,000 --> 00:05:02,000\nStays\n");
+        File.SetUnixFileMode(subtitle, shared);
+
+        Assert.True((await RemoveAsync(movieId, "Two")).Success);
+
+        Assert.Equal("1\n00:03:20,000 --> 00:03:22,000\nStays\n", File.ReadAllText(subtitle));
+        Assert.Equal(shared, File.GetUnixFileMode(subtitle));
+    }
+
+    [Fact]
     public async Task Remove_KeepsWhoWasInTheRemovedClips_InTheWatchHistory()
     {
         var movieId = await SeedAsync(m =>

@@ -151,6 +151,11 @@ public sealed class SceneChapterWriteService(
             return (null, null, "The movie's video file couldn't be found locally.");
         }
 
+        if (VideoFileReplacer.RefuseSymbolicLink(file.Path) is { } isLink)
+        {
+            return (null, file, isLink);
+        }
+
         var probe = await ffmpegClient.ProbeAsync(file.Path, ct);
         if (probe is null || probe.DurationSeconds <= 0)
         {
