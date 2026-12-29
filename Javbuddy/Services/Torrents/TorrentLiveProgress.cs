@@ -38,7 +38,7 @@ public static class TorrentLiveProgress
         ApplySeeding(row, live);
         var previousStatus = row.Status;
         var previousCompletedAt = row.CompletedAt;
-        row.Status = MapStatus(live.State);
+        row.Status = MapStatus(live.State, live.Progress);
         row.SavePath = live.SavePath;
         row.ContentPath = live.ContentPath;
         if (live.CompletionOn > 0)
@@ -55,14 +55,18 @@ public static class TorrentLiveProgress
         row.TrackerHost = SeedGoals.HostOf(live.Tracker) ?? row.TrackerHost;
     }
 
-    // qBittorrent's post-completion states, mapped to two distinct statuses: Seeding while it's
-    // still actively (or waiting to) upload, Completed once it's been paused/stopped. Newer
-    // qBittorrent versions renamed pausedUP/pausedDL to stoppedUP/stoppedDL — both are handled.
-    private static TorrentDownloadStatus MapStatus(string? state) => state switch
+    /// <summary>The download's status for a state as <see cref="ClientTorrentQuery.StatusOf"/> groups it. A finished torrent
+    /// is Seeding while it uploads or waits to, and Completed once it is stopped. A transient state (checking resume data)
+    /// doesn't tell whether the torrent is finished, so its progress does. One being moved isn't done, whatever its progress.</summary>
+    private static TorrentDownloadStatus MapStatus(string? state, double progress) => ClientTorrentQuery.StatusOf(state) switch
     {
-        "error" or "missingFiles" => TorrentDownloadStatus.Error,
-        "uploading" or "stalledUP" or "forcedUP" or "queuedUP" => TorrentDownloadStatus.Seeding,
-        "pausedUP" or "stoppedUP" or "checkingUP" => TorrentDownloadStatus.Completed,
+        ClientTorrentStatus.Error => TorrentDownloadStatus.Error,
+        ClientTorrentStatus.Finished => state is "pausedUP" or "stoppedUP" or "checkingUP" ? TorrentDownloadStatus.Completed : TorrentDownloadStatus.Seeding,
+        ClientTorrentStatus.All when progress >= 1 && !IsMoving(state) => TorrentDownloadStatus.Completed,
         _ => TorrentDownloadStatus.Downloading
     };
+
+    /// <summary>Whether qBittorrent is moving the torrent's files, e.g. from its folder for incomplete downloads. Until that is
+    /// done it gives the old location, where the files are disappearing.</summary>
+    public static bool IsMoving(string? state) => state == "moving";
 }

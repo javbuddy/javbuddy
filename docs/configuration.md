@@ -221,9 +221,9 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 | `QBittorrent:BaseUrl` | `QBittorrent__BaseUrl` | *(none)* | Base URL of qBittorrent Web UI (e.g. `http://qbittorrent:8080`). |
 | `QBittorrent:ExternalUrl` | `QBittorrent__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `QBittorrent:ApiKey` | `QBittorrent__ApiKey` | *(none)* | Web UI API key, generated in qBittorrent under Options → Web UI → API Key. Requires qBittorrent 5.2.0 or later. |
-| `QBittorrent:Category` | `QBittorrent__Category` | *(none)* | Torrent category monitored and assigned by Javbuddy (e.g. `jav`). |
+| `QBittorrent:Category` | `QBittorrent__Category` | *(none)* | Torrent category monitored and assigned by Javbuddy (e.g. `jav`). After a change, downloads already in the queue are still followed in the category they are in. |
 
-Javbuddy syncs download status from qBittorrent once a minute (this isn't configurable). **Activity > Queue** also polls qBittorrent directly while it's open, so progress there updates more often. A grab whose torrent doesn't show up in qBittorrent (in the configured category) within an hour leaves the queue and is listed as **Error** in **Activity > History**.
+Javbuddy syncs download status from qBittorrent once a minute (this isn't configurable). **Activity > Queue** also polls qBittorrent directly while it's open, so progress there updates more often. A grab whose torrent doesn't show up in qBittorrent (in the configured category) within an hour leaves the queue and is listed as **Error** in **Activity > History**. If you move a grabbed torrent to another category in qBittorrent, Javbuddy stops tracking it, unless Javbuddy wasn't running at the time.
 
 ### Local Library & Filesystem
 

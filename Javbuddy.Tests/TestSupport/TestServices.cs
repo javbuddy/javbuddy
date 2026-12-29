@@ -627,6 +627,7 @@ public static class TestServices
         TorrentChangeNotifier changeNotifier,
         TimeProvider? timeProvider = null,
         ITorrentSortService? torrentSortService = null,
+        TorrentSyncMemory? memory = null,
         QBittorrentReachability? reachability = null,
         ILogger<QBittorrentSyncTask>? logger = null) =>
         new(
@@ -634,6 +635,7 @@ public static class TestServices
             dbFactory,
             changeNotifier,
             torrentSortService ?? Substitute.For<ITorrentSortService>(),
+            memory ?? new TorrentSyncMemory(),
             reachability ?? new QBittorrentReachability(),
             timeProvider ?? TimeProvider.System,
             logger ?? NullLogger<QBittorrentSyncTask>.Instance);

@@ -135,6 +135,7 @@ public sealed partial class TorrentTakeoverService(
         }
 
         if (live.Progress < 1) return TorrentTakeoverResult.Failure("This torrent hasn't finished downloading yet.", TorrentTakeoverFailure.NotFinished);
+        if (TorrentLiveProgress.IsMoving(live.State)) return TorrentTakeoverResult.Failure("qBittorrent is still moving this torrent's files. Try again when it's done.", TorrentTakeoverFailure.NotFinished);
 
         Movie? movie;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -178,8 +179,6 @@ public sealed partial class TorrentTakeoverService(
         };
         // Status, progress and paths straight away, so the Queue shows it as finished (and sortable) before the next sync.
         TorrentLiveProgress.ApplyLiveState(row, live);
-        // A finished torrent in a transient state (moving, checkingResumeData) maps to Downloading, which hides Sort.
-        if (row.Status == TorrentDownloadStatus.Downloading) row.Status = TorrentDownloadStatus.Completed;
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {

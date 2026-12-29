@@ -31,8 +31,13 @@ public sealed record PosterCropSource(byte[] Bytes, string ContentType, int Widt
 public sealed record TorrentCleanupPreviewResult(bool Success, string? ResolvedPath, List<string>? EntryPaths, string? ErrorMessage, TorrentCleanupWarning? Warning = null);
 
 /// <summary>The outcome of <see cref="ITorrentSortService.CleanupSourceAsync"/>. <paramref name="NeedsAcknowledgement"/>: nothing
-/// was deleted because there is a warning the user hasn't seen; a new preview has it.</summary>
-public sealed record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bool NeedsAcknowledgement = false) : OperationResult(Success, ErrorMessage);
+/// was deleted because there is a warning the user hasn't seen; a new preview has it. <paramref name="CanRetry"/>: qBittorrent
+/// or the library couldn't be checked, or qBittorrent didn't delete it. Nothing says that deleting is unsafe, so it may work
+/// later.</summary>
+public sealed record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bool NeedsAcknowledgement = false, bool CanRetry = false) : OperationResult(Success, ErrorMessage)
+{
+    public static TorrentCleanupResult NotNow(string message) => new(false, message, CanRetry: true);
+}
 
 public interface ITorrentSortService
 {
@@ -68,11 +73,12 @@ public interface ITorrentSortService
     Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, string expectedJobId, CancellationToken ct = default);
 
     /// <summary>Marks every torrent in the queue as sorted whose javinizer-go job was organized without Javbuddy
-    /// noticing (a restart, javinizer-go out of reach, or a wait that timed out).</summary>
+    /// noticing (a restart, javinizer-go out of reach, or a wait that timed out). Goes on where the last pass ended.</summary>
     Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct = default);
 
     /// <summary>Deletes the downloads that were to be deleted after sorting and have reached their seeding goal by now. One that
-    /// can't be deleted safely is kept, with the reason.</summary>
+    /// can't be deleted safely is kept, with the reason. One that couldn't be checked is tried again later, after a growing
+    /// delay (<see cref="TorrentSyncMemory"/>).</summary>
     Task DeleteSeededTorrentsAsync(CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default);
     Task<OperationResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default);
@@ -153,6 +159,7 @@ public sealed class TorrentSortService(
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
+    TorrentSyncMemory syncMemory,
     MovieChangeNotifier movieChangeNotifier,
     DatabaseMaintenanceGate maintenanceGate,
     ILogger<TorrentSortService> logger,
@@ -266,7 +273,7 @@ public sealed class TorrentSortService(
             {
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 if (await db.TorrentDownloads.AnyAsync(d => d.Id == torrentDownloadId && d.SortedAt == null, ct)
-                    && await IsStillOrganizedAsync(jobId, job.Data, await GetWaitingFilesAsync(torrentDownloadId, ct), ct) == true)
+                    && await IsStillOrganizedAsync(jobId, job.Data, await GetWaitingFilesAsync(torrentDownloadId, ct), ct) == OrganizedState.Organized)
                 {
                     await MarkSortedAsync(torrentDownloadId, jobId, ct);
                 }
@@ -292,15 +299,19 @@ public sealed class TorrentSortService(
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(BackgroundCheckTimeout);
-        foreach (var torrent in pending)
+        // After the one the last pass ended with, so that one that takes all the time, or can't be asked for, doesn't keep the
+        // later ones from their turn.
+        var last = syncMemory.LastJobCheck;
+        foreach (var torrent in pending.Where(d => d.Id > last).Concat(pending.Where(d => d.Id <= last)))
         {
+            syncMemory.LastJobCheck = torrent.Id;
             bool organized;
             try
             {
                 var job = await javinizerClient.GetBatchJobAsync(torrent.JobId, includeData: false, cts.Token);
-                if (job.NotFound) continue;
-                if (!job.Success) return; // out of reach: the others would fail too
-                organized = job.Data?.Status == JavinizerJobStatus.Organized && await IsStillOrganizedAsync(torrent.JobId, job.Data, await GetWaitingFilesAsync(torrent.Id, cts.Token), cts.Token) == true;
+                if (job.Unreachable) return;
+                if (!job.Success) continue; // deleted, or one javinizer-go can't return
+                organized = job.Data?.Status == JavinizerJobStatus.Organized && await IsStillOrganizedAsync(torrent.JobId, job.Data, await GetWaitingFilesAsync(torrent.Id, cts.Token), cts.Token) == OrganizedState.Organized;
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -320,16 +331,28 @@ public sealed class TorrentSortService(
         }
     }
 
+    private enum OrganizedState
+    {
+        Organized,
+
+        /// <summary>A file was moved back, or was never moved.</summary>
+        MovedBack,
+
+        /// <summary>javinizer-go lists nothing at all that it did, so nothing shows that the files were moved.</summary>
+        NotRecorded,
+    }
+
     /// <summary>Whether the files of a job in the state "organized" are still where organizing put them; null when
-    /// javinizer-go couldn't say. Being sorted is what allows deleting the torrent's files, so one reverted file is enough
+    /// javinizer-go couldn't be asked. Being sorted is what allows deleting the torrent's files, so one reverted file is enough
     /// for a no: reverting a single movie, or a revert that failed halfway, leaves the job "organized".</summary>
     /// <param name="files">Only these files matter, and javinizer-go must have moved each of them: a job organized for other files
     /// says nothing about them. All of the job's when empty.</param>
-    private async Task<bool?> IsStillOrganizedAsync(string jobId, BatchJobResponseDto job, IReadOnlySet<string> files, CancellationToken ct)
+    private async Task<OrganizedState?> IsStillOrganizedAsync(string jobId, BatchJobResponseDto job, IReadOnlySet<string> files, CancellationToken ct)
     {
         var result = await javinizerClient.GetJobOperationsAsync(jobId, ct);
         if (!result.Success || result.Data is null) return null;
-        if (result.Data.JobStatus == JavinizerJobStatus.Reverted) return false;
+        if (result.Data.JobStatus == JavinizerJobStatus.Reverted) return OrganizedState.MovedBack;
+        if (result.Data.Operations is null or []) return OrganizedState.NotRecorded;
 
         // Only each file's latest operation: an attempt to organize that failed is listed as "failed" too, and stays there
         // when a retry succeeded, or when the user excluded the file and organized the rest.
@@ -343,7 +366,9 @@ public sealed class TorrentSortService(
                 JavinizerRevertStatus.Reverted => false,
                 JavinizerRevertStatus.Failed => job.Excluded?.GetValueOrDefault(file.Key) == true,
                 _ => true
-            });
+            })
+            ? OrganizedState.Organized
+            : OrganizedState.MovedBack;
     }
 
     public async Task<JavinizerOrganizePreviewResult> PreviewAsync(int torrentDownloadId, string resultId, string destination, CancellationToken ct = default)
@@ -441,8 +466,10 @@ public sealed class TorrentSortService(
         {
             case null:
                 return OperationResult.Fail("Could not check in javinizer-go which files are already organized.");
-            case false:
+            case OrganizedState.MovedBack:
                 return OperationResult.Fail(MovedBackMessage);
+            case OrganizedState.NotRecorded:
+                return OperationResult.Fail(NotRecordedMessage);
             default:
                 await RemoveCopiedMergesAsync(download.Id, ct);
                 return OperationResult.Ok();
@@ -514,23 +541,34 @@ public sealed class TorrentSortService(
             waiting = await db.TorrentDownloads.AsNoTracking().Where(d => d.DeleteWhenSeeded && d.SortedAt != null && d.RemovedFromClientAt == null).ToListAsync(ct);
         }
 
-        foreach (var download in waiting.Where(SeedGoals.IsReached))
+        var seeded = waiting.Where(SeedGoals.IsReached).ToList();
+        syncMemory.KeepPostponedDeletions(seeded.Select(d => d.Id).ToHashSet());
+        foreach (var download in seeded)
         {
-            string? reason;
+            if (syncMemory.GetPostponedDeletion(download.Id)?.NextAttempt > timeProvider.GetUtcNow().UtcDateTime) continue;
+            if (!await IsStillToBeDeletedAsync(download.Id, ct)) continue;
+
+            TorrentCleanupResult result;
             try
             {
-                var result = await CleanupSourceAsync(download.Id, ct: ct);
-                reason = result.Success ? null : result.ErrorMessage ?? "The download couldn't be deleted.";
+                result = await CleanupSourceAsync(download.Id, ct: ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Deleting torrent download {TorrentDownloadId} after seeding failed", download.Id);
-                reason = $"The download couldn't be deleted: {ex.Message}";
+                result = TorrentCleanupResult.NotNow("Something went wrong while checking or deleting it. The server log has the details.");
             }
 
-            if (reason is null) continue;
+            if (result.Success) continue;
 
-            // Left to the user rather than tried again every minute.
+            var reason = result.ErrorMessage ?? "The download couldn't be deleted.";
+            if (result.CanRetry)
+            {
+                if (syncMemory.PostponeDeletion(download.Id, reason, timeProvider.GetUtcNow().UtcDateTime)) changeNotifier.NotifyChanged();
+                continue;
+            }
+
+            // It isn't safe, which waiting doesn't change: left to the user.
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             await db.TorrentDownloads.Where(d => d.Id == download.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.DeleteWhenSeeded, false), ct);
             await db.QueuedSorts.Where(s => s.TorrentDownloadId == download.Id && s.Stage == SortStage.Sorted).ExecuteUpdateAsync(s => s
@@ -538,6 +576,15 @@ public sealed class TorrentSortService(
                 .SetProperty(q => q.FinishedAt, timeProvider.GetUtcNow().UtcDateTime), ct);
             changeNotifier.NotifyChanged();
         }
+    }
+
+    /// <summary>Asked right before each delete: checking the downloads before it can take minutes, in which the user may have
+    /// changed their mind.</summary>
+    private async Task<bool> IsStillToBeDeletedAsync(int torrentDownloadId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var download = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(d => d.Id == torrentDownloadId, ct);
+        return download is { DeleteWhenSeeded: true, SortedAt: not null, RemovedFromClientAt: null } && SeedGoals.IsReached(download);
     }
 
     /// <summary>The files of the movies the sort queue has for the download. Empty means all of its job's, unless
@@ -555,6 +602,8 @@ public sealed class TorrentSortService(
     private const string ChangedMeanwhileMessage = "A movie of this sort was left out or changed in javinizer-go after you added it to the queue, so nothing was moved. Check the result and sort it again.";
 
     private const string MovedBackMessage = "Files of this sorting job were moved back in javinizer-go or never moved, so the download isn't marked as sorted.";
+
+    private const string NotRecordedMessage = "javinizer-go finished this sorting job but has no record of moving any file, so Javbuddy can't tell whether the files are in your library and doesn't mark the download as sorted. Trying again won't help. Look in your library folder: if the movie is there, rescan it on its page and remove this download from the queue.";
 
     /// <summary>Saves the poster settings organizing needs, then starts it.</summary>
     private async Task<OperationResult> StartOrganizeAsync(int torrentDownloadId, string jobId, BatchJobResponseDto job, string destination, IReadOnlySet<string> files, CancellationToken ct)
@@ -679,12 +728,12 @@ public sealed class TorrentSortService(
                 }
 
                 failedChecks = 0;
-                if (organized == false)
+                if (organized is OrganizedState.MovedBack or OrganizedState.NotRecorded)
                 {
-                    return new OperationResult(false, MovedBackMessage);
+                    return new OperationResult(false, organized == OrganizedState.MovedBack ? MovedBackMessage : NotRecordedMessage);
                 }
 
-                if (organized == true)
+                if (organized == OrganizedState.Organized)
                 {
                     await MarkSortedAsync(torrentDownloadId, jobId, ct, wholeJob: files.Count == 0);
                     return new OperationResult(true, null);
@@ -903,7 +952,7 @@ public sealed class TorrentSortService(
         var (allowed, _, _, warning) = await EvaluateCleanupAsync(torrentDownloadId, ct);
         if (!allowed.Success)
         {
-            return new TorrentCleanupResult(false, allowed.ErrorMessage);
+            return allowed;
         }
 
         if (warning is not null && !warning.NamesSameFilesAs(acknowledgedWarning))
@@ -919,7 +968,7 @@ public sealed class TorrentSortService(
         var deleted = (await qBittorrentClient.DeleteTorrentAsync(row.Hash, deleteFiles: true, ct)).Success;
         if (!deleted)
         {
-            return new TorrentCleanupResult(false, "qBittorrent failed to delete the torrent.");
+            return TorrentCleanupResult.NotNow("qBittorrent failed to delete the torrent.");
         }
 
         row.RemovedFromClientAt = timeProvider.GetUtcNow().UtcDateTime;
@@ -934,7 +983,7 @@ public sealed class TorrentSortService(
 
     /// <summary><see cref="CheckCleanupAllowedAsync"/>, plus the qBittorrent file list it compared (when it got that
     /// far), the torrent's save path and what the user has to acknowledge before deleting.</summary>
-    private async Task<(OperationResult Result, List<QBittorrentFileDto>? Files, string? SavePath, TorrentCleanupWarning? Warning)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
+    private async Task<(TorrentCleanupResult Result, List<QBittorrentFileDto>? Files, string? SavePath, TorrentCleanupWarning? Warning)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
     {
         List<string> codes;
         List<string> leftOut;
@@ -943,11 +992,11 @@ public sealed class TorrentSortService(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-            if (row is null) return (new OperationResult(false, "Torrent not found."), null, null, null);
+            if (row is null) return (new TorrentCleanupResult(false, "Torrent not found."), null, null, null);
             savePath = row.SavePath;
             if (row.SortedAt is null)
             {
-                return (new OperationResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy."), null, savePath, null);
+                return (new TorrentCleanupResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy."), null, savePath, null);
             }
 
             hash = row.Hash;
@@ -962,22 +1011,23 @@ public sealed class TorrentSortService(
 
         if (string.IsNullOrWhiteSpace(hash))
         {
-            return (new OperationResult(false, "qBittorrent doesn't know this torrent's hash."), null, savePath, null);
+            return (new TorrentCleanupResult(false, "qBittorrent doesn't know this torrent's hash."), null, savePath, null);
         }
 
         if (codes.Count == 0)
         {
-            return (new OperationResult(false, "Couldn't determine the movie's code to look for it in your library."), null, savePath, null);
+            return (new TorrentCleanupResult(false, "Couldn't determine the movie's code to look for it in your library."), null, savePath, null);
         }
 
         List<string> movieFolders = [];
         List<TorrentCleanupFile> libraryVideos = [];
         foreach (var code in codes)
         {
-            var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+            var (lookup, unreadable) = await FindLibraryVideosAsync(code, ct);
+            if (unreadable is not null) return (TorrentCleanupResult.NotNow(unreadable), null, savePath, null);
             if (!lookup.Found || lookup.FolderPath is null || lookup.Metadata is null || lookup.Metadata.VideoFiles.Count == 0)
             {
-                return (new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode)."), null, savePath, null);
+                return (new TorrentCleanupResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode)."), null, savePath, null);
             }
 
             var videos = lookup.Metadata.VideoFiles
@@ -987,7 +1037,7 @@ public sealed class TorrentSortService(
             // A link may lead to the very files the delete removes.
             if (!videos.Any(IsStored))
             {
-                return (new OperationResult(false, $"Your library folder for {code} has no regular video file, only links or empty or unreadable files, so the torrent's files may be the only copy."), null, savePath, null);
+                return (new TorrentCleanupResult(false, $"Your library folder for {code} has no regular video file, only links or empty or unreadable files, so the torrent's files may be the only copy."), null, savePath, null);
             }
 
             movieFolders.Add(lookup.FolderPath);
@@ -1000,13 +1050,13 @@ public sealed class TorrentSortService(
         var torrentFiles = await qBittorrentClient.GetTorrentFilesAsync(hash, ct);
         if (!torrentFiles.Success)
         {
-            return (new OperationResult(false, torrentFiles.ErrorMessage ?? "qBittorrent couldn't list the torrent's files."), null, savePath, null);
+            return (TorrentCleanupResult.NotNow(torrentFiles.ErrorMessage ?? "qBittorrent couldn't list the torrent's files."), null, savePath, null);
         }
 
         var fileNames = torrentFiles.Files.Select(f => f.Name).OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
         if (fileNames.Count == 0)
         {
-            return (new OperationResult(false, "qBittorrent lists no files for this torrent."), null, savePath, null);
+            return (TorrentCleanupResult.NotNow("qBittorrent lists no files for this torrent."), null, savePath, null);
         }
 
         // Asked now rather than read from the row: the torrent may have been moved in qBittorrent since the last sync.
@@ -1014,7 +1064,7 @@ public sealed class TorrentSortService(
         var torrent = torrents.Torrents.FirstOrDefault(t => string.Equals(t.Hash, hash, StringComparison.OrdinalIgnoreCase));
         if (!torrents.Success || string.IsNullOrWhiteSpace(torrent?.SavePath))
         {
-            return (new OperationResult(false, torrents.ErrorMessage ?? "qBittorrent didn't say where this torrent's files are, so Javbuddy can't check that they aren't your library's own."), null, savePath, null);
+            return (TorrentCleanupResult.NotNow(torrents.ErrorMessage ?? "qBittorrent didn't say where this torrent's files are, so Javbuddy can't check that they aren't your library's own."), null, savePath, null);
         }
 
         savePath = torrent.SavePath;
@@ -1023,26 +1073,54 @@ public sealed class TorrentSortService(
         foreach (var folder in movieFolders)
         {
             (var problem, listings) = await FindLibraryOverlapAsync(torrentFolders, folder, ct);
-            if (problem is not null) return (new OperationResult(false, problem), null, savePath, null);
+            if (problem is not null) return (problem, null, savePath, null);
         }
 
         // A video in the library isn't enough: it may be an older copy (javinizer-go then skips the new one as a duplicate
         // and leaves it in the torrent folder).
         var unmatched = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, storedVideos.Select(v => v.Size))
             .Where(f => !TorrentCleanupSafety.IsAmong(f.Name, leftOut)).ToList();
-        if (unmatched.Count == 0) return (new OperationResult(true, null), torrentFiles.Files, savePath, null);
+        if (unmatched.Count == 0) return (new TorrentCleanupResult(true, null), torrentFiles.Files, savePath, null);
 
         var recorded = await GetRecordedMergesAsync(torrentDownloadId, ct);
         var leftover = FindLeftoverMerge(listings, savePath, fileNames, storedVideos, recorded);
         if (leftover is null && TorrentCleanupSafety.AreAllMerged(unmatched, recorded, storedVideos))
         {
-            return (new OperationResult(true, null), torrentFiles.Files, savePath, null);
+            return (new TorrentCleanupResult(true, null), torrentFiles.Files, savePath, null);
         }
 
         var merge = TorrentCleanupSafety.FindMergedVideo(torrentFiles.Files, unmatched, storedVideos);
         var warning = new TorrentCleanupWarning(string.Join(", ", codes), merge?.Parts ?? unmatched, string.Join(", ", movieFolders), libraryVideos, merge?.MergedVideo, leftover);
-        return (new OperationResult(true, null), torrentFiles.Files, savePath, warning);
+        return (new TorrentCleanupResult(true, null), torrentFiles.Files, savePath, warning);
     }
+
+    /// <summary>The movie's library folder and its videos. When there are none, <c>Unreadable</c> says so if they may only be
+    /// out of reach, e.g. on a share that is offline.</summary>
+    private async Task<(LocalLookupResult Lookup, string? Unreadable)> FindLibraryVideosAsync(string code, CancellationToken ct)
+    {
+        var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+        if (lookup is { Found: true, Metadata.VideoFiles.Count: > 0 }) return (lookup, null);
+
+        MovieLocation? location;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            location = await db.Movies.Where(m => m.Code == code).Select(m => new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder)).FirstOrDefaultAsync(ct);
+        }
+
+        var unreachable = await folderResolver.GetUnreachableFoldersAsync([location ?? new MovieLocation(code, null, null)], ct);
+        if (new UnreachableFolders(unreachable).MayHide(location?.Root, location?.GroupFolder))
+        {
+            return (lookup, $"Javbuddy can't look for {code} in your library: {string.Join(", ", unreachable)} can't be reached ({UnreachableFolders.Reason}).");
+        }
+
+        // The folder list can be older than the mount of a share that has just come back.
+        folderResolver.ForgetFolderIndexes();
+        lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+        return (lookup, lookup.FolderUnreadable ? UnreadableFolderMessage(await folderResolver.ResolveMovieFolderPathAsync(code, ct) ?? code) : null);
+    }
+
+    private static string UnreadableFolderMessage(string folder) =>
+        $"Javbuddy can't read the movie's library folder ({folder}), so it can't check that the torrent's files aren't the library's own. Check the folder's permissions.";
 
     private async Task<List<TorrentMerge>> GetRecordedMergesAsync(int torrentDownloadId, CancellationToken ct)
     {
@@ -1100,14 +1178,14 @@ public sealed class TorrentSortService(
     /// <summary>Why deleting the files in these folders (as qBittorrent sees them) could delete library files, or null when
     /// it can't. Path mappings are optional, so a path alone doesn't show that a folder isn't the library's; what
     /// qBittorrent finds in it does. Also returns those listings.</summary>
-    private async Task<(string? Problem, List<FolderListing> Listings)> FindLibraryOverlapAsync(List<string> torrentFolders, string movieFolder, CancellationToken ct)
+    private async Task<(TorrentCleanupResult? Problem, List<FolderListing> Listings)> FindLibraryOverlapAsync(List<string> torrentFolders, string movieFolder, CancellationToken ct)
     {
         var listings = new List<FolderListing>();
         var appFolders = new List<string>();
         foreach (var folder in torrentFolders) appFolders.Add(await pathMappingService.TranslateToAppPathAsync(folder, ct));
         if (TorrentLibraryOverlap.FindInLibrary(appFolders, await folderResolver.GetRootPathsAsync(ct)) is { } inLibrary)
         {
-            return ($"The torrent's files are inside your library ({inLibrary}), so deleting them could delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files. If qBittorrent uses that path for a different folder, add a path mapping with a Javbuddy prefix in Settings > Connections.", listings);
+            return (new TorrentCleanupResult(false, $"The torrent's files are inside your library ({inLibrary}), so deleting them could delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files. If qBittorrent uses that path for a different folder, add a path mapping with a Javbuddy prefix in Settings > Connections."), listings);
         }
 
         try
@@ -1118,7 +1196,7 @@ public sealed class TorrentSortService(
                 var listing = await qBittorrentClient.GetFolderFilesAsync(folder, ct);
                 if (!listing.Success)
                 {
-                    return ($"Javbuddy can't check that {folder} isn't your library's folder: {listing.ErrorMessage} Try again, or remove the torrent in qBittorrent.", listings);
+                    return (TorrentCleanupResult.NotNow($"Javbuddy can't check that {folder} isn't your library's folder: {listing.ErrorMessage} You can also remove the torrent in qBittorrent."), listings);
                 }
 
                 listings.Add(new FolderListing(folder, appFolder, listing.FileNames));
@@ -1129,11 +1207,11 @@ public sealed class TorrentSortService(
             var same = listings.FirstOrDefault(l => TorrentLibraryOverlap.CanBeMovieFolder(l.FileNames, movieFiles))?.Folder;
             return (same is null
                 ? null
-                : $"{same} in qBittorrent has all the files of the movie's library folder, so it is probably that same folder, and deleting the torrent's files would delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files.", listings);
+                : new TorrentCleanupResult(false, $"{same} in qBittorrent has all the files of the movie's library folder, so it is probably that same folder, and deleting the torrent's files would delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files."), listings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return ($"Javbuddy can't read the movie's library folder ({movieFolder}), so it can't check that the torrent's files aren't the library's own. Check the folder's permissions.", listings);
+            return (TorrentCleanupResult.NotNow(UnreadableFolderMessage(movieFolder)), listings);
         }
     }
 

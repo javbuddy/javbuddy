@@ -110,7 +110,7 @@ Some trackers ask you to seed for a while. Under **Settings > Automatic sorting 
 
 - The torrent's files stay in the download, and your library gets a copy of them. They take up the space twice until the download is deleted. A merged VR video isn't part of the torrent, so it is moved as usual while its parts keep seeding.
 - **Activity > Queue** lists these torrents under **Sorted, still seeding** with their ratio and days from qBittorrent.
-- **Delete the download afterwards** waits until the goal is reached, and you can change your mind on the Queue page until then. Without it, the download stays. The checks before deleting are the same as for any other download; if one fails, the download is kept and its sort page says why.
+- **Delete the download afterwards** waits until the goal is reached, and you can change your mind on the Queue page until then. Without it, the download stays. The checks before deleting are the same as for any other download; if one fails, the download is kept and its sort page says why. If your library or qBittorrent can't be reached just then, Javbuddy tries again, first after a minute and later once an hour, and the Queue page says why the last try failed. While qBittorrent can't be reached at all, nothing is tried or shown; Javbuddy goes on once it answers again. To delete the download without waiting, choose **Delete download…** next to it, which opens its sort page.
 
 A rule applies to downloads sorted after you saved it. Changing or removing it doesn't affect those already seeding. If qBittorrent stops a torrent at its own share limit first, the goal isn't reached, so set that limit at least as high.
 

@@ -45,4 +45,31 @@ public class TorrentLiveProgressTests
 
         Assert.Equal(0.3, row.Progress);
     }
+
+    [Theory]
+    [InlineData("downloading", 0.5, TorrentDownloadStatus.Downloading)]
+    [InlineData("metaDL", 0, TorrentDownloadStatus.Downloading)]
+    [InlineData("stoppedDL", 0.5, TorrentDownloadStatus.Downloading)]
+    [InlineData("checkingDL", 1, TorrentDownloadStatus.Downloading)] // the progress is that of the check
+    [InlineData("uploading", 1, TorrentDownloadStatus.Seeding)]
+    [InlineData("stalledUP", 1, TorrentDownloadStatus.Seeding)]
+    [InlineData("queuedUP", 1, TorrentDownloadStatus.Seeding)]
+    [InlineData("stoppedUP", 1, TorrentDownloadStatus.Completed)]
+    [InlineData("pausedUP", 1, TorrentDownloadStatus.Completed)]
+    [InlineData("checkingUP", 0.2, TorrentDownloadStatus.Completed)]
+    [InlineData("missingFiles", 1, TorrentDownloadStatus.Error)]
+    [InlineData("error", 0.5, TorrentDownloadStatus.Error)]
+    [InlineData("moving", 1, TorrentDownloadStatus.Downloading)] // its files are still on their way
+    [InlineData("moving", 0.5, TorrentDownloadStatus.Downloading)]
+    [InlineData("checkingResumeData", 1, TorrentDownloadStatus.Completed)]
+    [InlineData("checkingResumeData", 0, TorrentDownloadStatus.Downloading)]
+    [InlineData("unknown", 1, TorrentDownloadStatus.Completed)]
+    public void ApplyLiveState_MapsStateAndProgress(string state, double progress, TorrentDownloadStatus expected)
+    {
+        var row = new TorrentDownload { Hash = "abc" };
+
+        TorrentLiveProgress.ApplyLiveState(row, new QBittorrentTorrentDto { Hash = "abc", State = state, Progress = progress });
+
+        Assert.Equal(expected, row.Status);
+    }
 }

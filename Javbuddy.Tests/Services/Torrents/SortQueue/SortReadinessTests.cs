@@ -358,7 +358,7 @@ public sealed class SortReadinessTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var rows = await new SortQueueOverviewService(factory, clock).GetAsync();
+        var rows = await new SortQueueOverviewService(factory, new TorrentSyncMemory(), clock).GetAsync();
 
         Assert.Equal(["ABCD-007", "ABCD-005", "ABCD-006", "ABCD-001", "ABCD-008", "ABCD-010"], rows.Select(r => r.Download.MovieCode));
         Assert.Equal([SortQueueGroup.Sorting, SortQueueGroup.SortedToday, SortQueueGroup.SortedToday, SortQueueGroup.NotReady, SortQueueGroup.Seeding, SortQueueGroup.Seeding], rows.Select(r => r.GroupFor(null)));

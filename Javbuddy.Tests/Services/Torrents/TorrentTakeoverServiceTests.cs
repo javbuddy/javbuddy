@@ -196,13 +196,31 @@ public class TorrentTakeoverServiceTests
         using var f = new Fixture();
         await f.SeedMovieAsync("ABP-123");
         var torrent = Finished("abc", "ABP-123");
-        torrent.State = "moving";
+        torrent.State = "checkingResumeData";
         f.Live(torrent);
 
         await f.Service.TakeOverAsync("abc", "ABP-123");
 
         await using var db = await f.Factory.CreateDbContextAsync();
         Assert.Equal(TorrentDownloadStatus.Completed, (await db.TorrentDownloads.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task TakeOverAsync_TorrentBeingMoved_IsRefused()
+    {
+        using var f = new Fixture();
+        var torrent = Finished("abc", "ABP-123");
+        torrent.State = "moving";
+        f.Live(torrent);
+
+        var result = await f.Service.TakeOverAsync("abc", "ABP-123");
+
+        Assert.False(result.Success);
+        Assert.Equal(TorrentTakeoverFailure.NotFinished, result.FailureKind);
+        Assert.Contains("still moving", result.ErrorMessage);
+        await f.MovieAdd.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+        await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Empty(db.TorrentDownloads);
     }
 
     [Fact]

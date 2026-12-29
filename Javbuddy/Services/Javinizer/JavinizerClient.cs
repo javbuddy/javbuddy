@@ -31,8 +31,10 @@ public sealed record JavinizerScrapeResult(bool Success, MovieViewDto? Movie, st
 public sealed record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerBrowseResult(bool Success, BrowseResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
-/// <summary><paramref name="NotFound"/>: javinizer-go answered, but no longer has the job (deleted or pruned).</summary>
-public sealed record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
+/// <summary><paramref name="NotFound"/>: javinizer-go answered, but no longer has the job (deleted or pruned).
+/// <paramref name="Unreachable"/>: the failure isn't about this job, so asking for another one would fail too: no usable
+/// answer, a proxy's error, or a rejected token.</summary>
+public sealed record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false, bool Unreachable = false);
 public sealed record JavinizerJobOperationsResult(bool Success, JobOperationsResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerOrganizePreviewResult(bool Success, OrganizePreviewResponseDto? Data, string? ErrorMessage);
 public sealed record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>? Results, string? ErrorMessage);
@@ -243,7 +245,10 @@ public sealed class JavinizerClient(IHttpClientFactory httpClientFactory, IDbCon
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}" + (includeData ? "?include_data=true" : "");
         var (success, body, error, status) = await SendWithStatusAsync<BatchJobResponseDto>(HttpMethod.Get, path, null, ct);
-        return new JavinizerBatchJobResult(success, body, error, status == HttpStatusCode.NotFound);
+        // About a job itself, javinizer-go only answers 404 or 500 here.
+        var unreachable = !success && status is null or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests
+            or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+        return new JavinizerBatchJobResult(success, body, error, status == HttpStatusCode.NotFound, unreachable);
     }
 
     public async Task<JavinizerJobOperationsResult> GetJobOperationsAsync(string jobId, CancellationToken ct = default)

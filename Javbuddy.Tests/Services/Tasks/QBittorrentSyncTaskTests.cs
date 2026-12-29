@@ -18,6 +18,13 @@ public class QBittorrentSyncTaskTests
         public IQBittorrentClient Client { get; } = Substitute.For<IQBittorrentClient>();
         public int Notifications { get; private set; }
 
+        /// <summary>Kept between runs, as in the app.</summary>
+        public TorrentSyncMemory Memory { get; } = new();
+
+        /// <summary>What qBittorrent answers when asked by hash, whatever the category.</summary>
+        public void SetByHash(params QBittorrentTorrentDto[] torrents) =>
+            Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. torrents]));
+
         public Fixture()
         {
             Notifier.Changed += () => Notifications++;
@@ -50,7 +57,7 @@ public class QBittorrentSyncTaskTests
         public async Task<List<TorrentDownload>> RunAllAsync(params QBittorrentTorrentDto[] live)
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. live]));
-            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier);
+            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier, memory: Memory);
             await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
             await using var db = await Factory.CreateDbContextAsync();
             return await db.TorrentDownloads.OrderBy(d => d.Id).ToListAsync();
@@ -59,7 +66,7 @@ public class QBittorrentSyncTaskTests
         public async Task<TorrentDownload> RunAsync(params QBittorrentTorrentDto[] live)
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. live]));
-            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier);
+            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier, memory: Memory);
             await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
             await using var db = await Factory.CreateDbContextAsync();
             return await db.TorrentDownloads.SingleAsync();
@@ -363,15 +370,100 @@ public class QBittorrentSyncTaskTests
         await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsByHashAsync(default!, default);
     }
 
+    private static QBittorrentTorrentDto InCategory(string category, string hash = "h1") =>
+        new() { Hash = hash, State = "stalledUP", Progress = 1, Category = category };
+
     [Fact]
-    public async Task RunAsync_GrabbedTorrentMissingFromTheCategory_IsRemovedWithoutAHashLookup()
+    public async Task RunAsync_CategorySettingChanged_KeepsFollowingTheTorrentWhereItIs()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
+        await f.RunAsync(InCategory("old"));
+
+        // The new category's list doesn't have it, now or later.
+        f.SetByHash(InCategory("old", "H1"));
+        Assert.Null((await f.RunAsync()).RemovedFromClientAt);
+        Assert.Null((await f.RunAsync()).RemovedFromClientAt);
+
+        // Moved by the user after that.
+        f.SetByHash(InCategory("elsewhere"));
+        Assert.NotNull((await f.RunAsync()).RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task RunAsync_CategorySettingChangedWithARestart_KeepsFollowingTheTorrent()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
+        f.SetByHash(InCategory("old"));
+
+        var row = await f.RunAsync();
+
+        Assert.Null(row.RemovedFromClientAt);
+        Assert.Equal(TorrentDownloadStatus.Seeding, row.Status);
+    }
+
+    [Theory]
+    [InlineData("elsewhere")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task RunAsync_GrabbedTorrentMovedOutOfTheCategory_IsRemoved(string? category)
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
+        await f.RunAsync(InCategory("jav"));
+
+        f.SetByHash(new QBittorrentTorrentDto { Hash = "h1", State = "stalledUP", Progress = 1, Category = category });
+
+        Assert.NotNull((await f.RunAsync()).RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task RunAsync_ManyTorrentsMissingFromTheCategory_AsksForAllInsteadOfALongAddress()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => r.Hash = "h0");
+        for (var i = 1; i <= 100; i++)
+        {
+            var hash = $"h{i}";
+            await f.AddRowAsync(r => r.Hash = hash);
+        }
+        f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [.. Enumerable.Range(0, 100).Select(i => InCategory("old", $"h{i}"))]));
+
+        var rows = await f.RunAllAsync();
+
+        Assert.Equal(["h100"], rows.Where(r => r.RemovedFromClientAt is not null).Select(r => r.Hash!));
+        await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsByHashAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_DeletesSeededDownloads_OnlyAfterASync(bool synced)
+    {
+        using var f = new Fixture();
+        var sortService = Substitute.For<ITorrentSortService>();
+        f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>())
+            .Returns(synced ? new QBittorrentTorrentsResult(true, []) : QBittorrentTorrentsResult.Failure("down"));
+
+        // Whether a skipped sync is a failed run doesn't matter here.
+        await Record.ExceptionAsync(() => TestServices.QBittorrentSyncTask(f.Client, f.Factory, f.Notifier, torrentSortService: sortService)
+            .RunAsync(CancellationToken.None, new Progress<TaskProgress>()));
+
+        await sortService.Received(synced ? 1 : 0).DeleteSeededTorrentsAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunAsync_FinishedTorrentBeingMoved_IsNotCompletedUntilTheMoveIsDone()
     {
         using var f = new Fixture();
         await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
 
-        var row = await f.RunAsync();
+        var row = await f.RunAsync(new QBittorrentTorrentDto { Hash = "h1", State = "moving", Progress = 1 });
+        Assert.Equal(TorrentDownloadStatus.Downloading, row.Status);
 
-        Assert.NotNull(row.RemovedFromClientAt);
-        await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsByHashAsync(default!, default);
+        row = await f.RunAsync(new QBittorrentTorrentDto { Hash = "h1", State = "stoppedUP", Progress = 1 });
+        Assert.Equal(TorrentDownloadStatus.Completed, row.Status);
     }
 }

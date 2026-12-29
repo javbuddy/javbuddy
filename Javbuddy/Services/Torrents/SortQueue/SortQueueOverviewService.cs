@@ -22,7 +22,8 @@ public enum SortQueueGroup
 /// <summary>One download on the Queue page.</summary>
 /// <param name="HasMovie">The movie is in the library already, so this is a second copy.</param>
 /// <param name="SortedMovies">How many movies of a pack are sorted already while others are left.</param>
-public sealed record SortQueueRow(TorrentDownload Download, string? Title, string? PosterVersion, QueuedSort? Sort, bool HasMovie = false, int SortedMovies = 0)
+/// <param name="DeletionProblem">Why it couldn't be deleted yet although it has seeded long enough. It is tried again.</param>
+public sealed record SortQueueRow(TorrentDownload Download, string? Title, string? PosterVersion, QueuedSort? Sort, bool HasMovie = false, int SortedMovies = 0, string? DeletionProblem = null)
 {
     public int Id => Download.Id;
 
@@ -52,7 +53,7 @@ public interface ISortQueueOverviewService
     Task<List<SortQueueRow>> GetAsync(CancellationToken ct = default);
 }
 
-public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbFactory, TimeProvider timeProvider) : ISortQueueOverviewService
+public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbFactory, TorrentSyncMemory syncMemory, TimeProvider timeProvider) : ISortQueueOverviewService
 {
     public async Task<List<SortQueueRow>> GetAsync(CancellationToken ct = default)
     {
@@ -79,7 +80,8 @@ public sealed class SortQueueOverviewService(IDbContextFactory<AppDbContext> dbF
         return
         [
             .. rows.Where(r => r.Download.SortedAt is null || r.Download.SortedAt >= today || sorts.ContainsKey(r.Download.Id) || SeedGoals.IsSeeding(r.Download))
-                .Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got, r.SortedMovies))
+                .Select(r => new SortQueueRow(r.Download, r.Movie.MetaTitle ?? r.Movie.Title, r.Movie.PosterVersion, sorts.GetValueOrDefault(r.Download.Id), r.Movie.Status == MovieStatus.Got, r.SortedMovies,
+                    r.Download.DeleteWhenSeeded ? syncMemory.GetPostponedDeletion(r.Download.Id)?.Reason : null))
                 .OrderByDescending(r => r.Sort is { } sort && SortQueueService.RunningStages.Contains(sort.Stage))
                 .ThenBy(r => r.Sort is { Stage: SortStage.Waiting } sort ? sort.Position : int.MaxValue)
                 .ThenByDescending(r => r.Sort?.FinishedAt ?? r.Download.SortedAt ?? r.Download.CompletedAt ?? r.Download.GrabbedAt),
