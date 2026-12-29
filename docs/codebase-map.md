@@ -271,7 +271,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `MovieLookupService.cs` | A code's metadata without adding it: the r18.dev dump's entry, else a javinizer-go scrape, plus whether the library tracks it; the API's `/movies/lookup`; tested by `MovieLookupServiceTests.cs` |
 | `StringExtensions.cs` | `TrimToNull` (trim, or null when blank), `CompactName` (strip ASCII and full-width spaces — the form used for all actor-name matching) |
 | `Debouncer.cs` | Run-after-quiet-period helper for search boxes and text filters (supersedes the pending call; disposed with the component) |
-| `RefreshCoalescer.cs` | Folds a burst of change notifications into as few reloads as possible (one in flight, at most one more after it, optionally a minimum gap); used by the sidebar, System > Tasks and the Scenes wall |
+| `RefreshCoalescer.cs` | Folds a burst of change notifications into as few reloads as possible (one in flight, at most one more after it, optionally a minimum gap); used by the sidebar, System > Tasks, the Scenes wall and the Cleanup page |
 | `SetExtensions.cs` | Checkbox/chip toggling on a set, and stepping an include/exclude filter through its three states |
 | `SelectionSet.cs` | Checked rows of a list with row and select-all checkboxes (ActivityQueue, the Tags page's `TagListPanel`, ActorImport) |
 | `OperationResult.cs` | The shared `(Success, ErrorMessage)` outcome with `Ok()`/`Fail(msg)`, for operations that return nothing else |

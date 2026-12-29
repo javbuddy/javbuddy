@@ -1697,6 +1697,35 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
+    public async Task ABurstOfMovieChanges_RecountsBrokenBFramesTwiceAtMost()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+            Queued([new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got }]));
+        var broken = 12;
+        cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(_ => broken);
+        var notifier = TestServices.MovieChangeNotifier();
+        using var factory = SetUpServices(cleanupService, movieChangeNotifier: notifier);
+        var cut = Render<MovieCleanup>();
+        Assert.Contains("(12)", cut.Find(".cleanup-batch-repair-btn").TextContent);
+        cleanupService.ClearReceivedCalls();
+
+        // On the page's own thread, so none of them can fall into a later second.
+        await cut.InvokeAsync(() =>
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                broken--;
+                notifier.NotifyChanged();
+            }
+        });
+
+        // The last change still gets through.
+        await cut.WaitForAssertionAsync(() => Assert.Contains("(2)", cut.Find(".cleanup-batch-repair-btn").TextContent), TimeSpan.FromSeconds(10));
+        _ = cleanupService.Received(2).GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void ActiveSessionExists_ResumesSessionWithoutRebuildingQueue()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
