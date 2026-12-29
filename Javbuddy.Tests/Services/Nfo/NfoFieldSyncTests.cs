@@ -223,9 +223,9 @@ public class NfoFieldSyncTests
             await File.WriteAllTextAsync(path, "<movie><title>T</title></movie>");
             var movie = new Movie { Code = "ABC-123", MetaTitle = "T", MetaDescription = "line one\r\nline two" };
 
-            var doc = XDocument.Load(path, LoadOptions.PreserveWhitespace);
-            Assert.True(NfoFieldSync.ApplyFieldUpdates(movie, doc.Root!));
-            await NfoFileWriter.WriteXmlAsync(path, doc, CancellationToken.None);
+            var nfo = await NfoText.LoadAsync(path, LoadOptions.PreserveWhitespace, CancellationToken.None);
+            Assert.True(NfoFieldSync.ApplyFieldUpdates(movie, nfo.Xml.Root!));
+            await NfoFileWriter.WriteXmlAsync(path, nfo, CancellationToken.None);
 
             var reloaded = XDocument.Load(path, LoadOptions.PreserveWhitespace).Root!;
             Assert.Equal(NfoDriftKind.None, NfoDriftDetector.Evaluate(movie, NfoDriftDetector.ReadNfo(reloaded), baseline: null).Kind);

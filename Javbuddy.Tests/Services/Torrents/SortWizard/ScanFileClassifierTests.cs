@@ -53,6 +53,20 @@ public class ScanFileClassifierTests
         Assert.All(verdicts.Values, v => Assert.Equal(ScanFileKind.Movie, v.Kind));
     }
 
+    [Theory]
+    [InlineData("ABCD-123.FLV", true, ScanFileKind.Movie)]
+    [InlineData("ABCD-123.iso", false, ScanFileKind.Unmatched)]
+    public void AVideoTheLibraryDoesntRecognize_SaysSo(string name, bool matched, ScanFileKind expected)
+    {
+        var file = Video(name, Large);
+        file.Matched = matched;
+
+        var verdict = Classify(file)[$"/dl/{name}"];
+
+        Assert.Equal(expected, verdict.Kind);
+        Assert.Contains($"doesn't recognize {Path.GetExtension(name).ToLowerInvariant()} files", verdict.Reason);
+    }
+
     [Fact]
     public void FoldersAndOtherFiles_AreNoVideos()
     {

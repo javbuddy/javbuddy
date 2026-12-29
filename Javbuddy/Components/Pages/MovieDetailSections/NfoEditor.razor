@@ -74,7 +74,7 @@
                 {
                     <p class="text-muted mb-0"><span class="spinner-border spinner-border-sm me-2" role="status" aria-label="Loading"></span></p>
                 }
-                else
+                else if (nfoSaveError is null)
                 {
                     <p class="text-muted mb-0">No local .nfo file found for this code.</p>
                 }
@@ -282,7 +282,7 @@
             await SetLoadingAsync(true);
             try
             {
-                var raw = await NfoStore.GetRawNfoAsync(Code);
+                var raw = await ReadNfoAsync(version);
                 var proposed = MovieId > 0 ? await NfoSyncService.GenerateProposedNfoAsync(MovieId) : null;
                 if (version != openVersion) return;
                 rawNfoContent = raw;
@@ -334,7 +334,7 @@
             await SetLoadingAsync(true);
             try
             {
-                var raw = await NfoStore.GetRawNfoAsync(Code);
+                var raw = await ReadNfoAsync(version);
                 if (version != openVersion) return;
                 rawNfoContent = raw;
             }
@@ -355,6 +355,24 @@
         // Covers the reopen path: monacoReady may already have been set by the time this runs,
         // which would otherwise skip every render above.
         StateHasChanged();
+    }
+
+    // Null, with the reason shown, for a file that would be damaged if Javbuddy saved it.
+    private async Task<string?> ReadNfoAsync(int version)
+    {
+        try
+        {
+            return await NfoStore.GetRawNfoAsync(Code);
+        }
+        catch (NfoEncodingException ex)
+        {
+            Logger.LogWarning("Did not open the .nfo of {Code}: {Reason}", Code, ex.Message);
+            if (version == openVersion)
+            {
+                nfoSaveError = $"Javbuddy can't open this .nfo: {ex.Message}. In a text editor, save it as UTF-8 with encoding=\"utf-8\" in its first line, then open it here again.";
+            }
+            return null;
+        }
     }
 
     // Monaco is loaded on the first open, not with every page, so it runs alongside the

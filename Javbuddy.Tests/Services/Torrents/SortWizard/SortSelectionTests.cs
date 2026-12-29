@@ -44,6 +44,26 @@ public sealed class SortSelectionTests
     }
 
     [Fact]
+    public void AVideoTheLibraryDoesntRecognize_StaysSelected_ButIsLeftToTheUser()
+    {
+        Suggest(Video("ABCD-123.flv"));
+
+        Assert.Equal(["ABCD-123.flv"], Names(Assert.Single(selection.Movies)));
+        Assert.NotNull(selection.LibraryWarning);
+        Assert.False(selection.IsClear);
+    }
+
+    [Fact]
+    public void PartsTheLibraryDoesntRecognize_AreFineOnceMerged()
+    {
+        Suggest(Video("ABCD-123-1.m2ts"), Video("ABCD-123-2.m2ts"));
+
+        Assert.True(Assert.Single(selection.Movies).Merge);
+        Assert.Null(selection.LibraryWarning);
+        Assert.True(selection.IsClear);
+    }
+
+    [Fact]
     public void TwoVersions_AskWhetherTheyBelongTogether()
     {
         Suggest(Video("ABCD-123.mp4"), Video("ABCD-123-4k.mp4"));

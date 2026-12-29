@@ -2047,6 +2047,160 @@ public class NfoSyncServiceTests
         Assert.Equal(File.GetLastWriteTimeUtc(nfoPath), reloaded.NfoBaselineLastWriteUtc);
     }
 
+    // ---- An edit made while Javbuddy writes (LIB-5) ----
+
+    private const string OutsideEdit = "<outside>kept</outside>";
+
+    /// <summary>Runs <paramref name="write"/> and swaps <paramref name="edited"/> in while it writes its temp file, so after
+    /// it read the .nfo. Returns what the .nfo holds then.</summary>
+    private static async Task<string> EditWhileWritingAsync(string nfoPath, string edited, Func<Task> write)
+    {
+        var folder = Path.GetDirectoryName(nfoPath)!;
+        var staged = Path.Combine(Path.GetDirectoryName(folder)!, "edited");
+        await File.WriteAllTextAsync(staged, edited);
+        var running = Task.Run(write);
+        SpinWait.SpinUntil(() => running.IsCompleted || Directory.EnumerateFiles(folder, "*.tmp").Any());
+        File.Move(staged, nfoPath, overwrite: true);
+        await running;
+        Assert.Empty(Directory.EnumerateFiles(folder, "*.tmp"));
+        return await File.ReadAllTextAsync(nfoPath);
+    }
+
+    // The padding makes the write take long enough to be overtaken.
+    private static string PaddedNfo(string title, string actor, string extra = "") =>
+        $"<movie><title>{title}</title><plot>Plot A</plot><actor><name>{actor}</name></actor>{extra}<padding>{new string('x', 4 * 1024 * 1024)}</padding></movie>";
+
+    [Theory]
+    [InlineData("actor")]
+    [InlineData("metadata")]
+    [InlineData("push")]
+    public async Task Writes_KeepAnEditMadeAfterTheFileWasRead(string kind)
+    {
+        // On a slow machine the edit can land after the swap, which proves nothing: try again.
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            using var factory = new TestDbContextFactory();
+            using var root = new TempDirectory();
+            var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+            await service.CheckMovieNfoConflictAsync(movieId);
+            await File.WriteAllTextAsync(nfoPath, PaddedNfo("Title A", "Mikami Yua"));
+            int actorId;
+            using (var db = factory.CreateDbContext())
+            {
+                var actor = db.Actors.Single();
+                actorId = actor.Id;
+                if (kind == "actor")
+                {
+                    actor.LastName = "Mikami2";
+                    db.ActorAliases.Add(new ActorAlias { ActorId = actor.Id, Name = "Mikami Yua" });
+                }
+                else db.Movies.Single().MetaTitle = "Title B";
+                db.SaveChanges();
+            }
+            await service.CheckMovieNfoConflictAsync(movieId);
+
+            var after = await EditWhileWritingAsync(nfoPath, PaddedNfo("Title A", "Mikami Yua", OutsideEdit), async () =>
+            {
+                if (kind == "actor") Assert.Equal(1, (await service.SyncActorAsync(actorId)).UpdatedCount);
+                else if (kind == "metadata") Assert.True(await service.SyncMovieMetadataToNfoAsync(movieId));
+                else Assert.Equal(1, (await service.PushNfoDriftAsync([movieId], includeExternal: false)).Written);
+            });
+
+            Assert.Contains(OutsideEdit, after);
+            if (after.Contains(kind == "actor" ? "<name>Mikami2 Yua</name>" : "<title>Title B</title>"))
+            {
+                Assert.Contains(OutsideEdit, NfoHistory(factory, "DRF-001")[0].Content);
+                return;
+            }
+        }
+
+        Assert.Fail("The edit never landed during a write.");
+    }
+
+    [Fact]
+    public async Task PushNfoDriftAsync_AFieldEditedAfterTheFileWasRead_IsSkippedAsAnExternalEdit()
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            using var factory = new TestDbContextFactory();
+            using var root = new TempDirectory();
+            var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+            await service.CheckMovieNfoConflictAsync(movieId);
+            await File.WriteAllTextAsync(nfoPath, PaddedNfo("Title A", "Mikami Yua"));
+            UpdateMovie(factory, movieId, m => m.MetaTitle = "Title B");
+            await service.CheckMovieNfoConflictAsync(movieId);
+            NfoDriftPushResult? result = null;
+
+            var after = await EditWhileWritingAsync(nfoPath, PaddedNfo("Title C", "Mikami Yua"),
+                async () => result = await service.PushNfoDriftAsync([movieId], includeExternal: false));
+
+            Assert.Contains("<title>Title C</title>", after);
+            if (result!.Written == 1) continue;
+            Assert.Equal(new NfoDriftPushResult(Written: 0, SkippedExternal: 1, Failed: 0, StillDrifting: 0), result);
+            Assert.Empty(NfoHistory(factory, "DRF-001"));
+            Assert.Equal(NfoDriftKind.BothChanged, Reload(factory, movieId).NfoDriftKind);
+            return;
+        }
+
+        Assert.Fail("The edit never landed during a write.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PushNfoDriftAsync_AFailedCheckBeforeTheRetry_FailsThatMovieOnly_UnlessCancelled(bool cancelled)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            using var factory = new TestDbContextFactory();
+            using var root = new TempDirectory();
+            var (service, client, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+            await File.WriteAllTextAsync(nfoPath, PaddedNfo("Title A", "Mikami Yua"));
+            var otherPath = Path.Combine(root.AddMovieFolder("DRF-002"), "DRF-002.nfo");
+            await File.WriteAllTextAsync(otherPath, "<movie><title>Title A</title></movie>");
+            var otherId = (await factory.AddAsync(new Movie { Code = "DRF-002", Status = MovieStatus.Got, MetaTitle = "Title A" })).Id;
+            foreach (var id in new[] { movieId, otherId })
+            {
+                await service.CheckMovieNfoConflictAsync(id);
+                UpdateMovie(factory, id, m => m.MetaTitle = "Title B");
+                await service.CheckMovieNfoConflictAsync(id);
+            }
+
+            // The first movie's .nfo is looked up by the push, then by the check before its retry.
+            using var cts = new CancellationTokenSource();
+            var lookups = 0;
+            var store = Substitute.For<ILocalNfoStore>();
+            store.ResolveNfoFilePathAsync("DRF-002", Arg.Any<CancellationToken>()).Returns(otherPath);
+            store.ResolveNfoFilePathAsync("DRF-001", Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                if (++lookups == 1) return Task.FromResult<string?>(nfoPath);
+                if (cancelled) cts.Cancel();
+                cts.Token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("the check failed");
+            });
+            var pushing = new NfoSyncService(factory, store, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+            NfoDriftPushResult? result = null;
+            Exception? error = null;
+
+            var after = await EditWhileWritingAsync(nfoPath, PaddedNfo("Title C", "Mikami Yua"),
+                async () => error = await Record.ExceptionAsync(async () => result = await pushing.PushNfoDriftAsync([movieId, otherId], includeExternal: false, ct: cts.Token)));
+
+            Assert.Contains("<title>Title C</title>", after);
+            if (lookups == 1) continue;
+            if (cancelled)
+            {
+                Assert.IsAssignableFrom<OperationCanceledException>(error);
+                return;
+            }
+            Assert.Null(error);
+            Assert.Equal(new NfoDriftPushResult(Written: 1, SkippedExternal: 0, Failed: 1, StillDrifting: 0), result);
+            Assert.Contains("<title>Title B</title>", await File.ReadAllTextAsync(otherPath));
+            return;
+        }
+
+        Assert.Fail("The edit never landed during a write.");
+    }
+
     // ---- Bulk push of Javbuddy metadata to drifting .nfo files ----
 
     [Fact]

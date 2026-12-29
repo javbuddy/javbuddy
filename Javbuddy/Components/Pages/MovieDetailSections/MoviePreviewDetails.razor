@@ -52,7 +52,7 @@
                     <button type="button" class="movie-hero-badge movie-hero-badge-link" title="Browse this series' releases on r18.dev" @onclick="() => OnBrowseCatalog.InvokeAsync((seriesRef, null))">@seriesRef.Name</button>
                 }
                 <span class="movie-hero-badge movie-hero-badge-missing">Not in library</span>
-                @if (!string.IsNullOrWhiteSpace(Preview.TrailerUrl))
+                @if (WebUrl.IsHttp(Preview.TrailerUrl))
                 {
                     <a class="movie-hero-badge movie-hero-badge-trailer" href="@Preview.TrailerUrl" target="_blank" rel="noopener noreferrer">Watch trailer</a>
                 }

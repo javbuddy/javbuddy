@@ -1,5 +1,6 @@
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
 
@@ -19,7 +20,7 @@ public enum ScanFileKind
     Small,
 }
 
-/// <param name="Reason">Why, for a file that needs the user's decision or was left out.</param>
+/// <param name="Reason">Why, for a file that needs the user's decision or was left out, or a warning about one that is selected.</param>
 public sealed record ScanFileVerdict(ScanFileKind Kind, string? Reason = null);
 
 /// <summary>Decides which scanned files are the movie. javinizer-go matches a file whose name has no code by its folder's
@@ -57,11 +58,18 @@ public static class ScanFileClassifier
                 : new(ScanFileKind.Small, "Much smaller than the largest video and without the movie's code in its name.");
         }
 
-        if (!file.Matched) return new(ScanFileKind.Unmatched, anyMatched ? "Large enough to be a movie, but has no movie code in its name." : null);
+        var warning = LibraryWarning(file.Name);
+        if (!file.Matched) return new(ScanFileKind.Unmatched, warning ?? (anyMatched ? "Large enough to be a movie, but has no movie code in its name." : null));
         return hasOwnCode || onlyOneLarge
-            ? new(ScanFileKind.Movie)
+            ? new(ScanFileKind.Movie, warning)
             : new(ScanFileKind.Unclear, "Matched only by the folder's name, and there is more than one large video.");
     }
+
+    /// <summary>What to tell the user about a video of a type the library doesn't take for one; null for the others.</summary>
+    public static string? LibraryWarning(string? name) =>
+        Path.GetExtension(name) is { Length: > 0 } extension && !MovieVersionParser.VideoExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)
+            ? $"Javbuddy doesn't recognize {extension.ToLowerInvariant()} files in the library, so the movie would have no video there."
+            : null;
 
     // javinizer-go only matches videos, and knows a few more formats than MediaFileTypes does.
     private static bool IsVideo(FileInfoDto file) => file.Matched || MediaFileTypes.IsReleaseVideo(file.Name);

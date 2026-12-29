@@ -54,7 +54,7 @@
                             <span class="text-muted small">@(item.IsDir ? "Folder" : ByteSizeFormatter.Format(item.Size))</span>
                         </button>
                         @Badge(entry)
-                        @if (entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason })
+                        @if (entry.Verdict is { Reason: { } reason })
                         {
                             <span class="sort-tile-reason text-muted">@reason</span>
                         }
@@ -80,7 +80,7 @@
                     </button>
                     @Badge(entry)
                     <span class="sort-row-size text-muted">@(item.IsDir ? "Folder" : ByteSizeFormatter.Format(item.Size))</span>
-                    @if (entry.Verdict is { Kind: not ScanFileKind.Movie, Reason: { } reason })
+                    @if (entry.Verdict is { Reason: { } reason })
                     {
                         <span class="sort-row-reason text-muted">@reason</span>
                     }

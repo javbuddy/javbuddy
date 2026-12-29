@@ -161,7 +161,10 @@ public sealed partial class MinnanoAvClient(
         return await ReportFailuresAsync<MinnanoAvPerformerDetail?>($"performer detail fetch for '{performerPathOrUrl}'", async () =>
         {
             var (baseUrl, delayMs, useSolver) = await GetEffectiveSettingsAsync(ct);
-            var url = HtmlTextHelper.ResolveUrl(performerPathOrUrl, baseUrl)!;
+            // The plain HTTP client reaches the local network too (the configured site may be a mirror there), so what a
+            // page links to must not decide where it goes.
+            var url = HtmlTextHelper.ResolvePageUrl(performerPathOrUrl, baseUrl)
+                ?? throw new ScrapeFailedException($"This performer's page isn't on the address set up for {SourceName}, so Javbuddy didn't open it.");
 
             var page = await FetchHtmlAsync(url, delayMs, useSolver, ct);
             if (page.Html is not { } html)

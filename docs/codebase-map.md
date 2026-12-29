@@ -275,10 +275,10 @@ Domain services (`Services/<Group>/*.cs`):
 | `SetExtensions.cs` | Checkbox/chip toggling on a set, and stepping an include/exclude filter through its three states |
 | `SelectionSet.cs` | Checked rows of a list with row and select-all checkboxes (ActivityQueue, the Tags page's `TagListPanel`, ActorImport) |
 | `OperationResult.cs` | The shared `(Success, ErrorMessage)` outcome with `Ok()`/`Fail(msg)`, for operations that return nothing else |
-| `HtmlTextHelper.cs` / `MediaFileTypes.cs` / `ReleaseFileRules.cs` | `CleanText`/`ResolveUrl` used by the MinnanoAv HTML parser; shared video/image extension sets (`IsReleaseVideo`, `IsImage`); which of a download's files are extras, and the movie code in a file name |
+| `HtmlTextHelper.cs` / `WebUrl.cs` / `MediaFileTypes.cs` / `ReleaseFileRules.cs` | `CleanText`/`ResolveUrl`/`ResolvePageUrl` used to scrape MinnanoAv; whether an address is an http(s) one; shared video/image extension sets (`IsReleaseVideo`, `IsImage`); which of a download's files are extras, and the movie code in a file name |
 | `NfoSyncService.cs` | Everything that compares a movie's .nfo with Javbuddy or writes one that exists: drift checks (one movie, or the library in chunks), an actor's name pushed into their movies' files, the proposed .nfo and its bulk push, conflict resolution and import |
 | `NfoActorMatching.cs` / `NfoFieldSync.cs` / `NfoXmlFormatter.cs` | Pure static .nfo XML logic used by `NfoSyncService`: actor name matching/consolidation, writing canonical fields, indented serialization |
-| `NfoFileWriter.cs` / `MovieNfoBuilder.cs` / `NfoHistoryService.cs` | Write a movie's .nfo safely, build one for a folder that has none, and keep earlier versions |
+| `NfoText.cs` / `NfoFileWriter.cs` / `MovieNfoBuilder.cs` / `NfoHistoryService.cs` | Read an .nfo in its own encoding, write a movie's .nfo safely, build one for a folder that has none, and keep earlier versions |
 | `NfoDriftDetector.cs` / `NfoDriftCheckQueue.cs` / `NfoDriftPushLauncher.cs` | Which fields differ; background checks after bulk tag changes; the bulk push job |
 | `ActorDiscoveryService.cs` / `ActorSearch.cs` / `ActorImportApplier.cs` / `ActorAliasClashes.cs` | Actors found in the library (Import actors); the actor search predicate; applying imported profile fields; the check that a new name or alias isn't already another actor's name or alias |
 | `MovieSceneService.cs` / `ClipAssignments.cs` / `ClipTagInheritance.cs` / `ClipTagInheritanceService.cs` | Per-movie scene CRUD; actor rules the clips share; tags inherited from parent clips |

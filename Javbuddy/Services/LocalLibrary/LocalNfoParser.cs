@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Nfo;
 
 namespace Javbuddy.Services.LocalLibrary;
 
@@ -18,15 +19,12 @@ public static class LocalNfoParser
     {
         try
         {
-            // XDocument.Load(path) reads the whole file synchronously, blocking a thread-pool
-            // thread for the full network round-trip on a share like D:\ — called once per movie,
-            // that adds up across a few thousand movies enough to starve the thread pool and make
-            // *unrelated* concurrent work (e.g. another circuit's SignalR keep-alive) time out.
-            // useAsync: true on the FileStream plus XDocument.LoadAsync keeps the read off a
-            // thread-pool thread instead.
-            await using var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
-            var doc = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
-            return new LocalNfoReadResult(Parse(doc.Root!), null);
+            // Read asynchronously: XDocument.Load(path) blocks a thread-pool thread for the full network
+            // round-trip on a share — called once per movie, that adds up across a few thousand movies
+            // enough to starve the thread pool and make *unrelated* concurrent work (e.g. another
+            // circuit's SignalR keep-alive) time out.
+            var nfo = await NfoText.LoadAsync(nfoPath, LoadOptions.None, ct);
+            return new LocalNfoReadResult(Parse(nfo.Xml.Root!), null);
         }
         catch (XmlException ex)
         {
@@ -35,6 +33,10 @@ public static class LocalNfoParser
         catch (UnauthorizedAccessException)
         {
             return new LocalNfoReadResult(null, "Javbuddy isn't allowed to read it");
+        }
+        catch (NfoEncodingException ex)
+        {
+            return new LocalNfoReadResult(null, ex.Message);
         }
         catch (IOException)
         {

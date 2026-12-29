@@ -137,9 +137,17 @@ public sealed class SortSelection
             .Select(g => ToMovie(g.Key, [.. g])),
     ];
 
+    /// <summary>Set when a selected video is of a type the library wouldn't recognize. Merged ones become a new video, so they
+    /// don't count.</summary>
+    public string? LibraryWarning => Movies.Where(m => m.Merge != true)
+        .SelectMany(m => m.Files)
+        .Select(f => ScanFileClassifier.LibraryWarning(f.Name))
+        .FirstOrDefault(w => w is not null);
+
     /// <summary>Nothing left for the user to decide: the movie can be looked up without asking. A video without a code that isn't
     /// small could be a movie too, so leaving it out is up to the user.</summary>
     public bool IsClear => selected.Count > 0
+        && LibraryWarning is null
         && LeftOut.All(v => verdicts[v.Path!].Kind != ScanFileKind.Unmatched)
         && verdicts.Values.All(v => v.Kind != ScanFileKind.Unclear)
         && Movies.All(m => m.Code is not null && m.Merge is not null && (m.Files.Count == 1 || m.Merge == true));

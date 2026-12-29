@@ -52,6 +52,23 @@ public class NfoEditorTests : BunitContext
         cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<StandaloneDiffEditor>()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnNfoInAnUncertainEncoding_IsntOpened_AndSaysWhy(bool conflictReview)
+    {
+        localLibrary.GetRawNfoAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<string?>(new NfoEncodingException("its text isn't valid UTF-8, and it doesn't name another encoding")));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7).Add(x => x.ConflictReview, conflictReview));
+
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.WaitForAssertion(() => Assert.Contains("isn't valid UTF-8", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("No local .nfo file found", cut.Markup);
+        Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Trim() is "Save" or "Save & close");
+        Assert.Empty(cut.FindAll(".spinner-border"));
+    }
+
     [Fact]
     public async Task History_ListsGenerations_AndRestoreWritesTheSelectedOneBack()
     {

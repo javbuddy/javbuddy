@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
@@ -103,7 +104,7 @@ public sealed class ImageServingService(
         }
 
         var remoteUrl = role == LocalImageCacheService.RolePoster ? movie?.MetaCoverUrl : movie?.MetaBackdropUrl;
-        return remoteUrl is not null && Uri.TryCreate(remoteUrl, UriKind.Absolute, out _)
+        return remoteUrl is not null && WebUrl.IsHttp(remoteUrl)
             ? ImageServingResult.Redirect(remoteUrl)
             : ImageServingResult.NotFound();
     }

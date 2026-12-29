@@ -190,6 +190,32 @@ public class MinnanoAvClientTests
         Assert.True(connected);
     }
 
+    [Fact]
+    public async Task GetPerformerDetailAsync_ALinkToAnotherHost_IsNotRequested()
+    {
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, SampleDetailHtml);
+        using var dbFactory = new TestDbContextFactory();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
+
+        await Assert.ThrowsAsync<ScrapeFailedException>(() => client.GetPerformerDetailAsync("http://192.168.1.1/actress1.html"));
+
+        Assert.Null(handler.LastRequest);
+    }
+
+    [Fact]
+    public async Task GetPerformerDetailAsync_AMirrorOnAPrivateAddress_Works()
+    {
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, SampleDetailHtml);
+        using var dbFactory = new TestDbContextFactory();
+        await dbFactory.AddAsync(new MinnanoAvSettings { BaseUrl = "http://192.168.1.5:8080/" });
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
+
+        var detail = await client.GetPerformerDetailAsync("actress148426.html");
+
+        Assert.Equal("通野未帆", detail?.Name);
+        Assert.Equal("http://192.168.1.5:8080/actress148426.html", handler.LastRequest!.RequestUri!.ToString());
+    }
+
     private static FakeHttpMessageHandler HangingUntilCancelled() =>
         new(async (_, token) =>
         {

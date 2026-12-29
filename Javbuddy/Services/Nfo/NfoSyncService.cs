@@ -291,8 +291,13 @@ public sealed class NfoSyncService(
 
             try
             {
-                var check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
-                if (nfoPath is null || check is not { Status: ActorNfoMovieStatus.WillUpdate, Match: { } match, Document: { Root: { } root } doc })
+                var (check, rename) = await RenameActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+                if (rename?.Written.Status == NfoWriteStatus.FileChanged)
+                {
+                    // Edited after it was read: once more, on the file as it is now.
+                    (check, rename) = await RenameActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+                }
+                if (nfoPath is null || rename is null)
                 {
                     if (check.Status is ActorNfoMovieStatus.UpToDate) upToDateCount++;
                     else if (check.Status is ActorNfoMovieStatus.NoNfoFound or ActorNfoMovieStatus.NoMatchingActorInNfo) skippedCount++;
@@ -301,16 +306,12 @@ public sealed class NfoSyncService(
                     continue;
                 }
 
-                // Apply changes to XML
-                var preWrite = NfoDriftDetector.ReadNfo(root);
-                ConsolidateAndUpdateActorElements(match.Elements, canonicalName);
-
-                // Save back to disk preserving formatting and XML declaration
-                var written = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
+                var (preWrite, root, written) = rename;
                 if (written.Status != NfoWriteStatus.Saved)
                 {
                     failedCount++;
-                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ToActorNfoStatus(written.Status), "File could not be written."));
+                    results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ToActorNfoStatus(written.Status),
+                        written.Status == NfoWriteStatus.FileChanged ? "Something else kept changing the file, so it was left as it is. Try again." : "File could not be written."));
                     continue;
                 }
 
@@ -491,7 +492,7 @@ public sealed class NfoSyncService(
         {
             try
             {
-                var doc = await LoadNfoXmlAsync(info.FullName, LoadOptions.PreserveWhitespace, ct);
+                var doc = (await NfoText.LoadAsync(info.FullName, LoadOptions.PreserveWhitespace, ct)).Xml;
 
                 if (doc.Root is null)
                 {
@@ -618,14 +619,6 @@ public sealed class NfoSyncService(
     private async Task<string?> ResolveExistingNfoPathAsync(string code, CancellationToken ct) =>
         await nfoStore.ResolveNfoFilePathAsync(code, ct) is { } nfoPath && File.Exists(nfoPath) ? nfoPath : null;
 
-    /// <summary>Parses the .nfo from the file rather than from text, so a declared non-UTF-8 encoding is honoured. A
-    /// caller that writes the document back passes PreserveWhitespace, to keep the file's formatting.</summary>
-    private static async Task<XDocument> LoadNfoXmlAsync(string nfoPath, LoadOptions options, CancellationToken ct)
-    {
-        await using var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
-        return await XDocument.LoadAsync(stream, options, ct);
-    }
-
     public Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default) =>
         WriteToNfoAsync(movieId, ApplyFieldUpdates, ct);
 
@@ -639,6 +632,20 @@ public sealed class NfoSyncService(
     private async Task<bool> WriteToNfoAsync(int movieId, Func<Movie, XElement, bool> apply, CancellationToken ct)
     {
         using var access = maintenanceGate.EnterSharedOrThrow();
+        // Edited after it was read: once more, on the file as it is now.
+        var written = await TryWriteToNfoAsync(movieId, apply, ct) ?? await TryWriteToNfoAsync(movieId, apply, ct);
+        if (written is null)
+        {
+            logger.LogWarning("Did not write Javbuddy's metadata to the .nfo of movie {MovieId}: something else kept changing the file", movieId);
+            await CheckMovieNfoConflictAsync(movieId, ct);
+        }
+        return written ?? false;
+    }
+
+    /// <summary>One attempt at <see cref="WriteToNfoAsync"/>. Null, with nothing written, when the file was edited after it
+    /// was read.</summary>
+    private async Task<bool?> TryWriteToNfoAsync(int movieId, Func<Movie, XElement, bool> apply, CancellationToken ct)
+    {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await LoadForNfoAsync(db, movieId, ct);
 
@@ -658,10 +665,10 @@ public sealed class NfoSyncService(
             return false;
         }
 
-        XDocument doc;
+        NfoDocument doc;
         try
         {
-            doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
+            doc = await NfoText.LoadAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
         {
@@ -670,7 +677,7 @@ public sealed class NfoSyncService(
             return false;
         }
 
-        var root = doc.Root;
+        var root = doc.Xml.Root;
         if (root is null)
         {
             return false;
@@ -683,6 +690,7 @@ public sealed class NfoSyncService(
         if (changed)
         {
             var written = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
+            if (written.Status == NfoWriteStatus.FileChanged) return null;
             changed = written.Status == NfoWriteStatus.Saved;
             if (changed)
             {
@@ -734,7 +742,7 @@ public sealed class NfoSyncService(
         XDocument doc;
         try
         {
-            doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.None, ct);
+            doc = (await NfoText.LoadAsync(nfoPath, LoadOptions.None, ct)).Xml;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
         {
@@ -811,7 +819,7 @@ public sealed class NfoSyncService(
     /// <summary>Where one movie's .nfo stands for an actor name sync. <c>Match</c> and <c>Document</c> are set once the
     /// file was read and lists the actor.</summary>
     private sealed record ActorNfoCheck(
-        ActorNfoMovieStatus Status, string? Message = null, ActorNfoMatch? Match = null, XDocument? Document = null);
+        ActorNfoMovieStatus Status, string? Message = null, ActorNfoMatch? Match = null, NfoDocument? Document = null);
 
     /// <summary>Classifies a movie's .nfo for <see cref="PreviewSyncActorAsync"/> and <see cref="SyncActorAsync"/> without
     /// writing anything. A file that can't be read or parsed throws: the two handle different exceptions.</summary>
@@ -821,13 +829,32 @@ public sealed class NfoSyncService(
         if (nfoPath is null) return new(ActorNfoMovieStatus.NoNfoFound);
         if (new FileInfo(nfoPath).IsReadOnly) return new(ActorNfoMovieStatus.ReadOnly, "File is marked read-only.");
 
-        var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
-        if (doc.Root is not { } root) return new(ActorNfoMovieStatus.InvalidXml, "Missing root element.");
+        var doc = await NfoText.LoadAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
+        if (doc.Xml.Root is not { } root) return new(ActorNfoMovieStatus.InvalidXml, "Missing root element.");
 
         var match = MatchActor(root, nameMatcher, canonicalName);
         if (match.Elements.Count == 0) return new(ActorNfoMovieStatus.NoMatchingActorInNfo);
 
         return new(match.IsUpToDate ? ActorNfoMovieStatus.UpToDate : ActorNfoMovieStatus.WillUpdate, Match: match, Document: doc);
+    }
+
+    /// <summary>An .nfo's values before and its root after an actor was renamed in it, and how the write went.</summary>
+    private sealed record ActorNfoRename(NfoFieldValues PreWrite, XElement Root, NfoWriteResult Written);
+
+    /// <summary>Renames the actor in one .nfo, when <see cref="CheckActorInNfoAsync"/> finds something to rename. The
+    /// rename is null when it doesn't.</summary>
+    private static async Task<(ActorNfoCheck Check, ActorNfoRename? Rename)> RenameActorInNfoAsync(
+        string? nfoPath, HashSet<string> nameMatcher, string canonicalName, CancellationToken ct)
+    {
+        var check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+        if (nfoPath is null || check is not { Status: ActorNfoMovieStatus.WillUpdate, Match: { } match, Document: { Xml.Root: { } root } nfo })
+        {
+            return (check, null);
+        }
+
+        var preWrite = NfoDriftDetector.ReadNfo(root);
+        ConsolidateAndUpdateActorElements(match.Elements, canonicalName);
+        return (check, new ActorNfoRename(preWrite, root, await NfoFileWriter.WriteXmlAsync(nfoPath, nfo, ct)));
     }
 
     public async Task<NfoDriftPushResult> PushNfoDriftAsync(
@@ -843,60 +870,94 @@ public sealed class NfoSyncService(
             ct.ThrowIfCancellationRequested();
             progress?.Report(new TaskProgress(i + 1, movieIds.Count, "Writing .nfo files"));
 
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var movie = await LoadForNfoAsync(db, movieIds[i], ct);
-
-            if (movie is null || string.IsNullOrWhiteSpace(movie.Code) || movie.Status != MovieStatus.Got) continue;
-            if (movie.NfoDriftKind is (NfoDriftKind.ExternalEdit or NfoDriftKind.BothChanged) && !includeExternal)
+            var outcome = await PushOneAsync(movieIds[i], includeExternal, ct);
+            if (outcome == PushOutcome.FileChanged)
             {
-                skippedExternal++;
-                continue;
+                // Edited after it was read. The drift is judged again first: that edit may make it a movie to skip.
+                try
+                {
+                    await CheckMovieNfoConflictAsync(movieIds[i], ct);
+                    outcome = await PushOneAsync(movieIds[i], includeExternal, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Failed to write Javbuddy metadata to the .nfo of movie {MovieId} after the file changed", movieIds[i]);
+                    outcome = PushOutcome.Failed;
+                }
             }
-            if (movie.NfoDriftKind is not (NfoDriftKind.JavbuddyChanged or NfoDriftKind.ExternalEdit or NfoDriftKind.BothChanged)) continue;
 
-            try
+            switch (outcome)
             {
-                var nfoPath = await ResolveExistingNfoPathAsync(movie.Code, ct);
-                if (nfoPath is null)
-                {
-                    failed++;
-                    continue;
-                }
-
-                var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
-                if (doc.Root is not { } root)
-                {
-                    failed++;
-                    continue;
-                }
-
-                var preWrite = NfoDriftDetector.ReadNfo(root);
-                if (!ApplyProposedChanges(movie, root))
-                {
+                case PushOutcome.Written:
+                    written++;
+                    break;
+                case PushOutcome.WrittenStillDrifting:
+                    written++;
                     stillDrifting++;
-                    continue;
-                }
-
-                var result = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
-                if (result.Status != NfoWriteStatus.Saved)
-                {
+                    break;
+                case PushOutcome.NothingToWrite:
+                    stillDrifting++;
+                    break;
+                case PushOutcome.SkippedExternal:
+                    skippedExternal++;
+                    break;
+                case PushOutcome.Failed:
                     failed++;
-                    continue;
-                }
-
-                var saved = await SaveWriteAsync(db, movie, preWrite, root, result, result.PreviousContent, NfoWriteTrigger.DriftPush, NameLinkedActors, ct);
-
-                written++;
-                if (saved.NfoDriftKind != NfoDriftKind.None) stillDrifting++;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                failed++;
-                logger.LogWarning(ex, "Failed to write Javbuddy metadata to the .nfo of {Code}", movie.Code);
+                    break;
+                case PushOutcome.FileChanged:
+                    failed++;
+                    logger.LogWarning("Did not write Javbuddy metadata to the .nfo of movie {MovieId}: something else kept changing the file", movieIds[i]);
+                    break;
             }
         }
 
         return new NfoDriftPushResult(written, skippedExternal, failed, stillDrifting);
+    }
+
+    private enum PushOutcome
+    {
+        NotEligible,
+        SkippedExternal,
+        NothingToWrite,
+        Written,
+        WrittenStillDrifting,
+        Failed,
+
+        /// <summary>The file was edited after it was read, so nothing was written.</summary>
+        FileChanged,
+    }
+
+    private async Task<PushOutcome> PushOneAsync(int movieId, bool includeExternal, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var movie = await LoadForNfoAsync(db, movieId, ct);
+
+        if (movie is null || string.IsNullOrWhiteSpace(movie.Code) || movie.Status != MovieStatus.Got) return PushOutcome.NotEligible;
+        if (movie.NfoDriftKind is (NfoDriftKind.ExternalEdit or NfoDriftKind.BothChanged) && !includeExternal) return PushOutcome.SkippedExternal;
+        if (movie.NfoDriftKind is not (NfoDriftKind.JavbuddyChanged or NfoDriftKind.ExternalEdit or NfoDriftKind.BothChanged)) return PushOutcome.NotEligible;
+
+        try
+        {
+            if (await ResolveExistingNfoPathAsync(movie.Code, ct) is not { } nfoPath) return PushOutcome.Failed;
+
+            var nfo = await NfoText.LoadAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
+            if (nfo.Xml.Root is not { } root) return PushOutcome.Failed;
+
+            var preWrite = NfoDriftDetector.ReadNfo(root);
+            if (!ApplyProposedChanges(movie, root)) return PushOutcome.NothingToWrite;
+
+            var result = await NfoFileWriter.WriteXmlAsync(nfoPath, nfo, ct);
+            if (result.Status == NfoWriteStatus.FileChanged) return PushOutcome.FileChanged;
+            if (result.Status != NfoWriteStatus.Saved) return PushOutcome.Failed;
+
+            var saved = await SaveWriteAsync(db, movie, preWrite, root, result, result.PreviousContent, NfoWriteTrigger.DriftPush, NameLinkedActors, ct);
+            return saved.NfoDriftKind == NfoDriftKind.None ? PushOutcome.Written : PushOutcome.WrittenStillDrifting;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Failed to write Javbuddy metadata to the .nfo of {Code}", movie.Code);
+            return PushOutcome.Failed;
+        }
     }
 
     public async Task<MovieNfoConflictResolutionResult> ResolveMovieNfoConflictAsync(
@@ -985,19 +1046,16 @@ public sealed class NfoSyncService(
             // isn't what was reviewed (or what gets recorded as the file's write time).
             FileInfo before;
             XDocument doc;
-            string? current;
             try
             {
                 before = new FileInfo(nfoPath);
                 if (!before.Exists) return new(false, false);
 
-                current = await nfoStore.GetRawNfoAsync(movie.Code, ct);
+                var current = await nfoStore.GetRawNfoAsync(movie.Code, ct);
                 if (current is null) return new(false, false);
-                if (!string.Equals(current, expectedOnDiskNfoContent, StringComparison.Ordinal)) return new(false, true);
+                if (!NfoText.AreSame(current, expectedOnDiskNfoContent)) return new(false, true);
 
-                // Loaded from the file (not the string) so a declared non-UTF-8 encoding is honoured,
-                // as in LocalNfoParser.ParseAsync and the drift check.
-                doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.None, ct);
+                doc = XDocument.Parse(current);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
             {

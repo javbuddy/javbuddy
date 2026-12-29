@@ -133,6 +133,22 @@ public class ImageServingServiceTests
         Assert.Equal("https://example.com/cover.jpg", result.RedirectUrl);
     }
 
+    [Theory]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("file:///etc/hostname", false)]
+    [InlineData("/etc/hostname", false)]
+    [InlineData("data:text/html,x", false)]
+    [InlineData("http://192.168.1.5/cover.jpg", true)]
+    public async Task GetPosterOrFanartAsync_OnlyRedirectsToAWebAddress(string coverUrl, bool redirects)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, MetaCoverUrl = coverUrl });
+
+        var result = await CreateService(factory).GetPosterOrFanartAsync("ABC-123", LocalImageCacheService.RolePoster, "thumb");
+
+        Assert.Equal(redirects ? ImageServingResult.Redirect(coverUrl) : ImageServingResult.NotFound(), result);
+    }
+
     [Fact]
     public async Task GetPosterOrFanartAsync_FanartRole_RedirectsToBackdropNotCover()
     {

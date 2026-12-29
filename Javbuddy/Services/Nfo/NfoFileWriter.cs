@@ -1,6 +1,5 @@
 using System.Text;
 using System.Xml;
-using System.Xml.Linq;
 using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.Nfo;
@@ -45,8 +44,8 @@ public static class NfoFileWriter
 
     private static readonly Dictionary<string, PathLock> PathLocks = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
-    /// <summary>Writes <paramref name="content"/> as UTF-8 (no BOM). When <paramref
-    /// name="expectedContent"/> is given, the file is re-read first and nothing is written
+    /// <summary>Writes <paramref name="content"/> as UTF-8 (no BOM), with an XML declaration that names another
+    /// encoding corrected to say so. When <paramref name="expectedContent"/> is given, the file is re-read first and nothing is written
     /// (FileChanged) unless it still matches exactly, so a save never clobbers an edit made after
     /// the editor or the conflict review was opened. It is compared again right before the swap, so
     /// an edit made while the new content was being written is kept too. That check and the swap
@@ -57,7 +56,7 @@ public static class NfoFileWriter
         return await WriteAsync(nfoPath, expectedContent, async (stream, token) =>
         {
             await using var writer = new StreamWriter(stream, Utf8NoBom, leaveOpen: true);
-            await writer.WriteAsync(content.AsMemory(), token);
+            await writer.WriteAsync(NfoText.DeclareUtf8(content).AsMemory(), token);
         }, ct);
     }
 
@@ -93,12 +92,14 @@ public static class NfoFileWriter
         }
     }
 
-    /// <summary>Serializes <paramref name="doc"/> as-is — no re-indenting, so a document loaded
-    /// with LoadOptions.PreserveWhitespace keeps the on-disk formatting it came with, and the XML
-    /// declaration is written only if the document has one.</summary>
-    public static async Task<NfoWriteResult> WriteXmlAsync(string nfoPath, XDocument doc, CancellationToken ct)
+    /// <summary>Serializes <paramref name="nfo"/> as-is — no re-indenting, so a document loaded
+    /// with LoadOptions.PreserveWhitespace keeps the on-disk formatting it came with, line endings
+    /// included, and the XML declaration is written only if the document has one. Nothing is written
+    /// (FileChanged) when the file no longer holds the text the document was loaded from.</summary>
+    public static async Task<NfoWriteResult> WriteXmlAsync(string nfoPath, NfoDocument nfo, CancellationToken ct)
     {
-        return await WriteAsync(nfoPath, expectedContent: null, async (stream, token) =>
+        var doc = nfo.Xml;
+        return await WriteAsync(nfoPath, nfo.Text, async (stream, token) =>
         {
             var settings = new XmlWriterSettings
             {
@@ -106,11 +107,16 @@ public static class NfoFileWriter
                 Indent = false,
                 OmitXmlDeclaration = doc.Declaration is null,
                 Encoding = Utf8NoBom,
+                // Parsing turns every line ending into \n.
+                NewLineChars = FirstLineEnding(nfo.Text),
             };
             await using var writer = XmlWriter.Create(stream, settings);
             await doc.SaveAsync(writer, token);
         }, ct);
     }
+
+    private static string FirstLineEnding(string text) =>
+        text.IndexOf('\n') is var end and > 0 && text[end - 1] == '\r' ? "\r\n" : "\n";
 
     private static async Task<NfoWriteResult> WriteAsync(
         string nfoPath,
@@ -123,8 +129,7 @@ public static class NfoFileWriter
         if (!info.Exists) return new NfoWriteResult(NfoWriteStatus.NotFound);
         if (info.IsReadOnly) return new NfoWriteResult(NfoWriteStatus.ReadOnly);
 
-        if (expectedContent is not null
-            && !string.Equals(await ReadTextAsync(nfoPath, ct), expectedContent, StringComparison.Ordinal))
+        if (expectedContent is not null && !await HoldsAsync(nfoPath, expectedContent, ct))
         {
             return new NfoWriteResult(NfoWriteStatus.FileChanged);
         }
@@ -149,12 +154,12 @@ public static class NfoFileWriter
             LibraryFile.TryCopyUnixMode(nfoPath, tempPath);
 
             // Read as late as possible, so the returned history is what the swap really replaced.
-            previousContent = await ReadTextAsync(nfoPath, ct);
-            if (expectedContent is not null && !string.Equals(previousContent, expectedContent, StringComparison.Ordinal))
+            if (expectedContent is not null && !await HoldsAsync(nfoPath, expectedContent, ct))
             {
                 BestEffortFile.TryDeleteFile(tempPath);
                 return new NfoWriteResult(NfoWriteStatus.FileChanged);
             }
+            previousContent = expectedContent ?? await NfoText.ReadAsync(nfoPath, ct);
             File.Replace(tempPath, nfoPath, destinationBackupFileName: null);
         }
         catch
@@ -236,9 +241,16 @@ public static class NfoFileWriter
         }
     }
 
-    private static async Task<string> ReadTextAsync(string path, CancellationToken ct)
+    private static async Task<bool> HoldsAsync(string path, string expectedContent, CancellationToken ct)
     {
-        using var reader = new StreamReader(path, detectEncodingFromByteOrderMarks: true);
-        return await reader.ReadToEndAsync(ct);
+        try
+        {
+            return NfoText.AreSame(await NfoText.ReadAsync(path, ct), expectedContent);
+        }
+        catch (NfoEncodingException)
+        {
+            // The expected text was readable, so this is something else's.
+            return false;
+        }
     }
 }

@@ -262,6 +262,16 @@ public sealed class SortReadinessTests : IDisposable
     }
 
     [Fact]
+    public async Task Prepare_LeavesAVideoTheLibraryDoesntRecognizeToTheUser_AndSaysWhy()
+    {
+        SetScan(Video("ABCD-123.flv", 2_900_000_000));
+
+        Assert.Contains("doesn't recognize .flv files", Assert.Single((await service.PrepareAsync(page.TorrentId)).Questions));
+
+        await page.PlanService.DidNotReceiveWithAnyArgs().LookUpAsync(default, default!, default!, default);
+    }
+
+    [Fact]
     public async Task Prepare_LeavesAnUnclearDownloadToTheUser()
     {
         SetScan(Video("ABCD-123.mp4", 2_900_000_000), Video("ABCD-123-bonus.mp4", 300_000_000));
