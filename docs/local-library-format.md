@@ -105,7 +105,7 @@ Not guaranteed: which one is used in any other case, such as two in the same roo
 ### Metadata and artwork
 
 - **`.nfo`**: `{code}.nfo` is read first, else another `.nfo` in the folder. With several others, which one isn't guaranteed. An `.nfo` that can't be read never replaces the metadata Javbuddy has.
-- **Poster**: `poster.*`, else `folder.*`.
+- **Poster**: `poster.*`, else `folder.*`. A `poster.jpg` in landscape format is [cropped in place](#landscape-posters).
 - **Fanart**: `fanart.*`.
 - **Extra images**: every image in `extrafanart/`, whatever its name, ordered by name with numbers in numeric order (`fanart2` before `fanart10`).
 
@@ -260,3 +260,12 @@ Javbuddy writes `.nfo` files in three ways, all through `Services/Nfo/NfoFileWri
 - A field Javbuddy has no value for is never touched or emptied.
 
 **Editing the raw `.nfo`** on the movie's `.nfo` panel writes exactly the text you saved.
+
+### Landscape posters
+
+Javbuddy overwrites a movie's `poster.jpg` with a portrait crop when it is in landscape format (more than 1.05 times as wide as it is high), as a scan of the whole cover is. **It doesn't ask first and doesn't keep the original**, and there is no setting to turn it off. This happens when:
+
+- you use **Rescan** on the movie's page, or the movie is rescanned through the API or the MCP server (`rescan_movie`);
+- Torrent sort has moved the movie into the library.
+
+The Library Rescan task doesn't do it. The crop keeps the right-hand 47% of the image, where the front cover is; an image that is at most 1.2 times as wide as it is high is cropped around its middle to 2:3 instead. The result is saved as a JPEG. A poster that is already in portrait format or square isn't changed, and neither are a poster with another name or extension (such as `folder.jpg` or `poster.png`), `fanart.*` and the images in `extrafanart/`. To keep the whole cover, store a copy of it under another name, such as `fanart.jpg`.
