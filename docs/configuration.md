@@ -168,7 +168,7 @@ Javbuddy doesn't check these versions; the **Status** page shows the ones it's c
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `Javinizer:BaseUrl` | `Javinizer__BaseUrl` | *(none)* | Base URL for internal communication with the `javinizer-go` backend (e.g. `http://javinizer:8080`). |
+| `Javinizer:BaseUrl` | `Javinizer__BaseUrl` | *(none)* | Base URL for internal communication with the `javinizer-go` backend (e.g. `http://javinizer:8765`). |
 | `Javinizer:ExternalUrl` | `Javinizer__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `Javinizer:ApiKey` | `Javinizer__ApiKey` | *(none)* | API token for `javinizer-go` authentication. `Javinizer__ApiToken`, its former name, still works when `Javinizer__ApiKey` is unset (logging a deprecation warning at startup) but will be removed. |
 | `Javinizer:DestinationAliases` | `Javinizer__DestinationAliases__0__Name`, `Javinizer__DestinationAliases__0__Path` | `[]` | Named destinations offered in Torrent sort, one `Name`/`Path` pair per index (`__1__Name`, …). `Path` is the folder as javinizer-go sees it, and must be inside one of javinizer-go's `api.security.allowed_directories` (Javbuddy warns when it isn't). |

@@ -15,6 +15,10 @@ Conventions:
 
 - **The Prowlarr search shows placeholder rows while it runs.** The results table appears at once with shimmering rows that fade out downwards, instead of the line "Searching…". With reduced motion turned on, the rows stand still.
 
+### Fixed
+
+- **The configuration guide gives the right port for javinizer-go.** (#653) The example for `Javinizer__BaseUrl` said `http://javinizer:8080`; it is now `http://javinizer:8765`, as in the compose examples.
+
 ## [0.21.0] - 2026-12-28
 
 **Updating from 0.20.x** needs no steps. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Javbuddy then looks up the movies of finished downloads by itself; this moves nothing, and **Get finished downloads ready** under **Settings > Automatic sorting** turns it off.
