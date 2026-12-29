@@ -1050,6 +1050,42 @@ public class MovieServiceTests
         await nfoSync.Received(1).CheckMovieNfoConflictAsync(movieId, Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("add")]
+    [InlineData("remove")]
+    [InlineData("remove by name")]
+    public async Task ACastEdit_NotifiesOnceItIsSaved_AndThenChecksTheNfo(string edit)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var movie = await factory.AddAsync(edit == "add"
+            ? new Movie { Code = "ABC-100", MetaActresses = "Untracked One" }
+            : new Movie { Code = "ABC-100", MetaActresses = "Mikami Yua, Untracked One", MovieActors = { new MovieActor { ActorId = actor.Id } } });
+
+        var steps = new List<string>();
+        string? SavedCast()
+        {
+            using var db = factory.CreateDbContext();
+            return db.Movies.Where(m => m.Id == movie.Id).Select(m => m.MetaActresses).Single();
+        }
+        var notifier = TestServices.MovieChangeNotifier();
+        notifier.Changed += () => steps.Add($"notified: {SavedCast()}");
+        var nfoSync = Substitute.For<INfoSyncService>();
+        nfoSync.When(n => n.CheckMovieNfoConflictAsync(movie.Id, Arg.Any<CancellationToken>())).Do(_ => steps.Add("checked"));
+        var service = TestServices.MovieService(factory, movieChangeNotifier: notifier, nfoSyncService: nfoSync);
+
+        var result = edit switch
+        {
+            "add" => await service.AddActorToMovieAsync(movie.Id, actor.Id),
+            "remove" => await service.RemoveActorFromMovieAsync(movie.Id, actor.Id),
+            _ => await service.RemoveActorFromMovieAsync(movie.Id, "Untracked One"),
+        };
+
+        Assert.True(result.Success);
+        var expected = edit switch { "add" => "Untracked One, Mikami Yua", "remove" => "Untracked One", _ => "Mikami Yua" };
+        Assert.Equal([$"notified: {expected}", "checked"], steps);
+    }
+
     [Fact]
     public async Task AddActorToMovieAsync_ImmediatelyFlagsNfoConflict_WithoutWaitingForRescan()
     {

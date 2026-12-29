@@ -504,76 +504,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         if (target is null) return TagOperationResult.Fail("Target tag not found.");
         if (source.IsActorTag || target.IsActorTag) return TagOperationResult.Fail(ActorTagsCannotMerge);
 
-        if (source.Subtags.Count > 0)
-        {
-            foreach (var subtag in source.Subtags)
-            {
-                // When the target is itself a sub-tag, reparenting to it would create a
-                // 3-level hierarchy (beyond the 2-level limit). Promote orphaned subtags to
-                // root level instead so the merge is never blocked by the target's depth.
-                subtag.ParentTagId = target.ParentTagId == null ? target.Id : null;
-            }
-        }
-
-        if (createReplacementRule)
-        {
-            var ruleExists = await db.TagReplacementRules.AnyAsync(r => DbText.NoCase(r.SourceValue) == source.Name, ct);
-            if (!ruleExists)
-            {
-                db.TagReplacementRules.Add(new TagReplacementRule
-                {
-                    SourceValue = source.Name,
-                    MatchMode = TagMatchMode.CaseInsensitive,
-                    TargetTagId = target.Id
-                });
-            }
-        }
-
-        var targetLinks = await db.MovieTags.Where(mt => mt.TagId == target.Id).ToDictionaryAsync(mt => mt.MovieId, ct);
-        var sourceLinks = await db.MovieTags.Where(mt => mt.TagId == source.Id).ToListAsync(ct);
-        var affectedMovieIds = new HashSet<int>(targetLinks.Keys);
-
-        foreach (var link in sourceLinks)
-        {
-            affectedMovieIds.Add(link.MovieId);
-            db.MovieTags.Remove(link);
-            MergeMovieTagInto(db, targetLinks, link, target.Id);
-        }
-        await AddMoviesOfSubtagsAsync(db, [source], affectedMovieIds, ct);
-
-        await RepointClipTagsAsync(db, [source.Id], target.Id, ct);
-
-        // TagReplacementRule.TargetTagId cascade-deletes when its target Tag is removed — without
-        // this, any rule that pointed at the now-merged-away source would silently vanish instead
-        // of following it to the new canonical target.
-        // The database decides which ones the target already covers, so that case folds as it does everywhere else there.
-        var rulesTargetingSource = await db.TagReplacementRules
-            .Where(r => r.TargetTagId == source.Id)
-            .Select(r => new
-            {
-                Rule = r,
-                CoveredByTarget = db.TagReplacementRules.Any(t =>
-                    t.TargetTagId == target.Id && t.MatchMode == r.MatchMode && DbText.NoCase(t.SourceValue) == DbText.NoCase(r.SourceValue))
-            })
-            .ToListAsync(ct);
-        foreach (var found in rulesTargetingSource)
-        {
-            if (found.CoveredByTarget)
-            {
-                db.TagReplacementRules.Remove(found.Rule);
-            }
-            else
-            {
-                found.Rule.TargetTagId = target.Id;
-            }
-        }
-
-        target.NeedsReview = false;
-        db.Tags.Remove(source);
-        await db.SaveChangesAsync(CancellationToken.None);
-        await SyncGenresAsync(db, affectedMovieIds);
-
-        return TagOperationResult.Ok(target);
+        return await MergeIntoAsync(db, [source], target, createReplacementRule, ct);
     }
 
     public async Task<TagOperationResult> DeleteAsync(int tagId, CancellationToken ct = default)
@@ -588,10 +519,7 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
             return TagOperationResult.Fail("Cannot delete a tag that has subtags. Reparent or delete the subtags first.");
         }
 
-        var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
-        db.Tags.Remove(tag);
-        await db.SaveChangesAsync(CancellationToken.None);
-        await SyncGenresAsync(db, movieIds);
+        await RemoveTagsAsync(db, [tag], ct);
 
         return TagOperationResult.Ok(tag);
     }
@@ -611,13 +539,10 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var alreadyIgnored = await db.IgnoredTags.AnyAsync(i => DbText.NoCase(i.Value) == tag.Name, ct);
         if (!alreadyIgnored)
         {
-            db.IgnoredTags.Add(new IgnoredTag { Value = tag.Name, MatchMode = TagMatchMode.CaseInsensitive });
+            AddToIgnoreList(db, tag);
         }
 
-        var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
-        db.Tags.Remove(tag);
-        await db.SaveChangesAsync(CancellationToken.None);
-        await SyncGenresAsync(db, movieIds);
+        await RemoveTagsAsync(db, [tag], ct);
 
         return TagOperationResult.Ok(tag);
     }
@@ -655,29 +580,31 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var tagsToIgnore = tags.Where(t => t.Subtags.Count == 0).ToList();
         if (tagsToIgnore.Count == 0) return 0;
 
-        var existingIgnored = (await db.IgnoredTags.Select(i => i.Value).ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var ignoreIds = tagsToIgnore.Select(t => t.Id).ToList();
-        var affectedMovieIds = await db.MovieTags
-            .Where(mt => ignoreIds.Contains(mt.TagId))
-            .Select(mt => mt.MovieId)
-            .Distinct()
-            .ToListAsync(ct);
-
-        foreach (var tag in tagsToIgnore)
+        // In memory, where IgnoreAsync asks the database: names that differ only in the case of a non-ASCII letter are the
+        // same here on SQLite too.
+        var ignoredNames = (await db.IgnoredTags.Select(i => i.Value).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in tagsToIgnore.Where(t => ignoredNames.Add(t.Name)))
         {
-            if (existingIgnored.Add(tag.Name))
-            {
-                db.IgnoredTags.Add(new IgnoredTag { Value = tag.Name, MatchMode = TagMatchMode.CaseInsensitive });
-            }
-
-            db.Tags.Remove(tag);
+            AddToIgnoreList(db, tag);
         }
 
-        await db.SaveChangesAsync(CancellationToken.None);
-        await SyncGenresAsync(db, affectedMovieIds);
+        await RemoveTagsAsync(db, tagsToIgnore, ct);
 
         return tagsToIgnore.Count;
+    }
+
+    private static void AddToIgnoreList(AppDbContext db, Tag tag) =>
+        db.IgnoredTags.Add(new IgnoredTag { Value = tag.Name, MatchMode = TagMatchMode.CaseInsensitive });
+
+    /// <summary>Deletes the tags, together with what the caller staged on <paramref name="db"/>, and takes their names out
+    /// of their movies' genre text. Needs the catalog lock held since before the tags were read.</summary>
+    private async Task RemoveTagsAsync(AppDbContext db, IReadOnlyCollection<Tag> tags, CancellationToken ct)
+    {
+        var tagIds = tags.Select(t => t.Id).ToList();
+        var movieIds = await db.MovieTags.Where(mt => tagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
+        db.Tags.RemoveRange(tags);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await SyncGenresAsync(db, movieIds);
     }
 
     public async Task<TagOperationResult> MergeManyAsync(IReadOnlyList<int> sourceTagIds, int targetTagId, bool createReplacementRule = false, CancellationToken ct = default)
@@ -694,101 +621,99 @@ public sealed class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSy
         var target = await db.Tags.FirstOrDefaultAsync(t => t.Id == targetTagId, ct);
         if (target is null) return TagOperationResult.Fail("Target tag not found.");
 
-        var sources = await db.Tags.Include(t => t.Subtags).Where(t => sourceIds.Contains(t.Id)).ToListAsync(ct);
+        var sources = await db.Tags.Include(t => t.Subtags).Where(t => sourceIds.Contains(t.Id)).OrderBy(t => t.Id).ToListAsync(ct);
         if (sources.Count == 0) return TagOperationResult.Fail("Source tags not found.");
         if (target.IsActorTag || sources.Any(s => s.IsActorTag)) return TagOperationResult.Fail(ActorTagsCannotMerge);
 
-        var loadedSourceIds = sources.Select(s => s.Id).ToList();
+        return await MergeIntoAsync(db, sources, target, createReplacementRule, ct);
+    }
+
+    /// <summary>Merges <paramref name="sources"/> (in id order, with their subtags) into <paramref name="target"/>, once
+    /// the caller has checked that they can be. Needs the catalog lock held since before they were read.</summary>
+    private async Task<TagOperationResult> MergeIntoAsync(AppDbContext db, IReadOnlyList<Tag> sources, Tag target, bool createReplacementRule, CancellationToken ct)
+    {
+        var sourceIds = sources.Select(s => s.Id).ToList();
         var targetLinks = await db.MovieTags.Where(mt => mt.TagId == target.Id).ToDictionaryAsync(mt => mt.MovieId, ct);
-        var affectedMovieIds = new HashSet<int>(targetLinks.Keys);
-        var sourceLinksByTag = (await db.MovieTags.Where(mt => loadedSourceIds.Contains(mt.TagId)).ToListAsync(ct))
-            .ToLookup(mt => mt.TagId);
+        var sourceLinks = await db.MovieTags.Where(mt => sourceIds.Contains(mt.TagId)).ToListAsync(ct);
+        var affectedMovieIds = targetLinks.Keys.Concat(sourceLinks.Select(link => link.MovieId)).ToHashSet();
         await AddMoviesOfSubtagsAsync(db, sources, affectedMovieIds, ct);
-        await RepointClipTagsAsync(db, loadedSourceIds, target.Id, ct);
 
-        // Every rule this merge can read or re-point, loaded once: rules targeting a source or the
-        // target (for re-pointing and dedup), plus any rule whose value matches a source name (for
-        // the createReplacementRule existence check). Mutations stay tracked on these entities.
-        // NOCASE rather than ToUpper() on both sides, which SQLite's UPPER() only applies to ASCII.
-        var sourceNames = sources.Select(s => s.Name).ToList();
-        var relevantRules = await db.TagReplacementRules
-            .Where(r => r.TargetTagId == target.Id
-                || loadedSourceIds.Contains(r.TargetTagId)
-                || (createReplacementRule && sourceNames.Contains(DbText.NoCase(r.SourceValue))))
-            .ToListAsync(ct);
-        var rulesBySourceTag = relevantRules.Where(r => r.TargetTagId != target.Id).ToLookup(r => r.TargetTagId);
-
-        // In-memory dedup state standing in for per-source SaveChanges: the (SourceValue, MatchMode)
-        // unique index is SQLite's default case-sensitive collation, so two sources can
-        // independently carry rules that are case-variant duplicates (e.g. "Uncensored" vs
-        // "UNCENSORED"), and case-variant source names can each want a replacement rule. Both sets
-        // are keyed case-insensitively and updated after each source is processed, so later sources
-        // see earlier sources' remappings and new rules without a flush in between.
-        var existingRuleValues = relevantRules.Select(r => r.SourceValue).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var rulesCoveredByTarget = relevantRules
-            .Where(r => r.TargetTagId == target.Id)
-            .Select(r => (r.MatchMode, Value: r.SourceValue.ToUpperInvariant()))
-            .ToHashSet();
+        foreach (var link in sourceLinks)
+        {
+            db.MovieTags.Remove(link);
+            MergeMovieTagInto(db, targetLinks, link, target.Id);
+        }
+        await RepointClipTagsAsync(db, sourceIds, target.Id, ct);
+        await RepointRulesAsync(db, sourceIds, target.Id, ct);
+        if (createReplacementRule) await AddReplacementRulesAsync(db, sources, target.Id, ct);
 
         foreach (var source in sources)
         {
-            if (source.Subtags.Count > 0)
+            foreach (var subtag in source.Subtags)
             {
-                foreach (var subtag in source.Subtags)
-                {
-                    // When the target is itself a sub-tag, reparenting to it would create a
-                    // 3-level hierarchy (beyond the 2-level limit). Promote orphaned subtags to
-                    // root level instead so the merge is never blocked by the target's depth.
-                    subtag.ParentTagId = target.ParentTagId == null ? target.Id : null;
-                }
+                // When the target is itself a sub-tag, reparenting to it would create a
+                // 3-level hierarchy (beyond the 2-level limit). Promote orphaned subtags to
+                // root level instead so the merge is never blocked by the target's depth.
+                subtag.ParentTagId = target.ParentTagId == null ? target.Id : null;
             }
-
-            // Rules this source adds to the target only become visible to later sources' dedup,
-            // matching what the former per-source SaveChanges exposed.
-            var newlyCoveredByTarget = new List<(TagMatchMode MatchMode, string Value)>();
-
-            if (createReplacementRule && existingRuleValues.Add(source.Name))
-            {
-                db.TagReplacementRules.Add(new TagReplacementRule
-                {
-                    SourceValue = source.Name,
-                    MatchMode = TagMatchMode.CaseInsensitive,
-                    TargetTagId = target.Id
-                });
-                newlyCoveredByTarget.Add((TagMatchMode.CaseInsensitive, source.Name.ToUpperInvariant()));
-            }
-
-            foreach (var link in sourceLinksByTag[source.Id])
-            {
-                affectedMovieIds.Add(link.MovieId);
-                db.MovieTags.Remove(link);
-                MergeMovieTagInto(db, targetLinks, link, target.Id);
-            }
-
-            foreach (var rule in rulesBySourceTag[source.Id])
-            {
-                var key = (rule.MatchMode, rule.SourceValue.ToUpperInvariant());
-                if (rulesCoveredByTarget.Contains(key))
-                {
-                    db.TagReplacementRules.Remove(rule);
-                }
-                else
-                {
-                    rule.TargetTagId = target.Id;
-                    newlyCoveredByTarget.Add(key);
-                }
-            }
-
-            rulesCoveredByTarget.UnionWith(newlyCoveredByTarget);
-
-            target.NeedsReview = false;
             db.Tags.Remove(source);
         }
+        target.NeedsReview = false;
 
         await db.SaveChangesAsync(CancellationToken.None);
         await SyncGenresAsync(db, affectedMovieIds);
 
         return TagOperationResult.Ok(target);
+    }
+
+    /// <summary>Points the merged-away tags' rules at the target, which they would otherwise be deleted with
+    /// (TagReplacementRule.TargetTagId cascades). A rule that the target, or a source with a lower id, already has goes;
+    /// one tag's own rules are never compared with each other, since exact ones may differ only in case. The database
+    /// compares them, so that case folds as it does everywhere else there.</summary>
+    private static async Task RepointRulesAsync(AppDbContext db, IReadOnlyCollection<int> sourceTagIds, int targetTagId, CancellationToken ct)
+    {
+        var rules = await db.TagReplacementRules.Where(r => sourceTagIds.Contains(r.TargetTagId)).ToListAsync(ct);
+        if (rules.Count == 0) return;
+
+        // The values several rules have, each with the tag whose rule stays: 0 for the target, else the lowest source.
+        // Grouped once rather than looked up per rule, which takes seconds for thousands of rules.
+        var shared = db.TagReplacementRules
+            .Where(r => r.TargetTagId == targetTagId || sourceTagIds.Contains(r.TargetTagId))
+            .GroupBy(r => new { r.MatchMode, Value = DbText.NoCase(r.SourceValue) })
+            .Where(g => g.Count() > 1)
+            .Select(g => new { g.Key.MatchMode, g.Key.Value, KeptTagId = g.Min(r => r.TargetTagId == targetTagId ? 0 : r.TargetTagId) });
+        var covered = (await db.TagReplacementRules
+            .Where(r => sourceTagIds.Contains(r.TargetTagId))
+            .Join(shared, r => new { r.MatchMode, Value = DbText.NoCase(r.SourceValue) }, s => new { s.MatchMode, s.Value }, (r, s) => new { r.Id, r.TargetTagId, s.KeptTagId })
+            .Where(x => x.KeptTagId < x.TargetTagId)
+            .Select(x => x.Id)
+            .ToListAsync(ct)).ToHashSet();
+        foreach (var rule in rules)
+        {
+            if (covered.Contains(rule.Id)) db.TagReplacementRules.Remove(rule);
+            else rule.TargetTagId = targetTagId;
+        }
+    }
+
+    /// <summary>Makes metadata naming a merged-away tag add the target, except for a name that has a rule already (of any
+    /// tag and mode, by the database's comparison).</summary>
+    private static async Task AddReplacementRulesAsync(AppDbContext db, IReadOnlyCollection<Tag> sources, int targetTagId, CancellationToken ct)
+    {
+        var sourceIds = sources.Select(s => s.Id).ToList();
+        // A join, not a lookup per tag, which reads every rule each time.
+        var withRule = (await db.TagReplacementRules
+            .Join(db.Tags.Where(t => sourceIds.Contains(t.Id)), r => DbText.NoCase(r.SourceValue), t => t.Name, (r, t) => t.Id)
+            .ToListAsync(ct)).ToHashSet();
+        // On SQLite two sources' names can differ only in the case of a non-ASCII letter. One rule matches both.
+        foreach (var source in sources.Where(s => !withRule.Contains(s.Id)).DistinctBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            db.TagReplacementRules.Add(new TagReplacementRule
+            {
+                SourceValue = source.Name,
+                MatchMode = TagMatchMode.CaseInsensitive,
+                TargetTagId = targetTagId
+            });
+        }
     }
 
     public async Task<TagOperationResult> AddTagToMovieAsync(int movieId, int tagId, CancellationToken ct = default)

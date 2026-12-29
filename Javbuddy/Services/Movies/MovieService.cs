@@ -422,15 +422,7 @@ public sealed class MovieService(
         var matcher = NfoActorMatching.CreateNameMatcher(actor, null);
         NfoActorMatching.UpdateMovieMetaActresses(movie, matcher, actor.DisplayName);
 
-        await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier.NotifyChanged();
-
-        // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
-        // Rescan, mirroring TagService.AddTagToMovieAsync's matching comment.
-        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-
-        return OperationResult.Ok();
+        return await SaveCastAsync(db, movie, ct);
     }
 
     public Task<OperationResult> RemoveActorFromMovieAsync(int movieId, int actorId, CancellationToken ct = default) =>
@@ -464,15 +456,7 @@ public sealed class MovieService(
             .ToList();
         movie.MetaActresses = remainingNames.Count > 0 ? string.Join(", ", remainingNames) : null;
 
-        await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier.NotifyChanged();
-
-        // See AddActorToMovieAsync's matching comment: re-check .nfo drift immediately instead of
-        // only on the next scheduled Library Rescan.
-        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-
-        return OperationResult.Ok();
+        return await SaveCastAsync(db, movie, ct);
     }
 
     public Task<OperationResult> RemoveActorFromMovieAsync(int movieId, string actorName, CancellationToken ct = default) =>
@@ -513,13 +497,20 @@ public sealed class MovieService(
 
         movie.MetaActresses = remainingNames.Count > 0 ? string.Join(", ", remainingNames) : null;
 
+        return await SaveCastAsync(db, movie, ct);
+    }
+
+    /// <summary>The end of every cast edit, once the movie's MetaActresses is changed: links the actors it names now and
+    /// saves both.</summary>
+    private async Task<OperationResult> SaveCastAsync(AppDbContext db, Movie movie, CancellationToken ct)
+    {
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
         await db.SaveChangesAsync(ct);
         movieChangeNotifier.NotifyChanged();
 
-        // See AddActorToMovieAsync's matching comment: re-check .nfo drift immediately instead of
-        // only on the next scheduled Library Rescan.
-        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
+        // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
+        // Rescan, mirroring TagService.AddTagToMovieAsync's matching comment.
+        await nfoSyncService.CheckMovieNfoConflictAsync(movie.Id, ct);
 
         return OperationResult.Ok();
     }

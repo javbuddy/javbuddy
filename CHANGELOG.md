@@ -190,6 +190,7 @@ Conventions:
 - **Scenes remembers your last change when many tags, actors or studios are picked.** With too many picked for the browser to store, the filters you had before came back the next time you opened the page. Now it leaves out the longest parts, a list of picks or the search text, until the rest fits. (#688)
 - **A damaged preference cookie no longer breaks the page.** The theme and other display settings stopped working until you deleted the cookie. (#688)
 - **The app icon isn't cut off any more when you install Javbuddy on a phone.** Android can now use an icon with space around the logo, and there are PNG icons for browsers that don't take WebP. (#688)
+- **Merging several tags at once no longer drops a replacement rule that is still needed.** With SQLite, a rule of a merged tag was deleted when the target had one that differed only in the case of a letter like É or Ō, although an exact rule for "É" doesn't match "é". For the same reason, a merge that also creates replacement rules could make none for such a tag. Merging a single tag already kept both rules; merging several now does too. (#683)
 
 ### Security
 
