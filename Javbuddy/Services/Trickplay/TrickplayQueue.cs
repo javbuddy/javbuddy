@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
@@ -12,7 +11,8 @@ namespace Javbuddy.Services.Trickplay;
 /// video, possibly 8K VR, so running them serially is the throttle (as for SceneMediaQueue). A movie
 /// already queued for the same file identity isn't queued twice (a changed main file is, even while
 /// the old one's job runs), and one whose generation failed isn't retried for the same
-/// file identity until the app restarts or a manual rescan asks for it. While it has work, the sidebar's task indicator shows its
+/// file identity until the app restarts or a manual rescan asks for it, or for a few minutes when the file wasn't found
+/// (FailureMemory). While it has work, the sidebar's task indicator shows its
 /// progress (TaskActivityTracker), since a library backfill can run for days: the current movie's
 /// percentage and an estimate of the time left for the whole queue. Its cancel button there first drops the
 /// waiting movies and lets the current one finish; a second click stops that one too. Neither counts as a
@@ -28,7 +28,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
     private readonly Channel<Job> channel = Channel.CreateUnbounded<Job>(new UnboundedChannelOptions { SingleReader = true });
     // Under the gate. A job in the channel that isn't its key's entry here was dropped by a cancel.
     private readonly Dictionary<(int MovieId, string Identity), Job> pending = [];
-    private readonly ConcurrentDictionary<(int MovieId, string Identity), byte> failed = new();
+    private readonly FailureMemory<(int MovieId, string Identity)> failed = new(timeProvider);
     private readonly Lock gate = new();
 
     /// <summary>Total video duration of the queued jobs not yet started.</summary>
@@ -72,12 +72,12 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
         public CancellationTokenSource StopNow { get; } = new();
     }
 
-    /// <summary>Queues a movie's generation; false when it's already queued or already failed for
-    /// this identity. <paramref name="durationSeconds"/> is the main file's probed duration, for the
+    /// <summary>Queues a movie's generation; false when it's already queued or a failure for
+    /// this identity is still remembered. <paramref name="durationSeconds"/> is the main file's probed duration, for the
     /// queue's time-left estimate.</summary>
     public bool Enqueue(int movieId, string code, string identity, double? durationSeconds)
     {
-        if (failed.ContainsKey((movieId, identity))) return false;
+        if (failed.Contains((movieId, identity))) return false;
         var job = new Job(movieId, code, identity, durationSeconds);
         lock (gate)
         {
@@ -88,10 +88,10 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
         return true;
     }
 
-    public bool HasFailed(int movieId, string identity) => failed.ContainsKey((movieId, identity));
+    public bool HasFailed(int movieId, string identity) => failed.Contains((movieId, identity));
 
     /// <summary>Lets a failed generation be queued again, for a manual rescan.</summary>
-    public void ForgetFailure(int movieId, string identity) => failed.TryRemove((movieId, identity), out _);
+    public void ForgetFailure(int movieId, string identity) => failed.Forget((movieId, identity));
 
     /// <summary>Movies waiting or being generated.</summary>
     public int Count
@@ -267,7 +267,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
                 else if (result is TrickplayGenerateResult.Failed or TrickplayGenerateResult.NoFile or TrickplayGenerateResult.NotProbed)
                 {
                     current.Failures++;
-                    failed.TryAdd((job.MovieId, job.Identity), 0);
+                    failed.Remember(job.Key, fileNotFound: result == TrickplayGenerateResult.NoFile);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -283,7 +283,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
             {
                 span.SetOutcome("failure", ex);
                 current.Failures++;
-                failed.TryAdd((job.MovieId, job.Identity), 0);
+                failed.Remember(job.Key, fileNotFound: false);
                 logger.LogWarning(ex, "Generating trickplay for {Code} failed", job.Code);
             }
 

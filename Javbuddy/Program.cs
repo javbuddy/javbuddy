@@ -86,6 +86,7 @@ if (ForwardedHeadersSetup.IsEnabled(app.Configuration) && !ForwardedHeadersSetup
 {
     app.UseForwardedHeaders();
 }
+app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

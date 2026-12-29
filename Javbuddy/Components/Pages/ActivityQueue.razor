@@ -343,7 +343,8 @@
         // In the order they are shown, which becomes their order in the queue.
         foreach (var id in SelectedReady)
         {
-            var row = rows!.First(r => r.Id == id);
+            // Each one reloads the list, which a later one may have left since (sorted or removed elsewhere).
+            if (rows?.FirstOrDefault(r => r.Id == id) is not { } row) continue;
             if (await ActAsync(row, () => Readiness.SortAsync(id)) is { } reason) refused.Add($"{row.Download.MovieCode}: {reason}");
             else selected.Set(id, false);
         }

@@ -61,7 +61,8 @@ public sealed record ActorEnrichmentResult(
     IReadOnlyList<string>? AddedAliases = null,
     bool ImageRefreshed = false,
     bool Blocked = false,
-    IReadOnlyList<string>? SkippedAliases = null)
+    IReadOnlyList<string>? SkippedAliases = null,
+    bool SourceFailed = false)
 {
     public static ActorEnrichmentResult Ok(
         string sourceName,
@@ -78,6 +79,11 @@ public sealed record ActorEnrichmentResult(
     /// <summary>A source could not be reached because the site served a bot challenge.</summary>
     public static ActorEnrichmentResult BlockedBy(string error) =>
         new(false, error, Blocked: true);
+
+    /// <summary>A source could not be reached, or answered with an error or an unknown page, so whether it knows the
+    /// actor is open.</summary>
+    public static ActorEnrichmentResult SourceFailure(string error) =>
+        new(false, error, SourceFailed: true);
 }
 
 public sealed record ActorBatchEnrichmentResult(
@@ -85,7 +91,8 @@ public sealed record ActorBatchEnrichmentResult(
     int Succeeded,
     int Failed,
     int TotalFieldsUpdated,
-    int Blocked = 0)
+    int Blocked = 0,
+    int SourceFailed = 0)
 {
     /// <summary>The one-line outcome shown in the activity feed and a source's last-batch summary.</summary>
     public string Summary
@@ -93,9 +100,9 @@ public sealed record ActorBatchEnrichmentResult(
         get
         {
             var text = $"Enriched {Succeeded} of {TotalProcessed} actors ({TotalFieldsUpdated} fields updated).";
-            return Blocked > 0
-                ? $"{text} {Blocked} blocked by Cloudflare — configure a challenge solver."
-                : text;
+            if (Blocked > 0) text += $" {Blocked} blocked by Cloudflare — configure a challenge solver.";
+            if (SourceFailed > 0) text += $" {SourceFailed} not looked up because the source failed — see the log, and try again later.";
+            return text;
         }
     }
 }

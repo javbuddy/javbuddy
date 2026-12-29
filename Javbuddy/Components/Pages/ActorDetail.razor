@@ -417,6 +417,10 @@ else
             {
                 await LoadAsync();
             }
+            else
+            {
+                actionError = result.ErrorMessage ?? "Could not refresh the metadata.";
+            }
         }, Logger, e => actionError = e, "Could not refresh the metadata");
         refreshing = false;
     }

@@ -372,6 +372,7 @@ public static class ImageConverter
         try
         {
             File.WriteAllBytes(tempPath, bytes);
+            LibraryFile.TryCopyUnixMode(path, tempPath);
             File.Move(tempPath, path, overwrite: true);
         }
         finally

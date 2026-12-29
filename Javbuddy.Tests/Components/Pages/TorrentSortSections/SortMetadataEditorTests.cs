@@ -19,6 +19,7 @@ public class SortMetadataEditorTests : BunitContext
     private readonly ISortEditorLookupService lookup = Substitute.For<ISortEditorLookupService>();
     private readonly ITorrentSortService sortService = Substitute.For<ITorrentSortService>();
     private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
+    private readonly ListLogger<MovieEditModalState> logger = new();
 
     protected override void Dispose(bool disposing)
     {
@@ -46,7 +47,7 @@ public class SortMetadataEditorTests : BunitContext
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(Substitute.For<ITagService>());
 
-        var state = new MovieEditModalState(session ?? TestServices.WizardSession(), sortService, factory, lookup, TimeProvider.System, _ => Task.CompletedTask);
+        var state = new MovieEditModalState(session ?? TestServices.WizardSession(), sortService, factory, lookup, TimeProvider.System, _ => Task.CompletedTask, logger);
         state.OpenEditModal("res-1", movie);
         return state;
     }
@@ -502,5 +503,40 @@ public class SortMetadataEditorTests : BunitContext
 
         await cut.Find(".sme-save").ClickAsync();
         await sortService.ReceivedWithAnyArgs(1).UpdateResultAsync(default, default!, default!);
+    }
+
+    [Fact]
+    public async Task SourcesThatCantBeLoaded_AreLogged_AndShownWithoutLosingTheEditor()
+    {
+        var state = Open(new MovieViewDto { Id = "A", Title = "Old" });
+        sortService.GetResultSourcesAsync(default, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+
+        await state.LoadSourcesAsync(null);
+
+        Assert.Equal("Could not load the sources: database is locked", state.SourcesError);
+        Assert.IsType<InvalidOperationException>(Assert.Single(logger.Entries).Exception);
+
+        // Closed by the time it fails: the next opening must not show it.
+        var pending = new TaskCompletionSource<JavinizerSourcesResult>();
+        sortService.GetResultSourcesAsync(default, default!, default).ReturnsForAnyArgs(pending.Task);
+        var late = state.LoadSourcesAsync(null);
+        state.CloseEditModal();
+        state.OpenEditModal("res-1", new MovieViewDto { Id = "A" });
+        pending.SetException(new InvalidOperationException("database is locked"));
+        await late;
+        Assert.Null(state.SourcesError);
+    }
+
+    [Fact]
+    public async Task APreviewThatCantBeMade_IsLogged_AndShown()
+    {
+        var state = Open(new MovieViewDto { Id = "A", Title = "Old" });
+        sortService.PreviewWithEditsAsync(default, default!, default!, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+
+        await state.SchedulePreviewAsync();
+
+        Assert.Equal("database is locked", state.LivePreviewError);
+        Assert.False(state.LivePreviewLoading);
+        Assert.IsType<InvalidOperationException>(Assert.Single(logger.Entries).Exception);
     }
 }

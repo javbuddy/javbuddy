@@ -162,6 +162,30 @@ public class MovieCoverCropServiceTests
         }
     }
 
+    [Fact]
+    public async Task SaveCroppedCoverAsync_ReplacesTheCachedFilesInOneStep_SoAnOpenReaderKeepsTheWholeOldOnes()
+    {
+        using var fixture = new LocalSaveFixture();
+        await fixture.Service.SaveCroppedCoverAsync("IPX-535", TestImages.Jpeg(1000, 700, SKColors.Purple, 90), new NormalizedCropRect(0.5, 0, 0.5, 1));
+        var paths = Directory.GetFiles(fixture.CacheDir);
+        Assert.Equal(2, paths.Length);
+        var old = paths.Select(File.ReadAllBytes).ToList();
+        var readers = paths.Select(path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)).ToList();
+
+        var result = await fixture.Service.SaveCroppedCoverAsync("IPX-535", TestImages.Jpeg(1000, 700, SKColors.Green, 90), new NormalizedCropRect(0.5, 0, 0.5, 1));
+
+        Assert.True(result.Success);
+        for (var i = 0; i < paths.Length; i++)
+        {
+            await using var reader = readers[i];
+            using var read = new MemoryStream();
+            await reader.CopyToAsync(read);
+            Assert.Equal(old[i], read.ToArray());
+            Assert.NotEqual(old[i], await File.ReadAllBytesAsync(paths[i]));
+        }
+        Assert.Equal(paths.Order(), Directory.GetFiles(fixture.CacheDir).Order());
+    }
+
     private sealed class LocalSaveFixture : IDisposable
     {
         public string MovieDir { get; } = Path.Combine(Path.GetTempPath(), "javbuddy_test_" + Guid.NewGuid());

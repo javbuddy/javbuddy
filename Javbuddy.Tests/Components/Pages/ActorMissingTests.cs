@@ -11,6 +11,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -89,7 +90,7 @@ public class ActorMissingTests : InteractiveBunitContext
     public void KnownActor_R18DevEnabledButNotImported_ShowsImportPrompt()
     {
         var dumpStore = Substitute.For<IR18DevDumpStore>();
-        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(false, []));
         using var factory = SetUpServices(dumpStore);
         factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
@@ -103,7 +104,7 @@ public class ActorMissingTests : InteractiveBunitContext
     public void Filmography_ShowsProwlarrSearchOnlyForUntrackedCards()
     {
         var dumpStore = Substitute.For<IR18DevDumpStore>();
-        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(true,
             [
                 new R18DevFilmographyEntry("ABC-123", "Tracked", null, null, null),
@@ -137,7 +138,7 @@ public class ActorMissingTests : InteractiveBunitContext
         Assert.Equal(24, cut.FindAll(".skeleton-card").Count);
         dumpStore.DidNotReceive().GetFilmographyForActorAsync(
             Arg.Any<IReadOnlyCollection<string>>(),
-            Arg.Any<string?>(),
+            Arg.Any<R18DevActorNames>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
     }
@@ -147,7 +148,7 @@ public class ActorMissingTests : InteractiveBunitContext
     {
         var tcs = new TaskCompletionSource<R18DevFilmographyResult>();
         var dumpStore = Substitute.For<IR18DevDumpStore>();
-        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(tcs.Task);
 
         using var factory = SetUpServices(dumpStore);
@@ -169,7 +170,7 @@ public class ActorMissingTests : InteractiveBunitContext
         // Two dump rows for the same release share a canonical key; with "Hide duplicates" off both
         // are shown, and the cards' @key must stay unique among siblings or Blazor throws.
         var dumpStore = Substitute.For<IR18DevDumpStore>();
-        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(true,
             [
                 new R18DevFilmographyEntry("ABC-123", "First Edition", null, new DateOnly(2024, 1, 1), null),
@@ -206,7 +207,6 @@ public class ActorMissingTests : InteractiveBunitContext
         await factory.AddRangeAsync(new Actor { Id = 1, FirstName = "Hana", LastName = "Example" }, new R18DevSettings { Enabled = true });
         var second = new TaskCompletionSource<ActorFilmographyResult>();
         var filmography = Substitute.For<IActorFilmographyService>();
-        filmography.SaveR18DevNameAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns("Hana E");
         filmography.GetFilmographyAsync(1, Arg.Any<string>(), Arg.Is<string?>(n => n == null), Arg.Any<CancellationToken>())
             .Returns(async ci =>
             {
@@ -229,5 +229,145 @@ public class ActorMissingTests : InteractiveBunitContext
 
         await cut.InvokeAsync(() => second.SetResult(new ActorFilmographyResult(false, 0, [])));
         cut.WaitForAssertion(() => Assert.Contains("hasn't been imported yet", cut.Markup));
+    }
+
+    private static readonly InvalidOperationException Locked = new("database is locked");
+
+    private IActorFilmographyService SetUpFilmography(TestDbContextFactory factory)
+    {
+        factory.AddRange(new Actor { FirstName = "Hatano", LastName = "Yui" }, new R18DevSettings { Enabled = true });
+        var filmography = Substitute.For<IActorFilmographyService>();
+        filmography.GetFilmographyAsync(default, default!, default).ReturnsForAnyArgs(new ActorFilmographyResult(true, 1, []));
+        Services.AddSingleton(filmography);
+        return filmography;
+    }
+
+    [Fact]
+    public void AFilmographyThatCantBeLoaded_SaysWhy_NotThatTheDumpIsMissing()
+    {
+        using var factory = SetUpServices();
+        SetUpFilmography(factory).GetFilmographyAsync(default, default!, default).ThrowsAsyncForAnyArgs(Locked);
+
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the missing movies: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("hasn't been imported yet", cut.Markup);
+        Assert.Empty(cut.FindAll(".missing-loading-state"));
+    }
+
+    [Fact]
+    public void ANameThatCantBeSaved_SaysWhy_AndReleasesTheButton()
+    {
+        using var factory = SetUpServices();
+        var filmography = SetUpFilmography(factory);
+        var actors = Substitute.For<IActorService>();
+        actors.GetByRouteNameAsync(default!, default).ReturnsForAnyArgs(new Actor { Id = 1, FirstName = "Hatano", LastName = "Yui" });
+        actors.PreviewR18DevNameAsync(default, default, default).ReturnsForAnyArgs(new R18DevNamePreview(null, 0));
+        actors.SetR18DevNameAsync(default, default, default).ThrowsAsyncForAnyArgs(Locked);
+        Services.AddSingleton(actors);
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+
+        cut.WaitForElement(".r18dev-name-override button").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not save the name: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.False(cut.Find(".r18dev-name-override button").HasAttribute("disabled"));
+        filmography.ReceivedWithAnyArgs(1).GetFilmographyAsync(default, default!, default);
+    }
+
+    // The save starts the load over; the failure of the load it replaced must not show over the new one's result.
+    [Fact]
+    public async Task AnOvertakenLoadThatFailsLate_ShowsNothing()
+    {
+        using var factory = SetUpServices();
+        var filmography = SetUpFilmography(factory);
+        var first = new TaskCompletionSource<ActorFilmographyResult>();
+        filmography.GetFilmographyAsync(default, default!, default).ReturnsForAnyArgs(first.Task, Task.FromResult(new ActorFilmographyResult(true, 1, [])));
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+        cut.WaitForElement(".r18dev-name-override button").Click();
+        cut.WaitForAssertion(() => Assert.Contains("No filmography found", cut.Markup));
+
+        await cut.InvokeAsync(() => first.SetException(Locked));
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("No filmography found", cut.Markup);
+    }
+
+    private static IR18DevDumpStore GuessingStore(params string[] guessedFrom)
+    {
+        var store = Substitute.For<IR18DevDumpStore>();
+        store.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new R18DevFilmographyResult(true, [new R18DevFilmographyEntry("DEF-456", "Title", null, null, null)]) { GuessedFrom = guessedFrom });
+        return store;
+    }
+
+    [Fact]
+    public void AGuessedFilmography_SaysSo_AndWhoseReleasesItShows()
+    {
+        using var factory = SetUpServices(GuessingStore("One", "Two", "Three", "Four", "Five", "Six", "Seven"));
+        factory.AddRange(new Actor { FirstName = "Hana", LastName = "Example" }, new R18DevSettings { Enabled = true });
+
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Example Hana"));
+
+        Assert.Contains("the releases of One, Two, Three, Four, Five and 2 more.", cut.WaitForElement(".missing-guess").TextContent);
+    }
+
+    [Fact]
+    public void ACertainFilmography_ShowsNoGuessHint()
+    {
+        using var factory = SetUpServices(GuessingStore());
+        factory.AddRange(new Actor { FirstName = "Hana", LastName = "Example" }, new R18DevSettings { Enabled = true });
+
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Example Hana"));
+
+        cut.WaitForElement(".missing-summary");
+        Assert.Empty(cut.FindAll(".missing-guess"));
+    }
+
+    [Fact]
+    public void SavingAnR18DevNameAnotherActorHas_ShowsWhy()
+    {
+        using var factory = SetUpServices(GuessingStore());
+        factory.AddRange(new Actor { FirstName = "Hana", LastName = "Example" }, new Actor { FirstName = "Mei", LastName = "Other" }, new R18DevSettings { Enabled = true });
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Example Hana"));
+        cut.WaitForElement(".missing-summary");
+
+        cut.Find("#r18dev-name-input").Input("Mei Other");
+        cut.Find(".r18dev-name-override button").Click();
+
+        Assert.Contains("already a name of actor \"Other Mei\"", cut.WaitForElement(".alert-danger").TextContent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SavingAnR18DevNameThatMoviesCredit_AsksFirst(bool confirm)
+    {
+        JSInterop.AllowModalShell();
+        using var factory = SetUpServices(GuessingStore());
+        factory.AddRange(
+            new Actor { FirstName = "Hana", LastName = "Example" },
+            new Movie { Code = "ABC-001", MetaActresses = "Costar Wrong" },
+            new R18DevSettings { Enabled = true });
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Example Hana"));
+        cut.WaitForElement(".missing-summary");
+
+        cut.Find("#r18dev-name-input").Input("Costar Wrong");
+        cut.Find(".r18dev-name-override button").Click();
+
+        var dialog = cut.WaitForElement(".modal-shell-backdrop");
+        Assert.Contains("1 movie credits Costar Wrong", dialog.TextContent);
+        Assert.Null(StoredName());
+
+        cut.FindAll(".modal-shell-backdrop button").Single(b => b.TextContent == (confirm ? "Save name" : "Cancel")).Click();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".modal-shell-backdrop")));
+        Assert.Equal(confirm ? "Costar Wrong" : null, StoredName());
+
+        string? StoredName()
+        {
+            using var db = factory.CreateDbContext();
+            return db.Actors.Single().R18DevName;
+        }
     }
 }

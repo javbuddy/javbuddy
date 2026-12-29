@@ -32,6 +32,9 @@ public interface IBackupService
     /// any size is accepted as long as the disk has room for the restore.</summary>
     Task<OperationResult> StageRestoreAsync(string fileName, CancellationToken ct = default);
 
+    /// <summary>Drops the staged restore, so the next start keeps the current database. Fine when none is staged.</summary>
+    Task<OperationResult> CancelRestoreAsync(CancellationToken ct = default);
+
     /// <summary>Whether a staged restore waits for a restart.</summary>
     bool RestorePending { get; }
 
@@ -62,7 +65,7 @@ public sealed class BackupService(
     /// <summary>Names of the scratch folders imports are using, which they do outside the lock.</summary>
     private readonly ConcurrentDictionary<string, bool> importFolders = new();
 
-    public bool RestorePending => File.Exists(location.PendingDatabasePath);
+    public bool RestorePending => StagedRestore.IsPending(location);
 
     public async Task<IReadOnlyList<BackupEntry>> ListAsync(CancellationToken ct = default)
     {
@@ -299,8 +302,7 @@ public sealed class BackupService(
                     return OperationResult.Fail(error);
                 }
 
-                Directory.CreateDirectory(location.PendingFolder);
-                File.Move(Path.Combine(work.FullName, BackupArchive.DatabaseEntryName), location.PendingDatabasePath, overwrite: true);
+                StagedRestore.Stage(location, Path.Combine(work.FullName, BackupArchive.DatabaseEntryName), fileName, logger);
                 logger.LogInformation("Staged a restore of database backup {File}; it applies at the next startup.", fileName);
                 return OperationResult.Ok();
             }
@@ -312,6 +314,33 @@ public sealed class BackupService(
             {
                 work.Delete(recursive: true);
             }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task<OperationResult> CancelRestoreAsync(CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!RestorePending)
+            {
+                return OperationResult.Ok();
+            }
+
+            StagedRestore.Cancel(location, logger);
+            logger.LogInformation("Cancelled the staged database restore.");
+            StagedRestore.RemoveFolder(location, logger);
+            return OperationResult.Ok();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(ex, "Could not cancel the staged database restore.");
+            return OperationResult.Fail($"The restore could not be cancelled and is still staged: {ex.Message} "
+                + $"To cancel it by hand, delete the folder {location.PendingFolder} before Javbuddy next starts.");
         }
         finally
         {

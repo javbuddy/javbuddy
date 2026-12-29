@@ -36,7 +36,7 @@ public sealed class UnreadableNfoTests : IDisposable
         nfoSync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
         javinizer.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://javinizer");
         javinizer.ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped", SourceName = "javinizer-go" }, null));
+            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped", Director = "Scraped", SourceName = "javinizer-go" }, null));
     }
 
     public void Dispose()
@@ -219,13 +219,13 @@ public sealed class UnreadableNfoTests : IDisposable
         Assert.DoesNotContain(root, result.Message);
         var movie = await AssertStoredMetadataKeptAsync();
         Assert.Null(movie.MediaNfoLastWriteUtc);
-        // A scrape would replace the kept metadata just as well.
+        // The .nfo is what this movie's metadata would have come from.
         await javinizer.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
-    // A Got movie never takes its .nfo over stored metadata, so a broken one mustn't keep it from being refreshed.
+    // A Got movie never takes its .nfo over stored metadata, so a broken one mustn't keep it from being filled in.
     [Fact]
-    public async Task MovieRescan_GotMovie_IsStillRefreshedFromJavinizer()
+    public async Task MovieRescan_GotMovie_IsStillFilledInFromJavinizer()
     {
         var id = await AddStoredMovieAsync(MovieStatus.Got);
         using var nfo = AddFolder("malformed");
@@ -236,7 +236,8 @@ public sealed class UnreadableNfoTests : IDisposable
         Assert.True(result.ExternalMetadataApplied);
         Assert.Contains("The .nfo of ABC-123 couldn't be read", result.Message);
         Assert.DoesNotContain("metadata was kept", result.Message);
-        Assert.Equal("Scraped", (await LoadAsync()).MetaTitle);
+        var movie = await LoadAsync();
+        Assert.Equal(("Stored title", "Scraped"), (movie.MetaTitle, movie.MetaDirector));
     }
 
     [Theory]
@@ -265,7 +266,7 @@ public sealed class UnreadableNfoTests : IDisposable
 
         using (AddFolder("malformed"))
         {
-            var result = await add.AddAsync("ABC-123");
+            var result = (await add.AddIfNotTrackedAsync("ABC-123")).Added!;
             Assert.Equal((false, true), (result.MetadataFound, result.NfoUnreadable));
             Assert.Contains("isn't valid XML", result.MetadataError);
         }

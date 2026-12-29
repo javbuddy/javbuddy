@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
@@ -20,9 +21,23 @@ public static partial class MinnanoAvHtmlParser
     [GeneratedRegex(@"<p class=""furi"">(?<line>[^<]*)</p>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex FuriLineRegex();
 
+    // The search page's title, heading and breadcrumb all say 検索結果 ("search results"), and the heading counts them:
+    // <h1>「美帆」のAV女優検索結果 <span>4,996 件</span></h1>
+    private const string SearchPageMarker = "検索結果";
+
+    [GeneratedRegex(SearchPageMarker + @"\s*<span>\s*(?<count>[0-9,]+)\s*件", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
+    private static partial Regex SearchResultCountRegex();
+
+    [GeneratedRegex(@"<table[^>]*class=""tbllist actress""[^>]*>(?<rows>.*?)</table>", RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
+    private static partial Regex SearchResultTableRegex();
+
+    [GeneratedRegex(@"actress\d+\.html", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
+    private static partial Regex PerformerLinkRegex();
+
     // Detail page header, e.g. <td><h2>通野未帆 （とおのみほ / Tohno Miho）</h2></td>
     // or <td><h2>みさ（同人モデル） （みさ / Misa）</h2></td>
-    [GeneratedRegex(@"<td><h2>(?<kanji>[^<]+?)\s*[（(](?<kana>[^\s/()（）<]+)\s*/\s*(?<romaji>[^()（）<]+)[)）]</h2></td>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
+    // A reading the site doesn't have is left empty: （みさ / ） or （ / ）.
+    [GeneratedRegex(@"<td><h2>(?<kanji>[^<]+?)\s*[（(](?<kana>[^\s/()（）<]*)\s*/\s*(?<romaji>[^()（）<]*)[)）]</h2></td>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex DetailHeaderRegex();
 
     [GeneratedRegex(@"<span>別名</span><p>(?<name>[^<]+?)(?:\s*[（(][^<()（）/]*/[^<()（）]*[)）])?\s*(?=<|$)", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
@@ -112,6 +127,23 @@ public static partial class MinnanoAvHtmlParser
         return results;
     }
 
+    /// <summary>Whether a page <see cref="ParseSearchResults"/> found nothing on is the site's search page without a hit,
+    /// rather than an unknown page or a list of performers in markup it doesn't know. The result count decides, else the
+    /// result table (other performers can be linked outside it). A page with neither, as the site had in 2016, only has its
+    /// title to go by: <paramref name="byTitleOnly"/> is set then, and any performer link makes it an unknown one.</summary>
+    public static bool IsEmptySearchPage(string html, out bool byTitleOnly)
+    {
+        byTitleOnly = false;
+        var count = SearchResultCountRegex().Match(html);
+        if (count.Success) return count.Groups["count"].Value.All(c => c is '0' or ',');
+
+        var table = SearchResultTableRegex().Match(html);
+        if (table.Success) return !PerformerLinkRegex().IsMatch(table.Groups["rows"].Value);
+
+        return byTitleOnly = html.Contains(SearchPageMarker, StringComparison.Ordinal) && !PerformerLinkRegex().IsMatch(html);
+    }
+
+    /// <summary>Null when the page isn't a performer's profile.</summary>
     public static MinnanoAvPerformerDetail? ParsePerformerDetail(string html, string pathOrUrl, string baseUrl = DefaultBaseUrl)
     {
         if (string.IsNullOrWhiteSpace(html)) return null;
@@ -123,8 +155,8 @@ public static partial class MinnanoAvHtmlParser
         {
             PathOrUrl = pathOrUrl,
             Name = HtmlTextHelper.CleanText(headerMatch.Groups["kanji"].Value),
-            Kana = HtmlTextHelper.CleanText(headerMatch.Groups["kana"].Value),
-            Romaji = HtmlTextHelper.CleanText(headerMatch.Groups["romaji"].Value),
+            Kana = HtmlTextHelper.CleanText(headerMatch.Groups["kana"].Value).TrimToNull(),
+            Romaji = HtmlTextHelper.CleanText(headerMatch.Groups["romaji"].Value).TrimToNull(),
             ImageUrl = ParseOgImage(html, baseUrl)
         };
 
@@ -162,17 +194,17 @@ public static partial class MinnanoAvHtmlParser
         var birthMatch = BirthDateRegex().Match(html);
         if (birthMatch.Success)
         {
-            var year = int.Parse(birthMatch.Groups["y"].Value);
-            var month = int.Parse(birthMatch.Groups["m"].Value);
-            var day = int.Parse(birthMatch.Groups["d"].Value);
-            if (month is >= 1 and <= 12 && day is >= 1 and <= 31)
+            // The site has impossible dates (February 31, year 0): only the date is left out then.
+            var date = $"{birthMatch.Groups["y"].Value}-{birthMatch.Groups["m"].Value}-{birthMatch.Groups["d"].Value}";
+            if (DateTime.TryParseExact(date, "yyyy-M-d", CultureInfo.InvariantCulture, DateTimeStyles.None, out var birthDate))
             {
-                detail.BirthDate = new DateTime(year, month, day);
+                detail.BirthDate = birthDate;
             }
         }
 
         var tagsMatch = ProfileTagsRegex().Match(html);
-        detail.IsRetired = tagsMatch.Success && tagsMatch.Groups["tags"].Value.Contains("引退");
+        // Without the tag block nothing is known either way.
+        detail.IsRetired = tagsMatch.Success ? tagsMatch.Groups["tags"].Value.Contains("引退") : null;
 
         foreach (Match aliasMatch in AliasRegex().Matches(html))
         {

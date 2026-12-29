@@ -38,7 +38,7 @@ public sealed class MinnanoAvActorMetadataSource(
         if (matchedResult == null) return null;
 
         var detail = await minnanoAvClient.GetPerformerDetailAsync(matchedResult.PathOrUrl, ct);
-        if (detail == null || !detail.HasKnownAttributes) return null;
+        if (detail == null) return null;
 
         return new ActorMetadataResult
         {

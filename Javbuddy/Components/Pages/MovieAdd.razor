@@ -62,6 +62,7 @@
             </div>
         }
 
+        <AlreadyInLibraryNotice Movie="existing" CssClass="mt-3 mb-0" />
         @if (addError is not null)
         {
             <div class="alert alert-warning mt-3 mb-0">@addError</div>
@@ -83,6 +84,8 @@
     private const int SuggestionCount = 8;
     private bool adding;
     private string? addError;
+    // The tracked movie the last code turned out to be; nothing was added then.
+    private Movie? existing;
     // Apart from addError, so that typing the next code doesn't take away what became of the last one.
     private string? suggestError;
 
@@ -148,16 +151,24 @@
     {
         ClearSuggestions();
         adding = true;
+        existing = null;
 
-        MovieAddResult? result = null;
-        if (!await UiGuard.RunAsync(async () => result = await MovieAddService.AddAsync(newMovie.Code),
+        MovieAddOutcome? outcome = null;
+        if (!await UiGuard.RunAsync(async () => outcome = await MovieAddService.AddIfNotTrackedAsync(newMovie.Code),
             Logger, e => addError = e, "Could not add the movie"))
         {
             adding = false;
             return;
         }
 
-        if (!result!.MetadataFound)
+        if (outcome!.Added is not { } result)
+        {
+            existing = outcome.Existing;
+            adding = false;
+            return;
+        }
+
+        if (!result.MetadataFound)
         {
             addError = result.NfoUnreadable
                 ? $"Movie added without metadata, because the .nfo in its folder couldn't be read ({result.MetadataError}). Fix the file, then rescan the movie from its page."

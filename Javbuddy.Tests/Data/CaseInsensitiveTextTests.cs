@@ -73,6 +73,19 @@ public class CaseInsensitiveTextTests
     }
 
     [Fact]
+    public async Task WithoutSeparators_IgnoresHyphensAndSpaces_AndLikeStillIgnoresCase()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new Movie { Code = "Abc-12 3" });
+
+        await using var read = factory.CreateDbContext();
+        var query = read.Movies.Where(m => DbText.Like(DbText.WithoutSeparators(m.Code), "aBC123", SqlLike.EscapeChar));
+        Assert.Equal(1, await query.CountAsync());
+        // In plain text on Postgres: citext's own replace is a regular expression per row.
+        if (read.Database.IsNpgsql()) Assert.Contains("\"Code\"::text", query.ToQueryString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task NoCase_WorksWithAListOfValues()
     {
         using var factory = new TestDbContextFactory();

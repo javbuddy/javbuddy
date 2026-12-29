@@ -2,6 +2,7 @@
 @using Javbuddy.Services.MinnanoAv
 @inject IMinnanoAvClient MinnanoAvClient
 @inject IActorImportService ActorImportService
+@inject ILogger<MinnanoAvMetadataSearchModal> Logger
 
 @if (Show && Actor is not null)
 {
@@ -246,49 +247,55 @@
         var version = ++requestVersion;
         isSearching = true;
         isLoadingDetail = false;
-        errorMessage = null;
         selectedDetail = null;
         selectedPath = null;
 
-        try
+        await RunRequestAsync(version, async () =>
         {
             var query = searchQuery.Trim();
             var results = await MinnanoAvClient.SearchPerformersAsync(query);
             if (version != requestVersion) return;
             searchResults = results;
 
-            // Auto-select exact match only if it has known attributes
+            // Auto-select an exact match only if it has something to import
             var exact = searchResults.FirstOrDefault(r => r.IsExactMatch);
             if (exact != null)
             {
                 var detail = await MinnanoAvClient.GetPerformerDetailAsync(exact.PathOrUrl);
                 if (version != requestVersion) return;
-                if (detail != null && detail.HasKnownAttributes)
+                if (detail != null && (detail.HasKnownAttributes || HasNewJapaneseName(detail)))
                 {
                     selectedPath = exact.PathOrUrl;
                     selectedDetail = detail;
                     InitializeImportOptions();
                 }
             }
+        }, "Search failed", onFailed: () => searchResults = null);
+        if (version == requestVersion) isSearching = false;
+    }
+
+    /// <summary>Runs a search or a detail load, showing why it failed. One that a newer request replaced, or that the closed
+    /// dialog no longer waits for, shows nothing.</summary>
+    private Task<bool> RunRequestAsync(int version, Func<Task> request, string failureMessage, Action onFailed) => UiGuard.RunAsync(async () =>
+    {
+        try
+        {
+            await request();
         }
         catch (Exception) when (version != requestVersion)
         {
         }
         catch (HttpRequestException ex)
         {
+            Logger.LogError(ex, "Could not reach minnano-av.com");
             errorMessage = $"Could not reach minnano-av.com: {ex.Message}";
-            searchResults = null;
+            onFailed();
         }
-        catch (Exception ex)
-        {
-            errorMessage = $"Search failed: {ex.Message}";
-            searchResults = null;
-        }
-        finally
-        {
-            if (version == requestVersion) isSearching = false;
-        }
-    }
+    }, Logger, e =>
+    {
+        errorMessage = e;
+        if (e is not null) onFailed();
+    }, failureMessage);
 
     private Task SelectPerformer(MinnanoAvSearchResult result) => SelectPerformerByPath(result.PathOrUrl);
 
@@ -299,9 +306,8 @@
         isSearching = false;
         selectedPath = path;
         selectedDetail = null;
-        errorMessage = null;
 
-        try
+        await RunRequestAsync(version, async () =>
         {
             var detail = await MinnanoAvClient.GetPerformerDetailAsync(path);
             if (version != requestVersion) return;
@@ -316,52 +322,20 @@
                 selectedPath = null;
                 errorMessage = "Failed to load performer details.";
             }
-        }
-        catch (Exception) when (version != requestVersion)
-        {
-        }
-        catch (HttpRequestException ex)
-        {
-            selectedPath = null;
-            errorMessage = $"Could not reach minnano-av.com: {ex.Message}";
-        }
-        catch (Exception ex)
-        {
-            selectedPath = null;
-            errorMessage = $"Failed to load performer details: {ex.Message}";
-        }
-        finally
-        {
-            if (version == requestVersion) isLoadingDetail = false;
-        }
+        }, "Failed to load performer details", onFailed: () => selectedPath = null);
+        if (version == requestVersion) isLoadingDetail = false;
     }
+
+    private bool HasNewJapaneseName(MinnanoAvPerformerDetail detail) =>
+        !string.IsNullOrWhiteSpace(detail.Name) && !string.Equals(Actor?.JapaneseNameKanji, detail.Name, StringComparison.Ordinal);
 
     private void InitializeImportOptions()
     {
         if (selectedDetail is null) return;
 
-        if (!selectedDetail.HasKnownAttributes)
-        {
-            importOptions = new MinnanoAvImportOptions
-            {
-                ImportJapaneseName = false,
-                ImportHeight = false,
-                ImportCupSize = false,
-                ImportMeasurements = false,
-                ImportBirthDate = false,
-                ImportRetiredStatus = false,
-                ImportAliases = false,
-                ImportImage = false
-            };
-            return;
-        }
-
-        var hasNewKanji = !string.IsNullOrWhiteSpace(selectedDetail.Name) &&
-                          (Actor is null || !string.Equals(Actor.JapaneseNameKanji, selectedDetail.Name, StringComparison.Ordinal));
-
         importOptions = new MinnanoAvImportOptions
         {
-            ImportJapaneseName = hasNewKanji,
+            ImportJapaneseName = HasNewJapaneseName(selectedDetail),
             ImportHeight = selectedDetail.HeightCm.HasValue,
             ImportCupSize = !string.IsNullOrWhiteSpace(selectedDetail.CupSize),
             ImportMeasurements = selectedDetail.Bust.HasValue || selectedDetail.Waist.HasValue || selectedDetail.Hips.HasValue,
@@ -385,10 +359,8 @@
         if (selectedDetail is null || Actor is null) return;
 
         isEnriching = true;
-        errorMessage = null;
         var succeeded = false;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var res = await ActorImportService.ImportOrEnrichFromMinnanoAvAsync(selectedDetail, Actor.Id, importOptions);
             if (res.Success)
@@ -408,15 +380,8 @@
             {
                 errorMessage = res.ErrorMessage;
             }
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Enrichment failed: {ex.Message}";
-        }
-        finally
-        {
-            isEnriching = false;
-        }
+        }, Logger, e => errorMessage = e, "Enrichment failed");
+        isEnriching = false;
 
         if (succeeded)
         {

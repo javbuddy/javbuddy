@@ -75,9 +75,8 @@
 
     private async Task LoadPlanAsync()
     {
-        busy = true;
         message = null;
-        try
+        await RunAsync(async () =>
         {
             var result = await ChapterWriter.GetPlanAsync(MovieId);
             plan = result.Plan;
@@ -85,18 +84,23 @@
             {
                 Show(result.ErrorMessage ?? "Chapters can't be written for this movie.", isError: true);
             }
-        }
-        finally
+        }, "Could not read the file's chapters");
+    }
+
+    private async Task RunAsync(Func<Task> action, string failureMessage)
+    {
+        busy = true;
+        await UiGuard.RunAsync(action, Logger, e =>
         {
-            busy = false;
-        }
+            if (e is not null) Show(e, isError: true);
+        }, failureMessage);
+        busy = false;
     }
 
     private void Cancel() => plan = null;
 
-    private async Task StartAsync()
+    private Task StartAsync() => RunAsync(async () =>
     {
-        busy = true;
         try
         {
             var job = await ChapterWriter.StartAsync(MovieId);
@@ -105,13 +109,10 @@
         }
         catch (InvalidOperationException ex)
         {
+            // The service's own refusal, worded for the user.
             Show(ex.Message, isError: true);
         }
-        finally
-        {
-            busy = false;
-        }
-    }
+    }, "Could not start writing the chapters");
 
     // Progress lives on the job (written from the ffmpeg thread), so re-render once a second
     // until the job's Task finishes.

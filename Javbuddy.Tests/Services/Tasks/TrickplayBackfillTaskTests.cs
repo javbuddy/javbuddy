@@ -6,6 +6,7 @@ using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -216,5 +217,28 @@ public class TrickplayBackfillTaskTests : IDisposable
         Assert.True(Directory.Exists(current));
         Assert.False(Directory.Exists(moved));
         Assert.Contains("deleted 1 unused trickplay set", summary);
+    }
+
+    [Fact]
+    public async Task AMovieWhoseFileWasNotFound_IsQueuedAgainByALaterRun()
+    {
+        var movieId = await AddMovieAsync("AWAY-1", 60);
+        var identity = TrickplayIdentity.For("AWAY-1.mp4", 60, 1920, 1080)!;
+        var clock = new FakeTimeProvider();
+        var generator = Substitute.For<ITrickplayGenerator>();
+        generator.GenerateAsync(default).ReturnsForAnyArgs(TrickplayGenerateResult.NoFile);
+        using var away = TestServices.TrickplayQueue(
+            new ServiceCollection().AddSingleton(generator).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System), clock, NullLogger<TrickplayQueue>.Instance);
+        var task = new TrickplayBackfillTask(dbFactory, store, away, highlightTrickplay);
+        await away.StartAsync(CancellationToken.None);
+        await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        await Poll.UntilAsync(() => away.HasFailed(movieId, identity) && away.Count == 0);
+        await away.StopAsync(CancellationToken.None);
+
+        Assert.Equal("queued 0 movies, 0 already had trickplay, 1 skipped after failing earlier", await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>()));
+        clock.Advance(TimeSpan.FromHours(24));
+
+        Assert.Equal("queued 1 movie, 0 already had trickplay", await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>()));
     }
 }

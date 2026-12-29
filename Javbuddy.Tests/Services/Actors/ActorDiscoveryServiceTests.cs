@@ -608,6 +608,7 @@ public class ActorDiscoveryServiceTests
         { "raw name as alias", new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "新木 希空" } } }, "新木 希空", "Someone Else" },
         { "kanji, spaced differently", new Actor { FirstName = "Noa", LastName = "Araki", JapaneseNameKanji = "新木\u3000希空" }, "新木希空", null },
         { "kana, spaced differently", new Actor { FirstName = "Noa", LastName = "Araki", JapaneseNameKana = "あらき のあ" }, "あらきのあ", null },
+        { "R18.dev name of an actor with a Latin name", new Actor { FirstName = "Yua", LastName = "Mikami", R18DevName = "Araki Noa" }, "araki noa", null },
         { "R18.dev name", new Actor { FirstName = "希空", R18DevName = "Araki Noa" }, "araki noa", null },
     };
 

@@ -133,6 +133,7 @@ public sealed class HostNameFilter(RequestDelegate next, IConfiguration configur
     {
         LogRefusal(host);
         context.Response.Headers.XContentTypeOptions = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "same-origin";
         context.Response.Headers.CacheControl = "no-store";
         if (ApiEndpoints.IsApiRequest(context.Request))
         {

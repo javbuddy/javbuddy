@@ -98,9 +98,14 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
                 FrameRate = info.FrameRate,
                 AudioCodec = info.AudioCodec,
                 AudioChannels = info.AudioChannels,
+                MediaStreams = info.MediaStreams,
+                VideoSideData = info.VideoSideData,
                 ChapterTitle = chapterTitle,
             });
         }
+
+        // Parts ffprobe couldn't read have a warning of their own.
+        if (CheckTracks([.. parts.Where(p => p.MediaStreams.Count > 0)]) is { } problem) warnings.Add(problem);
 
         return new VrMergeCandidate
         {
@@ -135,6 +140,11 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
             {
                 return VrMergeResult.Failed($"The length of \"{part.Name}\" is unknown, so a merged file couldn't be checked for missing video. The part may be incomplete or damaged; nothing was merged.");
             }
+        }
+
+        if (CheckTracks(request.OrderedParts) is { } trackProblem)
+        {
+            return VrMergeResult.Failed(trackProblem);
         }
 
         var folderName = Path.GetFileName(request.FolderPath.TrimEnd('/', '\\'));
@@ -182,7 +192,7 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
         var moved = false;
         try
         {
-            var runResult = await ffmpegClient.ConcatWithChaptersAsync(new FfmpegConcatRequest(concatParts, mergingPath), progress, ct);
+            var runResult = await ffmpegClient.ConcatWithChaptersAsync(new FfmpegConcatRequest(concatParts, [.. request.OrderedParts[0].MediaStreams.Select(s => s.Index)], mergingPath), progress, ct);
             if (!runResult.Success)
             {
                 return VrMergeResult.Failed(runResult.ErrorMessage ?? "ffmpeg failed to merge the parts.");
@@ -198,6 +208,11 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
             {
                 var actual = verifyInfo?.ChapterCount.ToString() ?? "unknown";
                 return VrMergeResult.Failed($"Merged file failed verification (expected {request.OrderedParts.Count} chapters, found {actual}).");
+            }
+
+            if (FindMissingTracks(verifyInfo, request.OrderedParts[0]) is { } lost)
+            {
+                return VrMergeResult.Failed($"Merged file failed verification: {lost} The merged file was removed and the parts were left unchanged.");
             }
 
             if (await FindMissingVideoAsync(mergingPath, verifyInfo.DurationSeconds, request.OrderedParts, ct) is { } missing)
@@ -216,6 +231,53 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
                 BestEffortFile.TryDeleteFile(mergingPath);
             }
         }
+    }
+
+    /// <summary>Subtitle formats that ffmpeg can't copy into an MP4 file, which a merge always writes.</summary>
+    private static readonly string[] SubtitlesMp4CantHold = ["subrip", "srt", "ass", "ssa", "webvtt", "text", "hdmv_pgs_subtitle", "dvb_subtitle", "xsub"];
+
+    /// <summary>Why these parts can't be merged without losing or mixing up tracks, or null. ffmpeg's concat demuxer takes the
+    /// streams of every part by the positions they have in the first one: a track only a later part has is dropped, and where
+    /// the positions differ, one part's sound would go on in another's subtitles.</summary>
+    public static string? CheckTracks(IReadOnlyList<VrMergeCandidatePart> parts)
+    {
+        if (parts.Count == 0) return null;
+
+        var first = parts[0];
+        if (first.MediaStreams.All(s => s.Kind != "video")) return $"\"{first.Name}\" has no video track, so the parts can't be merged.";
+
+        var layout = first.MediaStreams.Select(s => (s.Index, s.Kind)).ToList();
+        if (parts.FirstOrDefault(p => !p.MediaStreams.Select(s => (s.Index, s.Kind)).SequenceEqual(layout)) is { } other)
+        {
+            var (ofFirst, ofOther) = (DescribeTracks(first), DescribeTracks(other));
+            return ofFirst == ofOther
+                ? $"The tracks of \"{other.Name}\" are in another order than those of \"{first.Name}\", so merging would mix them up. Sort the parts without merging them."
+                : $"The parts don't have the same tracks: \"{first.Name}\" has {ofFirst}, but \"{other.Name}\" has {ofOther}. Merging would lose some of them. Sort the parts without merging them.";
+        }
+
+        return parts.SelectMany(p => p.MediaStreams).FirstOrDefault(s => s.Kind == "subtitle" && SubtitlesMp4CantHold.Contains(s.Codec)) is { } subtitle
+            ? $"The parts have embedded subtitles ({subtitle.Codec}) that the merged MP4 file can't hold, so merging would lose them. Sort the parts without merging them."
+            : null;
+    }
+
+    private static string DescribeTracks(VrMergeCandidatePart part)
+    {
+        int Count(string kind) => part.MediaStreams.Count(s => s.Kind == kind);
+        return $"{Count("video")} video, {Count("audio")} audio and {Count("subtitle")} subtitle track(s)";
+    }
+
+    /// <summary>What of the first part's tracks and VR or Dolby Vision data the merged file lacks, or null.</summary>
+    private static string? FindMissingTracks(FfprobeMediaInfo merged, VrMergeCandidatePart first)
+    {
+        foreach (var kind in (string[])["video", "audio", "subtitle"])
+        {
+            var (expected, actual) = (first.MediaStreams.Count(s => s.Kind == kind), merged.MediaStreams.Count(s => s.Kind == kind));
+            if (expected != actual) return $"it has {actual} {kind} track(s) but the parts have {expected}.";
+        }
+
+        return VideoFileReplacer.LostSideData(first.VideoSideData, merged.VideoSideData) is { } lost
+            ? $"it has lost information that players need to show it right ({lost})."
+            : null;
     }
 
     /// <summary>Checks that the merged file holds every part to its end; returns what is wrong, or null. The total length

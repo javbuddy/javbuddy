@@ -108,7 +108,7 @@ public static class TestServices
             TimeProvider.System);
 
     public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null) =>
-        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), TimeProvider.System);
+        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), TimeProvider.System, NullLogger<ActorImportService>.Instance);
 
     public static ActorMergeService ActorMergeService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -131,7 +131,8 @@ public static class TestServices
         ImageUploadSettings? uploadSettings = null,
         IImageCacheMaintenanceService? cacheMaintenance = null,
         IFfmpegClient? ffmpeg = null,
-        ILogger<ActorPhotoService>? logger = null) =>
+        ILogger<ActorPhotoService>? logger = null,
+        InFlightImageConversions? inFlightConversions = null) =>
         new(
             dbFactory,
             imageCache,
@@ -139,6 +140,7 @@ public static class TestServices
             uploadSettings ?? ImageUploadSettings.Default,
             cacheMaintenance ?? Substitute.For<IImageCacheMaintenanceService>(),
             ffmpeg ?? StandIns.NoFfmpeg(),
+            inFlightConversions ?? new InFlightImageConversions(),
             logger ?? NullLogger<ActorPhotoService>.Instance,
             TimeProvider.System);
 
@@ -533,7 +535,12 @@ public static class TestServices
         new(timeProvider ?? TimeProvider.System);
 
     public static MovieGridQueryService MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache? optionsCache = null) =>
-        new(dbFactory, optionsCache ?? new MovieLibraryOptionsCache(TimeProvider.System, MovieChangeNotifier()), TimeProvider.System);
+        new(dbFactory, optionsCache ?? new MovieLibraryOptionsCache(TimeProvider.System, MovieChangeNotifier()), LibraryCodeMatcher(dbFactory), TimeProvider.System);
+
+    public static LibraryCodeMatcher LibraryCodeMatcher(IDbContextFactory<AppDbContext> dbFactory) =>
+        new(new R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System, MovieChangeNotifier()));
+
+    public static SearchService SearchService(IDbContextFactory<AppDbContext> dbFactory) => new(dbFactory, LibraryCodeMatcher(dbFactory));
 
     public static MovieHighlightService MovieHighlightService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -583,7 +590,8 @@ public static class TestServices
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
         IMovieCoverCropCache? coverCrops = null,
-        DatabaseMaintenanceGate? maintenanceGate = null) =>
+        DatabaseMaintenanceGate? maintenanceGate = null,
+        TimeProvider? timeProvider = null) =>
         new(
             dbFactory,
             movieChangeNotifier ?? MovieChangeNotifier(),
@@ -596,7 +604,7 @@ public static class TestServices
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
             coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
-            TimeProvider.System);
+            timeProvider ?? TimeProvider.System);
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(
         IServiceScopeFactory scopeFactory,
@@ -626,6 +634,7 @@ public static class TestServices
         TorrentChangeNotifier changeNotifier,
         TimeProvider? timeProvider = null,
         ITorrentSortService? torrentSortService = null,
+        TorrentSyncMemory? memory = null,
         QBittorrentReachability? reachability = null,
         ILogger<QBittorrentSyncTask>? logger = null) =>
         new(
@@ -633,6 +642,7 @@ public static class TestServices
             dbFactory,
             changeNotifier,
             torrentSortService ?? Substitute.For<ITorrentSortService>(),
+            memory ?? new TorrentSyncMemory(),
             reachability ?? new QBittorrentReachability(),
             timeProvider ?? TimeProvider.System,
             logger ?? NullLogger<QBittorrentSyncTask>.Instance);
@@ -760,7 +770,8 @@ public static class TestServices
         TimeProvider? timeProvider = null,
         ISortEditorLookupService? sortEditorLookup = null,
         SortReadinessTracker? readiness = null,
-        IAutomaticSortSettingsService? automaticSort = null) =>
+        IAutomaticSortSettingsService? automaticSort = null,
+        ILogger<TorrentSortWizardState>? logger = null) =>
         new(
             torrentSortService,
             planService ?? SortPageFixture.CreatePlanService(),
@@ -774,7 +785,8 @@ public static class TestServices
             timeProvider ?? TimeProvider.System,
             sortEditorLookup ?? NullSortEditorLookup.Instance,
             readiness ?? SortReadinessTracker(),
-            automaticSort ?? new AutomaticSortSettingsService(dbFactory, configuration ?? TestConfig.Empty, TestServices.TorrentChangeNotifier()));
+            automaticSort ?? new AutomaticSortSettingsService(dbFactory, configuration ?? TestConfig.Empty, TestServices.TorrentChangeNotifier()),
+            logger ?? NullLogger<TorrentSortWizardState>.Instance);
 
     public static SortReadinessTracker SortReadinessTracker() => new(NullLogger<SortReadinessTracker>.Instance);
 

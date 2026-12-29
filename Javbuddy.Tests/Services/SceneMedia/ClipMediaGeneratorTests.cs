@@ -239,14 +239,14 @@ public sealed class ClipMediaGeneratorTests : IDisposable
     }
 
     [Fact]
-    public async Task GenerateAsync_NoVideoFile_Fails()
+    public async Task GenerateAsync_NoVideoFile_IsNotFound()
     {
         await SeedMovieAsync();
         File.Delete(videoPath);
 
         var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
 
-        Assert.Equal(ClipGenerateOutcome.Failed, outcome);
+        Assert.Equal(ClipGenerateOutcome.NotFound, outcome);
         Assert.Empty(await RowsAsync());
     }
 
@@ -336,7 +336,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
 
         var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, window, [], CancellationToken.None);
 
-        Assert.Equal(ClipGenerateOutcome.Failed, outcome);
+        Assert.Equal(ClipGenerateOutcome.NotFound, outcome);
         Assert.Empty(calls);
     }
 
@@ -375,5 +375,35 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         var still = Assert.Single(await RowsAsync());
         Assert.Equal(SceneMediaService.VariantThumb, still.Variant);
         Assert.Equal([((ILocalImageCache)imageCache).GetStoragePath(still)], Directory.EnumerateFiles(imageCache.RootPath, "*", SearchOption.AllDirectories));
+    }
+
+    // The drive went offline while ffmpeg read the file.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GenerateAsync_TheFileGoesAwayMeanwhile_CountsAsNotFound(bool whileProbing)
+    {
+        await SeedMovieAsync();
+        if (whileProbing)
+        {
+            ffmpeg.ProbeAsync(videoPath, Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                File.Delete(videoPath);
+                return (FfprobeMediaInfo?)null;
+            });
+        }
+        else
+        {
+            ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(_ =>
+                {
+                    File.Delete(videoPath);
+                    return FfmpegRunResult.Failed("Input/output error");
+                });
+        }
+
+        var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
+
+        Assert.Equal(new ClipGenerateOutcome(WroteAny: !whileProbing, FailedAny: true, FileNotFound: true), outcome);
     }
 }

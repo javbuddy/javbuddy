@@ -28,6 +28,7 @@ public class ActivityQueueTests : InteractiveBunitContext
     private readonly ISortQueueService sortQueue = Substitute.For<ISortQueueService>();
     private readonly ISortReadinessService readiness = Substitute.For<ISortReadinessService>();
     private readonly SortReadinessTracker tracker = TestServices.SortReadinessTracker();
+    private readonly TorrentSyncMemory syncMemory = new();
 
     private TestDbContextFactory SetUpServices(ITorrentQueueService? queue = null)
     {
@@ -48,6 +49,7 @@ public class ActivityQueueTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<IVrMergeJobTracker>());
         Services.AddSingleton<SortQueueSignal>();
         Services.AddScoped<ISortQueueOverviewService, SortQueueOverviewService>();
+        Services.AddSingleton(syncMemory);
         if (queue is null) Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
         else Services.AddSingleton(queue);
         return factory;
@@ -403,5 +405,52 @@ public class ActivityQueueTests : InteractiveBunitContext
         Assert.Equal("40", Group(cut, SortQueueGroup.Seeding).QuerySelector("[role=progressbar]")!.GetAttribute("aria-valuenow"));
         cut.Find(".queue-row-delete input").Change(true);
         sortQueue.Received(1).SetDeleteAfterwardsAsync(download.Id, true, Arg.Any<CancellationToken>());
+    }
+
+    // Each sort reloads the list, so a row can be gone by its turn, e.g. removed in another tab.
+    [Fact]
+    public async Task SortSelected_SkipsADownloadThatLeftTheListMeanwhile()
+    {
+        using var factory = SetUpServices();
+        var downloads = new[] { "j1", "j2", "j3" }.Select(job => SeedTorrent(factory, TorrentDownloadStatus.Completed, code: $"ABCD-{job}", jobId: job)).ToList();
+        foreach (var download in downloads) tracker.Set(download.Id, new SortReadiness(download.JavinizerBatchJobId!, SortReadinessState.Ready, []));
+        var sorted = new List<int>();
+        readiness.SortAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            if (sorted.Count == 0)
+            {
+                using var db = factory.CreateDbContext();
+                db.TorrentDownloads.Where(t => t.JavinizerBatchJobId == "j2").ExecuteDelete();
+            }
+            sorted.Add(call.Arg<int>());
+            return OperationResult.Ok();
+        });
+        var cut = Render<ActivityQueue>();
+        await cut.Find("input[aria-label='Select all: Ready to sort']").ChangeAsync(new ChangeEventArgs { Value = true });
+
+        await Button(cut, "Sort 3 selected").ClickAsync();
+
+        Assert.Equal(new[] { downloads[0].Id, downloads[2].Id }.Order(), sorted.Order());
+        Assert.Empty(cut.FindAll("div.alert-danger"));
+        Assert.DoesNotContain("Checking…", cut.Markup);
+    }
+
+    [Fact]
+    public void ASeededDownloadThatCouldNotBeDeletedYet_SaysWhy()
+    {
+        using var factory = SetUpServices();
+        var download = SeedTorrent(factory, TorrentDownloadStatus.Seeding, code: "ABCD-001", stage: SortStage.Sorted);
+        using (var db = factory.CreateDbContext())
+        {
+            var row = db.TorrentDownloads.Single();
+            (row.SortedAt, row.SeedRatio, row.Ratio, row.DeleteWhenSeeded) = (clock.GetUtcNow().UtcDateTime.AddDays(-12), 1, 2, true);
+            db.SaveChanges();
+        }
+
+        syncMemory.PostponeDeletion(download.Id, "The share is offline.", clock.GetUtcNow().UtcDateTime);
+
+        var cut = Render<ActivityQueue>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Not deleted yet. Javbuddy tries again by itself, or choose Delete download… to do it yourself now. Reason: The share is offline.", Group(cut, SortQueueGroup.Seeding).TextContent));
     }
 }

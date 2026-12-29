@@ -124,7 +124,8 @@ public sealed class HighlightTrickplayService(
         if (result is TrickplayGenerateResult.Failed or TrickplayGenerateResult.NoFile or TrickplayGenerateResult.NotProbed)
         {
             // Against the file as it was loaded before generating.
-            queue.MarkHighlightTrickplayFailed(highlightId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, ClipMediaSource.From(main)));
+            queue.MarkHighlightTrickplayFailed(highlightId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, ClipMediaSource.From(main)),
+                fileNotFound: result == TrickplayGenerateResult.NoFile);
         }
         return result == TrickplayGenerateResult.Generated ? main.MovieId : null;
     }

@@ -365,6 +365,28 @@
     margin: 0.4rem 0 0;
 }
 
+.cleanup-notice {
+    color: var(--jb-muted);
+    font-size: 0.85rem;
+    margin: 0.4rem 0 0;
+}
+
+/* DeleteConfirmDialog is dark by default; the same colours for its themed panel as in MovieCleanupDeleteDialog. */
+.cleanup-repair-theme {
+    display: contents;
+    --scene-editor-border: #ced4da;
+    --scene-editor-muted: #495057;
+    --scene-editor-btn-bg: #ffffff;
+    --scene-editor-accent: #6c757d;
+}
+
+:root[data-theme="dark"] .cleanup-repair-theme {
+    --scene-editor-border: var(--jb-dark-border-strong);
+    --scene-editor-muted: #b4b8c1;
+    --scene-editor-btn-bg: transparent;
+    --scene-editor-accent: #b4b8c1;
+}
+
 .cleanup-actions-group {
     display: flex;
     flex-direction: column;

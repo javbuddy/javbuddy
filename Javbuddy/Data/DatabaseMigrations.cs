@@ -33,8 +33,13 @@ public static class DatabaseMigrations
     /// if it throws, nothing is migrated and this returns false too, since an upgrade must not run without a backup. Also
     /// false, with the cause logged, when the database can't be opened or a migration fails. On SQLite, a lock that an interrupted upgrade left behind is
     /// cleared first (<see cref="SqliteMigrationLock"/>).</summary>
+    /// <param name="migrationFailedMessage">Logged instead of <see cref="MigrationFailedMessage"/>, where that would name the
+    /// wrong backup. Asked for after the backup was made, so it can name that one.</param>
+    /// <param name="cannotOpenMessage">Logged instead of <see cref="CannotOpenMessage"/>, where this start already changed the
+    /// database.</param>
     public static async Task<bool> MigrateAtStartupAsync(
-        DatabaseFacade database, ILogger logger, TimeProvider time, Func<CancellationToken, Task>? backupBeforeMigrating = null, CancellationToken ct = default)
+        DatabaseFacade database, ILogger logger, TimeProvider time, Func<CancellationToken, Task>? backupBeforeMigrating = null,
+        Func<string>? migrationFailedMessage = null, string? cannotOpenMessage = null, CancellationToken ct = default)
     {
         using var migrationLock = await SqliteMigrationLock.AcquireAsync(database, logger, time, ct);
         // Checked before clearing the lock, to leave a newer build's database alone, and again after, since that may have
@@ -47,7 +52,7 @@ public static class DatabaseMigrations
         // The first use of the database: a server that can't be reached, a wrong password, a file that isn't a database.
         catch (DbException ex)
         {
-            logger.LogCritical(ex, "Refusing to start. {Reason}", CannotOpenMessage);
+            logger.LogCritical(ex, "Refusing to start. {Reason}", cannotOpenMessage ?? CannotOpenMessage);
             return false;
         }
         if (refused
@@ -83,12 +88,12 @@ public static class DatabaseMigrations
         // so a read-only file passes too; with nothing to migrate it fails on EF Core's migration lock.
         catch (SqliteException ex) when (isNew && ex.SqliteErrorCode == SqliteCannotOpen || pending.Count == 0 && ex.SqliteErrorCode == SqliteReadOnly)
         {
-            logger.LogCritical(ex, "Refusing to start. {Reason}", CannotOpenMessage);
+            logger.LogCritical(ex, "Refusing to start. {Reason}", cannotOpenMessage ?? CannotOpenMessage);
             return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogCritical(ex, "Refusing to start. {Reason}", MigrationFailedMessage);
+            logger.LogCritical(ex, "Refusing to start. {Reason}", migrationFailedMessage?.Invoke() ?? MigrationFailedMessage);
             return false;
         }
     }
@@ -113,7 +118,11 @@ public static class DatabaseMigrations
     /// <summary>Why the app won't start when the database can't be opened. Never names the connection string, which can hold a
     /// password.</summary>
     public const string CannotOpenMessage =
-        "Javbuddy can't open its database; nothing was changed in it. With PostgreSQL, check that the server is running and that "
+        "Javbuddy can't open its database; nothing was changed in it. " + CannotOpenAdvice;
+
+    /// <summary>What to check when the database can't be opened.</summary>
+    public const string CannotOpenAdvice =
+        "With PostgreSQL, check that the server is running and that "
         + "ConnectionStrings__Default has the right host, port, database, user and password. With SQLite, check that the file it "
         + "names, and the folder that file is in, can be read and written by the user Javbuddy runs as. The cause is in the error below.";
 

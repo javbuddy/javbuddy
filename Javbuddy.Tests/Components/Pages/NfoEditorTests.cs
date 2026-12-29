@@ -8,6 +8,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -550,5 +551,67 @@ public class NfoEditorTests : BunitContext
         text.SetResult(proposed);
         await CloseByAsync(cut, "escape");
         cut.WaitForAssertion(() => Assert.Equal(1, closeRequests));
+    }
+
+    [Fact]
+    public void AHistoryThatCantBeLoaded_GoesBackToTheEditor_AndSaysWhy()
+    {
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the history: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.Contains("Edit .nfo", cut.Find(".modal-shell-title").TextContent);
+        Assert.Equal("<movie><title>On disk</title></movie>", EditorSeed(cut));
+    }
+
+    [Fact]
+    public async Task AHistoryThatFailsAfterTheEditorWasReopened_ShowsNothing()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<NfoGenerationItem>>();
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        await cut.InvokeAsync(() => pending.SetException(new InvalidOperationException("database is locked")));
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Contains("Edit .nfo", cut.Find(".modal-shell-title").TextContent);
+    }
+
+    [Fact]
+    public void ARestoreThatThrows_SaysWhy_AndReleasesTheButton()
+    {
+        var generation = new NfoGenerationItem(1, new DateTime(2026, 9, 1, 10, 0, 0, DateTimeKind.Utc), NfoWriteTrigger.ActorSync, "<movie>older</movie>");
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).Returns(new List<NfoGenerationItem> { generation });
+        history.RestoreAsync(7, 1, Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restore this version").Click();
+
+        Assert.Equal("Could not restore the version: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restore this version").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void AnImportThatThrows_SaysWhy_AndReleasesTheButton()
+    {
+        nfoSync.GenerateProposedNfoAsync(7, Arg.Any<CancellationToken>()).Returns("<movie><title>Proposed</title></movie>");
+        nfoSync.ImportMovieNfoAsync(7, Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7).Add(x => x.ConflictReview, true));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Import from .nfo").Click();
+
+        Assert.Equal("Could not import the .nfo: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Import from .nfo").HasAttribute("disabled"));
     }
 }

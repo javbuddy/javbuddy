@@ -6,19 +6,15 @@ namespace Javbuddy.Services.Javinizer;
 /// <summary>Applies a javinizer-go scrape result onto a Movie's Meta* fields.</summary>
 public static class MovieMetadataMapper
 {
-    /// <param name="fillRuntime">False for a movie whose video is shorter than the release: its runtime stays as it is.</param>
-    public static void Apply(Movie movie, MovieViewDto meta, DateTime now, bool fillRuntime = true)
+    /// <summary>For a movie just added: takes everything over, blanks included. One the user may have edited gets
+    /// <see cref="FillMissing"/>.</summary>
+    public static void Apply(Movie movie, MovieViewDto meta, DateTime now)
     {
         movie.MetaTitle = ResolveTitle(meta);
         movie.MetaOriginalTitle = meta.OriginalTitle;
         movie.MetaDescription = meta.Description;
         movie.MetaReleaseDate = meta.ReleaseDate;
-        // Only when empty: removing scenes stores the shortened length here, which the scraped one must not replace.
-        // javinizer-go sends whole minutes, and 0 when it doesn't know.
-        if (fillRuntime && movie.MetaRuntimeMinutes is null or <= 0 && meta.Runtime is > 0)
-        {
-            movie.MetaRuntimeMinutes = meta.Runtime;
-        }
+        FillRuntime(movie, meta);
         movie.MetaDirector = meta.Director;
         movie.MetaStudio = meta.Maker;
         movie.MetaLabel = meta.Label;
@@ -37,6 +33,59 @@ public static class MovieMetadataMapper
         movie.MetaSourceName = meta.SourceName;
         movie.MetaSourceUrl = meta.SourceUrl;
         movie.MetaFetchedAt = now;
+    }
+
+    /// <summary>For a rescan: fills only what is empty, and never replaces or blanks a value, which may be the user's own.
+    /// "Refresh with Javinizer" is what replaces, field by field. The genres aren't here, because whether the movie has
+    /// any is up to its tag links. Returns whether anything was filled in.</summary>
+    /// <param name="fillRuntime">False for a movie whose video is shorter than the release: its runtime stays as it is.</param>
+    public static bool FillMissing(Movie movie, MovieViewDto meta, DateTime now, bool fillRuntime)
+    {
+        var filled = false;
+        movie.MetaTitle = Fill(movie.MetaTitle, ResolveTitle(meta));
+        movie.MetaOriginalTitle = Fill(movie.MetaOriginalTitle, meta.OriginalTitle);
+        movie.MetaDescription = Fill(movie.MetaDescription, meta.Description);
+        if (movie.MetaReleaseDate is null && meta.ReleaseDate is not null)
+        {
+            movie.MetaReleaseDate = meta.ReleaseDate;
+            filled = true;
+        }
+        if (fillRuntime && FillRuntime(movie, meta)) filled = true;
+        movie.MetaDirector = Fill(movie.MetaDirector, meta.Director);
+        movie.MetaStudio = Fill(movie.MetaStudio, meta.Maker);
+        movie.MetaLabel = Fill(movie.MetaLabel, meta.Label);
+        movie.MetaSeries = Fill(movie.MetaSeries, meta.Series);
+        // The votes belong to the score, so they only come with it.
+        if (movie.MetaRatingScore is null && meta.RatingScore is not null)
+        {
+            movie.MetaRatingScore = meta.RatingScore;
+            movie.MetaRatingVotes ??= meta.RatingVotes;
+            filled = true;
+        }
+        movie.MetaCoverUrl = Fill(movie.MetaCoverUrl, ResolveCoverUrl(meta));
+        movie.MetaBackdropUrl = Fill(movie.MetaBackdropUrl, movie.MetaCoverUrl);
+        movie.MetaActresses = Fill(movie.MetaActresses, FormatActresses(meta.Actresses));
+        movie.MetaSourceName = Fill(movie.MetaSourceName, meta.SourceName);
+        // The page of another source than the one named isn't where the details came from.
+        if (movie.MetaSourceName == meta.SourceName) movie.MetaSourceUrl = Fill(movie.MetaSourceUrl, meta.SourceUrl);
+        if (filled || movie.MetaFetchedAt is null) movie.MetaFetchedAt = now;
+        return filled;
+
+        string? Fill(string? stored, string? scraped)
+        {
+            if (!string.IsNullOrWhiteSpace(stored) || string.IsNullOrWhiteSpace(scraped)) return stored;
+            filled = true;
+            return scraped;
+        }
+    }
+
+    /// <summary>Only when empty: removing scenes stores the shortened length here, which the scraped one must not replace.
+    /// javinizer-go sends whole minutes, and 0 when it doesn't know.</summary>
+    private static bool FillRuntime(Movie movie, MovieViewDto meta)
+    {
+        if (movie.MetaRuntimeMinutes is > 0 || meta.Runtime is not > 0) return false;
+        movie.MetaRuntimeMinutes = meta.Runtime;
+        return true;
     }
 
     /// <summary>Shared with the selective "Refresh with Javinizer" field picker, which needs

@@ -36,11 +36,11 @@ public sealed class McpEnvConfigTests
         Assert.Equal(expected, McpEnvConfig.GetEffectiveKey(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey))));
 
     [Theory]
-    [InlineData("same-key", "same-key", true)]
-    [InlineData("same-key", " same-key ", true)]
-    [InlineData("api-key", "mcp-key", false)]
-    [InlineData(null, "mcp-key", false)]
-    [InlineData("api-key", null, false)]
+    [InlineData("the-same-long-key", "the-same-long-key", true)]
+    [InlineData("the-same-long-key", " the-same-long-key ", true)]
+    [InlineData("a-long-key-for-the-api", "a-long-key-for-mcp", false)]
+    [InlineData(null, "a-long-key-for-mcp", false)]
+    [InlineData("a-long-key-for-the-api", null, false)]
     public void FindKeyProblems_WarnsWhenTheMcpKeyIsTheApiKey_WithoutNamingIt(string? apiKey, string? mcpKey, bool warns)
     {
         var problems = McpEnvConfig.FindKeyProblems(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey)));
@@ -49,12 +49,34 @@ public sealed class McpEnvConfigTests
         {
             var problem = Assert.Single(problems);
             Assert.Contains("Mcp__Key is the same as Api__Key", problem, StringComparison.Ordinal);
-            Assert.DoesNotContain("same-key", problem, StringComparison.Ordinal);
+            Assert.DoesNotContain("the-same-long-key", problem, StringComparison.Ordinal);
         }
         else
         {
             Assert.Empty(problems);
         }
+    }
+
+    [Theory]
+    [InlineData("fifteen-letters", null, "Api__Key")]
+    [InlineData(null, "fifteen-letters", "Mcp__Key")]
+    // The spaces around a key aren't part of it.
+    [InlineData(null, "  fifteen-letters  ", "Mcp__Key")]
+    [InlineData("sixteen-letters!", "another-16-chars", null)]
+    [InlineData(null, null, null)]
+    [InlineData(" ", "", null)]
+    public void FindKeyProblems_WarnsAboutAShortKey_WithoutNamingIt(string? apiKey, string? mcpKey, string? named)
+    {
+        var problems = McpEnvConfig.FindKeyProblems(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey)));
+
+        if (named is null)
+        {
+            Assert.Empty(problems);
+            return;
+        }
+        var problem = Assert.Single(problems);
+        Assert.StartsWith(named + " is shorter than 16 characters", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("fifteen-letters", problem, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -1,7 +1,7 @@
 using Javbuddy.Models;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Tests.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -14,25 +14,12 @@ public class TorrentTakeoverServiceTests
     {
         public TestDbContextFactory Factory { get; } = new();
         public IQBittorrentClient Client { get; } = Substitute.For<IQBittorrentClient>();
-        public IMovieAddService MovieAdd { get; } = Substitute.For<IMovieAddService>();
         public TorrentChangeNotifier Notifier { get; } = TestServices.TorrentChangeNotifier();
         public int Notifications { get; private set; }
 
-        public Fixture()
-        {
-            Notifier.Changed += () => Notifications++;
-            // Stands in for MovieAddService: adds the movie row it would add.
-            MovieAdd.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async call =>
-            {
-                await using var db = await Factory.CreateDbContextAsync();
-                var movie = new Movie { Code = call.Arg<string>() };
-                db.Movies.Add(movie);
-                await db.SaveChangesAsync();
-                return new MovieAddResult(movie, true, null);
-            });
-        }
+        public Fixture() => Notifier.Changed += () => Notifications++;
 
-        public TorrentTakeoverService Service => new(Client, Factory, MovieAdd, Notifier);
+        public TorrentTakeoverService Service => new(Client, Factory, MovieAddServiceTests.CreateService(Factory), Notifier);
 
         public void Live(params QBittorrentTorrentDto[] torrents) =>
             Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
@@ -154,8 +141,8 @@ public class TorrentTakeoverServiceTests
         var result = await f.Service.TakeOverAsync("abc", " sivr-505 ");
 
         Assert.True(result.Success);
-        await f.MovieAdd.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
         await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Movies.CountAsync());
         var row = await db.TorrentDownloads.SingleAsync();
         Assert.Equal(result.TorrentDownloadId, row.Id);
         Assert.Equal(movieId, row.MovieId);
@@ -172,19 +159,20 @@ public class TorrentTakeoverServiceTests
     }
 
     [Theory]
-    [InlineData("SIVR-505")]
-    [InlineData("Sivr-505")]
-    public async Task TakeOverAsync_CodeWithoutItsHyphen_FindsTheTrackedMovie(string trackedCode)
+    [InlineData("SIVR-505", "sivr505")]
+    [InlineData("Sivr-505", "sivr505")]
+    [InlineData("SIVR-505", "SIVR-0505")]
+    public async Task TakeOverAsync_AnotherFormOfTheCode_FindsTheTrackedMovie(string trackedCode, string code)
     {
         using var f = new Fixture();
         var movieId = await f.SeedMovieAsync(trackedCode);
         f.Live(Finished("abc", "SIVR505.mp4"));
 
-        var result = await f.Service.TakeOverAsync("abc", "sivr505");
+        var result = await f.Service.TakeOverAsync("abc", code);
 
         Assert.True(result.Success);
-        await f.MovieAdd.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
         await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.Movies.CountAsync());
         var row = await db.TorrentDownloads.SingleAsync();
         Assert.Equal(movieId, row.MovieId);
         Assert.Equal(trackedCode, row.MovieCode);
@@ -196,7 +184,7 @@ public class TorrentTakeoverServiceTests
         using var f = new Fixture();
         await f.SeedMovieAsync("ABP-123");
         var torrent = Finished("abc", "ABP-123");
-        torrent.State = "moving";
+        torrent.State = "checkingResumeData";
         f.Live(torrent);
 
         await f.Service.TakeOverAsync("abc", "ABP-123");
@@ -206,21 +194,21 @@ public class TorrentTakeoverServiceTests
     }
 
     [Fact]
-    public async Task TakeOverAsync_MovieAddedConcurrently_UsesThatMovie()
+    public async Task TakeOverAsync_TorrentBeingMoved_IsRefused()
     {
         using var f = new Fixture();
-        f.Live(Finished("abc", "ABP-123"));
-        f.MovieAdd.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns<Task<MovieAddResult>>(async _ =>
-        {
-            await f.SeedMovieAsync("ABP-123");
-            throw new DbUpdateException("UNIQUE constraint failed: Movies.Code");
-        });
+        var torrent = Finished("abc", "ABP-123");
+        torrent.State = "moving";
+        f.Live(torrent);
 
         var result = await f.Service.TakeOverAsync("abc", "ABP-123");
 
-        Assert.True(result.Success);
+        Assert.False(result.Success);
+        Assert.Equal(TorrentTakeoverFailure.NotFinished, result.FailureKind);
+        Assert.Contains("still moving", result.ErrorMessage);
         await using var db = await f.Factory.CreateDbContextAsync();
-        Assert.Equal("ABP-123", (await db.TorrentDownloads.Include(d => d.Movie).SingleAsync()).Movie!.Code);
+        Assert.Empty(db.TorrentDownloads);
+        Assert.Empty(db.Movies);
     }
 
     [Fact]
@@ -232,7 +220,6 @@ public class TorrentTakeoverServiceTests
         var result = await f.Service.TakeOverAsync("abc", "ABP-123");
 
         Assert.True(result.Success);
-        await f.MovieAdd.Received(1).AddAsync("ABP-123", Arg.Any<CancellationToken>());
         await using var db = await f.Factory.CreateDbContextAsync();
         var row = await db.TorrentDownloads.Include(d => d.Movie).SingleAsync();
         Assert.Equal("ABP-123", row.Movie!.Code);
@@ -251,9 +238,9 @@ public class TorrentTakeoverServiceTests
 
         Assert.True(result.Success);
         Assert.Equal(existingId, result.TorrentDownloadId);
-        await f.MovieAdd.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
         await using var db = await f.Factory.CreateDbContextAsync();
         Assert.Equal(1, await db.TorrentDownloads.CountAsync());
+        Assert.False(await db.Movies.AnyAsync(m => m.Code == "ABP-123"));
         Assert.Equal(0, f.Notifications);
     }
 
@@ -270,7 +257,8 @@ public class TorrentTakeoverServiceTests
 
         Assert.False(result.Success);
         Assert.Equal(TorrentTakeoverFailure.NotFinished, result.FailureKind);
-        await f.MovieAdd.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
+        await using var db = await f.Factory.CreateDbContextAsync();
+        Assert.Empty(await db.Movies.ToListAsync());
     }
 
     [Fact]

@@ -43,6 +43,8 @@ A scheduled rescan (once a day) keeps picking up folders you add later, includin
 
 An `.nfo` that can't be read (damaged, empty, still being written, or without read permission) never replaces what Javbuddy has stored. A Wanted movie with such a file still becomes **Got** and keeps its metadata, and the rescan's result names it. Once the file is fixed, the next rescan reads it: a movie without metadata takes it over, and for any other movie the differences show up as an `.nfo` conflict to review.
 
+**Refresh → Rescan** on a movie's page does the same for that one movie. It also asks javinizer-go, unless the details came from an `.nfo` or the movie was imported from a folder without one, but only to fill in what is empty: a title, tag or actor you changed stays, and so does everything javinizer-go doesn't find. A field you emptied on purpose is filled again. To take newer values from javinizer-go, choose **Refresh → Refresh with Javinizer** and tick the fields to replace.
+
 A **Got** movie whose folder is gone goes back to **Wanted** at the next rescan. That doesn't happen while its library folder can't be read: when the folder is missing, or when it is empty although Javbuddy has movies in it, as the mount folder of an unmounted drive is. This also covers a folder inside it that held movies and is now empty, such as a drive mounted at `/media/vr` in the library folder `/media`. The movies are then left as they are, and **Library Import** and a movie's **Refresh → Rescan** say so. The same goes for a folder you emptied on purpose, so use **Mark as Wanted** on its movies, or delete them in Javbuddy.
 
 A folder Javbuddy has no permission to read says nothing about the movies in it. While there is one in the library, movies in it stay as they are and no other movie goes back to **Wanted** either, since it may have been moved in there. The rescan's result says how many folders it couldn't read, and the log names them.
@@ -63,7 +65,7 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 
 A download can hold several movies. Each has its own files, merge and questions, and a movie Javbuddy doesn't have yet asks for **Add to Javbuddy** (it is added once sorted) or **Leave out**. If there are several, **Add all to Javbuddy** at the top answers for all of them. When some are ready and others aren't, the button says **Sort 2 of 3**: the ready ones are sorted now, and the page keeps the rest for later, with the metadata you edited. The download only counts as sorted once every movie is sorted or left out. If you leave out everything that is left, press **Mark as sorted**.
 
-VR parts are merged with ffmpeg into one video named after the movie, next to the parts in the download's folder, so Javbuddy needs to reach that folder itself (see the App prefix of a [path mapping](#when-the-services-see-different-paths)) and needs free space for the merged video.
+VR parts are merged with ffmpeg into one video named after the movie, next to the parts in the download's folder, so Javbuddy needs to reach that folder itself (see the App prefix of a [path mapping](#when-the-services-see-different-paths)) and needs free space for the merged video. The merged file keeps every audio and subtitle track of the parts. Parts whose tracks differ, or with subtitles an MP4 file can't hold (such as SRT inside an MKV), can only be sorted without merging.
 
 **Delete the download afterwards** removes the torrent and its files from qBittorrent once the movie is in your library. You can also do that on the page later. With several movies it waits until every one you keep is in the library, and what you left out under **Match** is deleted too. The download also stays when a video that could be another movie or a part isn't in your library, even a small one; ads and samples don't count. Javbuddy refuses it when the files could be your library's only copy, for example when the torrent downloads straight into a library folder. If you delete it on the page and no video in the library has the same size as the torrent's files, which is normal after merging VR parts, Javbuddy lists both sides with their sizes and deletes the files only after you confirm that separately. Check first that the video in your library is complete.
 
@@ -108,7 +110,7 @@ Some trackers ask you to seed for a while. Under **Settings > Automatic sorting 
 
 - The torrent's files stay in the download, and your library gets a copy of them. They take up the space twice until the download is deleted. A merged VR video isn't part of the torrent, so it is moved as usual while its parts keep seeding.
 - **Activity > Queue** lists these torrents under **Sorted, still seeding** with their ratio and days from qBittorrent.
-- **Delete the download afterwards** waits until the goal is reached, and you can change your mind on the Queue page until then. Without it, the download stays. The checks before deleting are the same as for any other download; if one fails, the download is kept and its sort page says why.
+- **Delete the download afterwards** waits until the goal is reached, and you can change your mind on the Queue page until then. Without it, the download stays. The checks before deleting are the same as for any other download; if one fails, the download is kept and its sort page says why. If your library or qBittorrent can't be reached just then, Javbuddy tries again, first after a minute and later once an hour, and the Queue page says why the last try failed. While qBittorrent can't be reached at all, nothing is tried or shown; Javbuddy goes on once it answers again. To delete the download without waiting, choose **Delete download…** next to it, which opens its sort page.
 
 A rule applies to downloads sorted after you saved it. Changing or removing it doesn't affect those already seeding. If qBittorrent stops a torrent at its own share limit first, the goal isn't reached, so set that limit at least as high.
 
@@ -133,3 +135,12 @@ A torrent sorted from another qBittorrent category (Activity > Torrents) sits ne
 With environment variables you can set a single mapping (`PathMapping__QBittorrentPrefix`, `PathMapping__JavinizerPrefix`, `PathMapping__AppPrefix`). When set, it overrides the ones in the UI.
 
 If Torrent sort finds no files, the path is the first thing to check: edit it to the folder as javinizer-go sees it, then add a mapping so future downloads pre-fill correctly.
+
+## When a video doesn't play
+
+Javbuddy streams your files as they are and doesn't convert them, so the browser has to support the format. MP4 with H.264 video and AAC audio plays everywhere. Many browsers can't play `.wmv` or `.avi` files, and some can't play `.mkv` files or HEVC (H.265) video.
+
+- **"This browser can't play this video"**: the browser doesn't support the format, or couldn't read the file. Try another browser, pick another version in the player's version list, or use **Open in Jellyfin** if you set Jellyfin up, which can convert a video while it plays.
+- **"This browser plays this video's sound but can't show its picture"**: the browser supports the file's sound but not its video format, for example HEVC on a computer that can't decode it. The same ways on apply.
+- **"The connection to the video file was lost"**: the server or the network went away while the video played. Close the player and open the video again.
+- **"Video file not available locally."**: the file was moved or deleted, or its drive is offline. In Play all, **Next** goes on to the next one.

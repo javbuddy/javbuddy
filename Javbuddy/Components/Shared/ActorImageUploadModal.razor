@@ -1,6 +1,7 @@
 @using Microsoft.Extensions.DependencyInjection
 @inject IActorImageCacheService ActorImageCacheService
 @inject IJSRuntime JS
+@inject ILogger<ActorImageUploadModal> Logger
 @implements IAsyncDisposable
 
 @if (Show)
@@ -202,6 +203,7 @@
             }
             catch (JSException ex)
             {
+                Logger.LogError(ex, "Could not initialize the portrait cropper");
                 if (!IsGone()) errorMessage = $"Could not initialize cropper: {ex.Message}";
             }
         }
@@ -270,72 +272,52 @@
     {
         if (selectedImageBytes is null || !cropper.IsLoaded) return;
         saving = true;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            var cropRect = await cropper.GetCropRectAsync();
-            if (cropRect is null)
+            try
             {
-                errorMessage = "The image is still loading. Try again in a moment.";
-                return;
+                var cropRect = await cropper.GetCropRectAsync();
+                if (cropRect is null)
+                {
+                    errorMessage = "The image is still loading. Try again in a moment.";
+                    return;
+                }
+                await ActorImageCacheService.SaveCustomImageAsync(ActorId, selectedImageBytes, cropRect);
+                await OnPhotoChanged.InvokeAsync();
+                await CloseAsync();
             }
-            await ActorImageCacheService.SaveCustomImageAsync(ActorId, selectedImageBytes, cropRect);
-            await OnPhotoChanged.InvokeAsync();
-            await CloseAsync();
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to save photo: {ex.Message}";
-        }
-        finally
-        {
-            saving = false;
-        }
+            catch (JSDisconnectedException)
+            {
+                // The page was left; nothing went wrong.
+            }
+        }, Logger, e => errorMessage = e, "Failed to save photo");
+        saving = false;
     }
 
     private async Task SaveFullAsync()
     {
         if (selectedImageBytes is null) return;
         saving = true;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await ActorImageCacheService.SaveCustomImageAsync(ActorId, selectedImageBytes, cropRect: null);
             await OnPhotoChanged.InvokeAsync();
             await CloseAsync();
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to save photo: {ex.Message}";
-        }
-        finally
-        {
-            saving = false;
-        }
+        }, Logger, e => errorMessage = e, "Failed to save photo");
+        saving = false;
     }
 
     private async Task RemoveCustomPhotoAsync()
     {
         deleting = true;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await ActorImageCacheService.DeleteCustomImageAsync(ActorId);
             hasCustomImage = false;
             await OnPhotoChanged.InvokeAsync();
             await CloseAsync();
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to remove custom photo: {ex.Message}";
-        }
-        finally
-        {
-            deleting = false;
-        }
+        }, Logger, e => errorMessage = e, "Failed to remove custom photo");
+        deleting = false;
     }
 
     private async Task CloseAsync()

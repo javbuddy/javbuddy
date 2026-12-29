@@ -102,7 +102,7 @@ public sealed class ActorMergeService(
             return ActorOperationResult.Fail("Cannot merge an actor into themselves.");
         }
 
-        // Refused before the portraits move and, if asked for, .nfo files are rewritten: each is saved on its own.
+        // Refused before anything is saved, image files are deleted and, if asked for, .nfo files are rewritten.
         using var access = maintenanceGate.EnterSharedOrThrow();
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -264,16 +264,10 @@ public sealed class ActorMergeService(
         }
 
         // 4. Transfer cached and custom images
-        var discardPlaceholderPortrait = false;
         // An unidentified performer's photo only fills a gap: a target who has an image keeps theirs.
-        if (source.IsPlaceholder && await ActorService.HasImageAsync(db, target.Id, ct))
-        {
-            discardPlaceholderPortrait = true;
-        }
-        else
-        {
-            await imageCacheService.TransferImagesAsync(source.Id, target.Id, ct);
-        }
+        var discardedImages = source.IsPlaceholder && await ActorService.HasImageAsync(db, target.Id, ct)
+            ? await imageCacheService.RemoveAllForActorAsync(db, source.Id, ct)
+            : await imageCacheService.TransferImagesAsync(db, source.Id, target.Id, ct);
 
         // The source's gallery is handed to the target, the albums that share a name merged. Removing the source
         // would otherwise cascade-delete its albums and photos and leak their files.
@@ -284,11 +278,8 @@ public sealed class ActorMergeService(
 
         await db.SaveChangesAsync(ct);
 
-        // Their portrait is only discarded once the merge is saved, so a failed merge leaves them as they were.
-        if (discardPlaceholderPortrait)
-        {
-            await imageCacheService.DeleteAllForActorAsync(source.Id, ct);
-        }
+        // Files are only deleted once the merge is saved, so a failed merge leaves both actors as they were.
+        await imageCacheService.DeleteFilesAsync(discardedImages);
 
         // 6. Synchronize movie-actor associations. An unidentified performer changed one movie's cast and nothing else.
         if (placeholderMovie is not null)

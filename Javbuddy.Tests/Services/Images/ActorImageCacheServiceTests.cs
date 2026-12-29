@@ -321,7 +321,7 @@ public class ActorImageCacheServiceTests
         Assert.True(File.Exists(thumbPath));
         Assert.True(File.Exists(fullPath));
 
-        await service.TransferImagesAsync(sourceId, targetId);
+        await TransferAsync(factory, service, sourceId, targetId);
 
         Assert.True(await service.HasCustomImageAsync(targetId));
         Assert.False(await service.HasCustomImageAsync(sourceId));
@@ -722,10 +722,36 @@ public class ActorImageCacheServiceTests
 
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
-        await service.TransferImagesAsync(sourceId, targetId);
+        await TransferAsync(factory, service, sourceId, targetId);
 
         await dataStore.Received(1).DeleteAsync(sourceOriginal, ".png", Arg.Any<CancellationToken>());
         await dataStore.DidNotReceive().DeleteAsync(targetOriginal, Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TransferImagesAsync_KeepsAnOriginalThatOneOfThePortraitsRowsStillUses()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { FlatLayout = true };
+        var dataStore = Substitute.For<IActorImageDataStore>();
+        var source = new Actor { FirstName = "Source" };
+        var target = new Actor { FirstName = "Target" };
+        await factory.AddRangeAsync(source, target);
+        var original = Guid.NewGuid();
+        // As cached in thumbnails mode, the target has no full image, so of the source's pair only the thumbnail is redundant.
+        await factory.AddRangeAsync(
+            new ActorImage { ActorId = source.Id, Variant = "thumb", SourceMovieCode = "SRC-001", StorageId = Guid.NewGuid(), SourceStorageId = original, SourceExtension = ".png" },
+            new ActorImage { ActorId = source.Id, Variant = "full", SourceMovieCode = "SRC-001", StorageId = Guid.NewGuid(), SourceStorageId = original, SourceExtension = ".png" },
+            new ActorImage { ActorId = target.Id, Variant = "thumb", SourceMovieCode = "TGT-001", StorageId = Guid.NewGuid() });
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+            Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
+
+        await TransferAsync(factory, service, source.Id, target.Id);
+
+        Assert.Empty(dataStore.ReceivedCalls());
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(["full", "thumb"], await db.ActorImages.Where(image => image.ActorId == target.Id).Select(image => image.Variant).OrderBy(v => v).ToListAsync());
+        Assert.Equal(2, await db.ActorImages.CountAsync());
     }
 
     [Fact]
@@ -766,7 +792,7 @@ public class ActorImageCacheServiceTests
             new ActorImage { ActorId = sourceId, Variant = "thumb", SourceMovieCode = "SRC-001", StorageId = sourceStorageIdThumb },
             new ActorImage { ActorId = sourceId, Variant = "full", SourceMovieCode = "SRC-001", StorageId = sourceStorageIdFull });
 
-        await service.TransferImagesAsync(sourceId, targetId);
+        await TransferAsync(factory, service, sourceId, targetId);
 
         // Target's remote image should have been replaced by source's local movie image
         await using (var db = await factory.CreateDbContextAsync())
@@ -1540,7 +1566,14 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => Path.Combine(Path.GetTempPath(), $"no-such-image-{call.Arg<Guid>():N}"));
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
-        Task Delete() => customOnly ? service.DeleteCustomImageAsync(actor.Id) : service.DeleteAllForActorAsync(actor.Id);
+        Task Delete() => customOnly ? service.DeleteCustomImageAsync(actor.Id) : DeleteAllAsync();
+        async Task DeleteAllAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var discarded = await service.RemoveAllForActorAsync(db, actor.Id);
+            await db.SaveChangesAsync();
+            await service.DeleteFilesAsync(discarded);
+        }
 
         refuse.On = true;
         await Assert.ThrowsAsync<DatabaseMaintenanceException>(Delete);
@@ -1549,6 +1582,15 @@ public class ActorImageCacheServiceTests
         refuse.On = false;
         await Delete();
         Assert.Single(store.ReceivedCalls());
+    }
+
+    /// <summary>What a merge does with the images: in one save, then the files.</summary>
+    private static async Task TransferAsync(TestDbContextFactory factory, ActorImageCacheService service, int sourceId, int targetId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var discarded = await service.TransferImagesAsync(db, sourceId, targetId);
+        await db.SaveChangesAsync();
+        await service.DeleteFilesAsync(discarded);
     }
 
     private sealed class RefusingSaves : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor

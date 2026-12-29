@@ -10,6 +10,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -284,5 +285,36 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         cut.FindAll("button").Single(b => b.TextContent == "Edit").Click();
         WaitForEditor(cut);
         Assert.Equal("All movies", cut.Find(".deovr-name").GetAttribute("value"));
+    }
+
+    [Fact]
+    public void AGroupThatCantBeOpened_SaysWhy()
+    {
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(query);
+        var cut = RenderPage();
+
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Add group", StringComparison.Ordinal)).Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not open the group: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.Empty(cut.FindAll(".deovr-editor"));
+    }
+
+    [Fact]
+    public void AMatchCountThatFails_SaysWhy_InsteadOfCountingForever()
+    {
+        var query = Substitute.For<IMovieGridQueryService>();
+        var real = TestServices.MovieGridQueryService(dbFactory);
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).Returns(_ => real.GetLibraryOptionsAsync());
+        query.GetActorOptionsWithFilesAsync(Arg.Any<CancellationToken>()).Returns(_ => real.GetActorOptionsWithFilesAsync());
+        query.CountWithFilesAsync(default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(query);
+        var cut = RenderPage();
+
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Add group", StringComparison.Ordinal)).Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not count the movies: database is locked", cut.Find(".deovr-editor .alert-danger").TextContent));
+        Assert.DoesNotContain("Counting…", cut.Markup);
     }
 }

@@ -10,8 +10,8 @@ namespace Javbuddy.Startup;
 
 /// <summary>Startup warnings about configuration: a typed setting (switch, number, choice) whose value doesn't parse,
 /// so its saved value or default applies instead (one warning per key, naming the environment variable and what it
-/// accepts), deprecated names still in use (one warning naming each old name and its replacement), and an
-/// <c>Mcp__Key</c> equal to <c>Api__Key</c>.</summary>
+/// accepts), deprecated names still in use (one warning naming each old name and its replacement), a short
+/// <c>Api__Key</c> or <c>Mcp__Key</c>, and an <c>Mcp__Key</c> equal to <c>Api__Key</c>.</summary>
 public static class ConfigurationDiagnostics
 {
     /// <summary>A typed setting: its key, what it accepts (for the warning), and whether the value present is one

@@ -2,6 +2,8 @@
 // when the next apex is within the length set in Settings > UI (window.lsApexCountdown; 0 = off), and
 // hides it otherwise. Mirrors ApexRanges.CountdownFor, which holds the rule's tests. The paused video
 // keeps its number, so a countdown interrupted mid-way is still true.
+import { whileAttached } from '../../js/attached-listener.js';
+
 const TICK_MS = 100;
 const states = new Map();
 
@@ -28,6 +30,11 @@ export function init(key, el, selector, apexes) {
     const state = { apexes };
     let timer = null;
     const tick = () => {
+        // Its element left the page without dispose reaching us (the circuit was lost).
+        if (!el.isConnected) {
+            dispose(key);
+            return;
+        }
         const video = document.querySelector(selector);
         const length = window.lsApexCountdown ? window.lsApexCountdown.get() : 0;
         const n = video && state.apexes.length > 0 ? countdownFor(state.apexes, video.currentTime, length) : null;
@@ -51,9 +58,9 @@ export function init(key, el, selector, apexes) {
             timer = null;
         }
     };
-    const onMedia = e => {
+    const onMedia = whileAttached(el, e => {
         if (e.target instanceof Element && e.target.matches(selector)) sync();
-    };
+    }, () => dispose(key));
     for (const name of MEDIA_EVENTS) document.addEventListener(name, onMedia, true);
 
     states.set(key, {

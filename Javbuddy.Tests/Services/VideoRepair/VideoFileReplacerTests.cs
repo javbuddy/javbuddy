@@ -1,4 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
@@ -315,6 +316,149 @@ public sealed class VideoFileReplacerTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("Replacing the video file failed", result.ErrorMessage);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_AnotherFileTookItsPlaceMeanwhile_KeepsThatOne()
+    {
+        var result = await ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "rewritten");
+            await File.WriteAllTextAsync(videoPath, "a better copy");
+            return FfmpegRunResult.Ok();
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("nothing was replaced", result.ErrorMessage);
+        Assert.Equal("a better copy", File.ReadAllText(videoPath));
+        Assert.Equal([videoPath], Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_SameSizeButWrittenLater_KeepsThatOne()
+    {
+        var result = await ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "rewritten");
+            await File.WriteAllTextAsync(videoPath, "replaced");
+            File.SetLastWriteTimeUtc(videoPath, DateTime.UtcNow.AddMinutes(1));
+            return FfmpegRunResult.Ok();
+        });
+
+        Assert.False(result.Success);
+        Assert.Equal("replaced", File.ReadAllText(videoPath));
+        Assert.Equal([videoPath], Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_RemovedMeanwhile_DoesntBringItBack()
+    {
+        var result = await ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "rewritten");
+            File.Delete(videoPath);
+            return FfmpegRunResult.Ok();
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("nothing was replaced", result.ErrorMessage);
+        Assert.Empty(Directory.GetFiles(folder));
+    }
+
+    [Theory]
+    [InlineData(true)] // while the new file was checked: before the swap is recorded
+    [InlineData(false)] // while the swap was recorded
+    public async Task ReplaceAsync_IntendedChange_AnotherFileTookItsPlace_KeepsThatOne(bool beforeSwapIsRecorded)
+    {
+        var recorded = false;
+        stagingProbe = Original with { DurationSeconds = 100 };
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            videoPath,
+            ffmpeg,
+            async (staging, _) =>
+            {
+                await File.WriteAllTextAsync(staging, "shorter");
+                if (beforeSwapIsRecorded) await File.WriteAllTextAsync(videoPath, "a better copy");
+                return FfmpegRunResult.Ok();
+            },
+            _ => null,
+            NullLogger.Instance,
+            TestServices.LibraryStagingJournal(),
+            CancellationToken.None,
+            new IntendedChange(100, async (_, _) =>
+            {
+                recorded = true;
+                await File.WriteAllTextAsync(videoPath, "a better copy");
+                return null;
+            }, FileStamp.Of(videoPath)!.Value));
+
+        Assert.False(result.Success);
+        Assert.Equal(!beforeSwapIsRecorded, recorded);
+        Assert.Equal("a better copy", File.ReadAllText(videoPath));
+        Assert.Equal([videoPath], Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_ChangeWorkedOutForAnotherFile_FailsWithoutProducing()
+    {
+        var planned = FileStamp.Of(videoPath)!.Value;
+        File.WriteAllText(videoPath, "a better copy");
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            videoPath, ffmpeg, (_, _) => throw new InvalidOperationException("must not run"), _ => null,
+            NullLogger.Instance, TestServices.LibraryStagingJournal(), CancellationToken.None,
+            new IntendedChange(100, (_, _) => Task.FromResult<string?>(null), planned));
+
+        Assert.False(result.Success);
+        Assert.Contains("nothing was replaced", result.ErrorMessage);
+        Assert.Equal("a better copy", File.ReadAllText(videoPath));
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_SymbolicLink_IsRefused_AndLinkAndVideoStay()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating one needs a privilege there
+        var stored = Path.Combine(folder, "stored.bin");
+        File.Move(videoPath, stored);
+        File.CreateSymbolicLink(videoPath, stored);
+
+        var result = await ReplaceAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("\"ABC-123.mkv\" is a symbolic link", result.ErrorMessage);
+        Assert.False(produced);
+        Assert.Equal(stored, new FileInfo(videoPath).LinkTarget);
+        Assert.Equal("original", File.ReadAllText(stored));
+        Assert.Equal(new[] { videoPath, stored }.Order(), Directory.GetFiles(folder).Order());
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_KeepsTheOriginalsPermissions()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const UnixFileMode shared = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
+        File.SetUnixFileMode(videoPath, shared);
+
+        var result = await ReplaceAsync();
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal("rewritten", File.ReadAllText(videoPath));
+        Assert.Equal(shared, File.GetUnixFileMode(videoPath));
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_VrLayoutLost_KeepsTheOriginal()
+    {
+        originalProbe = Original with { VideoSideData = [new(0, "Stereo 3D (side by side)"), new(0, "Spherical Mapping (equirectangular)")] };
+        // What ffmpeg's MOV muxer makes of it.
+        stagingProbe = Original with { VideoSideData = [new(0, "Stereo 3D (unspecified)")] };
+
+        var result = await ReplaceAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("(Stereo 3D (side by side), Spherical Mapping (equirectangular)); the original was kept", result.ErrorMessage);
         AssertOriginalKept();
     }
 

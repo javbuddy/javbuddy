@@ -110,7 +110,11 @@
             var progress = new Progress<int>(count =>
             {
                 uploadIndex = count;
-                _ = InvokeAsync(StateHasChanged);
+                UiGuard.Dispatch(InvokeAsync, () =>
+                {
+                    StateHasChanged();
+                    return Task.CompletedTask;
+                }, Logger, "Showing the upload's progress");
             });
             result = await ExtraFanartService.AddAsync(MovieId, items, progress);
         }, Logger, e => errorMessage = e, "Could not add the images");

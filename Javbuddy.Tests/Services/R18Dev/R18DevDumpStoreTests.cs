@@ -63,7 +63,7 @@ public class R18DevDumpStoreTests : IDisposable
                 label_id INTEGER,
                 series_id INTEGER
             );
-            CREATE TABLE actresses (id INTEGER PRIMARY KEY, name_romaji TEXT, name_kanji TEXT);
+            CREATE TABLE actresses (id INTEGER PRIMARY KEY, name_romaji TEXT, name_kanji TEXT, name_kana TEXT);
             CREATE TABLE video_actresses (content_id TEXT NOT NULL, actress_id INTEGER NOT NULL, ordinality INTEGER, PRIMARY KEY (content_id, actress_id));
             CREATE TABLE directors (id INTEGER PRIMARY KEY, name_romaji TEXT, name_kanji TEXT);
             CREATE TABLE video_directors (content_id TEXT NOT NULL, director_id INTEGER NOT NULL, PRIMARY KEY (content_id, director_id));
@@ -78,12 +78,14 @@ public class R18DevDumpStoreTests : IDisposable
         return connection;
     }
 
-    private static void InsertActress(SqliteConnection connection, int id, string nameRomaji)
+    private static void InsertActress(SqliteConnection connection, int id, string? nameRomaji, string? kanji = null, string? kana = null)
     {
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "INSERT INTO actresses (id, name_romaji) VALUES ($id, $name)";
+        cmd.CommandText = "INSERT INTO actresses (id, name_romaji, name_kanji, name_kana) VALUES ($id, $name, $kanji, $kana)";
         cmd.Parameters.AddWithValue("$id", id);
-        cmd.Parameters.AddWithValue("$name", nameRomaji);
+        cmd.Parameters.AddWithValue("$name", (object?)nameRomaji ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$kanji", (object?)kanji ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$kana", (object?)kana ?? DBNull.Value);
         cmd.ExecuteNonQuery();
     }
 
@@ -132,7 +134,7 @@ public class R18DevDumpStoreTests : IDisposable
         var store = new R18DevDumpStore(configuration);
         var result = await store.GetFilmographyForActorAsync(
             linkedMovieCodes: ["COLLAB-001"],
-            actorName: "Miyashita Lena",
+            actorNames: Names("Miyashita Lena"),
             r18DevNameOverride: null);
 
         Assert.True(result.DumpAvailable);
@@ -159,7 +161,7 @@ public class R18DevDumpStoreTests : IDisposable
         var store = new R18DevDumpStore(configuration);
         var result = await store.GetFilmographyForActorAsync(
             linkedMovieCodes: ["SOLO-001"],
-            actorName: "Miyashita Lena",
+            actorNames: Names("Miyashita Lena"),
             r18DevNameOverride: null);
 
         Assert.True(result.DumpAvailable);
@@ -185,12 +187,170 @@ public class R18DevDumpStoreTests : IDisposable
         var store = new R18DevDumpStore(configuration);
         var result = await store.GetFilmographyForActorAsync(
             linkedMovieCodes: ["COLLAB-001"],
-            actorName: "Miyashita Lena",
+            actorNames: Names("Miyashita Lena"),
             r18DevNameOverride: null);
 
         Assert.True(result.DumpAvailable);
         Assert.Single(result.Movies);
         Assert.Equal("COLLAB-001", result.Movies[0].DvdId);
+        Assert.Equal(["Another Different Spelling", "Completely Different Spelling"], result.GuessedFrom);
+    }
+
+    private static R18DevActorNames Names(string displayName, string? kanji = null, string? kana = null, params string[] aliases) =>
+        new(displayName, kanji, kana, aliases);
+
+    /// <summary>Two collabs of performers 1 and 2, the second also with 3, and one release of each alone.</summary>
+    private void SeedCollabs(string? secondRomaji = "Bee Second", string? secondKanji = null, string? secondKana = null)
+    {
+        using var seed = OpenSidecarForSeeding();
+        InsertActress(seed, 1, "Ay First");
+        InsertActress(seed, 2, secondRomaji, secondKanji, secondKana);
+        InsertActress(seed, 3, "Cee Third");
+        foreach (var (code, cast) in new (string, int[])[]
+                 {
+                     ("COLLAB-001", [1, 2]), ("COLLAB-002", [2, 3]), ("ALONE-001", [1]), ("ALONE-002", [2]), ("ALONE-003", [3])
+                 })
+        {
+            InsertVideo(seed, code);
+            foreach (var id in cast) LinkActress(seed, code, id);
+        }
+    }
+
+    [Theory]
+    [InlineData("例 花", null, "例花", null)]
+    [InlineData(null, "れいはな", null, "れい\u3000はな")]
+    public async Task GetFilmographyForActorAsync_Collab_FindsTheActorByTheirJapaneseName(string? dumpKanji, string? dumpKana, string? kanji, string? kana)
+    {
+        SeedCollabs("Romanized Differently", dumpKanji, dumpKana);
+
+        var result = await new R18DevDumpStore(configuration).GetFilmographyForActorAsync(["COLLAB-001"], Names("Example Hana", kanji, kana), null);
+
+        Assert.Equal(["ALONE-002", "COLLAB-001", "COLLAB-002"], result.Movies.Select(m => m.DvdId).Order());
+        Assert.Empty(result.GuessedFrom);
+    }
+
+    [Theory]
+    [InlineData("Second Bee")]
+    [InlineData("例花")]
+    public async Task GetFilmographyForActorAsync_Collab_FindsTheActorByAnAlias(string alias)
+    {
+        SeedCollabs(secondKanji: "例花");
+
+        var result = await new R18DevDumpStore(configuration).GetFilmographyForActorAsync(["COLLAB-001"], Names("Example Hana", aliases: alias), null);
+
+        Assert.Equal(["ALONE-002", "COLLAB-001", "COLLAB-002"], result.Movies.Select(m => m.DvdId).Order());
+        Assert.Empty(result.GuessedFrom);
+    }
+
+    [Fact]
+    public async Task GetFilmographyForActorAsync_AnOwnNameCountsBeforeAnAlias()
+    {
+        SeedCollabs();
+
+        var result = await new R18DevDumpStore(configuration).GetFilmographyForActorAsync(["COLLAB-001"], Names("First Ay", aliases: "Second Bee"), null);
+
+        Assert.Equal(["ALONE-001", "COLLAB-001"], result.Movies.Select(m => m.DvdId).Order());
+    }
+
+    /// <summary>1 has the actor's romaji and kanji, 2 shares only the reading, 3 has another actor's kanji.</summary>
+    [Theory]
+    [InlineData("Hana Rei", "例花", "れいはな")]
+    [InlineData("Romanized Otherwise", "例花", "れいはな")]
+    [InlineData("Hana Rei", null, "れいはな")]
+    public async Task GetFilmographyForActorAsync_ASharedReading_DoesNotMixInAnotherPerformer(string displayName, string? kanji, string kana)
+    {
+        SeedReadings();
+        var store = new R18DevDumpStore(configuration);
+
+        foreach (string[] linked in new string[][] { ["COLLAB-001"], [] })
+        {
+            var result = await store.GetFilmographyForActorAsync(linked, Names(displayName, kanji, kana), null);
+
+            Assert.Equal(["ALONE-001", "COLLAB-001"], result.Movies.Select(m => m.DvdId).Order());
+            Assert.Empty(result.GuessedFrom);
+        }
+    }
+
+    [Fact]
+    public async Task GetFilmographyForActorAsync_OnlyTheReadingFits_TwoPerformers_PrefersTheOneOnMostLinkedMovies_AsAGuess()
+    {
+        SeedReadings();
+
+        var result = await new R18DevDumpStore(configuration)
+            .GetFilmographyForActorAsync(["COLLAB-001", "ALONE-002"], Names("Unknown Name", kana: "れいはな"), null);
+
+        Assert.Equal(["ALONE-002", "COLLAB-001"], result.Movies.Select(m => m.DvdId).Order());
+        Assert.Equal(["Ayaka Rei"], result.GuessedFrom);
+    }
+
+    [Fact]
+    public async Task GetFilmographyForActorAsync_RomajiNamesakes_TheKanjiDecides()
+    {
+        using (var seed = OpenSidecarForSeeding())
+        {
+            InsertActress(seed, 1, "Rei Hana", "例花");
+            InsertActress(seed, 2, "Rei Hana", "礼華");
+            foreach (var id in new[] { 1, 2 })
+            {
+                InsertVideo(seed, $"ALONE-00{id}");
+                LinkActress(seed, $"ALONE-00{id}", id);
+            }
+        }
+
+        var result = await new R18DevDumpStore(configuration).GetFilmographyForActorAsync([], Names("Hana Rei", "例花"), null);
+
+        Assert.Equal(["ALONE-001"], result.Movies.Select(m => m.DvdId));
+        Assert.Empty(result.GuessedFrom);
+    }
+
+    [Theory]
+    [InlineData("れいせい", null)]
+    [InlineData(null, "Third Cee")]
+    public async Task GetFilmographyForActorAsync_NoLinkedMovies_AMatchByReadingOrAliasAlone_IsAGuess(string? kana, string? alias)
+    {
+        SeedReadings();
+
+        var result = await new R18DevDumpStore(configuration)
+            .GetFilmographyForActorAsync([], Names("Unknown Name", kana: kana, aliases: alias is null ? [] : [alias]), null);
+
+        Assert.Equal(["ALONE-003"], result.Movies.Select(m => m.DvdId));
+        Assert.Equal(["Cee Third"], result.GuessedFrom);
+    }
+
+    private void SeedReadings()
+    {
+        using var seed = OpenSidecarForSeeding();
+        InsertActress(seed, 1, "Rei Hana", "例花", "れいはな");
+        InsertActress(seed, 2, "Ayaka Rei", "礼華", "れいはな");
+        InsertActress(seed, 3, "Cee Third", "例星", "れいせい");
+        foreach (var (code, cast) in new (string, int[])[] { ("COLLAB-001", [1, 2]), ("ALONE-001", [1]), ("ALONE-002", [2]), ("ALONE-003", [3]) })
+        {
+            InsertVideo(seed, code);
+            foreach (var id in cast) LinkActress(seed, code, id);
+        }
+    }
+
+    [Fact]
+    public async Task GetFilmographyForActorAsync_NoNameFits_TakesTheOneOnMostLinkedMovies_AndSaysItIsAGuess()
+    {
+        SeedCollabs();
+
+        var result = await new R18DevDumpStore(configuration).GetFilmographyForActorAsync(["COLLAB-001", "COLLAB-002"], Names("Example Hana"), null);
+
+        Assert.Equal(["ALONE-002", "COLLAB-001", "COLLAB-002"], result.Movies.Select(m => m.DvdId).Order());
+        Assert.Equal(["Bee Second"], result.GuessedFrom);
+    }
+
+    [Fact]
+    public async Task GetFilmographyForActorAsync_NoLinkedMovies_NamesakesAreAGuess_ButOneMatchIsNot()
+    {
+        SeedCollabs(secondRomaji: "Ay First");
+        var store = new R18DevDumpStore(configuration);
+
+        Assert.Equal(["Ay First"], (await store.GetFilmographyForActorAsync([], Names("First Ay"), null)).GuessedFrom);
+        var single = await store.GetFilmographyForActorAsync([], Names("Third Cee"), null);
+        Assert.Empty(single.GuessedFrom);
+        Assert.Equal(["ALONE-003", "COLLAB-002"], single.Movies.Select(m => m.DvdId).Order());
     }
 
     [Fact]

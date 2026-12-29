@@ -330,7 +330,6 @@ public static class ApiDownloadOperations
         string? hash,
         string? code,
         ITorrentTakeoverService takeover,
-        ILibraryCodeMatcher matcher,
         IQBittorrentClient qBittorrent,
         ITorrentQueueService queue,
         CancellationToken ct)
@@ -357,10 +356,7 @@ public static class ApiDownloadOperations
             return QBittorrentUnavailable();
         }
 
-        // The takeover itself matches a code only exactly or without its hyphen, so a zero-padded or prefixed form of a
-        // tracked code would add a second movie: resolve it to the library's code first.
-        var match = await matcher.MatchAsync(validCode.Value, ct);
-        var result = await takeover.TakeOverAsync(hash!.Trim(), match.Tracked?.Code ?? validCode.Value, ct);
+        var result = await takeover.TakeOverAsync(hash!.Trim(), validCode.Value, ct);
         if (!result.Success || result.TorrentDownloadId is not { } downloadId)
         {
             var message = ApiMappers.RedactPaths(result.ErrorMessage) ?? "The torrent couldn't be taken over.";

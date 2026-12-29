@@ -4,8 +4,10 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -700,5 +702,57 @@ public class MovieCoverCropModalTests : BunitContext
     {
         cut.Find("input[type='url']").Input("https://example.com/cover.png");
         cut.Find("button.fetch-btn").Click();
+    }
+
+    [Theory]
+    [InlineData("sources", "Error discovering image sources: Too late.")]
+    [InlineData("bytes", "Error loading source image: Too late.")]
+    [InlineData("url", "Error downloading image: Too late.")]
+    public async Task AFetchThatFails_ShowsWhy_AndLogsTheException(string held, string expected)
+    {
+        var logger = new ListLogger<MovieCoverCropModal>();
+        var pickerLogger = new ListLogger<ImageSourcePicker>();
+        Services.AddSingleton<ILogger<MovieCoverCropModal>>(logger);
+        Services.AddSingleton<ILogger<ImageSourcePicker>>(pickerLogger);
+        SetUpCropperModule();
+        var answer = new TaskCompletionSource();
+        ServiceHolding(held, answer.Task);
+        var cut = RenderHosted();
+        if (held == "url") StartUrlImport(cut);
+
+        await cut.InvokeAsync(() => Answer(answer, fails: true));
+
+        cut.WaitForAssertion(() => Assert.Equal(expected, cut.Find(".alert-danger").TextContent));
+        var entry = Assert.Single(held == "url" ? pickerLogger.Entries : logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.IsType<IOException>(entry.Exception);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASaveThatFails_IsLogged_ButNotOneCutOffByLeavingThePage(bool left)
+    {
+        var logger = new ListLogger<MovieCoverCropModal>();
+        Services.AddSingleton<ILogger<MovieCoverCropModal>>(logger);
+        var module = SetUpCropperModule();
+        module.Setup<CropRectDto>("getCropRect").SetResult(new CropRectDto(0, 0, 10, 10));
+        var cut = RenderWithLoadedImage(module);
+        Services.GetRequiredService<IMovieCoverCropService>().SaveCroppedCoverAsync(default!, default!, default!, default, default)
+            .ThrowsAsyncForAnyArgs(left ? new JSDisconnectedException("gone") : new IOException("disk full"));
+
+        cut.Find(".crop-save-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".crop-save-btn").HasAttribute("disabled")));
+        if (left)
+        {
+            Assert.Empty(logger.Entries);
+            Assert.Empty(cut.FindAll(".alert-danger"));
+        }
+        else
+        {
+            Assert.IsType<IOException>(Assert.Single(logger.Entries).Exception);
+            Assert.Equal("Failed to save cover: disk full", cut.Find(".alert-danger").TextContent);
+        }
     }
 }

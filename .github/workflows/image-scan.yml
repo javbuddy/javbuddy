@@ -1,0 +1,64 @@
+name: Image scan
+
+# A published image keeps the packages it was built with. This looks once a week whether :latest has a known
+# vulnerability that a patch release would fix, and fails if so: GitHub then notifies the maintainer. (:X.Y.Z never
+# moves, so the image isn't rebuilt in place.)
+# The packages of the base image, such as glibc, OpenSSL and .NET, only change when Microsoft rebuilds it. What today's
+# base image still has too, no release can fix; that is only listed, until Microsoft's rebuild makes it our turn.
+# MEDIUM counts, because that is Ubuntu's own priority: CVE-2023-4863 in libwebp (CVSS 8.8) is a MEDIUM there.
+# It can't see FFmpeg, which is built from source: check that by hand, as the github-releases skill says.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the base image
+        id: base
+        run: |
+          image=$(sed -n 's/^FROM \(.*\) AS runtime-base$/\1/p' Dockerfile)
+          [ -n "$image" ] || { echo "::error::No runtime-base stage in the Dockerfile."; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Scan the latest release
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/javbuddy/javbuddy:latest
+          scanners: vuln
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          format: json
+          output: latest.json
+      - name: Scan today's base image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.base.outputs.image }}
+          scanners: vuln
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          format: json
+          output: base.json
+          skip-setup-trivy: true
+      - name: Report what a release would fix
+        run: |
+          findings() { jq -r '.Results[]?.Vulnerabilities[]? | "\(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) (\(.Severity), fixed in \(.FixedVersion))"' "$1" | sort -u; }
+          findings latest.json > latest.txt
+          # By vulnerability and package: a rebuilt base can have another version that still isn't fixed.
+          findings base.json | cut -d ' ' -f 1,2 | sed 's/$/ /' > base.txt
+          echo "Waiting for a new base image from Microsoft:"
+          grep -Ff base.txt latest.txt || echo "(none)"
+          echo "Fixed by a patch release:"
+          grep -vFf base.txt latest.txt | tee ours.txt
+          if [ -s ours.txt ]; then
+            echo "::error::Known vulnerabilities in :latest that a patch release would fix: $(wc -l < ours.txt)"
+            exit 1
+          fi

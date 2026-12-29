@@ -435,4 +435,18 @@ public class SystemTasksTests : InteractiveBunitContext
         Assert.Single(cut.FindAll(".tasks-run-btn"));
         Assert.Empty(cut.FindAll(".tasks-compact-btn"));
     }
+
+    [Fact]
+    public async Task ARunThatCantBeCancelled_SaysWhy_AndReleasesTheButton()
+    {
+        SetUpServices();
+        await factory.AddAsync(new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow.AddMinutes(-10), StartedAt = DateTime.UtcNow.AddMinutes(-9) });
+        Services.AddScoped<ScheduledTaskRunner>(_ => throw new InvalidOperationException("database is locked"));
+        var cut = Render<SystemTasks>();
+
+        await cut.Find(".tasks-dismiss-btn").ClickAsync();
+
+        Assert.Equal("Could not cancel the task: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".tasks-dismiss-btn").HasAttribute("disabled"));
+    }
 }

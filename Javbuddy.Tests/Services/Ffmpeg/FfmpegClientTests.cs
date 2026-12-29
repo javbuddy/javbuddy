@@ -233,7 +233,7 @@ public class FfmpegClientTests
     {
         Assert.Equal(
             ["-hide_banner", "-nostdin", "-y", "-i", "in.mp4", "-i", "meta.txt", "-map", "0", "-map", "-0:d?",
-             "-map_metadata", "0", "-map_chapters", "1", "-c", "copy", "-movflags", "+faststart", "out.mp4"],
+             "-map_metadata", "0", "-map_chapters", "1", "-c", "copy", "-movflags", "+faststart", "-strict", "unofficial", "out.mp4"],
             FfmpegClient.BuildChapterRemuxArguments("in.mp4", "meta.txt", "out.mp4"));
         Assert.DoesNotContain("-movflags", FfmpegClient.BuildChapterRemuxArguments("in.mkv", "meta.txt", "out.mkv"));
     }
@@ -247,7 +247,7 @@ public class FfmpegClientTests
         // MP4 muxer can't write, failing the whole repair with exit 234.
         Assert.Equal(
             ["-hide_banner", "-nostdin", "-y", "-fflags", "+genpts", "-i", "in.mp4", "-map", "0", "-map", "-0:d?",
-             "-c", "copy", "-bsf:v:0", "dts2pts", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "out.mp4"],
+             "-c", "copy", "-bsf:v:0", "dts2pts", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-strict", "unofficial", "out.mp4"],
             FfmpegClient.BuildDts2PtsRemuxArguments("in.mp4", oneVideo, "out.mp4"));
         Assert.DoesNotContain("-movflags", FfmpegClient.BuildDts2PtsRemuxArguments("in.mkv", oneVideo, "out.mkv"));
     }
@@ -261,6 +261,60 @@ public class FfmpegClientTests
         var info = new FfprobeMediaInfo { VideoStreamCount = videoStreams, CoverStreamPositions = covers };
 
         Assert.Equal(expected, FfmpegClient.BuildDts2PtsRemuxArguments("in.mp4", info, "out.mp4").Where(a => a.StartsWith("-bsf", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void ConcatArguments_MapTheGivenStreamsByPosition()
+    {
+        Assert.Equal(
+            ["-hide_banner", "-nostdin", "-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0", "-i", "list.txt", "-i", "meta.txt",
+             "-map", "0:0", "-map", "0:2", "-map", "0:3", "-c", "copy", "-map_metadata", "1", "-avoid_negative_ts", "make_zero",
+             "-strict", "unofficial", "out.mp4"],
+            FfmpegClient.BuildConcatArguments("list.txt", "meta.txt", [0, 2, 3], "out.mp4"));
+    }
+
+    [Theory]
+    [InlineData("out.mp4", new[] { "-strict", "unofficial", "out.mp4" })]
+    [InlineData("out.mkv", new[] { "-strict", "unofficial", "out.mkv" })]
+    [InlineData("out.M4V", new[] { "-strict", "unofficial", "-f", "mp4", "out.M4V" })] // not ffmpeg's iPod muxer
+    public void EveryRewrite_EndsWithTheOptionsThatKeepVrAndDolbyVisionData(string output, string[] expected)
+    {
+        var info = new FfprobeMediaInfo { VideoStreamCount = 1 };
+
+        List<string>[] rewrites =
+        [
+            FfmpegClient.BuildDts2PtsRemuxArguments("in", info, output),
+            FfmpegClient.BuildChapterRemuxArguments("in", "meta.txt", output),
+            FfmpegClient.BuildCutArguments(new FfmpegCutRequest("in", info, [(0, 100)], null, output), null),
+            FfmpegClient.BuildConcatArguments("list.txt", "meta.txt", [0], output),
+        ];
+
+        Assert.All(rewrites, arguments => Assert.Equal(expected, arguments.TakeLast(expected.Length)));
+    }
+
+    [Fact]
+    public void ParseProbeOutput_ReadsSideDataAndMediaStreams_WithoutCoversAndData()
+    {
+        // Shortened from ffprobe 9.1's output for a side-by-side MP4 with a cover first.
+        var info = FfmpegClient.ParseProbeOutput("""
+            {"streams":[
+              {"index":0,"codec_name":"png","codec_type":"video","disposition":{"attached_pic":1},"side_data_list":[{"side_data_type":"Display Matrix","rotation":90}]},
+              {"index":1,"codec_name":"hevc","codec_type":"video","disposition":{"attached_pic":0},"side_data_list":[
+                {"side_data_type":"CPB properties","max_bitrate":0},
+                {"side_data_type":"Stereo 3D","type":"side by side","inverted":0},
+                {"side_data_type":"Spherical Mapping","projection":"tiled equirectangular","bound_left":321},
+                {"side_data_type":"DOVI configuration record","dv_profile":8},
+                {"side_data_type":"Something new","type":7,"projection":[1]}]},
+              {"index":2,"codec_name":"aac","codec_type":"audio"},
+              {"index":3,"codec_name":"bin_data","codec_type":"data"},
+              {"index":4,"codec_name":"mov_text","codec_type":"subtitle"}]}
+            """)!;
+
+        Assert.Equal(
+            ["Stereo 3D (side by side)", "Spherical Mapping (tiled equirectangular)", "DOVI configuration record", "Something new"],
+            info.VideoSideData.Select(d => d.Description));
+        Assert.All(info.VideoSideData, d => Assert.Equal(0, d.Track));
+        Assert.Equal([new(1, "video", "hevc"), new(2, "audio", "aac"), new(4, "subtitle", "mov_text")], info.MediaStreams);
     }
 
     [Fact]
@@ -318,7 +372,7 @@ public class FfmpegClientTests
         var binaryResolver = Substitute.For<IFfmpegBinaryResolver>();
         binaryResolver.FfmpegPath.Returns((string?)null);
 
-        var result = await TestServices.FfmpegClient(binaryResolver).ConcatWithChaptersAsync(new FfmpegConcatRequest([], "output.mp4"), progress: null);
+        var result = await TestServices.FfmpegClient(binaryResolver).ConcatWithChaptersAsync(new FfmpegConcatRequest([], [], "output.mp4"), progress: null);
 
         Assert.False(result.Success);
         Assert.Contains("Ffmpeg__Path", result.ErrorMessage);
@@ -465,7 +519,7 @@ public class FfmpegClientTests
             + "setts=pts=PTS-round((gte(PTS*TB\\,-0.000500)*0.000000+gte(PTS*TB\\,195.499500)*95.500000)/TB):dts=DTS-round((gte(PTS*TB\\,-0.000500)*0.000000+gte(PTS*TB\\,195.499500)*95.500000)/TB)";
         Assert.Equal(
             ["-hide_banner", "-nostdin", "-y", "-i", "in.mp4", "-i", "meta.txt", "-map", "0", "-map", "-0:d?", "-map_metadata", "0", "-map_chapters", "1", "-c", "copy",
-             "-bsf:v:1", filter, "-bsf:a", filter, "-movflags", "+faststart", "out.mp4"],
+             "-bsf:v:1", filter, "-bsf:a", filter, "-movflags", "+faststart", "-strict", "unofficial", "out.mp4"],
             arguments);
     }
 

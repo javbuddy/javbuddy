@@ -6,6 +6,7 @@ using Javbuddy.Services.Scenes;
 using Javbuddy.Services.VideoRepair;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -285,5 +286,63 @@ public class SceneDetectorTests : BunitContext
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".scene-detector-status")));
         Assert.Empty(cut.FindAll(".scene-detector-note"));
         Assert.NotNull(cut.Find(".scene-detector-start-btn"));
+    }
+
+    [Fact]
+    public void AScanThatCantStart_SaysWhy_AndReleasesTheButton()
+    {
+        detection.StartAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("share is offline"));
+        var cut = RenderDetector();
+
+        cut.Find(".scene-detector-start-btn").Click();
+
+        Assert.Equal("Could not start the scan: share is offline", cut.Find(".scene-editor-error").TextContent);
+        Assert.False(cut.Find(".scene-detector-start-btn").HasAttribute("disabled"));
+    }
+
+    [Theory]
+    [InlineData(true, "Could not dismiss the suggestion: share is offline")]
+    [InlineData(false, "Saved, but the list could not be reloaded: share is offline")]
+    public void ADismissThatFails_SaysWhy(bool dismissFails, string expected)
+    {
+        detection.GetSuggestionsAsync(7, Arg.Any<CancellationToken>()).Returns(_ => Two, _ => throw new IOException("share is offline"));
+        if (dismissFails) detection.DismissAsync(1, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("share is offline"));
+        var cut = RenderDetector();
+
+        cut.FindAll(".scene-detector-dismiss-btn")[0].Click();
+
+        Assert.Equal(expected, cut.Find(".scene-editor-error").TextContent);
+        Assert.False(cut.FindAll(".scene-detector-dismiss-btn")[0].HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void ADismissThatWorksTheSecondTime_ClearsTheError()
+    {
+        detection.GetSuggestionsAsync(7, Arg.Any<CancellationToken>()).Returns(Two);
+        detection.DismissAsync(1, Arg.Any<CancellationToken>()).Returns(_ => throw new IOException("share is offline"), _ => Task.CompletedTask);
+        var cut = RenderDetector();
+        cut.FindAll(".scene-detector-dismiss-btn")[0].Click();
+        Assert.Single(cut.FindAll(".scene-editor-error"));
+
+        cut.FindAll(".scene-detector-dismiss-btn")[0].Click();
+
+        Assert.Empty(cut.FindAll(".scene-editor-error"));
+    }
+
+    // The suggestions fail to reload after each of these; the scenes still do.
+    [Theory]
+    [InlineData(0, "10:01: overlaps a scene", "Added 0; skipped 10:01: overlaps a scene")]
+    [InlineData(0, null, "The list could not be reloaded: share is offline")]
+    [InlineData(2, null, "Saved, but the list could not be reloaded: share is offline")]
+    public void AcceptAll_WhoseReloadFails_SaysWhatHappened_AndStillReloadsTheScenes(int accepted, string? skipped, string expected)
+    {
+        detection.GetSuggestionsAsync(7, Arg.Any<CancellationToken>()).Returns(_ => Two, _ => throw new IOException("share is offline"));
+        detection.AcceptAllAsync(7, false, Arg.Any<CancellationToken>()).Returns(new SceneAcceptResult(accepted, skipped is null ? [] : [skipped]));
+        var cut = RenderDetector(firstSceneStart: 0);
+
+        cut.Find(".scene-detector-accept-all-btn").Click();
+
+        Assert.Equal(expected, cut.Find(".scene-editor-error").TextContent);
+        Assert.Equal(1, scenesAdded);
     }
 }

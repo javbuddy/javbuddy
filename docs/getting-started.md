@@ -39,6 +39,9 @@ services:
     image: ghcr.io/javbuddy/javbuddy:latest
     user: "${PUID:-1000}:${PGID:-1000}"   # the owner of the folders below and of the library (see Folder permissions)
     ports:
+      # Javbuddy has no login, and Docker's published ports usually bypass the host's firewall. Behind a proxy that
+      # runs directly on this host, use "127.0.0.1:8080:8080", so other machines can't reach Javbuddy directly. For a
+      # proxy in a container, remove "ports" and put both on one Docker network.
       - "8080:8080"
     environment:
       LocalLibrary__RootPaths__0: /media
@@ -263,8 +266,8 @@ docker compose pull && docker compose up -d
 
 The image tag decides what `pull` fetches:
 
-- `:latest` (the default in the examples) is the newest published release. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
-- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. Use it only to test unreleased changes, never on a library you can't restore.
+- `:latest` (the default in the examples) is the published release with the highest version; a later patch for an older version doesn't move it back. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
+- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. **System > Status** shows the commit it was built from after the version. Use it only to test unreleased changes, never on a library you can't restore.
 - Versions before the `:edge` channel existed published `:latest` from `main`; it now moves only on releases.
 
 Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your library itself lives outside the container.
@@ -280,7 +283,7 @@ Upgrades only go forward:
 - You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
 - **Before migrating, it backs the database up.** When the new version has migrations to apply to your existing database, it first writes a *pre-upgrade* backup: `javbuddy-pre-upgrade-<date>-<time>.zip` in `/data/backups` (or `Backup__Path`), listed as **Pre-upgrade** on System → Backups. This happens even with `Backup__Enabled=false`, and only when there is something to migrate (not on a fresh install, nor on a restart without an upgrade). If an upgrade fails and Javbuddy starts again, it keeps the backup it already made, unless the database has changed since. Like pre-restore backups, retention never deletes them; delete old ones yourself once the upgrade has proven fine. On SQLite it holds the database as the previous version left it, so the previous version can restore it; on PostgreSQL it is stored at the new version's schema, so it can only be restored by the new version or a later one (to go back to an older version there, use a backup that version made).
 - **If that backup fails, the upgrade doesn't happen.** Javbuddy then refuses to start, leaves the database exactly as it was, and logs `backing it up first failed, so the database was left as it was and nothing was migrated` with the cause (usually a full disk or a backup folder it can't write to). Fix the cause and start again, or go back to the version you ran before: it still works on the untouched database.
-- **If the upgrade is interrupted** (a power cut, a container killed), start Javbuddy again: it continues where it stopped. On SQLite it first makes sure no other Javbuddy is still upgrading the database, which takes a few seconds and is logged (it waits while any other program has the database open, so close a database browser); the empty file `Javbuddy.db.migrating` next to the database belongs to that check. If the log then says `Upgrading the database failed` at every start, the upgrade was interrupted at a point it can't continue from: [restore by hand](#restoring-by-hand-when-javbuddy-wont-start) the pre-upgrade backup made before the first attempt, the oldest one from this upgrade.
+- **If the upgrade is interrupted** (a power cut, a container killed), start Javbuddy again: it continues where it stopped. On SQLite it first makes sure no other Javbuddy is still upgrading the database, which takes a few seconds and is logged (it waits while any other program has the database open, so close a database browser); the empty file `Javbuddy.db.migrating` next to the database belongs to that check. If the log then says `Upgrading the database failed` at every start, the upgrade was interrupted at a point it can't continue from: [restore by hand](#restoring-by-hand-when-javbuddy-wont-start) the pre-upgrade backup made before the first attempt, the oldest one from this upgrade. If the database had just been restored from an older backup, there is no such pre-upgrade backup, and the log names the ones to use instead: the backup you restored, and the pre-restore backup.
 - **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when you ran `:edge` (or a newer release's `:latest`) and then pinned an older tag. Version 0.16.1 and earlier don't have this check: they start on the newer database anyway, and can then fail or write incomplete data, so don't start one of them on that database: [restore by hand](#restoring-by-hand-when-javbuddy-wont-start) first.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 
@@ -294,6 +297,8 @@ Upgrades only go forward:
 
 A restore needs free space for the unpacked database twice, or for it and a copy of the current one if that is larger, and a little more for the pre-restore backup. If the disk has too little, Javbuddy says how much it needs where, and changes nothing.
 
+If a restore fails at the start, the log says why, the current database stays, and Javbuddy tries again at the next start. *Cancel restore* on **System → Backups** stops that.
+
 ### Restoring by hand when Javbuddy won't start
 
 When Javbuddy refuses to start, *Restore* on System → Backups isn't reachable. Backups are zip files in `/data/backups` (or `Backup__Path`), each holding the database as `Javbuddy.db` and a `backup.json` that names the version that made it (`AppVersion`).
@@ -303,7 +308,8 @@ When Javbuddy refuses to start, *Restore* on System → Backups isn't reachable.
 1. Stop Javbuddy: `docker compose stop javbuddy`.
 2. Move the current `Javbuddy.db` in `/data` aside (keep it until the restore works), and delete `Javbuddy.db-wal` and `Javbuddy.db-shm` next to it, if they exist.
 3. Unzip `Javbuddy.db` from the backup into `/data`.
-4. Start the version you want to run (it must be the version that made the backup, or a newer one): `docker compose up -d`. It migrates an older backup up to its schema.
+4. In the backup folder, delete the folder `.restore-pending` if there is one, or Javbuddy applies that staged restore at the start. Also delete the file `.last-restore.json` if it is there, a note about an earlier restore that no longer fits.
+5. Start the version you want to run (it must be the version that made the backup, or a newer one): `docker compose up -d`. It migrates an older backup up to its schema.
 
 If the log says `Could not put the database back after a failed restore`, you don't need a backup: a restore was interrupted, and your database is still in `/data` as `Javbuddy.db.replaced`. Fix the cause the log names and start again, or stop Javbuddy, rename `Javbuddy.db.replaced-wal` (if it exists) to `Javbuddy.db-wal` and then `Javbuddy.db.replaced` to `Javbuddy.db`.
 

@@ -207,6 +207,7 @@
     private IReadOnlyList<NfoGenerationItem>? generations;
     private int selectedGenerationId;
     private int historyDiffEditorInstance;
+    private int historyLoad;
     private bool restoring;
 
     private NfoGenerationItem? SelectedGeneration => generations?.FirstOrDefault(g => g.Id == selectedGenerationId);
@@ -577,9 +578,23 @@
         generations = null;
         StateHasChanged();
 
-        generations = await HistoryService.GetGenerationsAsync(MovieId);
-        selectedGenerationId = generations.FirstOrDefault()?.Id ?? 0;
-        historyDiffEditorInstance++;
+        var version = openVersion;
+        var load = ++historyLoad;
+        // Closed or left for the editor meanwhile, and perhaps opened again.
+        bool IsWaiting() => showHistory && version == openVersion && load == historyLoad;
+        string? error = null;
+        if (await UiGuard.RunAsync(async () =>
+        {
+            var found = await HistoryService.GetGenerationsAsync(MovieId);
+            if (!IsWaiting()) return;
+            generations = found;
+            selectedGenerationId = generations.FirstOrDefault()?.Id ?? 0;
+            historyDiffEditorInstance++;
+        }, Logger, e => error = e, "Could not load the history") || !IsWaiting()) return;
+
+        // Without the versions the history would show its loading state for good.
+        nfoSaveError = error;
+        await CloseHistory();
     }
 
     private async Task CloseHistory()
@@ -617,7 +632,7 @@
         // rawNfoContent is the text the diff shows as the current file.
         if (!await TryWriteAsync(
                 async () => result = await HistoryService.RestoreAsync(MovieId, generation.Id, rawNfoContent),
-                () => restoring = false))
+                () => restoring = false, "Could not restore the version"))
         {
             return;
         }
@@ -689,33 +704,37 @@
         savingNfo = true;
         confirmingDiscard = false;
         StateHasChanged();
-        await TryWriteAsync(write, () => savingNfo = false);
+        await TryWriteAsync(write, () => savingNfo = false, "Could not save the .nfo");
     }
 
-    /// <summary>Runs <paramref name="write"/>, showing why when the database is under maintenance or the replaced content
-    /// couldn't be kept, and calls <paramref name="clearBusy"/> after it either way. Returns whether it ran to its end.</summary>
-    private async Task<bool> TryWriteAsync(Func<Task> write, Action clearBusy)
+    /// <summary>Runs <paramref name="write"/>, showing why when it fails, and calls <paramref name="clearBusy"/> after it
+    /// either way. Returns whether it ran to its end.</summary>
+    private async Task<bool> TryWriteAsync(Func<Task> write, Action clearBusy, string failureMessage)
     {
-        try
+        var written = false;
+        await UiGuard.RunAsync(async () =>
         {
-            await write();
-            return true;
-        }
-        catch (NfoHistoryNotStoredException ex)
-        {
-            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
-            nfoSaveError = ex.Message;
-            return false;
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            nfoSaveError = ex.Message;
-            return false;
-        }
-        finally
-        {
-            clearBusy();
-        }
+            try
+            {
+                await write();
+                written = true;
+            }
+            catch (NfoHistoryNotStoredException ex)
+            {
+                Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+                nfoSaveError = ex.Message;
+            }
+            catch (DatabaseMaintenanceException ex)
+            {
+                nfoSaveError = ex.Message;
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit is gone.
+            }
+        }, Logger, e => nfoSaveError = e, failureMessage);
+        clearBusy();
+        return written;
     }
 
     /// <summary>Saves over the file the editor was opened on. Returns false, with the reason shown, when it changed
@@ -790,10 +809,8 @@
     {
         if (!isConflictReview || MovieId <= 0 || rawNfoContent is null) return;
 
-        nfoSaveError = null;
         savingNfo = true;
-
-        try
+        await TryWriteAsync(async () =>
         {
             var result = await NfoSyncService.ImportMovieNfoAsync(MovieId, rawNfoContent);
             if (result.Success)
@@ -806,16 +823,7 @@
             nfoSaveError = result.FileChanged
                 ? "The on-disk .nfo changed while you were reviewing it. Reopen the conflict to review the latest version."
                 : "Failed to import — the local .nfo file could not be read or isn't valid XML.";
-        }
-        // Not TryWriteAsync: an import writes no .nfo, so it has no replaced content to keep.
-        catch (DatabaseMaintenanceException ex)
-        {
-            nfoSaveError = ex.Message;
-        }
-        finally
-        {
-            savingNfo = false;
-        }
+        }, () => savingNfo = false, "Could not import the .nfo");
     }
 
     private async Task DiscardNfoChanges()

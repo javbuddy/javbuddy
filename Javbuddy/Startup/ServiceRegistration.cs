@@ -432,6 +432,7 @@ public static class ServiceRegistration
         services.AddSingleton<MovieChangeNotifier>();
         services.AddSingleton<MovieFilterNavigationState>();
         services.AddSingleton<TorrentChangeNotifier>();
+        services.AddSingleton<TorrentSyncMemory>();
         services.AddSingleton<ScheduledTaskChangeNotifier>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<TaskActivityTracker>();

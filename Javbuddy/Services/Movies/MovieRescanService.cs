@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
 
+/// <param name="ExternalMetadataApplied">javinizer-go filled in at least one field that was empty.</param>
 public sealed record MovieRescanResult(
     bool Success,
     string? Message = null,
@@ -36,7 +37,8 @@ public interface IMovieRescanService
 /// <summary>Coordinates on-demand rescan for a single movie:
 /// 1. Rescan local library files and .nfo metadata (respecting canonical metadata rules and drift handling),
 ///    and queue trickplay generation when the main video file has none yet.
-/// 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules.
+/// 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules, and
+///    fill in what the movie has no value for; what it has may be the user's own, so it stays.
 /// 3. Re-synchronize actor relationships and alias mappings.
 /// 4. Look the movie up in Jellyfin and store its "Open in Jellyfin" link, or clear one that turns out to be wrong.</summary>
 public sealed class MovieRescanService(
@@ -84,12 +86,11 @@ public sealed class MovieRescanService(
             // Set along with it when that is because this library folder can't be read.
             string? unreadableFolder = null;
 
-            // Raw genre-name list captured alongside whichever of steps 1/2 actually applies fresh
-            // metadata this run, so step 3's TagNormalization call can resolve Tags directly from it
-            // instead of re-splitting Movie.MetaGenres's already comma-joined value. Stays
-            // null when neither step applies new metadata this run (step 3 then just reprocesses
-            // the movie's current MetaGenres, e.g. to pick up a newly added rule).
-            List<string>? rawGenres = null;
+            // The .nfo's genres when step 1 applies it: step 3 makes them the movie's tags. Null leaves the tags it has,
+            // and step 3 only applies the rules to them (e.g. a newly added one).
+            List<string>? nfoGenres = null;
+            // The genres javinizer-go found in step 2, which step 3 only uses for a movie without any.
+            List<string> scrapedGenres = [];
 
             // 1. Rescan local library files and .nfo metadata (respecting canonical metadata rules and drift handling)
             // RefreshMediaInfoOnlyAsync below probes and synchronizes every file. The preceding
@@ -122,7 +123,7 @@ public sealed class MovieRescanService(
                     await using var db = await dbFactory.CreateDbContextAsync(ct);
                     var movie = await db.Movies.FindAsync([movieId], ct);
                     nfoApplied = false;
-                    rawGenres = null;
+                    nfoGenres = null;
                     keptForUnreadableNfo = false;
                     if (movie is not null)
                     {
@@ -148,7 +149,7 @@ public sealed class MovieRescanService(
                             nfoApplied = nfoReadError is null;
                             keptForUnreadableNfo = nfoReadError is not null;
                             // A folder without an .nfo has no genres to offer: leave the movie's tags alone.
-                            rawGenres = local.Metadata.HasNfoMetadata ? local.Metadata.Genres : null;
+                            nfoGenres = local.Metadata.HasNfoMetadata ? local.Metadata.Genres : null;
                         }
 
                         var nfoPath = await nfoStore.ResolveNfoFilePathAsync(code, ct);
@@ -234,10 +235,9 @@ public sealed class MovieRescanService(
                             {
                                 // The scraped runtime is that of the full video.
                                 var removals = await db.CompletedSceneRemovals.AsNoTracking().Where(r => r.MovieId == movieId).ToListAsync(ct);
-                                MovieMetadataMapper.Apply(movie, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime, fillRuntime: !SceneRemovalSavings.IsShortened(movie, removals));
+                                externalMetadataApplied = MovieMetadataMapper.FillMissing(movie, scrapeResult.Movie, timeProvider.GetUtcNow().UtcDateTime, fillRuntime: !SceneRemovalSavings.IsShortened(movie, removals));
                                 await db.SaveChangesAsync(ct);
-                                externalMetadataApplied = true;
-                                rawGenres = scrapeResult.Movie.Genres?.Select(g => g.Name).OfType<string>().ToList();
+                                scrapedGenres = scrapeResult.Movie.Genres?.Select(g => g.Name).OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name)).ToList() ?? [];
                             }
                             else
                             {
@@ -256,9 +256,16 @@ public sealed class MovieRescanService(
                 if (movie is not null)
                 {
                     await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-                    if (rawGenres is not null)
+                    // Asked here, not in step 2, so a tag added in between counts: the save below conflicts with a later one.
+                    if (nfoGenres is null && scrapedGenres.Count > 0 && !await HasOwnGenresAsync(db, movie, ct))
                     {
-                        await TagNormalization.ApplyToMovieAsync(db, movie, rawGenres, ct);
+                        await TagNormalization.ApplyToMovieAsync(db, movie, scrapedGenres, ct);
+                        // Not when all of them are ignored, or are tags its clips already gave it.
+                        if (await HasOwnGenresAsync(db, movie, ct)) externalMetadataApplied = true;
+                    }
+                    else if (nfoGenres is not null)
+                    {
+                        await TagNormalization.ApplyToMovieAsync(db, movie, nfoGenres, ct);
                     }
                     else
                     {
@@ -360,6 +367,14 @@ public sealed class MovieRescanService(
                 activities.Complete(activityId, "Rescan interrupted or failed.", failed: true);
             }
         }
+    }
+
+    /// <summary>Whether the movie has genres besides the tags its clips carry, which stay next to any it gets.</summary>
+    private static async Task<bool> HasOwnGenresAsync(AppDbContext db, Movie movie, CancellationToken ct)
+    {
+        var links = await db.MovieTags.AsNoTracking().Where(t => t.MovieId == movie.Id).Select(t => t.IsExplicit).ToListAsync(ct);
+        // Genre text without a single link hasn't been made into tags yet.
+        return links.Count > 0 ? links.Contains(true) : !string.IsNullOrWhiteSpace(movie.MetaGenres);
     }
 
     private sealed record JellyfinLink(string ItemId, string? ServerId, DateTime? CheckedAt);

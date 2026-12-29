@@ -118,6 +118,18 @@ public sealed class SceneChapterWriteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Plan_SymbolicLink_SaysWhyChaptersCantBeWritten()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating one needs a privilege there
+        var movieId = await SeedAsync((0, null, "A"));
+        var stored = Path.Combine(folder, "stored.bin");
+        File.Move(videoPath, stored);
+        File.CreateSymbolicLink(videoPath, stored);
+
+        Assert.Contains("is a symbolic link", (await CreateService().GetPlanAsync(movieId)).ErrorMessage);
+    }
+
+    [Fact]
     public async Task Write_ReplacesTheFile_ThenRefreshesMediaInfo()
     {
         var movieId = await SeedAsync((10, 60, "Interview"), (60, null, "Bath"));

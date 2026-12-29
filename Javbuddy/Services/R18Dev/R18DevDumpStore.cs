@@ -1,3 +1,5 @@
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Movies;
 using Microsoft.Data.Sqlite;
@@ -19,7 +21,15 @@ public sealed record R18DevFilmographyEntry(
     public bool IsSolo => ActressCount <= 1;
 }
 
-public sealed record R18DevFilmographyResult(bool DumpAvailable, IReadOnlyList<R18DevFilmographyEntry> Movies);
+public sealed record R18DevFilmographyResult(bool DumpAvailable, IReadOnlyList<R18DevFilmographyEntry> Movies)
+{
+    /// <summary>The r18.dev performers the releases are of, when it isn't clear that they are the actor; empty when it
+    /// is.</summary>
+    public IReadOnlyList<string> GuessedFrom { get; init; } = [];
+}
+
+/// <summary>The names to find an actor on r18.dev by.</summary>
+public sealed record R18DevActorNames(string DisplayName, string? Kanji, string? Kana, IReadOnlyList<string> Aliases);
 
 public sealed record R18DevMovieDetail(
     string DvdId,
@@ -63,20 +73,17 @@ public interface IR18DevDumpStore
     /// local library (the caller cross-references against Movie.Code/Status itself, since which
     /// entries are already owned/wanted needs the main AppDbContext, not this sidecar DB).
     ///
-    /// Bootstraps the actress identity from linkedMovieCodes first (needs at least one
-    /// locally-tracked movie r18.dev also has). A linked movie's r18.dev cast can include more
-    /// than one actress (a collab/compilation), so when the bootstrap turns up more than one
-    /// candidate it's narrowed back down by cross-checking against actorName — otherwise a shared
-    /// movie with someone else would pull in that person's entire unrelated filmography too. If
-    /// bootstrapping finds nothing at all, falls back to matching actorName against r18.dev's
-    /// name_romaji — tried both as-is and, for a two-word name, with the words swapped (r18.dev
-    /// romanizes "FirstName LastName", the opposite of actorName's usual "LastName FirstName"
-    /// convention). r18DevNameOverride, when set, skips both of those and is matched exactly
-    /// instead — for names the heuristic can't handle (not two words, or a differently romanized
-    /// name entirely).</summary>
+    /// Starts from the actresses r18.dev credits on linkedMovieCodes. A single one is taken as the actor. Of several (a
+    /// collab or compilation) the actor's names decide: main name and kanji first, then the kana reading, then the aliases,
+    /// stopping at the first that fits any. When it fits several, or no name fits, the one credited on the most linked
+    /// movies is taken (all of them on a tie), which is a guess (<see cref="R18DevFilmographyResult.GuessedFrom"/>).
+    /// Without a linked movie r18.dev knows, the names alone decide, and anything but one match of the main name or kanji is
+    /// a guess. Latin names are compared as given and, for two words, swapped (r18.dev romanizes "FirstName LastName",
+    /// Javbuddy "LastName FirstName"); Japanese ones without their spaces. r18DevNameOverride, when set, skips all of that
+    /// and is matched exactly against the romanized name.</summary>
     Task<R18DevFilmographyResult> GetFilmographyForActorAsync(
         IReadOnlyCollection<string> linkedMovieCodes,
-        string? actorName,
+        R18DevActorNames actorNames,
         string? r18DevNameOverride,
         CancellationToken ct = default);
 
@@ -171,7 +178,7 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
 
     public async Task<R18DevFilmographyResult> GetFilmographyForActorAsync(
         IReadOnlyCollection<string> linkedMovieCodes,
-        string? actorName,
+        R18DevActorNames actorNames,
         string? r18DevNameOverride,
         CancellationToken ct = default)
     {
@@ -190,34 +197,35 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
         await connection.OpenAsync(ct);
 
         List<string> actressIds;
+        var isGuess = false;
         if (!string.IsNullOrWhiteSpace(r18DevNameOverride))
         {
             // An explicit override is trusted exactly as given — no reordering guesswork.
-            actressIds = await QueryActressIdsByNamesAsync(connection, new List<string> { r18DevNameOverride.Trim() }, ct);
+            actressIds = await QueryActressIdsByRomajiAsync(connection, [r18DevNameOverride.Trim()], ct);
         }
         else
         {
-            var bootstrapped = await BootstrapActressIdsFromCodesAsync(connection, linkedMovieCodes, ct);
-            if (bootstrapped.Count > 1)
+            var credits = await CountCreditsOnCodesAsync(connection, linkedMovieCodes, ct);
+            if (credits.Count == 1)
             {
-                // More than one actress turned up across the linked movies' r18.dev cast lists —
-                // at least one of those movies has other cast members too (a collab/compilation),
-                // so trusting every co-star as "this actor" would pull in each of their entire
-                // unrelated filmographies as well (the root cause of an actor's Missing page
-                // showing thousands of mostly-unrelated movies). Narrow back down to whichever of
-                // them also matches the actor's own name; only if none of them do, fall back to
-                // the untrimmed bootstrap set rather than returning nothing.
-                var byName = await QueryActressIdsByNamesAsync(connection, NameOrderCandidates(actorName), ct);
-                var disambiguated = bootstrapped.Intersect(byName).ToList();
-                actressIds = disambiguated.Count > 0 ? disambiguated : bootstrapped;
-            }
-            else if (bootstrapped.Count == 1)
-            {
-                actressIds = bootstrapped;
+                actressIds = [.. credits.Keys];
             }
             else
             {
-                actressIds = await QueryActressIdsByNamesAsync(connection, NameOrderCandidates(actorName), ct);
+                (actressIds, var tier) = await FindByNamesAsync(connection, actorNames, credits, ct);
+                if (credits.Count == 0)
+                {
+                    // No movie of the actor to back up a name several performers can have.
+                    isGuess = actressIds.Count > 1 || tier != NameTier.Main;
+                }
+                else if (actressIds.Count != 1)
+                {
+                    // Taking every co-star for the actor would list each of their unrelated filmographies as well.
+                    var candidates = actressIds.Count > 0 ? actressIds : [.. credits.Keys];
+                    var most = candidates.Max(id => credits[id]);
+                    actressIds = [.. candidates.Where(id => credits[id] == most)];
+                    isGuess = true;
+                }
             }
         }
 
@@ -247,23 +255,64 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
             }
         }
 
-        return new R18DevFilmographyResult(true, DedupeByCode(filmography));
+        return new R18DevFilmographyResult(true, DedupeByCode(filmography))
+        {
+            GuessedFrom = isGuess ? await QueryActressNamesAsync(connection, actressIds, ct) : []
+        };
     }
 
-    private static async Task<List<string>> BootstrapActressIdsFromCodesAsync(
+    /// <summary>The actresses credited on the releases with these codes, each with how many of those releases it is
+    /// (one release can have several rows).</summary>
+    private static async Task<Dictionary<string, int>> CountCreditsOnCodesAsync(
         SqliteConnection connection, IReadOnlyCollection<string> linkedMovieCodes, CancellationToken ct)
     {
+        var credits = new Dictionary<string, int>();
         var linkedNorms = linkedMovieCodes.Select(CodeNormalization.Normalize).Where(n => n.Length > 0).Distinct().ToList();
-        if (linkedNorms.Count == 0) return new List<string>();
+        if (linkedNorms.Count == 0) return credits;
 
-        var contentIds = await QueryStringListAsync(connection,
-            $"SELECT content_id FROM videos WHERE dvd_id_norm IN ({InClause(linkedNorms, "n")})",
-            linkedNorms, "n", ct);
-        if (contentIds.Count == 0) return new List<string>();
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT va.actress_id, COUNT(DISTINCT v.dvd_id_norm)
+            FROM videos v
+            JOIN video_actresses va ON va.content_id = v.content_id
+            WHERE v.dvd_id_norm IN ({InClause(linkedNorms, "n")})
+            GROUP BY va.actress_id
+            """;
+        BindInClause(cmd, linkedNorms, "n");
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            credits[reader.GetValue(0).ToString()!] = reader.GetInt32(1);
+        }
+        return credits;
+    }
 
-        return await QueryStringListAsync(connection,
-            $"SELECT DISTINCT actress_id FROM video_actresses WHERE content_id IN ({InClause(contentIds, "c")})",
-            contentIds, "c", ct);
+    private enum NameTier { Main, Kana, Alias }
+
+    /// <summary>The actresses whose name fits, by the first kind of name that fits any: the main name and kanji, then the
+    /// kana reading, which different performers share, then the aliases. Only those in <paramref name="credits"/> count
+    /// when it has any.</summary>
+    private static async Task<(List<string> Ids, NameTier Tier)> FindByNamesAsync(
+        SqliteConnection connection, R18DevActorNames names, Dictionary<string, int> credits, CancellationToken ct)
+    {
+        List<string> Credited(IEnumerable<string> ids) => [.. ids.Where(id => credits.Count == 0 || credits.ContainsKey(id)).Distinct()];
+
+        var byRomaji = Credited(await QueryActressIdsByRomajiAsync(connection, NameOrderCandidates(names.DisplayName), ct));
+        var byKanji = Credited(await QueryActressIdsByJapaneseNameAsync(connection, "name_kanji", [names.DisplayName, names.Kanji], ct));
+        // Of namesakes in one spelling, the one who fits the other too.
+        var byBoth = byRomaji.Intersect(byKanji).ToList();
+        var main = byBoth.Count > 0 ? byBoth : Credited(byRomaji.Concat(byKanji));
+        if (main.Count > 0) return (main, NameTier.Main);
+
+        // Some performers have their kana name where others have the kanji.
+        string?[] kana = [names.DisplayName, names.Kana];
+        var byKana = Credited((await QueryActressIdsByJapaneseNameAsync(connection, "name_kana", kana, ct))
+            .Concat(await QueryActressIdsByJapaneseNameAsync(connection, "name_kanji", kana, ct)));
+        if (byKana.Count > 0) return (byKana, NameTier.Kana);
+
+        return (Credited((await QueryActressIdsByRomajiAsync(connection, [.. names.Aliases.SelectMany(NameOrderCandidates)], ct))
+            .Concat(await QueryActressIdsByJapaneseNameAsync(connection, "name_kanji", names.Aliases, ct))
+            .Concat(await QueryActressIdsByJapaneseNameAsync(connection, "name_kana", names.Aliases, ct))), NameTier.Alias);
     }
 
     /// <summary>The name as given, plus — for a two-word name only — the words swapped, since
@@ -284,7 +333,27 @@ public sealed partial class R18DevDumpStore(IConfiguration configuration) : IR18
         return candidates;
     }
 
-    private static async Task<List<string>> QueryActressIdsByNamesAsync(SqliteConnection connection, List<string> names, CancellationToken ct)
+    /// <summary>The actresses' names, for showing: romanized, which is also what the override is matched against, else
+    /// Japanese.</summary>
+    private static async Task<List<string>> QueryActressNamesAsync(SqliteConnection connection, List<string> ids, CancellationToken ct) =>
+        await QueryStringListAsync(connection,
+            $"SELECT DISTINCT COALESCE(NULLIF(name_romaji, ''), name_kanji) AS name FROM actresses WHERE id IN ({InClause(ids, "i")}) ORDER BY name",
+            ids, "i", ct);
+
+    /// <param name="column"><c>name_kanji</c> or <c>name_kana</c>.</param>
+    private static async Task<List<string>> QueryActressIdsByJapaneseNameAsync(
+        SqliteConnection connection, string column, IEnumerable<string?> names, CancellationToken ct)
+    {
+        var compact = names.OfType<string>().Where(JapaneseTextHelper.HasJapaneseCharacters).Select(n => n.CompactName()).Distinct().ToList();
+        if (compact.Count == 0) return [];
+
+        // The REPLACE calls are CompactName in SQL.
+        return await QueryStringListAsync(connection,
+            $"SELECT id FROM actresses WHERE REPLACE(REPLACE({column}, ' ', ''), '\u3000', '') IN ({InClause(compact, "jp")})",
+            compact, "jp", ct);
+    }
+
+    private static async Task<List<string>> QueryActressIdsByRomajiAsync(SqliteConnection connection, List<string> names, CancellationToken ct)
     {
         if (names.Count == 0) return new List<string>();
 

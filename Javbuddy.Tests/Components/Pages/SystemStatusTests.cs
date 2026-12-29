@@ -506,4 +506,20 @@ public class SystemStatusTests : InteractiveBunitContext
         Assert.Equal("PostgreSQL 18.6", Value("Database"));
         Assert.Equal("24 MB", Value("Database Size"));
     }
+
+    /// <summary>The version the API reports, with the commit behind it, not the four-part assembly version.</summary>
+    [Fact]
+    public void About_ShowsTheVersionTheApiReports()
+    {
+        SetUpServices();
+        var status = Substitute.For<ISystemStatusService>();
+        status.GetHealthReportAsync(Arg.Any<CancellationToken>()).Returns(new SystemHealthReport("1", [], ConfiguredIntegrations.None));
+        status.GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>()).Returns([]);
+        Services.AddScoped(_ => status);
+
+        var cut = Render<SystemStatus>();
+
+        var shown = cut.FindAll(".about-row").Single(r => r.Children[0].TextContent == "Version").Children[1].TextContent;
+        Assert.Equal(Javbuddy.Services.Api.ApiSystemOperations.Version, shown.Split(" (")[0]);
+    }
 }

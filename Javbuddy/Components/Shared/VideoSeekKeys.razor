@@ -11,6 +11,10 @@
     /// video may be (re)created after this component renders.</summary>
     [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
 
+    /// <summary>The player's element, which the keys work for while it's in the page. A function, because the host's
+    /// reference isn't set yet while it renders this for the first time.</summary>
+    [Parameter, EditorRequired] public Func<ElementReference> Owner { get; set; } = default!;
+
     /// <summary>Seeks stay at or after this point (e.g. a clip's start); 0 when null.</summary>
     [Parameter] public double? MinSeconds { get; set; }
 
@@ -35,7 +39,7 @@
             && last.Highlights.SequenceEqual(HighlightTargets) && last.Apexes.SequenceEqual(ApexTargets)) return;
 
         sent = (VideoSelector, MinSeconds, MaxSeconds, HighlightTargets, ApexTargets);
-        await jsModule.InvokeVoidAsync(JS, "init", () => [key, VideoSelector, MinSeconds, MaxSeconds, HighlightTargets, ApexTargets]);
+        await jsModule.InvokeVoidAsync(JS, "init", () => [key, VideoSelector, MinSeconds, MaxSeconds, HighlightTargets, ApexTargets, Owner()]);
     }
 
     public ValueTask DisposeAsync() => jsModule.DisposeAsync("dispose", key);

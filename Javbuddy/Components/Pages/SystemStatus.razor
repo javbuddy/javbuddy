@@ -1,8 +1,8 @@
 @page "/system/status"
 @using System.Diagnostics
-@using System.Reflection
 @using System.Runtime.InteropServices
 @using Javbuddy.Components.Pages.SystemStatusSections
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.LocalLibrary
 @inject ISystemStatusService SystemStatusService
 @inject IImageCacheMaintenanceService ImageCacheMaintenanceService
@@ -240,7 +240,7 @@ else
 <div class="about-table">
     <div class="about-row">
         <span class="about-label">Version</span>
-        <span>@version</span>
+        <span>@AppVersion.Display</span>
     </div>
     <div class="about-row">
         <span class="about-label">.NET</span>
@@ -278,7 +278,6 @@ else
 
 @code {
     private List<string>? healthMessages;
-    private string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
     private string database = "";
     private string databaseSize = "";
     private string migrationVersion = "";

@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using Microsoft.JSInterop.Infrastructure;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -1233,5 +1234,149 @@ public class MovieScenesTests : BunitContext
 
         Assert.Equal(["Release date", "Date added", "Random"], cut.FindAll(".sort-dropdown-item").Select(b => b.TextContent.Trim()));
         Assert.Empty(cut.FindAll(".scene-wall-plays"));
+    }
+
+    [Fact]
+    public void AFilterThatFails_SaysWhy_AndTheNextOneClearsIt()
+    {
+        SceneWallCard[] all = [Card(1, "ABC-1")];
+        ScenePages(all, all);
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("1 scene", cut.Find(".scene-wall-count").TextContent));
+        wall.GetPageAsync(default!, default, default, default, default).ReturnsForAnyArgs(
+            _ => throw new InvalidOperationException("database is locked"),
+            _ => new SceneWallPage(all, 1));
+        ClickButton(cut, "Sort:");
+
+        ClickButton(cut, "Date added");
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not apply the filters: database is locked", cut.Find(".alert-danger").TextContent));
+
+        ClickButton(cut, "Sort:");
+        ClickButton(cut, "Release date");
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert-danger")));
+        Assert.Single(cut.FindAll(".scene-wall-card"));
+    }
+
+    [Fact]
+    public void ShowHiddenAndTheViews_ThatFail_SayWhy()
+    {
+        SceneWallCard[] all = [Card(1, "ABC-1")];
+        ScenePages(all, all);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/movies/scenes");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("1 scene", cut.Find(".scene-wall-count").TextContent));
+        var locked = Task.FromException<SceneWallOptions>(new InvalidOperationException("database is locked"));
+        wall.GetOptionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(locked);
+        wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(locked);
+
+        ClickButton(cut, "Filter");
+        ClickButton(cut, "Show hidden scenes");
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the filter options: database is locked", cut.Find(".alert-danger").TextContent));
+
+        cut.Find("[data-view=highlights]").Click();
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the filter options: database is locked", cut.Find(".alert-danger").TextContent));
+    }
+
+    [Fact]
+    public void PlayAll_ThatFails_SaysWhy()
+    {
+        SceneWallCard[] all = [Card(1, "ABC-1")];
+        ScenePages(all, all);
+        wall.GetScenePlaylistAsync(default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("database is locked"));
+        var cut = Render<MovieScenes>();
+
+        ClickButton(cut, "Play all");
+
+        Assert.Equal("Could not load the clips to play: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Null(Player(cut).Clip);
+    }
+
+    private static readonly InvalidOperationException Locked = new("database is locked");
+
+    private IRenderedComponent<MovieScenes> RenderTwoScenes()
+    {
+        SceneWallCard[] all = [Card(1, "ABC-1"), Card(2, "ABC-2")];
+        ScenePages(all, all);
+        wall.GetHighlightPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new HighlightWallPage([HCard(1, "ABC-1")], 1));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/movies/scenes");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("2 scenes", cut.Find(".scene-wall-count").TextContent));
+        return cut;
+    }
+
+    [Fact]
+    public void AViewWhoseOptionsFail_StillShowsItsCards_AndAnotherClickTriesAgain()
+    {
+        var cut = RenderTwoScenes();
+        wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<SceneWallOptions>(Locked));
+
+        cut.Find("[data-view=highlights]").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("1 highlight", cut.Find(".scene-wall-count").TextContent));
+        Assert.Single(cut.FindAll(".scene-wall-card"));
+        Assert.Equal("Could not load the filter options: database is locked", cut.Find(".alert-danger").TextContent);
+
+        wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(Options);
+        cut.Find("[data-view=highlights]").Click();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert-danger")));
+        Assert.Single(cut.FindAll(".scene-wall-card"));
+    }
+
+    [Fact]
+    public void AViewWhoseCardsFail_DoesNotShowTheOldTotal_AndAnotherClickTriesAgain()
+    {
+        var cut = RenderTwoScenes();
+        wall.GetHighlightPageAsync(default!, default, default, default, default, default).ThrowsAsyncForAnyArgs(Locked);
+
+        cut.Find("[data-view=highlights]").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("Could not load the highlights: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.Empty(cut.Find(".scene-wall-count").TextContent);
+        Assert.Empty(cut.FindAll("[aria-busy]"));
+
+        wall.GetHighlightPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new HighlightWallPage([HCard(1, "ABC-1")], 1));
+        cut.Find("[data-view=highlights]").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal("1 highlight", cut.Find(".scene-wall-count").TextContent));
+        Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Fact]
+    public void WhileAViewsOptionsLoad_TheOldTotalIsGone()
+    {
+        var cut = RenderTwoScenes();
+        wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<SceneWallOptions>().Task);
+
+        cut.Find("[data-view=highlights]").Click();
+
+        Assert.NotNull(cut.Find(".scene-wall-count .skeleton"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OptionsOfAViewLeftMeanwhile_ChangeNothing(bool fail)
+    {
+        var cut = RenderTwoScenes();
+        var pending = new TaskCompletionSource<SceneWallOptions>();
+        wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        cut.Find("[data-view=highlights]").Click();
+        cut.Find("[data-view=scenes]").Click();
+        cut.WaitForAssertion(() => Assert.Equal("2 scenes", cut.Find(".scene-wall-count").TextContent));
+        ClickButton(cut, "Filter");
+        var offered = cut.Find(".scene-wall-filters").TextContent;
+
+        await cut.InvokeAsync(() =>
+        {
+            if (fail) pending.SetException(Locked);
+            else pending.SetResult(new SceneWallOptions([], [], [], ActorAttributeOptions.None));
+        });
+
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Equal(offered, cut.Find(".scene-wall-filters").TextContent);
+        Assert.Equal(2, cut.FindAll(".scene-wall-card").Count);
+        Assert.False(Renderer.UnhandledException.IsCompleted);
     }
 }

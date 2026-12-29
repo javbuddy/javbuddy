@@ -13,8 +13,8 @@ public enum MediaKind { Scene, Highlight, HighlightTrickplay, Apex }
 /// <summary>Background generation of scene and highlight screenshots and hover previews, and of highlights' own trickplay sets. A single consumer works through the queue one scene or highlight at a time: each job is an ffmpeg decode of a
 /// possibly 8K VR file, so running them serially is the throttle (the same concern as
 /// ImageConversionGate,, but for ffmpeg processes rather than SkiaSharp bitmaps).
-/// A job already queued isn't queued twice, and one whose generation failed (e.g. its file isn't
-/// reachable locally) isn't retried for the same range until the app restarts; both are tracked per
+/// A job already queued isn't queued twice, and one whose generation failed isn't retried for the same
+/// range until the app restarts, or for a few minutes when its file wasn't found (FailureMemory); both are tracked per
 /// kind, so scene 5 and highlight 5 are separate jobs. A job for a movie whose scenes or highlights
 /// were edited less than SettleDelay ago is put back until the layout has
 /// settled, so laying out scenes doesn't generate media for every intermediate
@@ -24,7 +24,7 @@ public sealed class SceneMediaQueue(IServiceScopeFactory scopeFactory, ILogger<S
 {
     private readonly Channel<(MediaKind Kind, int Id)> channel = Channel.CreateUnbounded<(MediaKind, int)>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<(MediaKind Kind, int Id), int> pending = new();
-    private readonly ConcurrentDictionary<(MediaKind Kind, int Id, SceneMediaWindow Window), byte> failed = new();
+    private readonly FailureMemory<(MediaKind Kind, int Id, SceneMediaWindow Window)> failed = new(time);
     private readonly ConcurrentDictionary<int, DateTimeOffset> lastSceneChange = new();
 
     /// <summary>How long a movie's scenes must stay unchanged before its media is generated.</summary>
@@ -40,25 +40,28 @@ public sealed class SceneMediaQueue(IServiceScopeFactory scopeFactory, ILogger<S
 
     public void EnqueueApex(int apexId, int movieId, SceneMediaWindow window) => Enqueue((MediaKind.Apex, apexId), movieId, window);
 
-    /// <summary>False when it's already queued or failed before.</summary>
+    /// <summary>False when it's already queued or its failure is still remembered.</summary>
     public bool EnqueueHighlightTrickplay(int highlightId, int movieId, SceneMediaWindow window) =>
         Enqueue((MediaKind.HighlightTrickplay, highlightId), movieId, window);
 
     private bool Enqueue((MediaKind Kind, int Id) job, int movieId, SceneMediaWindow window)
     {
-        if (failed.ContainsKey((job.Kind, job.Id, window)) || !pending.TryAdd(job, movieId)) return false;
+        if (failed.Contains((job.Kind, job.Id, window)) || !pending.TryAdd(job, movieId)) return false;
         channel.Writer.TryWrite(job);
         return true;
     }
 
-    public void MarkFailed(int sceneId, SceneMediaWindow window) => failed.TryAdd((MediaKind.Scene, sceneId, window), 0);
+    public void MarkFailed(int sceneId, SceneMediaWindow window, bool fileNotFound = false) =>
+        failed.Remember((MediaKind.Scene, sceneId, window), fileNotFound);
 
-    public void MarkHighlightFailed(int highlightId, SceneMediaWindow window) => failed.TryAdd((MediaKind.Highlight, highlightId, window), 0);
+    public void MarkHighlightFailed(int highlightId, SceneMediaWindow window, bool fileNotFound = false) =>
+        failed.Remember((MediaKind.Highlight, highlightId, window), fileNotFound);
 
-    public void MarkApexFailed(int apexId, SceneMediaWindow window) => failed.TryAdd((MediaKind.Apex, apexId, window), 0);
+    public void MarkApexFailed(int apexId, SceneMediaWindow window, bool fileNotFound = false) =>
+        failed.Remember((MediaKind.Apex, apexId, window), fileNotFound);
 
-    public void MarkHighlightTrickplayFailed(int highlightId, SceneMediaWindow window) =>
-        failed.TryAdd((MediaKind.HighlightTrickplay, highlightId, window), 0);
+    public void MarkHighlightTrickplayFailed(int highlightId, SceneMediaWindow window, bool fileNotFound = false) =>
+        failed.Remember((MediaKind.HighlightTrickplay, highlightId, window), fileNotFound);
 
     public void NoteScenesChanged(int movieId) => lastSceneChange[movieId] = time.GetUtcNow();
 

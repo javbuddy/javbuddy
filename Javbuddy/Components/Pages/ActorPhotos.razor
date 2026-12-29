@@ -15,6 +15,8 @@
     <h1 class="mb-0">Photos @if (totalPhotoCount is { } total) { @($"({total})") } else { <Skeleton Width="2.5em" /> }</h1>
 </div>
 
+<ActionErrorNotice Message="@error" MessageChanged="m => error = m" />
+
 @* While the photos load, the toolbar renders at once (its filter and sort menus open once they're in) and the
    timeline shows an empty section (docs/ui-guidelines.md, "Loading states"). *@
 @if (totalPhotoCount == 0)
@@ -166,6 +168,11 @@ else
             }
         </Title>
         <Actions Context="i">
+            @* The viewer covers the notice on the page. *@
+            @if (error is not null)
+            {
+                <span class="actor-photos-viewer-error" role="alert">@error</span>
+            }
             <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => photoPendingDelete = ActiveLightboxPhoto" disabled="@deleting">
                 Delete
             </button>
@@ -201,6 +208,7 @@ else
     private IJSObjectReference? jsModule;
     private bool animatedHoverBound;
     private bool deleting;
+    private string? error;
     // The photo the confirmation dialog asks about, fixed when it opens.
     private GlobalActorPhotoItem? photoPendingDelete;
     private int randomSeed = System.Environment.TickCount;
@@ -269,7 +277,7 @@ else
         textFilter = e.Value?.ToString() ?? "";
 
         // A newer keystroke supersedes this one, so the filter, sort and regrouping run once typing pauses.
-        await (textFilterDebouncer ??= new Debouncer(Time)).RunAsync(_ => RebuildPhotosAsync());
+        await (textFilterDebouncer ??= new Debouncer(Time)).RunAsync(_ => ApplyFiltersAsync());
     }
 
     private void SetDensity(PhotoDensity value)
@@ -284,21 +292,21 @@ else
     {
         selectedActorId = actorId;
         menus.Close();
-        await RebuildPhotosAsync();
+        await ApplyFiltersAsync();
     }
 
     private async Task SetAlbumFilter(AlbumFilterOption option)
     {
         albumFilter = option;
         menus.Close();
-        await RebuildPhotosAsync();
+        await ApplyFiltersAsync();
     }
 
     private async Task ToggleFavoritesOnly()
     {
         favoritesOnly = !favoritesOnly;
         menus.Close();
-        await RebuildPhotosAsync();
+        await ApplyFiltersAsync();
     }
 
     private async Task SetSort(string sortOption)
@@ -306,7 +314,7 @@ else
         sort = sortOption;
         randomSeed = Random.Shared.Next();
         menus.Close();
-        await RebuildPhotosAsync();
+        await ApplyFiltersAsync();
     }
 
     private static string SortLabel(string sortOption) => sortOption switch
@@ -336,21 +344,32 @@ else
         albumFilter = AlbumFilterOption.All;
         favoritesOnly = false;
         menus.Close();
-        await RebuildPhotosAsync();
+        await ApplyFiltersAsync();
     }
+
+    /// <summary>RebuildPhotosAsync after the user changed a filter or the sort.</summary>
+    private Task ApplyFiltersAsync() => UiGuard.RunAsync(RebuildPhotosAsync, Logger, e => error = e, "Could not load the photos");
 
     // Asks the service for the photos the current filters match, filtered and sorted; only a "random"
     // sort is applied here, since it is seeded per click.
     private async Task RebuildPhotosAsync()
     {
         var version = ++queryVersion;
-        var photos = await ActorPhotoService.GetGlobalPhotosAsync(new GlobalPhotoFilter(
-            ActorId: selectedActorId,
-            UncategorizedOnly: albumFilter == AlbumFilterOption.Uncategorized,
-            InAlbumOnly: albumFilter == AlbumFilterOption.InAlbum,
-            FavoritesOnly: favoritesOnly,
-            Search: string.IsNullOrWhiteSpace(textFilter) ? null : textFilter.Trim(),
-            Sort: sort == "random" ? null : sort));
+        IReadOnlyList<GlobalActorPhotoItem> photos;
+        try
+        {
+            photos = await ActorPhotoService.GetGlobalPhotosAsync(new GlobalPhotoFilter(
+                ActorId: selectedActorId,
+                UncategorizedOnly: albumFilter == AlbumFilterOption.Uncategorized,
+                InAlbumOnly: albumFilter == AlbumFilterOption.InAlbum,
+                FavoritesOnly: favoritesOnly,
+                Search: string.IsNullOrWhiteSpace(textFilter) ? null : textFilter.Trim(),
+                Sort: sort == "random" ? null : sort));
+        }
+        catch (Exception) when (disposed || version != queryVersion)
+        {
+            return;
+        }
         // A newer query (or a dispose) supersedes this one.
         if (disposed || version != queryVersion) return;
 
@@ -600,30 +619,37 @@ else
     {
         if (photoPendingDelete is not { } photoToDelete || deleting) return;
         deleting = true;
-        try
+        var deleted = false;
+        await UiGuard.RunAsync(async () =>
         {
             var result = await ActorPhotoService.DeletePhotoAsync(photoToDelete.ActorId, photoToDelete.Id);
-            if (result.Success)
+            if (!result.Success)
             {
-                queryVersion++; // an in-flight query would bring the deleted photo back
-                totalPhotoCount = totalPhotoCount is { } total ? total - 1 : null;
-                ApplyPhotos([.. FilteredPhotos.Where(p => p.Id != photoToDelete.Id)], resetPosition: false);
-                var photos = FilteredPhotos;
-                if (photos.Count == 0)
-                {
-                    CloseLightbox();
-                }
-                else if (activeLightboxIndex >= 0)
-                {
-                    activeLightboxIndex = Math.Clamp(activeLightboxIndex, 0, photos.Count - 1);
-                }
-                actorsWithPhotos = (await ActorPhotoService.GetActorsWithPhotosAsync()).ToList();
+                error = result.ErrorMessage ?? "Could not delete the photo.";
+                return;
             }
-        }
-        finally
+
+            deleted = true;
+            queryVersion++; // an in-flight query would bring the deleted photo back
+            totalPhotoCount = totalPhotoCount is { } total ? total - 1 : null;
+            ApplyPhotos([.. FilteredPhotos.Where(p => p.Id != photoToDelete.Id)], resetPosition: false);
+            var photos = FilteredPhotos;
+            if (photos.Count == 0)
+            {
+                CloseLightbox();
+            }
+            else if (activeLightboxIndex >= 0)
+            {
+                activeLightboxIndex = Math.Clamp(activeLightboxIndex, 0, photos.Count - 1);
+            }
+        }, Logger, e => error = e, "Could not delete the photo");
+        if (deleted)
         {
-            deleting = false;
-            photoPendingDelete = null;
+            // The photo is gone by now, so a filter list that fails to reload gets a message of its own.
+            await UiGuard.RunAsync(async () => actorsWithPhotos = (await ActorPhotoService.GetActorsWithPhotosAsync()).ToList(),
+                Logger, e => error = e, "The photo was deleted, but the list of actors could not be reloaded");
         }
+        deleting = false;
+        photoPendingDelete = null;
     }
 }

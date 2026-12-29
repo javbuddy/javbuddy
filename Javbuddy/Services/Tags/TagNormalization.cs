@@ -20,16 +20,14 @@ public static class TagNormalization
     // unique index, throwing a DbUpdateException that aborts the whole batch's Task.WhenAll.
     private static readonly SemaphoreSlim NewTagCreationLock = new(1, 1);
 
-    /// <summary>Reprocessing hook: re-resolves movie.MetaGenres's raw comma-joined value into
-    /// canonical Tags. Only usable when there's no fresher raw genre list available (e.g. a rescan
-    /// step re-running normalization against unchanged metadata to pick up newly added rules) —
-    /// splitting an already comma-joined value can't distinguish one genre whose own name contains
-    /// a comma from two separate genres, so any caller that just applied fresh metadata and
-    /// still has the original raw genre-name list in hand should call the
+    /// <summary>Reprocessing hook: applies the rules to the tags the movie has, and to what else its genre text names
+    /// (<see cref="StoredGenres"/>). Only for when there's no fresher raw genre list (e.g. a rescan
+    /// step re-running normalization against unchanged metadata to pick up newly added rules): a caller that just
+    /// applied fresh metadata has to pass its raw genre-name list to the
     /// <see cref="ApplyToMovieAsync(AppDbContext, Movie, IEnumerable{string?}, CancellationToken)"/>
-    /// overload below instead.</summary>
+    /// overload below instead, or the movie's old tags stay.</summary>
     public static Task ApplyToMovieAsync(AppDbContext db, Movie movie, CancellationToken ct = default) =>
-        ApplyToMovieAsync(db, movie, SplitGenres(movie.MetaGenres), ct);
+        ApplyToMovieLockedAsync(db, movie, rawGenres: null, ct);
 
     /// <summary>Ingestion hook: resolves canonical Tags directly from <paramref name="rawGenres"/>
     /// (applying the ignore list then replacement rules, creating any genuinely new Tag with
@@ -39,7 +37,11 @@ public static class TagNormalization
     /// the same raw genre-name list the mapper was given — not movie.MetaGenres's already
     /// comma-joined value, which can no longer tell a genre named e.g. "Nasty, hardcore" apart from
     /// two separate genres.</summary>
-    public static async Task ApplyToMovieAsync(AppDbContext db, Movie movie, IEnumerable<string?> rawGenres, CancellationToken ct = default)
+    public static Task ApplyToMovieAsync(AppDbContext db, Movie movie, IEnumerable<string?> rawGenres, CancellationToken ct = default) =>
+        ApplyToMovieLockedAsync(db, movie, rawGenres, ct);
+
+    /// <param name="rawGenres">Null for the genres the movie has now.</param>
+    private static async Task ApplyToMovieLockedAsync(AppDbContext db, Movie movie, IEnumerable<string?>? rawGenres, CancellationToken ct)
     {
         await NewTagCreationLock.WaitAsync(ct);
         try
@@ -54,13 +56,14 @@ public static class TagNormalization
             // <see cref="TagNormalizationSession"/> instead, which holds the lock across the whole batch
             // and otherwise leaves the save to the caller.
             var context = await LoadContextAsync(db, ct);
-            var normalized = rawGenres
+            var links = await db.MovieTags.Where(mt => mt.MovieId == movie.Id).ToListAsync(ct);
+            var normalized = (rawGenres ?? StoredGenres(movie, links, context))
                 .Select(v => v?.Trim())
                 .Where(v => !string.IsNullOrEmpty(v))
                 .Select(v => v!)
                 .ToList();
             var before = movie.Id != 0 ? await SnapshotRepointedExclusionsAsync(db, context, [movie.Id], ct) : NoExclusions;
-            await ApplyToMovieAsync(db, movie, normalized, context, existingLinks: null, ct);
+            await ApplyToMovieAsync(db, movie, normalized, context, links, ct);
             await db.SaveChangesAsync(ct);
             await CopyExclusionsToRuleTargetsAsync(db, context, before, ct);
             await db.SaveChangesAsync(ct);
@@ -171,11 +174,10 @@ public static class TagNormalization
     /// makes it take over half as long again on Postgres.</summary>
     private const int LibraryChunkSize = 250;
 
-    /// <summary>Reprocesses every movie's current Movie.MetaGenres against the current rules/
+    /// <summary>Reprocesses every movie's current genres (<see cref="StoredGenres"/>) against the current rules/
     /// ignore list. Backs three distinct Tags-page actions that all reduce to the same
     /// operation: the initial library discovery/backfill pass, "Apply Rules to Library" (a newly
-    /// added rule matches text already resolved into a Tag with that exact name, since
-    /// MetaGenres always reflects the current canonical name), and "Strip Ignored Tags from
+    /// added rule matches a Tag already resolved to that exact name), and "Strip Ignored Tags from
     /// Library". Applies the same rules to scene tags. Also deletes any
     /// now-orphaned Tag matching the ignore list or superseded by a replacement rule's source
     /// value. Returns the number of movies whose genres were reprocessed.
@@ -262,7 +264,8 @@ public static class TagNormalization
         var withGenres = movies.Where(m => !string.IsNullOrEmpty(m.MetaGenres)).ToList();
         foreach (var movie in withGenres)
         {
-            await ApplyToMovieAsync(db, movie, SplitGenres(movie.MetaGenres), context, linksByMovie[movie.Id].ToList(), ct);
+            var links = linksByMovie[movie.Id].ToList();
+            await ApplyToMovieAsync(db, movie, StoredGenres(movie, links, context), context, links, ct);
         }
 
         // One save updates (on Postgres, locks) every movie of the chunk, in id order. Several saves could go back to a
@@ -594,8 +597,7 @@ public static class TagNormalization
             resolved.RemoveAll(t => t.Id != 0 && parentIdsPresent.Contains(t.Id));
         }
 
-        // Single-movie callers pass null and get a targeted per-movie query; ApplyToLibraryAsync
-        // loads a chunk's links in one query and passes the movie's own in directly.
+        // Null from TagNormalizationSession, which has no other use for the links.
         existingLinks ??= await db.MovieTags.Where(mt => mt.MovieId == movie.Id).ToListAsync(ct);
 
         // Pre-existing tags always have a real (nonzero) Id already; only a tag just created
@@ -834,6 +836,30 @@ public static class TagNormalization
         string.IsNullOrWhiteSpace(metaGenres)
             ? []
             : metaGenres.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    /// <summary>The genres a movie has now, one entry each: its linked tags, its clips' included, by the name MetaGenres
+    /// has them under, and then what MetaGenres names besides them. Only that rest is split at the commas: the joined text
+    /// can't tell a tag named "Nasty, hardcore" from two tags.</summary>
+    private static List<string> StoredGenres(Movie movie, List<MovieTag> links, NormalizationContext context)
+    {
+        var linkedIds = links.Select(link => link.TagId).ToHashSet();
+        var linked = context.KnownTags.Where(t => linkedIds.Contains(t.Id)).Select(t => QualifiedName(t.Name, t.ParentTag?.Name)).ToList();
+        // As it is unless something wrote the text without the links.
+        if (string.Equals(movie.MetaGenres, FormatGenres(linked), StringComparison.OrdinalIgnoreCase)) return linked;
+
+        var rest = SplitGenres(movie.MetaGenres);
+        // Longest first, so "Nasty, hardcore" is taken out whole before a tag "hardcore" is looked for.
+        foreach (var parts in linked.Select(SplitGenres).Where(parts => parts.Count > 0).OrderByDescending(parts => parts.Count))
+        {
+            for (var at = 0; at + parts.Count <= rest.Count; at++)
+            {
+                if (!rest.Skip(at).Take(parts.Count).SequenceEqual(parts, StringComparer.OrdinalIgnoreCase)) continue;
+                rest.RemoveRange(at, parts.Count);
+                break;
+            }
+        }
+        return [.. linked, .. rest];
+    }
 
     private static async Task<NormalizationContext> LoadContextAsync(AppDbContext db, CancellationToken ct)
     {

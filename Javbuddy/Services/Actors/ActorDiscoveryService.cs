@@ -562,6 +562,15 @@ public sealed class ActorDiscoveryService(
                 return true;
         }
 
+        if (!string.IsNullOrWhiteSpace(actor.R18DevName))
+        {
+            if (string.Equals(candidate.DisplayName, actor.R18DevName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate.RawName, actor.R18DevName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
         var candidateHasLatin = !string.IsNullOrWhiteSpace(candidate.LatinName);
         var actorHasLatin = !string.IsNullOrWhiteSpace(actor.FirstName) && !JapaneseTextHelper.HasJapaneseCharacters(actor.FirstName);
         if (candidateHasLatin && actorHasLatin)
@@ -592,15 +601,6 @@ public sealed class ActorDiscoveryService(
             var candidateKana = candidate.JapaneseKana.CompactName();
             if (string.Equals(actorKana, candidateKana, StringComparison.OrdinalIgnoreCase))
                 return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(actor.R18DevName))
-        {
-            if (string.Equals(candidate.DisplayName, actor.R18DevName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(candidate.RawName, actor.R18DevName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
         }
 
         foreach (var alias in actor.Aliases)

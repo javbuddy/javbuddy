@@ -213,6 +213,10 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
             CoverStreamPositions = [.. videoStreams.Index().Where(s => s.Item.Disposition?.AttachedPic == 1).Select(s => s.Index)],
             AudioStreamCount = parsed.Streams?.Count(s => s.CodecType == "audio") ?? 0,
             SubtitleStreamCount = parsed.Streams?.Count(s => s.CodecType == "subtitle") ?? 0,
+            VideoSideData = [.. videoStreams.Where(s => s.Disposition?.AttachedPic != 1).Index().SelectMany(s => SideData(s.Index, s.Item)).Distinct()],
+            MediaStreams = [.. (parsed.Streams ?? [])
+                .Where(s => s.CodecType is "video" or "audio" or "subtitle" && s.Disposition?.AttachedPic != 1)
+                .Select(s => new MediaStream(s.Index, s.CodecType!, s.CodecName))],
             ChapterCount = parsed.Chapters?.Count ?? 0,
             Chapters = (parsed.Chapters ?? [])
                 .Select(c => new FfprobeChapterInfo(
@@ -222,6 +226,13 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
                 .ToList(),
         };
     }
+
+    // With the stereo layout and the projection: MOV keeps a "Stereo 3D" entry for a side-by-side video, but of type "unspecified".
+    private static IEnumerable<VideoSideData> SideData(int track, FfprobeStream stream) =>
+        (stream.SideData ?? [])
+            // Bit rates the decoder worked out, not something the file says.
+            .Where(d => d.Type is { Length: > 0 } and not "CPB properties")
+            .Select(d => new VideoSideData(track, d.Detail is { } detail ? $"{d.Type} ({detail})" : d.Type!));
 
     private static double? MediaSeconds(FfprobeOutput parsed, double durationSeconds)
     {
@@ -283,14 +294,7 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
             await File.WriteAllTextAsync(concatListPath, VrMerge.VrPartDetector.BuildConcatList(request.Parts.Select(p => p.AbsolutePath).ToList()), ct);
             await File.WriteAllTextAsync(metadataPath, VrMerge.VrPartDetector.BuildFfMetadata(request.Parts.Select(p => (p.ChapterTitle, p.DurationMicroseconds)).ToList()), ct);
 
-            string[] arguments =
-            [
-                "-hide_banner", "-nostdin", "-y", "-fflags", "+genpts",
-                "-f", "concat", "-safe", "0", "-i", concatListPath,
-                "-i", metadataPath, "-c", "copy", "-map_metadata", "1",
-                "-avoid_negative_ts", "make_zero", request.OutputPath,
-            ];
-            return await RunWithProgressAsync(scope, ffmpegPath, arguments, totalDuration, progress, ct);
+            return await RunWithProgressAsync(scope, ffmpegPath, BuildConcatArguments(concatListPath, metadataPath, request.StreamIndexes, request.OutputPath), totalDuration, progress, ct);
         }
         finally
         {
@@ -298,6 +302,28 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
             BestEffortFile.TryDeleteFile(metadataPath);
         }
     }
+
+    /// <summary>Every stream is mapped by its position: without a -map, ffmpeg keeps one video, audio and subtitle track and
+    /// silently drops the rest. Not -map 0:V: the concat demuxer doesn't pass on that a stream is cover art, which would become
+    /// a video track (checked with ffmpeg 9.1).</summary>
+    public static List<string> BuildConcatArguments(string concatListPath, string metadataPath, IReadOnlyList<int> streamIndexes, string outputPath) =>
+    [
+        "-hide_banner", "-nostdin", "-y", "-fflags", "+genpts",
+        "-f", "concat", "-safe", "0", "-i", concatListPath,
+        "-i", metadataPath,
+        .. streamIndexes.SelectMany(i => (string[])["-map", string.Create(CultureInfo.InvariantCulture, $"0:{i}")]),
+        "-c", "copy", "-map_metadata", "1",
+        "-avoid_negative_ts", "make_zero",
+        .. KeepSideDataArguments(outputPath), outputPath,
+    ];
+
+    /// <summary>Goes right before the output of every rewrite of a video. Without -strict unofficial, ffmpeg's MP4 muxer leaves
+    /// out the VR layout and the Dolby Vision configuration with no more than a warning. For .m4v ffmpeg picks its iPod muxer,
+    /// which never writes the VR layout and refuses HEVC. Checked with ffmpeg 9.1.</summary>
+    private static string[] KeepSideDataArguments(string outputPath) =>
+        Path.GetExtension(outputPath).Equals(".m4v", StringComparison.OrdinalIgnoreCase)
+            ? ["-strict", "unofficial", "-f", "mp4"]
+            : ["-strict", "unofficial"];
 
     public Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
         RunAsync("still", inputPath, outputPath, BuildStillArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
@@ -492,7 +518,7 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
                 arguments.AddRange(["-metadata:s", $"{tag}=", "-metadata:s", $"{tag}-eng="]);
             }
         }
-        arguments.Add(request.OutputPath);
+        arguments.AddRange([.. KeepSideDataArguments(request.OutputPath), request.OutputPath]);
         return arguments;
     }
 
@@ -665,7 +691,7 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         {
             arguments.AddRange(["-movflags", "+faststart"]);
         }
-        arguments.Add(outputPath);
+        arguments.AddRange([.. KeepSideDataArguments(outputPath), outputPath]);
         return arguments;
     }
 
@@ -1007,7 +1033,7 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         {
             arguments.AddRange(["-movflags", "+faststart"]);
         }
-        arguments.Add(outputPath);
+        arguments.AddRange([.. KeepSideDataArguments(outputPath), outputPath]);
         return arguments;
     }
 
@@ -1170,8 +1196,28 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         public string? Duration { get; set; }
     }
 
+    private sealed class FfprobeSideData
+    {
+        [JsonPropertyName("side_data_type")]
+        public string? Type { get; set; }
+
+        // Strings for the entries this is about; other kinds of side data may use the same names for something else.
+        [JsonPropertyName("type")]
+        public JsonElement? StereoType { get; set; }
+
+        public JsonElement? Projection { get; set; }
+
+        public string? Detail => new[] { StereoType, Projection }
+            .Where(v => v is { ValueKind: JsonValueKind.String }).Select(v => v!.Value.GetString()).FirstOrDefault();
+    }
+
     private sealed class FfprobeStream
     {
+        public int Index { get; set; }
+
+        [JsonPropertyName("side_data_list")]
+        public List<FfprobeSideData>? SideData { get; set; }
+
         [JsonPropertyName("codec_type")]
         public string? CodecType { get; set; }
 

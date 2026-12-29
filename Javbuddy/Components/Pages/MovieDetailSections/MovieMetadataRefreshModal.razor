@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Javinizer
 @inject IMovieService MovieService
+@inject ILogger<MovieMetadataRefreshModal> Logger
 
 @if (Show && Movie is not null)
 {
@@ -260,9 +261,7 @@
         if (Movie is null) return;
 
         isFetching = true;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await MovieService.FetchJavinizerMetadataAsync(Movie.Id);
             if (result.Success)
@@ -275,15 +274,8 @@
             {
                 errorMessage = result.ErrorMessage;
             }
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Fetch failed: {ex.Message}";
-        }
-        finally
-        {
-            isFetching = false;
-        }
+        }, Logger, e => errorMessage = e, "Fetch failed");
+        isFetching = false;
     }
 
     /// <summary>Also used as the "Select All Changes" button handler — selects every field that
@@ -323,10 +315,8 @@
         if (scraped is null || Movie is null) return;
 
         isApplying = true;
-        errorMessage = null;
         var succeeded = false;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await MovieService.ApplyJavinizerMetadataAsync(Movie.Id, scraped, importOptions);
             if (result.Success)
@@ -337,19 +327,12 @@
             {
                 errorMessage = result.ErrorMessage;
             }
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Apply failed: {ex.Message}";
-        }
-        finally
-        {
-            isApplying = false;
-        }
+        }, Logger, e => errorMessage = e, "Apply failed");
+        isApplying = false;
 
-        if (succeeded)
+        // Applied by now, so a page that fails to reload gets a message of its own, and the dialog stays open for it.
+        if (succeeded && await UiGuard.RunAsync(() => OnApplied.InvokeAsync(), Logger, e => errorMessage = e, "The metadata was applied, but the page could not be reloaded"))
         {
-            await OnApplied.InvokeAsync();
             await CloseAsync();
         }
     }

@@ -21,7 +21,8 @@ public sealed class ClipEditorPlayer(IJSRuntime js, ClipEditor editor, IReadOnly
     public double? DurationSeconds { get; set; }
 
     /// <summary>Registers or removes the shortcuts when <paramref name="enable"/> changed.</summary>
-    public Task SyncShortcutsAsync(bool enable) => shortcuts.SyncAsync(GetModuleAsync, enable, VideoSelector);
+    public Task SyncShortcutsAsync(bool enable, ElementReference editorElement) =>
+        shortcuts.SyncAsync(GetModuleAsync, enable, editorElement, VideoSelector);
 
     /// <summary>Starts what watches the rendered editor; call once, after its first render.</summary>
     public async Task WatchAsync(ElementReference topBlock, ElementReference editorElement)

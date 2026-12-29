@@ -129,3 +129,10 @@
     .actor-photos-timeline.density-medium { --tile-h: 160px; }
     .actor-photos-timeline.density-large { --tile-h: 220px; }
 }
+
+/* A failed delete started from the full-screen viewer, shown in its top bar. */
+.actor-photos-viewer-error {
+    align-self: center;
+    color: #ff8a8a;
+    font-size: 0.85rem;
+}

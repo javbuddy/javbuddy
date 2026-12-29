@@ -1,8 +1,10 @@
+@using Javbuddy.Models
 @using Javbuddy.Services.Movies
 @using Javbuddy.Services.R18Dev
 @inject IMovieAddService MovieAddService
 @inject MovieFilterNavigationState FilterNavigationState
 @inject NavigationManager Nav
+@inject ILogger<MoviePreviewSection> Logger
 
 @* Movie Detail for a release that isn't in the library: the toolbar with Add to Library and the Prowlarr search, the
    r18.dev preview, and the shelf of the series' other releases. Adding the release tells the page, which then
@@ -20,6 +22,7 @@
     </button>
 </div>
 
+<AlreadyInLibraryNotice Movie="existing" CssClass="py-2" />
 @if (previewAddError is not null)
 {
     <div class="alert alert-danger py-2 movie-cover-save-notice" role="alert">@previewAddError</div>
@@ -45,28 +48,28 @@
 
     private bool addingPreview;
     private string? previewAddError;
+    private Movie? existing;
 
     private async Task AddToLibrary()
     {
         addingPreview = true;
-        previewAddError = null;
-        try
+        existing = null;
+        MovieAddOutcome? outcome = null;
+        var added = await UiGuard.RunAsync(async () => outcome = await MovieAddService.AddIfNotTrackedAsync(Preview.DvdId),
+            Logger, e => previewAddError = e, $"Couldn't add {Preview.DvdId} to the library");
+        addingPreview = false;
+        if (!added) return;
+        // Tracked under another form of the code: reloading would show this preview again. Under the same code
+        // (added elsewhere since the page opened), the reload shows the movie.
+        if (outcome!.Existing is { } tracked && !string.Equals(tracked.Code, Preview.DvdId, StringComparison.OrdinalIgnoreCase))
         {
-            await MovieAddService.AddAsync(Preview.DvdId);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            previewAddError = $"Couldn't add {Preview.DvdId} to the library: {ex.Message}";
+            existing = tracked;
             return;
-        }
-        finally
-        {
-            addingPreview = false;
         }
 
         // The movie now exists — the page's reload switches it from this preview to the normal detail view
-        // (ownership/ ownership+metadata already applied by AddAsync).
-        await OnAdded.InvokeAsync();
+        // (ownership and metadata are already applied by the add).
+        await UiGuard.RunAsync(() => OnAdded.InvokeAsync(), Logger, e => previewAddError = e, $"{Preview.DvdId} was added to the library, but the page could not be reloaded");
     }
 
     // Opens the Movies page's r18.dev catalog narrowed to one series or label.

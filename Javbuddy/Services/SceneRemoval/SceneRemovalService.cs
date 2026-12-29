@@ -83,7 +83,7 @@ public sealed class SceneRemovalService(
 
     public async Task<VideoRepairJob> StartAsync(int movieId, IReadOnlyList<SceneRemovalPart> parts, CancellationToken ct = default)
     {
-        var (overview, file, _) = await LoadAsync(movieId, ct);
+        var (overview, file, _, _) = await LoadAsync(movieId, ct);
         if (file is null || overview.ErrorMessage is not null)
         {
             throw new InvalidOperationException(overview.ErrorMessage ?? "Scenes can't be removed from this movie.");
@@ -121,7 +121,7 @@ public sealed class SceneRemovalService(
         }
 
         // Loaded again: the scenes may have changed while the job waited for its turn.
-        var (overview, file, info) = await LoadAsync(movieId, ct);
+        var (overview, file, info, original) = await LoadAsync(movieId, ct);
         if (file is null || info is null || overview.ErrorMessage is not null)
         {
             return VideoRepairResult.Failed(overview.ErrorMessage ?? "Scenes can't be removed from this movie.");
@@ -140,7 +140,6 @@ public sealed class SceneRemovalService(
         var newDuration = kept.Sum(k => k.EndSeconds - k.StartSeconds);
         var chapters = SceneRemovalPlan.Chapters(info.Chapters, cuts);
         var metadata = chapters.Count == 0 ? null : SceneChapterPlan.ToFfMetadata(chapters, blankTitleForGaps: SceneChapterPlan.IsMp4Family(file.Path));
-        var originalLength = new FileInfo(file.Path).Length;
 
         List<PendingSubtitle> subtitles = [];
         VideoRepairResult result;
@@ -158,10 +157,10 @@ public sealed class SceneRemovalService(
                 ct,
                 new IntendedChange(newDuration, async (stagingPath, length) =>
                 {
-                    if (length == originalLength) return "The new video file isn't smaller than the original, so the original was kept.";
+                    if (length == original.Length) return "The new video file isn't smaller than the original, so the original was kept.";
                     if (await CheckCutsAsync(file.Path, stagingPath, kept, newDuration, ct) is { } damaged) return damaged;
                     subtitles = [.. SubtitleRetimer.FindBeside(file.Path).Text.Select(p => new PendingSubtitle(p, $"{p}{VideoFileReplacer.BackupInfix}{Guid.NewGuid():N}.tmp"))];
-                    await SavePendingAsync(movieId, file.Path, originalLength, length, new SceneRemovalWork(cuts, duration, newDuration, subtitles), ct);
+                    await SavePendingAsync(movieId, file.Path, original.Length, length, new SceneRemovalWork(cuts, duration, newDuration, subtitles), ct);
                     // Written beside the subtitles now, so only a rename is left once the video is swapped; after the names were
                     // saved, so a crash leaves none behind.
                     foreach (var subtitle in subtitles)
@@ -169,7 +168,7 @@ public sealed class SceneRemovalService(
                         await WriteToDiskAsync(subtitle.StagingPath, SubtitleRetimer.Retime(subtitle.Path, cuts), ct);
                     }
                     return null;
-                }));
+                }, original));
         }
         catch (OperationCanceledException)
         {
@@ -326,9 +325,9 @@ public sealed class SceneRemovalService(
         await SqlitePragmaInterceptor.SaveDurablyAsync(db, ct);
     }
 
-    private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info)> LoadAsync(int movieId, CancellationToken ct, bool withKeepChoices = false)
+    private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info, FileStamp Original)> LoadAsync(int movieId, CancellationToken ct, bool withKeepChoices = false)
     {
-        static (SceneRemovalOverview, MovieVideoFile?, FfprobeMediaInfo?) No(string reason) => (SceneRemovalOverview.Unavailable(reason), null, null);
+        static (SceneRemovalOverview, MovieVideoFile?, FfprobeMediaInfo?, FileStamp) No(string reason) => (SceneRemovalOverview.Unavailable(reason), null, null, default);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.AsNoTracking()
@@ -338,7 +337,8 @@ public sealed class SceneRemovalService(
         if (movie is null) return No("Movie not found.");
 
         var file = await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct);
-        if (file is null) return No("The movie's video file couldn't be found locally.");
+        // Taken before the file is read: the cuts are placed by what it holds now.
+        if (file is null || FileStamp.Of(file.Path) is not { } original) return No("The movie's video file couldn't be found locally.");
         // The folder counts too: a version added since the last rescan isn't in the database yet.
         if (movie.Versions > 1 || MovieVersionParser.FindVideoFiles(Path.GetDirectoryName(file.Path)!).Count > 1)
         {
@@ -348,6 +348,7 @@ public sealed class SceneRemovalService(
         {
             return No($"Scenes can only be removed from MP4, MOV, MKV and WebM files, not from {Path.GetFileName(file.Path)}.");
         }
+        if (VideoFileReplacer.RefuseSymbolicLink(file.Path) is { } isLink) return No(isLink);
         if (movie.HasBrokenBFrames) return No("This video is marked as having broken frame times, which a cut goes by. Use Repair Video first.");
 
         var info = await ffmpegClient.ProbeAsync(file.Path, ct);
@@ -367,14 +368,14 @@ public sealed class SceneRemovalService(
         return (new SceneRemovalOverview
         {
             FileName = Path.GetFileName(file.Path),
-            FileSizeBytes = new FileInfo(file.Path).Length,
+            FileSizeBytes = original.Length,
             DurationSeconds = duration,
             Parts = SceneRemovalPlan.Parts(scenes, duration),
             Highlights = await db.MovieHighlights.Where(h => h.MovieId == movieId).OrderBy(h => h.StartSeconds).Select(h => new RemovalRange(h.StartSeconds, h.EndSeconds)).ToListAsync(ct),
             Apexes = await db.MovieApexes.Where(a => a.MovieId == movieId).OrderBy(a => a.Seconds).Select(a => a.Seconds).ToListAsync(ct),
             Keep = withKeepChoices ? await SceneKeepChoices.LoadAsync(db, movieId, scenes, duration, ct) : SceneKeepChoices.None,
             FixedSubtitles = [.. SubtitleRetimer.FindBeside(file.Path).Other.Select(p => Path.GetFileName(p)!)],
-        }, file, info);
+        }, file, info, original);
     }
 
     /// <summary>This service as resolved from a background job's own DI scope, so the job never uses the scoped services of

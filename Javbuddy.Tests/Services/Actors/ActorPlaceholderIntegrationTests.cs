@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
@@ -28,7 +29,7 @@ public class ActorPlaceholderIntegrationTests
         using var factory = new TestDbContextFactory();
         await SeedAsync(factory, label: "Redhead");
 
-        var result = await new SearchService(factory).SearchAsync("Redhead");
+        var result = await TestServices.SearchService(factory).SearchAsync("Redhead");
 
         Assert.Empty(result.Actors);
     }
@@ -99,8 +100,10 @@ public class ActorPlaceholderIntegrationTests
         var result = await service.DeleteAsync(movieId);
 
         Assert.True(result.Success);
-        await images.Received(1).DeleteAllForActorAsync(placeholderId, Arg.Any<CancellationToken>());
-        await photos.Received(1).DeleteAllForActorAsync(placeholderId, Arg.Any<CancellationToken>());
+        await images.Received(1).RemoveAllForActorAsync(Arg.Any<AppDbContext>(), placeholderId, Arg.Any<CancellationToken>());
+        await images.ReceivedWithAnyArgs(1).DeleteFilesAsync(default!);
+        await photos.Received(1).ListForDeletionAsync(Arg.Any<AppDbContext>(), placeholderId, Arg.Any<CancellationToken>());
+        await photos.ReceivedWithAnyArgs(1).DeleteFilesAsync(default!);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Empty(await db.Actors.ToListAsync());
     }
@@ -266,8 +269,10 @@ public class ActorPlaceholderIntegrationTests
 
         await service.DeleteAsync(movieId);
 
-        await images.Received(1).DeleteAllForActorAsync(placeholderId, Arg.Any<CancellationToken>());
-        await photos.Received(1).DeleteAllForActorAsync(placeholderId, Arg.Any<CancellationToken>());
+        await images.Received(1).RemoveAllForActorAsync(Arg.Any<AppDbContext>(), placeholderId, Arg.Any<CancellationToken>());
+        await images.ReceivedWithAnyArgs(1).DeleteFilesAsync(default!);
+        await photos.Received(1).ListForDeletionAsync(Arg.Any<AppDbContext>(), placeholderId, Arg.Any<CancellationToken>());
+        await photos.ReceivedWithAnyArgs(1).DeleteFilesAsync(default!);
     }
 
     [Fact]
@@ -374,7 +379,7 @@ public class ActorPlaceholderIntegrationTests
         var result = await service.MergeAsync(placeholderId, 9999);
 
         Assert.False(result.Success);
-        await images.DidNotReceiveWithAnyArgs().DeleteAllForActorAsync(default, default);
+        await images.DidNotReceiveWithAnyArgs().DeleteFilesAsync(default!);
     }
 
     [Fact]

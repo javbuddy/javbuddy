@@ -4,6 +4,7 @@
 @inject IActorService ActorService
 @inject IR18DevSettingsService R18DevSettingsService
 @inject IActorFilmographyService FilmographyService
+@inject ILogger<ActorMissing> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -35,6 +36,11 @@ else
 
     <h1 class="data-page-title missing-title">Missing</h1>
 
+    @if ((saveError ?? loadError) is { } error)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
     @if (!r18DevEnabled)
     {
         <p class="text-muted">
@@ -56,6 +62,10 @@ else
         <div class="missing-loading-state">
             <PosterGridSkeleton />
         </div>
+    }
+    else if (!dumpAvailable && loadError is not null)
+    {
+        @* Nothing is known about the dump: only the error above. *@
     }
     else if (!dumpAvailable)
     {
@@ -87,6 +97,14 @@ else
         }
         else
         {
+            @if (guessedFrom.Count > 0)
+            {
+                <div class="alert alert-warning py-2 missing-guess" role="note">
+                    <strong>This list is a guess.</strong> Javbuddy can't tell for sure which r18.dev performer this actor is, so it shows the releases of @GuessedNames.
+                    If that's wrong, enter the actor's name on r18.dev above.
+                </div>
+            }
+
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <StatusFilterButtonGroup Options="@StatusFilterOptions" />
 
@@ -179,6 +197,23 @@ else
             <ProwlarrSearchModal Code="@searchCode" Show="showSearchModal" OnClose="CloseSearchModal" OnMovieAdded="OnMovieAdded" />
         }
     }
+
+    @if (pendingR18DevName is { } pending)
+    {
+        <ModalShell Themed="true" Title="@($"Is {pending.Name} the same person?")" MaxWidth="480px" Busy="savingR18DevName" OnClose="() => pendingR18DevName = null">
+            <ChildContent>
+                <p>
+                    @(pending.Movies == 1 ? "1 movie credits" : $"{pending.Movies} movies credit") <strong>@pending.Name</strong>.
+                    If you save this name, @(pending.Movies == 1 ? "it is" : "they are") linked to @actor.DisplayName, and the credit is replaced by <strong>@actor.DisplayName</strong>.
+                </p>
+                <p class="mb-0">It stays replaced if you change or clear the r18.dev name later. So don't save the name of someone else, such as a co-star.</p>
+            </ChildContent>
+            <FooterContent>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => pendingR18DevName = null" disabled="@savingR18DevName" autofocus>Cancel</button>
+                <button type="button" class="btn btn-primary" @onclick="() => StoreR18DevName(pending.Name)" disabled="@savingR18DevName">@(savingR18DevName ? "Saving…" : "Save name")</button>
+            </FooterContent>
+        </ModalShell>
+    }
 }
 
 @code {
@@ -246,6 +281,10 @@ else
 
     private string? r18DevNameInput;
     private bool savingR18DevName;
+    private string? saveError;
+    private string? loadError;
+    private (string Name, int Movies)? pendingR18DevName;
+    private IReadOnlyList<string> guessedFrom = [];
     private string? loadedRouteName;
     private bool showSearchModal;
     private string? searchCode;
@@ -316,8 +355,11 @@ else
         availableMakers = new();
         availableYears = new();
         dumpAvailable = false;
+        saveError = loadError = null;
         requestedWindow = new(0, GridWindow.InitialSize);
         r18DevNameInput = actor?.R18DevName;
+        pendingR18DevName = null;
+        guessedFrom = [];
     }
 
     private async Task LoadFilmographyAsync()
@@ -333,14 +375,24 @@ else
         var cts = loadCts = new CancellationTokenSource();
         var ct = cts.Token;
 
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            var result = await FilmographyService.GetFilmographyAsync(actor.Id, actor.DisplayName, actor.R18DevName, ct);
+            ActorFilmographyResult result;
+            try
+            {
+                result = await FilmographyService.GetFilmographyAsync(actor.Id, actor.DisplayName, actor.R18DevName, ct);
+            }
+            catch (Exception) when (ct.IsCancellationRequested)
+            {
+                // Navigation away or subsequent query started — discard gracefully
+                return;
+            }
             if (ct.IsCancellationRequested) return;
             linkedMovieCount = result.LinkedMovieCount;
             dumpAvailable = result.DumpAvailable;
             if (!dumpAvailable) return;
 
+            guessedFrom = result.GuessedFrom;
             rawFilmography = result.Rows.ToList();
 
             availableMakers = rawFilmography
@@ -358,17 +410,10 @@ else
                 .ToList();
 
             ApplyFiltersAndSort();
-        }
-        catch (OperationCanceledException)
-        {
-            // Navigation away or subsequent query started — discard gracefully
-        }
-        finally
-        {
-            // An overtaken load leaves the flag to the one still running: without it the page would say the dump
-            // isn't imported.
-            if (loadCts == cts) loadingFilmography = false;
-        }
+        }, Logger, e => loadError = e, "Could not load the missing movies");
+        // An overtaken load leaves the flag to the one still running: without it the page would say the dump
+        // isn't imported.
+        if (loadCts == cts) loadingFilmography = false;
     }
 
     private GridWindow Window => GridWindow.Clamp(requestedWindow.Start, requestedWindow.Count, gridColumns, displayedFilmography.Count);
@@ -645,19 +690,51 @@ else
         _ => field.ToString()
     };
 
+    // A big collab whose cast is all tied can have dozens.
+    private const int MaxGuessedNames = 5;
+
+    private string GuessedNames => guessedFrom.Count > MaxGuessedNames
+        ? $"{string.Join(", ", guessedFrom.Take(MaxGuessedNames))} and {guessedFrom.Count - MaxGuessedNames} more"
+        : string.Join(", ", guessedFrom);
+
+    /// <summary>Asks first when movies credit the name: saving replaces that credit for good, which a wrong guess would do
+    /// to a co-star's.</summary>
     private async Task SaveR18DevName()
     {
         if (actor is null) return;
 
+        var name = r18DevNameInput?.Trim();
         savingR18DevName = true;
-        try
+        saveError = null;
+        var save = false;
+        await UiGuard.RunAsync(async () =>
         {
-            actor.R18DevName = await FilmographyService.SaveR18DevNameAsync(actor.Id, r18DevNameInput);
-        }
-        finally
+            var preview = await ActorService.PreviewR18DevNameAsync(actor.Id, name);
+            saveError = preview.RefusedBecause;
+            if (preview.CreditingMovies > 0) pendingR18DevName = (name!, preview.CreditingMovies);
+            save = saveError is null && pendingR18DevName is null;
+        }, Logger, e => saveError = e, "Could not save the name");
+        savingR18DevName = false;
+
+        if (save) await StoreR18DevName(name);
+    }
+
+    private async Task StoreR18DevName(string? name)
+    {
+        if (actor is null) return;
+
+        savingR18DevName = true;
+        var saved = false;
+        await UiGuard.RunAsync(async () =>
         {
-            savingR18DevName = false;
-        }
+            var result = await ActorService.SetR18DevNameAsync(actor.Id, name);
+            saved = result.Success;
+            saveError = result.ErrorMessage;
+            if (saved) actor.R18DevName = result.Actor?.R18DevName;
+        }, Logger, e => saveError = e, "Could not save the name");
+        savingR18DevName = false;
+        pendingR18DevName = null;
+        if (!saved) return;
 
         loadingFilmography = true;
         await LoadFilmographyAsync();

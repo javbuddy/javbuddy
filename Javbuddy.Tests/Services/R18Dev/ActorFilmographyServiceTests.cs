@@ -50,7 +50,7 @@ public class ActorFilmographyServiceTests
     private static IR18DevDumpStore StoreReturning(bool dumpAvailable, params R18DevFilmographyEntry[] entries)
     {
         var store = Substitute.For<IR18DevDumpStore>();
-        store.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        store.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(dumpAvailable, entries));
         return store;
     }
@@ -71,7 +71,7 @@ public class ActorFilmographyServiceTests
         Assert.Equal(2, result.LinkedMovieCount);
         await store.Received(1).GetFilmographyForActorAsync(
             Arg.Is<IReadOnlyCollection<string>>(codes => codes.Count == 2 && codes.Contains("MIDE-001") && codes.Contains("MIDE-002")),
-            "Test Actress",
+            Arg.Is<R18DevActorNames>(names => names.DisplayName == "Test Actress" && names.Kanji == null && names.Kana == null && names.Aliases.Count == 0),
             "Actress Test",
             Arg.Any<CancellationToken>());
     }
@@ -140,31 +140,28 @@ public class ActorFilmographyServiceTests
     }
 
     [Fact]
-    public async Task SaveR18DevNameAsync_TrimsAndPersists()
+    public async Task GetFilmographyAsync_PassesJapaneseNamesAndAliases_AndHandsOnWhoseReleasesAreGuessed()
     {
         using var factory = new TestDbContextFactory();
-        var actorId = SeedActor(factory);
-        var service = new ActorFilmographyService(factory, Substitute.For<IR18DevDumpStore>());
+        var actor = await factory.AddAsync(new Actor
+        {
+            FirstName = "Hana",
+            LastName = "Example",
+            JapaneseNameKanji = "例花",
+            JapaneseNameKana = "れいはな",
+            Aliases = { new ActorAlias { Name = "Hanachan" } }
+        });
+        var store = Substitute.For<IR18DevDumpStore>();
+        store.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new R18DevFilmographyResult(true, [Entry("MIDE-001")]) { GuessedFrom = ["Someone Else"] });
 
-        var stored = await service.SaveR18DevNameAsync(actorId, "  Matsumoto Ichika  ");
+        var result = await new ActorFilmographyService(factory, store).GetFilmographyAsync(actor.Id, "Example Hana", null);
 
-        Assert.Equal("Matsumoto Ichika", stored);
-        using var db = factory.CreateDbContext();
-        Assert.Equal("Matsumoto Ichika", db.Actors.Single().R18DevName);
-    }
-
-    [Fact]
-    public async Task SaveR18DevNameAsync_BlankClearsTheOverride()
-    {
-        using var factory = new TestDbContextFactory();
-        var actorId = SeedActor(factory);
-        var service = new ActorFilmographyService(factory, Substitute.For<IR18DevDumpStore>());
-        await service.SaveR18DevNameAsync(actorId, "Matsumoto Ichika");
-
-        var stored = await service.SaveR18DevNameAsync(actorId, "   ");
-
-        Assert.Null(stored);
-        using var db = factory.CreateDbContext();
-        Assert.Null(db.Actors.Single().R18DevName);
+        Assert.Equal(["Someone Else"], result.GuessedFrom);
+        await store.Received(1).GetFilmographyForActorAsync(
+            Arg.Any<IReadOnlyCollection<string>>(),
+            Arg.Is<R18DevActorNames>(names => names.DisplayName == "Example Hana" && names.Kanji == "例花" && names.Kana == "れいはな" && names.Aliases.SequenceEqual(new[] { "Hanachan" })),
+            null,
+            Arg.Any<CancellationToken>());
     }
 }

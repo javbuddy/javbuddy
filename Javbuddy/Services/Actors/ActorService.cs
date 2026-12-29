@@ -80,6 +80,10 @@ public sealed record ActorOperationResult(bool Success, string? ErrorMessage = n
     public static ActorOperationResult Duplicate(int existingActorId, string error) => new(false, error, null) { DuplicateOfId = existingActorId };
 }
 
+/// <summary>What setting an actor's r18.dev name would do: why it's refused, or how many movies' casts have the name as a
+/// credit that becomes the actor's main name for good.</summary>
+public sealed record R18DevNamePreview(string? RefusedBecause, int CreditingMovies);
+
 /// <summary>One candidate in the Movie Detail page's "add actor to cast" search — deliberately
 /// minimal (no movie count/suggestion fields like ActorMergeCandidate) since the caller only needs
 /// an id, a name, and enough to render the same avatar-or-initials treatment as the header search
@@ -147,6 +151,14 @@ public interface IActorService
     /// <summary>Those of <paramref name="ids"/> no actor has, once each, in the order given.</summary>
     Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
     Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default);
+
+    /// <summary>What <see cref="SetR18DevNameAsync"/> would do with this name, without saving anything.</summary>
+    Task<R18DevNamePreview> PreviewR18DevNameAsync(int actorId, string? r18DevName, CancellationToken ct = default);
+
+    /// <summary>Sets only the actor's r18.dev name (trimmed; blank clears it), then links the movies crediting it. As with
+    /// any name of an actor, that credit is replaced by the actor's main name, so changing or clearing the r18.dev name
+    /// later doesn't unlink those movies or bring the credit back. Refused when another actor already has the name.</summary>
+    Task<ActorOperationResult> SetR18DevNameAsync(int actorId, string? r18DevName, CancellationToken ct = default);
     Task DeleteAsync(int id, CancellationToken ct = default);
     Task<bool> HasImageAsync(int actorId, CancellationToken ct = default);
     Task<ActorPortraitInfo> GetPortraitInfoAsync(int actorId, CancellationToken ct = default);
@@ -314,6 +326,12 @@ public sealed class ActorService(
             }
         }
 
+        var r18DevName = model.R18DevName.TrimToNull();
+        if (await FindR18DevNameClashAsync(db, actor, r18DevName, ct) is { } r18DevClash)
+        {
+            return ActorOperationResult.Duplicate(r18DevClash.ActorId, ActorAliasClashes.RefuseOwnName(r18DevClash));
+        }
+
         // Only standard sizes can be picked, but a non-standard value already stored is kept as-is.
         var cupSize = ActorPhysicalAttributesHelper.NormalizeCupSize(model.CupSize);
         if (cupSize is not null
@@ -334,7 +352,6 @@ public sealed class ActorService(
 
         var kanji = model.JapaneseNameKanji.TrimToNull();
         var kana = model.JapaneseNameKana.TrimToNull();
-        var r18DevName = string.IsNullOrWhiteSpace(model.R18DevName) ? null : model.R18DevName.Trim();
         var jellyfinPersonId = model.JellyfinPersonId.TrimToNull();
 
         var namesChanged = !string.Equals(actor.FirstName, firstName, StringComparison.Ordinal)
@@ -445,6 +462,55 @@ public sealed class ActorService(
             await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
         }
 
+        return ActorOperationResult.Ok(actor);
+    }
+
+    private static bool ChangesR18DevName(Actor actor, string? r18DevName) =>
+        !actor.IsPlaceholder && !string.Equals(actor.R18DevName, r18DevName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Another actor who has the new r18.dev name; null when the name stays, so an actor who already shares one can
+    /// still be edited.</summary>
+    private static async Task<ActorAliasClash?> FindR18DevNameClashAsync(AppDbContext db, Actor actor, string? r18DevName, CancellationToken ct) =>
+        r18DevName is not null && ChangesR18DevName(actor, r18DevName)
+            ? await ActorAliasClashes.FindForOwnNamesAsync(db, actor.Id, [r18DevName], ct)
+            : null;
+
+    public async Task<R18DevNamePreview> PreviewR18DevNameAsync(int actorId, string? r18DevName, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var name = r18DevName.TrimToNull();
+        var actor = await db.Actors.AsNoTracking().FirstOrDefaultAsync(a => a.Id == actorId, ct);
+        if (actor is null) return new R18DevNamePreview("Actor not found.", 0);
+        if (name is null || !ChangesR18DevName(actor, name)) return new R18DevNamePreview(null, 0);
+
+        return await FindR18DevNameClashAsync(db, actor, name, ct) is { } clash
+            ? new R18DevNamePreview(ActorAliasClashes.RefuseOwnName(clash), 0)
+            : new R18DevNamePreview(null, await MovieActorAssociation.CountCreditingAsync(db, name, ct));
+    }
+
+    public Task<ActorOperationResult> SetR18DevNameAsync(int actorId, string? r18DevName, CancellationToken ct = default) =>
+        ActorEdits.RunAsync(() => SetR18DevNameCoreAsync(actorId, r18DevName.TrimToNull(), ct));
+
+    private async Task<ActorOperationResult> SetR18DevNameCoreAsync(int actorId, string? r18DevName, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var actor = await db.Actors.Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == actorId, ct);
+        if (actor is null) return ActorOperationResult.Fail("Actor not found.");
+        if (string.Equals(actor.R18DevName, r18DevName, StringComparison.Ordinal)) return ActorOperationResult.Ok(actor);
+
+        // As in UpdateCoreAsync: case alone changes no link, and an unidentified performer is never matched by name.
+        var syncs = ChangesR18DevName(actor, r18DevName);
+        if (await FindR18DevNameClashAsync(db, actor, r18DevName, ct) is { } clash)
+        {
+            return ActorOperationResult.Duplicate(clash.ActorId, ActorAliasClashes.RefuseOwnName(clash));
+        }
+
+        var syncScopeBefore = syncs ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct) : null;
+        if (syncs) actor.JellyfinRetryAt = null; // a new name for the link sync to look up
+        actor.R18DevName = r18DevName;
+        await db.SaveChangesAsync(ct);
+
+        if (syncs) await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
         return ActorOperationResult.Ok(actor);
     }
 
@@ -724,14 +790,18 @@ public sealed class ActorService(
         var tracked = await db.Actors.FindAsync([id], ct);
         if (tracked is not null)
         {
-            await actorPhotoService.DeleteAllForActorAsync(id, ct);
-            await imageCacheService.DeleteAllForActorAsync(id, ct);
             // The links are cascade-deleted with the actor, so the movies they covered are read first.
             var syncScopeBefore = tracked.IsPlaceholder
                 ? null
                 : await MovieActorAssociation.CaptureScopeAsync(db, [id], ct);
+            var photos = await actorPhotoService.ListForDeletionAsync(db, id, ct);
+            var portraits = await imageCacheService.RemoveAllForActorAsync(db, id, ct);
             db.Actors.Remove(tracked);
             await db.SaveChangesAsync(ct);
+
+            // Only once the actor is gone, so a delete that fails leaves them their images.
+            await actorPhotoService.DeleteFilesAsync(photos);
+            await imageCacheService.DeleteFilesAsync(portraits);
 
             // A placeholder was never in any movie's cast text, so there is nothing to re-sync.
             if (tracked.IsPlaceholder)

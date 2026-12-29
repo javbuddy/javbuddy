@@ -260,21 +260,11 @@ else
     // but through OnScheduledTaskProgress, so the page needs no polling while a task runs.
     private void OnScheduledTasksChangedElsewhere()
     {
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, () => reload.RunAsync(async () =>
         {
-            try
-            {
-                await reload.RunAsync(async () =>
-                {
-                    await LoadAsync();
-                    StateHasChanged();
-                });
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Failed to refresh tasks after a change notification.");
-            }
-        });
+            await LoadAsync();
+            StateHasChanged();
+        }), Logger, "Refreshing the tasks");
     }
 
     // About once a second per running task: the new values come with the event, so the run's queue row is updated in
@@ -297,22 +287,18 @@ else
     {
         cancellingRunIds.Add(runId);
         StateHasChanged();
-        try
+        if (await UiGuard.RunAsync(async () =>
         {
             using var scope = ScopeFactory.CreateScope();
             var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
             await runner.CancelRunAsync(runId);
-            await LoadAsync();
-        }
-        catch (Exception ex)
+        }, Logger, e => actionError = e, "Could not cancel the task"))
         {
-            Logger.LogError(ex, "Failed to cancel scheduled task run {RunId}.", runId);
+            // The task is cancelled by now, so a list that fails to reload gets a message of its own.
+            await UiGuard.RunAsync(LoadAsync, Logger, e => actionError = e, "The task was cancelled, but the list could not be reloaded");
         }
-        finally
-        {
-            cancellingRunIds.Remove(runId);
-            StateHasChanged();
-        }
+        cancellingRunIds.Remove(runId);
+        StateHasChanged();
     }
 
     private async Task LoadAsync()

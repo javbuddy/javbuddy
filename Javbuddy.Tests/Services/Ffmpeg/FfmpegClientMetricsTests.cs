@@ -73,7 +73,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var progress = new ThrowingProgress();
 
         var result = await Client(ffmpeg).ConcatWithChaptersAsync(
-            new FfmpegConcatRequest([new FfmpegConcatPart("/d/1.mp4", "A", 10_000_000)], Path.Combine(dir.FullName, "out.mp4")),
+            new FfmpegConcatRequest([new FfmpegConcatPart("/d/1.mp4", "A", 10_000_000)], [0, 1], Path.Combine(dir.FullName, "out.mp4")),
             progress).WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(result.Success, result.ErrorMessage);
@@ -363,6 +363,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var output = Path.Combine(dir.FullName, "merged.mp4");
         var request = new FfmpegConcatRequest(
             [new FfmpegConcatPart(InputFile("p1.mp4", 300), "Part 1", 60_000_000), new FfmpegConcatPart(InputFile("p2.mp4", 200), "Part 2", 60_000_000)],
+            [0, 1],
             output);
 
         Assert.True((await Client(Script("ffmpeg", WriteLastArgument)).ConcatWithChaptersAsync(request, null)).Success);

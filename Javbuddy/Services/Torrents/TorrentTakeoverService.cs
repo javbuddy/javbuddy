@@ -39,8 +39,8 @@ public interface ITorrentTakeoverService
     /// video has one or qBittorrent can't list the files.</summary>
     Task<string?> SuggestCodeFromFilesAsync(string hash, CancellationToken ct = default);
 
-    /// <summary>Links a finished torrent to the movie with <paramref name="code"/> (adding the movie first when it isn't
-    /// tracked yet) and records it as a download, so it can be sorted. A torrent already tracked
+    /// <summary>Links a finished torrent to the movie <paramref name="code"/> names, matched and, when it isn't tracked yet,
+    /// added by <see cref="IMovieAddService.AddIfNotTrackedAsync"/>, and records it as a download, so it can be sorted. A torrent already tracked
     /// returns its existing download. qBittorrent itself isn't changed: no tag, no category.</summary>
     Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default);
 }
@@ -135,37 +135,10 @@ public sealed partial class TorrentTakeoverService(
         }
 
         if (live.Progress < 1) return TorrentTakeoverResult.Failure("This torrent hasn't finished downloading yet.", TorrentTakeoverFailure.NotFinished);
+        if (TorrentLiveProgress.IsMoving(live.State)) return TorrentTakeoverResult.Failure("qBittorrent is still moving this torrent's files. Try again when it's done.", TorrentTakeoverFailure.NotFinished);
 
-        Movie? movie;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            // Movie.Code is NOCASE, so this finds the movie whatever case the code was typed in. A code typed (or read
-            // from a torrent name) without its hyphen, "SIVR505", still has to find a tracked "SIVR-505" rather than
-            // add a second movie.
-            movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct);
-            if (movie is null)
-            {
-                var normalized = CodeNormalization.Normalize(code);
-                movie = await db.Movies.AsNoTracking()
-                    .Where(m => DbText.NoCase(m.Code.Replace("-", "").Replace(" ", "")) == normalized)
-                    .OrderBy(m => m.Id)
-                    .FirstOrDefaultAsync(ct);
-            }
-        }
-        if (movie is null)
-        {
-            try
-            {
-                movie = (await movieAddService.AddAsync(code, ct)).Movie;
-            }
-            catch (DbUpdateException)
-            {
-                // Added elsewhere (another tab, a list sync) since the lookup above: use that movie.
-                await using var db = await dbFactory.CreateDbContextAsync(ct);
-                movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct);
-                if (movie is null) throw;
-            }
-        }
+        var outcome = await movieAddService.AddIfNotTrackedAsync(code, ct);
+        var movie = outcome.Existing ?? outcome.Added!.Movie;
 
         var row = new TorrentDownload
         {
@@ -178,8 +151,6 @@ public sealed partial class TorrentTakeoverService(
         };
         // Status, progress and paths straight away, so the Queue shows it as finished (and sortable) before the next sync.
         TorrentLiveProgress.ApplyLiveState(row, live);
-        // A finished torrent in a transient state (moving, checkingResumeData) maps to Downloading, which hides Sort.
-        if (row.Status == TorrentDownloadStatus.Downloading) row.Status = TorrentDownloadStatus.Completed;
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {

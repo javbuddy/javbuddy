@@ -1,3 +1,5 @@
+using Javbuddy.Services.Ffmpeg;
+
 namespace Javbuddy.Services.VrMerge;
 
 /// <summary>One detected part, probed, carrying the chapter title it will receive at its current
@@ -17,11 +19,18 @@ public sealed record VrMergeCandidatePart
     public double? FrameRate { get; init; }
     public string? AudioCodec { get; init; }
     public int? AudioChannels { get; init; }
+
+    /// <summary>See <see cref="Ffmpeg.FfprobeMediaInfo.MediaStreams"/>.</summary>
+    public IReadOnlyList<MediaStream> MediaStreams { get; init; } = [];
+
+    /// <summary>See <see cref="Ffmpeg.FfprobeMediaInfo.VideoSideData"/>.</summary>
+    public IReadOnlyList<VideoSideData> VideoSideData { get; init; } = [];
     public required string ChapterTitle { get; init; }
 }
 
 /// <summary>Result of DetectAsync: the parts found in merge order, plus any stream-mismatch warnings
-/// (shown on the sort page, never blocking — the user decides whether to proceed).</summary>
+/// (shown on the sort page, where the user decides whether to proceed). MergeAsync refuses the ones that
+/// <see cref="VrMergeService.CheckTracks"/> finds.</summary>
 public sealed record VrMergeCandidate
 {
     public required string FolderPath { get; init; }

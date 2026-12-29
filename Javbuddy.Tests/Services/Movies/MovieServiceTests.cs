@@ -1,5 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
@@ -473,6 +475,86 @@ public class MovieServiceTests
         Assert.True(Directory.Exists(similar));
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal(5, (await readDb.MovieFileDeletions.SingleAsync()).FreedBytes);
+    }
+
+    /// <summary>Cancels when the delete asks for the time, which it first does once the folder is gone.</summary>
+    private sealed class CancellingClock(CancellationTokenSource cts) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            cts.Cancel();
+            return base.GetUtcNow();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the save also loses to another one, so it starts over
+    public async Task DeleteAsync_CancelledOnceTheFolderIsGone_StillDeletesTheRecordAndRecordsTheFreedSpace(bool losesARace)
+    {
+        var race = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(race);
+        using var root = new TempDirectory();
+        using var cts = new CancellationTokenSource();
+        var folder = root.AddMovieFolder("ABC-123");
+        File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        if (losesARace) race.Do(() => throw new MovieConflictException([movieId]));
+        var localLibraryClient = TestLocalLibrary.Over(factory, root.Path);
+        var service = TestServices.MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient, timeProvider: new CancellingClock(cts));
+
+        var result = await service.DeleteAsync(movieId, deleteFiles: true, cts.Token);
+
+        Assert.True(cts.IsCancellationRequested);
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.False(Directory.Exists(folder));
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.False(await readDb.Movies.AnyAsync());
+        Assert.Equal("ABC-123", (await readDb.DeletedMovies.SingleAsync()).Code);
+        Assert.Equal(5, (await readDb.MovieFileDeletions.SingleAsync()).FreedBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the save also loses to another one, so it starts over
+    public async Task DeleteAsync_WithoutFiles_CancelledOnceItIsBeingSaved_StillDeletesTheRecordAndThePerformersImages(bool losesARace)
+    {
+        var race = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(race);
+        using var cts = new CancellationTokenSource();
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Unidentified 1", LastName = "ABC-123", PlaceholderMovieId = movieId })).Id;
+        var photos = Substitute.For<IActorPhotoService>();
+        photos.When(p => p.ListForDeletionAsync(Arg.Any<AppDbContext>(), actorId, Arg.Any<CancellationToken>())).Do(_ => cts.Cancel());
+        var images = Substitute.For<IActorImageCacheService>();
+        if (losesARace) race.Do(() => throw new MovieConflictException([movieId]));
+
+        var result = await TestServices.MovieService(factory, actorImageCache: images, actorPhotos: photos).DeleteAsync(movieId, deleteFiles: false, cts.Token);
+
+        Assert.True(cts.IsCancellationRequested);
+        Assert.True(result.Success, result.ErrorMessage);
+        await images.Received().RemoveAllForActorAsync(Arg.Any<AppDbContext>(), actorId, CancellationToken.None);
+        await images.ReceivedWithAnyArgs(1).DeleteFilesAsync(default!);
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.False(await readDb.Movies.AnyAsync());
+        Assert.False(await readDb.Actors.AnyAsync());
+        Assert.Equal("ABC-123", (await readDb.DeletedMovies.SingleAsync()).Code);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_CancelledBeforeTheFolderGoes_DeletesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles: true, new CancellationToken(canceled: true)));
+
+        Assert.True(Directory.Exists(folder));
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.True(await readDb.Movies.AnyAsync());
     }
 
     [Fact]

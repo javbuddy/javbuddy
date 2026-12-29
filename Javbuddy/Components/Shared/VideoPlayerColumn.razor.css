@@ -31,6 +31,21 @@
     background-color: #000;
 }
 
+.video-player-failed {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    text-align: center;
+    color: #f87171;
+    /* A lost connection leaves the last frame behind the message. */
+    background-color: rgba(0, 0, 0, 0.75);
+    pointer-events: none;
+}
+
 /* When the scrub bar is shown under the player it is the single seek bar, so hide the browser's own.
    Blink/WebKit only — Firefox exposes no pseudo-element for its timeline and keeps both. */
 .video-player-scrub::-webkit-media-controls-timeline {

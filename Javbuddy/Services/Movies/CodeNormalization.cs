@@ -220,6 +220,20 @@ public static partial class CodeNormalization
     [GeneratedRegex(@"^(H4610|H0930|C0930)[-_]?([A-Z]+)[-_]?([0-9]+)(?![A-Z0-9])")]
     private static partial Regex NumberedStudioCodeRegex();
 
+    [GeneratedRegex(@"^(?:(?:[A-Z]_)?[A-Z0-9]{0,12}[A-Z][-_]?[0-9]{2,}(?:[-_]?[A-Z0-9]{1,4}){0,2}|FC2[-_]?PPV[-_]?[0-9]+)$")]
+    private static partial Regex WholeCodeRegex();
+
+    /// <summary>Whether <paramref name="text"/> has the shape of one complete code, in any form
+    /// <see cref="GetCanonicalKey"/> knows: letters and at least two digits, with a retailer's prefix or suffix, or a
+    /// studio's date or number. False for text with a space in it, a word, and the start of a code ("SIVR-5").</summary>
+    public static bool LooksLikeCode(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var clean = text.Trim().ToUpperInvariant();
+        return !clean.Any(char.IsWhiteSpace)
+            && (WholeCodeRegex().IsMatch(clean) || NamedDateCodeRegex().IsMatch(clean) || GetWholeCodeKey(clean) is not null);
+    }
+
     private static string NormalizeDmmPrefix(string prefix) => prefix switch
     {
         "ATI" => "ATID",

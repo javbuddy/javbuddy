@@ -4,6 +4,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.R18Dev
 @inject IMovieAddService MovieAddService
+@inject ILogger<R18DevRelatedReleasesShelf> Logger
 
 @if (rows.Count > 0 && Related.Series is { } series)
 {
@@ -18,6 +19,7 @@
             }
         </div>
 
+        <AlreadyInLibraryNotice Movie="existing" />
         @if (addError is not null)
         {
             <div class="alert alert-danger">@addError</div>
@@ -48,6 +50,8 @@
     private R18DevRelatedReleases? shown;
     private readonly HashSet<string> addingCodes = new(StringComparer.OrdinalIgnoreCase);
     private string? addError;
+    // The tracked movie the last added release turned out to be.
+    private Movie? existing;
     private bool showSearchModal;
     private string? searchCode;
 
@@ -57,6 +61,7 @@
         shown = Related;
         rows = Related.Rows.ToList();
         addError = null;
+        existing = null;
     }
 
     private void OpenSearchModal(string code)
@@ -68,20 +73,14 @@
     private async Task AddAsync(string code)
     {
         if (!addingCodes.Add(code)) return;
-        addError = null;
-        try
+        existing = null;
+        await UiGuard.RunAsync(async () =>
         {
-            var result = await MovieAddService.AddAsync(code);
-            ApplyAdded(result.Movie);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            addError = $"Couldn't add {code}: {ex.Message}";
-        }
-        finally
-        {
-            addingCodes.Remove(code);
-        }
+            var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
+            existing = outcome.Existing;
+            ApplyAdded(outcome.Existing ?? outcome.Added!.Movie);
+        }, Logger, e => addError = e, $"Couldn't add {code}");
+        addingCodes.Remove(code);
     }
 
     private void ApplyAdded(Movie movie) => rows = R18DevReleaseMatcher.ApplyAddedMovie(rows, movie);

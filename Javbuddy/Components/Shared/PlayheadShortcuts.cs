@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
 namespace Javbuddy.Components.Shared;
@@ -15,8 +16,8 @@ internal sealed class PlayheadShortcuts<T>(T owner, IReadOnlyDictionary<string, 
     public bool Active { get; private set; }
 
     /// <summary>Registers or removes the listener when <paramref name="enable"/> differs from what's
-    /// registered.</summary>
-    public async Task SyncAsync(Func<Task<IJSObjectReference?>> getModule, bool enable, string videoSelector)
+    /// registered. They work while <paramref name="element"/>, the editor's element, is in the page.</summary>
+    public async Task SyncAsync(Func<Task<IJSObjectReference?>> getModule, bool enable, ElementReference element, string videoSelector)
     {
         if (enable == Active || disposed) return;
 
@@ -27,7 +28,7 @@ internal sealed class PlayheadShortcuts<T>(T owner, IReadOnlyDictionary<string, 
             if (enable)
             {
                 selfRef ??= DotNetObjectReference.Create(owner);
-                await module.InvokeVoidAsync("initShortcuts", key, selfRef, videoSelector, bindings);
+                await module.InvokeVoidAsync("initShortcuts", key, selfRef, videoSelector, bindings, element);
             }
             else
             {

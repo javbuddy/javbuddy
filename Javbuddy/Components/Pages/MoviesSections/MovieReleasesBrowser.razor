@@ -2,6 +2,7 @@
 @using Javbuddy.Services.R18Dev
 @inject IR18DevReleaseBrowseService BrowseService
 @inject IMovieAddService MovieAddService
+@inject ILogger<MovieReleasesBrowser> Logger
 @implements IDisposable
 
 @if (loading)
@@ -64,6 +65,7 @@ else
             }
         </p>
 
+        <AlreadyInLibraryNotice Movie="existing" />
         @if (addError is not null)
         {
             <div class="alert alert-danger">@addError</div>
@@ -116,6 +118,8 @@ else
     private CancellationTokenSource? loadCts;
     private readonly HashSet<string> addingCodes = new(StringComparer.OrdinalIgnoreCase);
     private string? addError;
+    // The tracked movie the last added release turned out to be.
+    private Movie? existing;
     private bool showSearchModal;
     private string? searchCode;
 
@@ -142,6 +146,7 @@ else
 
         loading = true;
         addError = null;
+        existing = null;
         if (reloadCounts) counts = null;
         try
         {
@@ -245,20 +250,14 @@ else
     private async Task AddAsync(string code)
     {
         if (!addingCodes.Add(code)) return;
-        addError = null;
-        try
+        existing = null;
+        await UiGuard.RunAsync(async () =>
         {
-            var result = await MovieAddService.AddAsync(code);
-            await ApplyAddedAsync(result.Movie);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            addError = $"Couldn't add {code}: {ex.Message}";
-        }
-        finally
-        {
-            addingCodes.Remove(code);
-        }
+            var outcome = await MovieAddService.AddIfNotTrackedAsync(code);
+            existing = outcome.Existing;
+            await ApplyAddedAsync(outcome.Existing ?? outcome.Added!.Movie);
+        }, Logger, e => addError = e, $"Couldn't add {code}");
+        addingCodes.Remove(code);
     }
 
     // The card flips to its new status in place, and the per-status counts are recounted.

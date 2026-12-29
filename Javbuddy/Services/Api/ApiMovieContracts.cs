@@ -329,7 +329,7 @@ public sealed record MovieQueryRequest(MovieQueryFilter? Filter = null, string? 
 /// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,
 /// genres and actors include any one picked unless the matching <c>matchAll</c> is set; <c>excluded…</c> lists remove
 /// movies having any of them. A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent
-/// genre also matches its subtags. <c>q</c> matches code or title, <c>codePrefix</c> the start of the code.</summary>
+/// genre also matches its subtags. <c>q</c> matches code (hyphens and spaces ignored) or title, <c>codePrefix</c> the start of the code.</summary>
 public sealed record MovieQueryFilter(
     StatusFilter? Status = null,
     string? Q = null,

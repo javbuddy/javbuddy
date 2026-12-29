@@ -107,7 +107,7 @@ public sealed class HighlightMediaService(
 
     protected override void Enqueue(ClipWindow clip) => queue.EnqueueHighlight(clip.ClipId, clip.MovieId, clip.Window);
 
-    protected override void MarkFailed(int highlightId, SceneMediaWindow window) => queue.MarkHighlightFailed(highlightId, window);
+    protected override void MarkFailed(int highlightId, SceneMediaWindow window, bool fileNotFound) => queue.MarkHighlightFailed(highlightId, window, fileNotFound);
 
     public Task DeleteForHighlightAsync(int highlightId, CancellationToken ct = default) => DeleteAsync(highlightId, ct);
 

@@ -539,9 +539,11 @@ public class JavinizerClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.NotFound, true)]
-    [InlineData(HttpStatusCode.InternalServerError, false)]
-    public async Task GetBatchJobAsync_TellsADeletedJobFromOtherErrors(HttpStatusCode status, bool notFound)
+    [InlineData(HttpStatusCode.NotFound, true, false)]
+    [InlineData(HttpStatusCode.InternalServerError, false, false)]
+    [InlineData(HttpStatusCode.Unauthorized, false, true)]
+    [InlineData(HttpStatusCode.BadGateway, false, true)]
+    public async Task GetBatchJobAsync_TellsADeletedJobFromOtherErrors(HttpStatusCode status, bool notFound, bool unreachable)
     {
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
@@ -552,6 +554,18 @@ public class JavinizerClientTests
 
         Assert.False(result.Success);
         Assert.Equal(notFound, result.NotFound);
+        Assert.Equal(unreachable, result.Unreachable);
+    }
+
+    [Fact]
+    public async Task GetBatchJobAsync_NoConnection_IsUnreachable()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
+        var handler = FakeHttpMessageHandler.Throwing(new HttpRequestException("Connection refused"));
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
+
+        Assert.True((await client.GetBatchJobAsync("job-1", includeData: false)).Unreachable);
     }
 
     [Theory]

@@ -804,16 +804,68 @@ public class VideoPlayerShellTests : BunitContext
         Assert.Empty(cut.FindAll(".video-player-error-text"));
     }
 
-    [Fact]
-    public void SwitchingToAVersionThatsGone_SaysSo()
+    [Theory]
+    [InlineData(false, "That version isn't available locally.")]
+    [InlineData(true, "Error loading video stream: gone")]
+    public void SwitchingToAVersionThatsGone_SaysSo_AndTheVideoPlaysOn(bool throws, string message)
     {
         streamService.GetVersionsAsync(1).Returns(TwoVersions);
-        streamService.GetFilePathAsync(1, 11).Returns((string?)null);
-        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1).Add(x => x.ShowVersions, true));
+        streamService.GetFilePathAsync(1, 11).Returns(_ => throws ? throw new IOException("gone") : Task.FromResult<string?>(null));
+        var cut = Render<VideoPlayerShell>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.MovieId, 1)
+            .Add(x => x.ShowVersions, true)
+            .Add(x => x.SidePanel, _ => builder =>
+            {
+                builder.OpenComponent<Skeleton>(0);
+                builder.CloseComponent();
+            }));
+        var video = cut.FindComponent<VideoPlayerColumn>().Instance;
+        var panel = cut.FindComponent<Skeleton>().Instance;
 
         cut.Find(".video-player-version-select").Change("11");
 
-        cut.WaitForAssertion(() => Assert.Equal("That version isn't available locally.", cut.Find(".video-player-error-text").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal(message, cut.Find(".video-player-version-error").TextContent));
+        Assert.Empty(cut.FindAll(".video-player-error"));
+        Assert.Same(video, cut.FindComponent<VideoPlayerColumn>().Instance);
+        Assert.Equal("/stream/movies/1", cut.Find("video.video-player-video").GetAttribute("src"));
+        // An open clip form in the editor is still there.
+        Assert.Same(panel, cut.FindComponent<Skeleton>().Instance);
+        Assert.Equal("10", cut.Find(".video-player-version-select").GetAttribute("value"));
+
+        cut.Find(".video-player-version-select").Change("10");
+
+        Assert.Empty(cut.FindAll(".video-player-version-error"));
+        Assert.Single(cut.FindAll("video.video-player-video"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InAPlaylist_AMissingVideo_OffersPreviousAndNext(bool canPrevious)
+    {
+        var (next, previous) = (0, 0);
+        var cut = Render<VideoPlayerShell>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.MovieId, 2)
+            .Add(x => x.CanPrevious, canPrevious)
+            .Add(x => x.OnNext, () => next++)
+            .Add(x => x.OnPrevious, () => previous++));
+
+        var buttons = cut.FindAll(".video-player-error-playlist button");
+        Assert.Equal(["Previous", "Next"], buttons.Select(b => b.TextContent));
+        Assert.Equal(!canPrevious, buttons[0].HasAttribute("disabled"));
+        buttons[1].Click();
+        if (canPrevious) buttons[0].Click();
+        Assert.Equal((1, canPrevious ? 1 : 0), (next, previous));
+    }
+
+    [Fact]
+    public void WithoutAPlaylist_AMissingVideo_OffersNoNext()
+    {
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 2));
+
+        Assert.Empty(cut.FindAll(".video-player-error-playlist"));
     }
 
     [Theory]

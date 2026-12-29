@@ -672,6 +672,18 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task ARefusedMetadataRefresh_SaysWhy()
+    {
+        using var factory = SetUpPage(new Actor { Id = 42, FirstName = "Yua", LastName = "Mikami" });
+        actorService.RefreshMetadataAsync(42, Arg.Any<CancellationToken>()).Returns(ActorEnrichmentResult.Fail("No source knows this actor."));
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
+
+        await cut.FindAll("button.page-toolbar-btn").First(b => b.TextContent.Contains("Refresh", StringComparison.Ordinal)).ClickAsync();
+
+        Assert.Equal("No source knows this actor.", cut.Find(".alert-danger").TextContent);
+    }
+
+    [Fact]
     public void ActorDetail_DoesNotRenderMetadataSourceBadge()
     {
         var actor = new Actor

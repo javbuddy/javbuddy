@@ -1162,4 +1162,28 @@ public sealed class MovieGridQueryServiceTests : IDisposable
 
         Assert.Equal(new WatchedOptions(new(0, 3), new(0, 3)), (await service.GetLibraryOptionsAsync()).Watched);
     }
+
+    [Theory]
+    [InlineData("SSNI081")]
+    [InlineData("ssni 08")]
+    [InlineData("SSNI-0081")]
+    public async Task TextFilter_FindsAMovieHoweverItsCodeIsWritten(string text)
+    {
+        await factory.AddRangeAsync(new Movie { Code = "SSNI-081" }, new Movie { Code = "ABC-123" });
+        var filter = new MovieGridFilter(Text: text);
+
+        Assert.Equal("SSNI-081", Assert.Single(await service.GetRangeAsync(filter, new MovieGridSort("title", false, 1), 0, 10)).Code);
+        Assert.Equal(1, await service.CountAsync(filter));
+        Assert.Equal(1, (await service.GetStatusCountsAsync(filter)).TotalCount);
+    }
+
+    [Theory]
+    [InlineData("-")]
+    [InlineData("%")]
+    public async Task TextFilter_PunctuationAlone_DoesNotFindEverything(string text)
+    {
+        await factory.AddRangeAsync(new Movie { Code = "ABC123" });
+
+        Assert.Equal(0, await service.CountAsync(new MovieGridFilter(Text: text)));
+    }
 }

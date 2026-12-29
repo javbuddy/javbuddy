@@ -60,6 +60,32 @@ public class MovieMetadataMapperTests
     }
 
     [Fact]
+    public void FillMissing_KeepsWhatBelongsTogetherTogether()
+    {
+        var fetched = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var movie = new Movie { Code = "ABC-123", MetaRatingScore = 3, MetaCoverUrl = "http://example.test/mine.jpg", MetaBackdropUrl = "http://example.test/mine.jpg", MetaSourceName = "one", MetaFetchedAt = fetched };
+        var meta = new MovieViewDto { RatingScore = 4.5, RatingVotes = 10, SourceName = "another", SourceUrl = "http://example.test/another" };
+
+        Assert.False(MovieMetadataMapper.FillMissing(movie, meta, DateTime.UtcNow, fillRuntime: true));
+
+        Assert.Equal((3, null), (movie.MetaRatingScore, movie.MetaRatingVotes));
+        Assert.Equal(("one", null), (movie.MetaSourceName, movie.MetaSourceUrl));
+        Assert.Equal(fetched, movie.MetaFetchedAt);
+    }
+
+    [Theory]
+    [InlineData(true, 120)]
+    [InlineData(false, null)]
+    public void FillMissing_FillsTheRuntimeOnlyWhenAsked(bool fillRuntime, int? expected)
+    {
+        var movie = new Movie { Code = "ABC-123" };
+
+        Assert.Equal(fillRuntime, MovieMetadataMapper.FillMissing(movie, new MovieViewDto { Runtime = 120 }, DateTime.UtcNow, fillRuntime));
+
+        Assert.Equal(expected, movie.MetaRuntimeMinutes);
+    }
+
+    [Fact]
     public void Apply_TitleBlank_FallsBackToDisplayTitle()
     {
         var movie = new Movie { Code = "ABC-123" };

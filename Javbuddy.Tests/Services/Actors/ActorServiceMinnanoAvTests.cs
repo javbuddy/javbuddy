@@ -5,7 +5,9 @@ using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Services.Actors;
 
@@ -178,7 +180,7 @@ public class ActorServiceMinnanoAvTests
             .Returns(new ActorImageDownloadResult(true, new byte[] { 1, 2, 3 }, "image/jpeg"));
         imageCache.SaveCustomImageAsync(actorId, Arg.Any<byte[]>(), null, Arg.Any<CancellationToken>()).Returns((null, null));
 
-        var service = new ActorImportService(dbFactory, imageCacheService: imageCache, timeProvider: TimeProvider.System);
+        var service = new ActorImportService(dbFactory, imageCacheService: imageCache, timeProvider: TimeProvider.System, NullLogger<ActorImportService>.Instance);
         var detail = new MinnanoAvPerformerDetail { Name = "通野未帆", Romaji = "Tohno Miho", ImageUrl = "https://img.example/a.jpg" };
 
         var result = await service.ImportOrEnrichFromMinnanoAvAsync(detail, actorId, new MinnanoAvImportOptions { ImportImage = true });
@@ -199,7 +201,7 @@ public class ActorServiceMinnanoAvTests
         imageCache.DownloadImageFromUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new ActorImageDownloadResult(false, ErrorMessage: "HTTP 403"));
 
-        var service = new ActorImportService(dbFactory, imageCacheService: imageCache, timeProvider: TimeProvider.System);
+        var service = new ActorImportService(dbFactory, imageCacheService: imageCache, timeProvider: TimeProvider.System, NullLogger<ActorImportService>.Instance);
         var detail = new MinnanoAvPerformerDetail { Name = "通野未帆", Romaji = "Tohno Miho", HeightCm = 160, ImageUrl = "https://img.example/a.jpg" };
 
         var result = await service.ImportOrEnrichFromMinnanoAvAsync(detail, actorId, new MinnanoAvImportOptions { ImportImage = true });
@@ -312,5 +314,24 @@ public class ActorServiceMinnanoAvTests
         Assert.Null(result.Warning);
         await using var verifyDb = await dbFactory.CreateDbContextAsync();
         Assert.Equal(["Shared"], await verifyDb.ActorAliases.Select(a => a.Name).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ImportOrEnrichFromMinnanoAvAsync_WhenTheImageCantBeSaved_WarnsAndLogsWhy()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var actorId = (await dbFactory.AddAsync(new Actor { FirstName = "Miho", LastName = "Tohno" })).Id;
+        var imageCache = Substitute.For<IActorImageCacheService>();
+        imageCache.DownloadImageFromUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ActorImageDownloadResult(true, [1, 2, 3], "image/jpeg"));
+        imageCache.SaveCustomImageAsync(default, default!, default).ThrowsAsyncForAnyArgs(new IOException("disk full"));
+        var logger = new ListLogger<ActorImportService>();
+        var service = new ActorImportService(dbFactory, imageCache, TimeProvider.System, logger);
+
+        var result = await service.ImportOrEnrichFromMinnanoAvAsync(
+            new MinnanoAvPerformerDetail { Name = "通野未帆", ImageUrl = "https://img.example/a.jpg" }, actorId, new MinnanoAvImportOptions { ImportImage = true });
+
+        Assert.True(result.Success);
+        Assert.Contains("could not be saved: disk full", result.Warning);
+        Assert.IsType<IOException>(Assert.Single(logger.Entries).Exception);
     }
 }

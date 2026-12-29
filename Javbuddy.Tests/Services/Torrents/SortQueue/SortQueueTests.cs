@@ -44,7 +44,7 @@ public sealed class SortQueueTests : IDisposable
         jobRunner = new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance, gate);
         mergeJobs = new VrMergeJobTracker(TestServices.JavbuddyMetrics(), TestServices.TaskActivityTracker(), jobRunner, NullLogger<VrMergeJobTracker>.Instance);
         queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), TimeProvider.System);
-        overview = new SortQueueOverviewService(factory, TimeProvider.System);
+        overview = new SortQueueOverviewService(factory, new TorrentSyncMemory(), TimeProvider.System);
         worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, activities,
             TestServices.TorrentChangeNotifier(), gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
 

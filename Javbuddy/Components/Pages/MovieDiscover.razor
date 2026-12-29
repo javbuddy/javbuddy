@@ -504,9 +504,7 @@ else
     private async Task AddAsync(DiscoveredMovieCandidate candidate)
     {
         addingCandidateId = candidate.Id;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var outcome = await DiscoveryService.AddCandidateAsync(candidate.Id);
             // A code the library already has (added another way since the scan) adds nothing: the release just leaves the list.
@@ -515,35 +513,19 @@ else
                 recentlyAdded.Add((candidate.Code, candidate.Title));
             }
             RemoveCandidate(candidate.Id);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to add {candidate.Code}: {ex.Message}";
-        }
-        finally
-        {
-            addingCandidateId = null;
-        }
+        }, Logger, e => errorMessage = e, $"Failed to add {candidate.Code}");
+        addingCandidateId = null;
     }
 
     private async Task DismissAsync(DiscoveredMovieCandidate candidate)
     {
         dismissingCandidateId = candidate.Id;
-        errorMessage = null;
-
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await DiscoveryService.DismissCandidateAsync(candidate.Id);
             RemoveCandidate(candidate.Id);
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to dismiss {candidate.Code}: {ex.Message}";
-        }
-        finally
-        {
-            dismissingCandidateId = null;
-        }
+        }, Logger, e => errorMessage = e, $"Failed to dismiss {candidate.Code}");
+        dismissingCandidateId = null;
     }
 
     public void Dispose()

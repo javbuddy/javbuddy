@@ -1,5 +1,6 @@
 using System.Net;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging;
@@ -239,5 +240,80 @@ public class MinnanoAvClientTests
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetPerformerDetailAsync("/performer/1"));
 
         Assert.Contains(logger.Entries, e => e is { Level: LogLevel.Warning, Exception: null });
+    }
+
+    private static MinnanoAvClient ClientAnswering(TestDbContextFactory dbFactory, HttpStatusCode status, string body) =>
+        TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(status, body)), dbFactory);
+
+    [Fact]
+    public async Task ASearchWithoutAHit_IsEmpty()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var client = ClientAnswering(dbFactory, HttpStatusCode.OK, """<h1>「例花」のAV女優検索結果 <span>0 件</span></h1><table class="tbllist actress"></table>""");
+
+        Assert.Empty(await client.SearchPerformersAsync("例花"));
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("detail")]
+    public async Task AnErrorStatus_IsReported_NotTakenForNoResult(string operation)
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var client = ClientAnswering(dbFactory, HttpStatusCode.InternalServerError, "oops");
+
+        var ex = await Assert.ThrowsAsync<ScrapeFailedException>(() => InvokeAsync(client, operation, default));
+
+        Assert.Contains("HTTP 500", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("detail")]
+    public async Task AnUnknownPage_IsReported_NotTakenForNoResult(string operation)
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var client = ClientAnswering(dbFactory, HttpStatusCode.OK, "<html><body>a new layout</body></html>");
+
+        var ex = await Assert.ThrowsAsync<ScrapeFailedException>(() => InvokeAsync(client, operation, default));
+
+        Assert.Contains("doesn't understand", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("detail")]
+    public async Task ATimeout_IsReported_NotTakenForNoResult(string operation)
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.Throwing(new TaskCanceledException("timeout"))), dbFactory);
+
+        var ex = await Assert.ThrowsAsync<ScrapeFailedException>(() => InvokeAsync(client, operation, default));
+
+        Assert.Contains("in time", ex.Message);
+    }
+
+    [Fact]
+    public async Task AnUnknownId_IsNoResult()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var client = ClientAnswering(dbFactory, HttpStatusCode.NotFound, "gone");
+
+        Assert.Empty(await client.SearchPerformersAsync("148426"));
+        Assert.Null(await client.GetPerformerDetailAsync("actress148426.html"));
+    }
+
+    [Theory]
+    [InlineData("<title>AV女優の検索結果</title>", 1)]
+    [InlineData("<h1>AV女優の検索結果 <span>0 件</span></h1>", 0)]
+    public async Task ANoHitOnlyTheTitleTells_IsLogged(string html, int warnings)
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var logger = new ListLogger<MinnanoAvClient>();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, html)), dbFactory, logger);
+
+        Assert.Empty(await client.SearchPerformersAsync("例花"));
+
+        Assert.Equal(warnings, logger.Entries.Count(e => e.Level == LogLevel.Warning));
     }
 }

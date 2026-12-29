@@ -161,12 +161,12 @@ public interface IMovieGridQueryService
     Task<List<int>> GetNfoDriftMovieIdsAsync(MovieGridFilter filter, IReadOnlyCollection<NfoDriftKind> kinds, CancellationToken ct = default);
 }
 
-public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache optionsCache, TimeProvider timeProvider) : IMovieGridQueryService
+public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache optionsCache, ILibraryCodeMatcher codeMatcher, TimeProvider timeProvider) : IMovieGridQueryService
 {
     public async Task<int> CountAsync(MovieGridFilter filter, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await BuildFilterQuery(db, filter).CountAsync(ct);
+        return await (await BuildFilterQueryAsync(db, filter, ct)).CountAsync(ct);
     }
 
     public async Task<MovieStatusCounts> GetStatusCountsAsync(MovieGridFilter filter, CancellationToken ct = default)
@@ -175,7 +175,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
 
         // Status itself is exactly what these three counts distinguish, so it's left out — "All (N)"
         // still reflects every other active filter instead of the library's unfiltered total.
-        var statusCountQuery = BuildFilterQuery(db, filter with { Status = null });
+        var statusCountQuery = await BuildFilterQueryAsync(db, filter with { Status = null }, ct);
         var totalCount = await statusCountQuery.CountAsync(ct);
         var missingCount = await statusCountQuery.CountAsync(m => m.Status == MovieStatus.Missing, ct);
         var gotCount = await statusCountQuery.CountAsync(m => m.Status == MovieStatus.Got, ct);
@@ -349,7 +349,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // The window's ids first, then its rows: in one query Postgres computes the per-row subqueries below for every
         // row OFFSET skips (about 170 ms at row 6,000 of 30,000, against 3 ms on SQLite).
-        var ids = await BuildOrderedQuery(db, filter, sort)
+        var ids = await (await BuildOrderedQueryAsync(db, filter, sort, ct))
             .Skip(skip)
             .Take(take)
             .Select(m => m.Id)
@@ -409,7 +409,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
     public async Task<List<Movie>> GetWithFilesAsync(MovieGridFilter filter, MovieGridSort sort, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await BuildOrderedQuery(db, filter, sort)
+        return await (await BuildOrderedQueryAsync(db, filter, sort, ct))
             .Where(m => m.Status == MovieStatus.Got && m.MovieFiles.Any())
             .AsNoTracking()
             .Select(m => new Movie
@@ -427,7 +427,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
     public async Task<int> CountWithFilesAsync(MovieGridFilter filter, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await BuildFilterQuery(db, filter)
+        return await (await BuildFilterQueryAsync(db, filter, ct))
             .CountAsync(m => m.Status == MovieStatus.Got && m.MovieFiles.Any(), ct);
     }
 
@@ -489,7 +489,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
     public async Task<Dictionary<NfoDriftKind, int>> GetNfoDriftCountsAsync(MovieGridFilter filter, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await BuildFilterQuery(db, filter)
+        return await (await BuildFilterQueryAsync(db, filter, ct))
             .Where(m => m.NfoDriftKind != NfoDriftKind.None)
             .GroupBy(m => m.NfoDriftKind)
             .Select(g => new { Kind = g.Key, Count = g.Count() })
@@ -499,13 +499,13 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
     public async Task<List<int>> GetNfoDriftMovieIdsAsync(MovieGridFilter filter, IReadOnlyCollection<NfoDriftKind> kinds, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await BuildFilterQuery(db, filter)
+        return await (await BuildFilterQueryAsync(db, filter, ct))
             .Where(m => kinds.Contains(m.NfoDriftKind))
             .Select(m => m.Id)
             .ToListAsync(ct);
     }
 
-    private IQueryable<Movie> BuildFilterQuery(AppDbContext db, MovieGridFilter filter)
+    private async Task<IQueryable<Movie>> BuildFilterQueryAsync(AppDbContext db, MovieGridFilter filter, CancellationToken ct)
     {
         IQueryable<Movie> query = db.Movies;
 
@@ -577,11 +577,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereActorAttributes(query, filter.ActorAttributes ?? ActorAttributeSelection.Empty, DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime));
         if (!string.IsNullOrWhiteSpace(filter.Text))
         {
-            var pattern = SqlLike.Contains(filter.Text.Trim());
-            query = query.Where(m =>
-                DbText.Like(m.Code, pattern, SqlLike.EscapeChar)
-                || (m.MetaTitle != null && DbText.Like(m.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (m.Title != null && DbText.Like(m.Title, pattern, SqlLike.EscapeChar)));
+            query = query.Where(MovieTextSearch.Matches(filter.Text, await MovieTextSearch.FindByCodeAsync(codeMatcher, filter.Text, ct)));
         }
         if (!string.IsNullOrWhiteSpace(filter.CodePrefix))
         {
@@ -592,6 +588,6 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         return query;
     }
 
-    private IQueryable<Movie> BuildOrderedQuery(AppDbContext db, MovieGridFilter filter, MovieGridSort sort) =>
-        MovieSortOrders.Apply(BuildFilterQuery(db, filter), sort, m => EF.Property<DateTime>(m, Movie.DateAddedColumn));
+    private async Task<IQueryable<Movie>> BuildOrderedQueryAsync(AppDbContext db, MovieGridFilter filter, MovieGridSort sort, CancellationToken ct) =>
+        MovieSortOrders.Apply(await BuildFilterQueryAsync(db, filter, ct), sort, m => EF.Property<DateTime>(m, Movie.DateAddedColumn));
 }

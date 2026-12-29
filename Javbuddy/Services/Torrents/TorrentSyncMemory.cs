@@ -1,0 +1,50 @@
+using System.Collections.Concurrent;
+
+namespace Javbuddy.Services.Torrents;
+
+/// <summary>A download that has seeded long enough but couldn't be deleted yet, why, and when it is tried again.</summary>
+public sealed record PostponedDeletion(string Reason, int Attempts, DateTime NextAttempt);
+
+/// <summary>What the qBittorrent sync has to know from its earlier runs. In memory only: after a restart it starts over, which
+/// at worst tries a deletion again at once and keeps following a torrent that was moved meanwhile. Singleton.</summary>
+public sealed class TorrentSyncMemory
+{
+    private static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan LongestDelay = TimeSpan.FromHours(1);
+
+    private readonly ConcurrentDictionary<int, PostponedDeletion> postponed = [];
+    private volatile IReadOnlyDictionary<string, string> categories = new Dictionary<string, string>();
+    private volatile int lastJobCheck;
+
+    /// <summary>The download whose javinizer-go job was asked for last (see
+    /// <see cref="ITorrentSortService.MarkOrganizedTorrentsSortedAsync"/>); the next pass starts after it.</summary>
+    public int LastJobCheck
+    {
+        get => lastJobCheck;
+        set => lastJobCheck = value;
+    }
+
+    /// <summary>The category the torrent was in at the last sync ("" for none), or null when that sync didn't follow it.</summary>
+    public string? CategoryOf(string hash) => categories.GetValueOrDefault(hash);
+
+    /// <summary>Replaces the categories by hash; the dictionary's comparer should ignore case.</summary>
+    public void SetCategories(IReadOnlyDictionary<string, string> byHash) => categories = byHash;
+
+    public PostponedDeletion? GetPostponedDeletion(int torrentDownloadId) => postponed.GetValueOrDefault(torrentDownloadId);
+
+    /// <summary>Has the deletion wait, twice as long each time. True when the reason is a new one.</summary>
+    public bool PostponeDeletion(int torrentDownloadId, string reason, DateTime now)
+    {
+        var before = GetPostponedDeletion(torrentDownloadId);
+        var attempts = (before?.Attempts ?? 0) + 1;
+        var delay = attempts > 6 ? LongestDelay : FirstDelay * Math.Pow(2, attempts - 1);
+        postponed[torrentDownloadId] = new PostponedDeletion(reason, attempts, now + delay);
+        return before?.Reason != reason;
+    }
+
+    /// <summary>Forgets the downloads that aren't waiting to be deleted any more.</summary>
+    public void KeepPostponedDeletions(IReadOnlySet<int> torrentDownloadIds)
+    {
+        foreach (var id in postponed.Keys.Where(id => !torrentDownloadIds.Contains(id))) postponed.TryRemove(id, out _);
+    }
+}

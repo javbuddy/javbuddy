@@ -107,7 +107,17 @@ public interface IActorPhotoService
     Task<byte[]?> GetPhotoBytesAsync(int actorId, int photoId, CancellationToken ct = default);
     Task<ImageServingResult> GetImageAsync(int photoId, string variant, CancellationToken ct = default);
     Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default);
-    Task DeleteAllForActorAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetOrCreateBothAsync"/>, and a cached file that was cut off while it was written is converted
+    /// again from the stored original, if there is one. For the Image Cache task: viewing a photo doesn't check.</summary>
+    Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default);
+
+    /// <summary>The actor's photos as <paramref name="db"/> has them, read before the actor is deleted: the rows go with the
+    /// actor (cascade). Once that is saved, pass the result to <see cref="DeleteFilesAsync"/>.</summary>
+    Task<IReadOnlyList<ActorPhoto>> ListForDeletionAsync(AppDbContext db, int actorId, CancellationToken ct = default);
+
+    /// <summary>Deletes the files, originals included, of photos whose rows are gone. Only call it after that was saved.</summary>
+    Task DeleteFilesAsync(IEnumerable<ActorPhoto> photos);
 }
 
 public sealed class ActorPhotoService(
@@ -117,6 +127,7 @@ public sealed class ActorPhotoService(
     ImageUploadSettings uploadSettings,
     IImageCacheMaintenanceService cacheMaintenance,
     IFfmpegClient ffmpeg,
+    InFlightImageConversions inFlightConversions,
     ILogger<ActorPhotoService> logger,
     TimeProvider timeProvider) : IActorPhotoService
 {
@@ -589,7 +600,18 @@ public sealed class ActorPhotoService(
         return ImageServingResult.LocalFileOrNotFound(variant == ActorImageCacheService.VariantThumb ? thumb : full);
     }
 
-    public async Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default)
+    public Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int photoId, CancellationToken ct = default) =>
+        RunOnceAsync(photoId, repair: false, ct);
+
+    public Task<(string? ThumbPath, string? FullPath)> GetOrRepairBothAsync(int photoId, CancellationToken ct = default) =>
+        RunOnceAsync(photoId, repair: true, ct);
+
+    // Concurrent misses for one photo (its thumb and full, or two viewers) share a single conversion, which a viewer who
+    // leaves doesn't cancel.
+    private Task<(string? ThumbPath, string? FullPath)> RunOnceAsync(int photoId, bool repair, CancellationToken ct) =>
+        inFlightConversions.RunOnceAsync($"actor-photo:{photoId}", () => GetOrCreateBothCoreAsync(photoId, repair, CancellationToken.None), ct);
+
+    private async Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothCoreAsync(int photoId, bool repair, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var photo = await db.ActorPhotos.FirstOrDefaultAsync(photo => photo.Id == photoId, ct);
@@ -599,10 +621,11 @@ public sealed class ActorPhotoService(
         var fullPath = imageCache.GetStoragePath(photo.FullStorageId);
         var thumbExists = File.Exists(thumbPath);
         var fullExists = File.Exists(fullPath);
+        var truncated = repair && ((thumbExists && WebPFile.IsTruncated(thumbPath)) || (fullExists && WebPFile.IsTruncated(fullPath)));
 
         var needsDbUpdate = false;
 
-        if (thumbExists && fullExists)
+        if (thumbExists && fullExists && !truncated)
         {
             if (photo.AspectRatio == null)
             {
@@ -626,12 +649,15 @@ public sealed class ActorPhotoService(
             var sourceBytes = photo.MediaKind == ActorPhotoMediaKind.Video
                 ? await ReadVideoPosterAsync(sourceStorageId, photo.SourceExtension, ct)
                 : await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension, ct);
-            if (sourceBytes is not null)
+            // What is stored can be a copy of the truncated file itself (StoredCacheCopy), which would only be converted into the
+            // same broken picture.
+            if (sourceBytes is not null && !(truncated && WebPFile.IsTruncated(sourceBytes, sourceBytes.Length)))
             {
                 var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
                     sourceBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
                 await WriteAsync(photo.ThumbStorageId, thumbBytes, ct);
                 await WriteAsync(photo.FullStorageId, fullBytes, ct);
+                if (truncated) logger.LogInformation("The cached files of photo {PhotoId} were incomplete; converted them again from its original", photoId);
 
                 if (photo.AspectRatio == null)
                 {
@@ -664,24 +690,18 @@ public sealed class ActorPhotoService(
         return (thumbExists ? thumbPath : null, fullExists ? fullPath : null);
     }
 
-    public async Task DeleteAllForActorAsync(int actorId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var photos = await db.ActorPhotos.Where(photo => photo.ActorId == actorId).ToListAsync(ct);
-        db.ActorPhotos.RemoveRange(photos);
-        await db.SaveChangesAsync(ct);
-        await DeleteFilesAsync(photos);
-    }
+    public async Task<IReadOnlyList<ActorPhoto>> ListForDeletionAsync(AppDbContext db, int actorId, CancellationToken ct = default) =>
+        await db.ActorPhotos.AsNoTracking().Where(photo => photo.ActorId == actorId).ToListAsync(ct);
 
     private async Task WriteAsync(Guid storageId, byte[] bytes, CancellationToken ct)
     {
         var path = imageCache.GetStoragePath(storageId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await File.WriteAllBytesAsync(path, bytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(path, bytes, ct);
         cacheMaintenance.ReportWritten(bytes.Length);
     }
 
-    private async Task DeleteFilesAsync(IEnumerable<ActorPhoto> photos)
+    public async Task DeleteFilesAsync(IEnumerable<ActorPhoto> photos)
     {
         foreach (var photo in photos)
         {
@@ -691,17 +711,8 @@ public sealed class ActorPhotoService(
         }
     }
 
-    private void DeleteFile(Guid storageId)
-    {
-        try
-        {
-            File.Delete(imageCache.GetStoragePath(storageId));
-        }
-        catch (IOException)
-        {
-            // The row is already gone; a later cache cleanup can remove a transiently locked file.
-        }
-    }
+    /// <summary>Never fails: the row is already gone, and a later cache cleanup removes a file that can't be deleted now.</summary>
+    private void DeleteFile(Guid storageId) => BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(storageId));
 
     /// <summary>Cleanup after the rows are gone or were never saved, so it isn't cancelled.</summary>
     private async Task DeleteSourceAsync(Guid? storageId, string? extension)

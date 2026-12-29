@@ -1,9 +1,11 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Trickplay;
@@ -337,5 +339,25 @@ public class TrickplayQueueTests
     public void TraceOutcome_MatchesWhatTheBatchCountsAsFailed(TrickplayGenerateResult result, string expected)
     {
         Assert.Equal(expected, TrickplayQueue.TraceOutcome(result));
+    }
+
+    [Theory]
+    [InlineData(TrickplayGenerateResult.NoFile, true)]
+    [InlineData(TrickplayGenerateResult.Failed, false)]
+    public async Task AFileNotFound_IsTriedAgainAfterTheExpiry_AFailedRunIsNot(TrickplayGenerateResult result, bool triedAgain)
+    {
+        var clock = new FakeTimeProvider();
+        var (queue, generator, _) = Create(clock);
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(result);
+        await queue.StartAsync(CancellationToken.None);
+        queue.Enqueue(1, "ABC-1", "0000000000000001", 60);
+        await Poll.UntilAsync(() => queue.HasFailed(1, "0000000000000001") && queue.Count == 0);
+        await queue.StopAsync(CancellationToken.None);
+
+        Assert.False(queue.Enqueue(1, "ABC-1", "0000000000000001", 60));
+        clock.Advance(FailureMemory<int>.NotFoundExpiry);
+
+        Assert.Equal(triedAgain, queue.Enqueue(1, "ABC-1", "0000000000000001", 60));
+        queue.Dispose();
     }
 }

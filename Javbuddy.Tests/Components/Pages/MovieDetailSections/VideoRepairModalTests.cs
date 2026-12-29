@@ -326,4 +326,21 @@ public class VideoRepairModalTests : BunitContext
         Assert.Empty(cut.FindAll("button.btn-outline-warning"));
         Assert.Equal(0, closeRequests);
     }
+
+    [Fact]
+    public void PageThatFailsToReloadAfterARepair_ShowsThatError_NotThatTheRepairFailed()
+    {
+        var done = new TaskCompletionSource<VideoRepairResult>();
+        jobTracker.Get(1).Returns(new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = done.Task });
+        var cut = Render<VideoRepairModal>(p => p
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got })
+            .Add(x => x.Show, true)
+            .Add(x => x.OnRepaired, () => throw new InvalidOperationException("database is locked")));
+
+        done.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
+
+        cut.WaitForAssertion(() => Assert.Contains("The video was repaired, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("Repair error", cut.Markup);
+        Assert.Contains("repaired successfully", cut.Find(".alert-success").TextContent);
+    }
 }

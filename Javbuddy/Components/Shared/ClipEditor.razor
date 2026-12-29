@@ -259,7 +259,11 @@
             Render = StateHasChanged
         };
         actions = new(state, player, SceneService, HighlightService, ApexService, TagInheritance);
-        chapters = new(ChapterImportService, state, () => InvokeAsync(StateHasChanged));
+        chapters = new(ChapterImportService, state, () => UiGuard.DispatchAsync(InvokeAsync, () =>
+        {
+            StateHasChanged();
+            return Task.CompletedTask;
+        }, Logger, "Showing the file's chapters"));
         export = new(ClipExport, player, state, StateHasChanged);
     }
 
@@ -285,7 +289,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await player.SyncShortcutsAsync(EnableShortcuts);
+        await player.SyncShortcutsAsync(EnableShortcuts, editorRef);
         if (firstRender) await player.WatchAsync(topBlock, editorRef);
     }
 

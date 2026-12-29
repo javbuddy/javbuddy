@@ -103,8 +103,10 @@ public class ImageConverterTests
         }
     }
 
+    private const UnixFileMode SharedFile = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
+
     [Fact]
-    public async Task EnsureLocalPosterCroppedAsync_LandscapePoster_CropsItToTheCover()
+    public async Task EnsureLocalPosterCroppedAsync_LandscapePoster_CropsItToTheCover_AndKeepsItsPermissions()
     {
         var path = Path.Combine(Path.GetTempPath(), $"poster-{Guid.NewGuid():N}.jpg");
         try
@@ -115,11 +117,13 @@ public class ImageConverterTests
             {
                 await File.WriteAllBytesAsync(path, data.ToArray());
             }
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, SharedFile);
 
             Assert.True(await ImageConverter.EnsureLocalPosterCroppedAsync(path));
 
             using var cropped = SKBitmap.Decode(path);
             Assert.True(cropped.Width < cropped.Height);
+            if (!OperatingSystem.IsWindows()) Assert.Equal(SharedFile, File.GetUnixFileMode(path));
         }
         finally
         {

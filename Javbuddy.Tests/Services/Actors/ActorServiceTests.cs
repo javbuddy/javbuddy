@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
@@ -726,7 +727,7 @@ public class ActorServiceTests
         Assert.Equal(targetId, result.Actor.Id);
 
         // Verify image cache transfer was invoked
-        await imageCacheService.Received(1).TransferImagesAsync(sourceId, targetId, Arg.Any<CancellationToken>());
+        await imageCacheService.Received(1).TransferImagesAsync(Arg.Any<AppDbContext>(), sourceId, targetId, Arg.Any<CancellationToken>());
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -1883,5 +1884,96 @@ public class ActorServiceTests
         var saved = await verify.Actors.Include(a => a.CupSizePeriods).SingleAsync(a => a.Id == actorId);
         Assert.Equal(160, saved.HeightCm);
         Assert.Equal(["C", "E"], saved.CupSizePeriods.OrderBy(p => p.EffectiveFrom).Select(p => p.CupSize));
+    }
+
+    [Fact]
+    public async Task SetR18DevNameAsync_LinksTheMoviesCreditingIt_AndReplacesTheCreditForGood()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Hana", LastName = "Example" });
+        await factory.AddAsync(new Movie { Code = "ABC-123", MetaActresses = "Hanako Sample, Someone Else" });
+        var service = TestServices.ActorService(factory);
+
+        var set = await service.SetR18DevNameAsync(actor.Id, "  Hanako Sample ");
+
+        Assert.True(set.Success);
+        Assert.Equal("Hanako Sample", set.Actor!.R18DevName);
+        await AssertLinkedUnderTheMainNameAsync();
+
+        Assert.True((await service.SetR18DevNameAsync(actor.Id, "  ")).Success);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Null((await db.Actors.SingleAsync()).R18DevName);
+        }
+        await AssertLinkedUnderTheMainNameAsync();
+
+        async Task AssertLinkedUnderTheMainNameAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            Assert.Equal(actor.Id, (await db.MovieActors.SingleAsync()).ActorId);
+            Assert.Equal("Example Hana, Someone Else", (await db.Movies.SingleAsync()).MetaActresses);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewR18DevNameAsync_CountsEveryMovieWhoseCreditWouldBeReplaced_AndSavesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Hana", LastName = "Example" };
+        await factory.AddRangeAsync(
+            new MovieActor { Actor = actor, Movie = new Movie { Code = "ABC-001", MetaActresses = "Example Hana, Costar Wrong" } },
+            new Movie { Code = "ABC-002", MetaActresses = "costar wrong" },
+            new Movie { Code = "ABC-003", MetaActresses = "Costar Wrongly, Mycostar Wrong" },
+            new Movie { Code = "ABC-004", MetaActresses = "Someone Else" });
+        var service = TestServices.ActorService(factory);
+
+        Assert.Equal(new R18DevNamePreview(null, 2), await service.PreviewR18DevNameAsync(actor.Id, " Costar Wrong "));
+        Assert.Equal(new R18DevNamePreview(null, 0), await service.PreviewR18DevNameAsync(actor.Id, "Nobody Known"));
+        Assert.Equal(new R18DevNamePreview(null, 0), await service.PreviewR18DevNameAsync(actor.Id, " "));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.Actors.SingleAsync()).R18DevName);
+        Assert.Equal(1, await db.MovieActors.CountAsync());
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RefusesAnR18DevNameAnotherActorHas_OnlyWhenItChanges()
+    {
+        using var factory = new TestDbContextFactory();
+        var other = await factory.AddAsync(new Actor { FirstName = "Mei", LastName = "Other", R18DevName = "Shared Name" });
+        // Older data can have both.
+        var actor = await factory.AddAsync(new Actor { FirstName = "Hana", LastName = "Example", R18DevName = "Shared Name" });
+        var service = TestServices.ActorService(factory);
+        var model = ActorUpdateModel.From(actor);
+
+        model.HeightCm = 160;
+        Assert.True((await service.UpdateAsync(model)).Success);
+
+        model.R18DevName = "Mei Other";
+        var refused = await service.UpdateAsync(model);
+
+        Assert.False(refused.Success);
+        Assert.Equal(other.Id, refused.DuplicateOfId);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("Shared Name", (await db.Actors.SingleAsync(a => a.Id == actor.Id)).R18DevName);
+    }
+
+    [Theory]
+    [InlineData("mei other")]
+    [InlineData("Meichan")]
+    public async Task SetR18DevNameAsync_RefusesANameAnotherActorHas(string name)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Hana", LastName = "Example" });
+        var other = await factory.AddAsync(new Actor { FirstName = "Mei", LastName = "Other", Aliases = { new ActorAlias { Name = "Meichan" } } });
+
+        var result = await TestServices.ActorService(factory).SetR18DevNameAsync(actor.Id, name);
+
+        Assert.False(result.Success);
+        Assert.Equal(other.Id, result.DuplicateOfId);
+        Assert.Equal(result.ErrorMessage, (await TestServices.ActorService(factory).PreviewR18DevNameAsync(actor.Id, name)).RefusedBecause);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.Actors.SingleAsync(a => a.Id == actor.Id)).R18DevName);
     }
 }

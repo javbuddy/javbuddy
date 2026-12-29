@@ -277,4 +277,51 @@ public class SystemBackupsTests : InteractiveBunitContext
 
         Assert.Contains("A restore is staged", cut.Find(".alert-warning").TextContent);
     }
+
+    [Theory]
+    [InlineData(false, "Could not reload the list of backups: database is locked")]
+    [InlineData(true, "The operation failed: disk full")]
+    public void AListThatCantBeReloaded_SaysWhy_ButNotOverTheActionsOwnError(bool actionFails, string expected)
+    {
+        backups.CreateAsync(BackupKind.Manual, Arg.Any<CancellationToken>())
+            .Returns(_ => actionFails ? throw new IOException("disk full") : Entry("javbuddy-manual-20261103-040000.zip", BackupKind.Manual, 3));
+        var cut = Render<SystemBackups>();
+        backups.ListAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<BackupEntry>>(new InvalidOperationException("database is locked")));
+
+        cut.Find("#backup-now").Click();
+
+        Assert.Equal(expected, cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find("#backup-now").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void CancelRestore_DropsTheStagedRestore_AndTheBanner()
+    {
+        backups.RestorePending.Returns(true);
+        backups.CancelRestoreAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            backups.RestorePending.Returns(false);
+            return OperationResult.Ok();
+        });
+        var cut = Render<SystemBackups>();
+
+        cut.Find("#backup-restore-cancel").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Restore cancelled", cut.Find(".alert-success").TextContent));
+        Assert.Empty(cut.FindAll(".alert-warning"));
+        lifetime.DidNotReceive().StopApplication();
+    }
+
+    [Fact]
+    public void CancelRestore_ThatFails_SaysSoAndKeepsTheBanner()
+    {
+        backups.RestorePending.Returns(true);
+        backups.CancelRestoreAsync(Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("Still staged."));
+        var cut = Render<SystemBackups>();
+
+        cut.Find("#backup-restore-cancel").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Still staged.", cut.Find(".alert-danger").TextContent));
+        Assert.Contains("A restore is staged", cut.Find(".alert-warning").TextContent);
+    }
 }

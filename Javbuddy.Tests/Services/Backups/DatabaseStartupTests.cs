@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -464,6 +465,145 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.True((await env.Service.StageRestoreAsync(Path.GetFileName(before.Path))).Success);
         Assert.True(await StartAsync(env));
         Assert.Equal(3, await env.TagCountAsync());
+    }
+
+    /// <summary>No pre-upgrade backup is made of a restored database before its first migration, so the log names the backups
+    /// that exist, also at the next starts, which Docker does by itself.</summary>
+    [Fact]
+    public async Task Sqlite_UpgradeOfARestoredBackupFails_NamesTheBackupsThatHelp_UntilItWorks()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: Before(RebuildingMigration));
+        await env.AddTagsAsync(3);
+        await ExecuteAsync(env, HalfOfRebuildingMigration);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        await env.AddTagsAsync(1);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+
+        for (var start = 0; start < 2; start++)
+        {
+            var logger = new ListLogger<DatabaseStartupTests>();
+            Assert.False(await DatabaseStartup.PrepareAsync(env.Factory, env.Location, env.Time, logger).WaitAsync(TimeSpan.FromMinutes(1)));
+
+            var preRestore = Assert.Single(await env.Service.ListAsync(), e => e.Kind == BackupKind.PreRestore);
+            Assert.Equal(4, preRestore.Manifest.Tags);
+            var reason = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical).Message;
+            Assert.Contains(backup.FileName, reason, StringComparison.Ordinal);
+            Assert.Contains(Path.Combine(env.Location.Folder, preRestore.FileName), reason, StringComparison.Ordinal);
+            // The first start makes none of a database it just restored; the second does, and says so.
+            var preUpgrade = (await env.Service.ListAsync()).SingleOrDefault(e => e.Kind == BackupKind.PreUpgrade);
+            Assert.Equal(start == 1, preUpgrade is not null);
+            if (preUpgrade is null) Assert.DoesNotContain("pre-upgrade", reason, StringComparison.Ordinal);
+            else Assert.Contains(Path.Combine(env.Location.Folder, preUpgrade.FileName), reason, StringComparison.Ordinal);
+            Assert.False(env.Service.RestorePending);
+        }
+
+        await ExecuteAsync(env, "DROP TABLE \"ef_temp_TorrentDownloads\";");
+        Assert.True(await StartAsync(env));
+        Assert.Equal(3, await env.TagCountAsync());
+        Assert.False(File.Exists(Path.Combine(env.Location.Folder, ".last-restore.json")));
+    }
+
+    private static string NoteOf(BackupTestEnvironment env) => Path.Combine(env.Location.Folder, ".last-restore.json");
+
+    /// <summary>The restored backup's upgrade fails, the user goes back to the older version and uses it for months, and then an
+    /// upgrade fails: the backups from around the restore lack those months.</summary>
+    [Theory]
+    [InlineData("used since")] // the same build again
+    [InlineData("other build")]
+    [InlineData("replaced by hand")]
+    [InlineData("unreadable note")]
+    public async Task Sqlite_LaterUpgradeFails_DoesNotNameTheBackupsOfAnOldRestore(string since)
+    {
+        using var env = new BackupTestEnvironment(migrateTo: Before(RebuildingMigration));
+        await env.AddTagsAsync(3);
+        await ExecuteAsync(env, HalfOfRebuildingMigration);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        Assert.False(await StartAsync(env));
+        var note = await File.ReadAllTextAsync(NoteOf(env));
+
+        switch (since)
+        {
+            case "used since":
+                await ExecuteAsync(env, "UPDATE Tags SET Name = 'Gat 1' WHERE Name = 'Tag 1';");
+                break;
+            case "other build":
+                var changed = System.Text.Json.Nodes.JsonNode.Parse(note)!;
+                Assert.NotNull(changed["Build"]);
+                changed["Build"] = "0.1.0";
+                await File.WriteAllTextAsync(NoteOf(env), changed.ToJsonString());
+                break;
+            case "replaced by hand":
+                SqliteConnection.ClearAllPools();
+                await BackupArchive.ExtractDatabaseAsync(
+                    Path.Combine(env.Location.Folder, backup.FileName), env.Location.DatabasePath + ".new", long.MaxValue, CancellationToken.None);
+                File.Move(env.Location.DatabasePath + ".new", env.Location.DatabasePath, overwrite: true);
+                break;
+            case "unreadable note":
+                await File.WriteAllTextAsync(NoteOf(env), "{");
+                break;
+        }
+
+        var logger = new ListLogger<DatabaseStartupTests>();
+        Assert.False(await DatabaseStartup.PrepareAsync(env.Factory, env.Location, env.Time, logger));
+
+        var reason = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical).Message;
+        Assert.Contains(DatabaseMigrations.MigrationFailedMessage, reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(backup.FileName, reason, StringComparison.Ordinal);
+        Assert.Single(await env.Service.ListAsync(), e => e.Kind == BackupKind.PreUpgrade);
+        Assert.False(File.Exists(NoteOf(env)));
+    }
+
+    /// <summary>A start killed while it migrates the restored database leaves no stamp of it, and the next one still names the
+    /// backups that help.</summary>
+    [Fact]
+    public async Task Sqlite_StartKilledWhileUpgradingARestoredBackup_TheNextNamesTheBackupsThatHelp()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: Before(RebuildingMigration));
+        await env.AddTagsAsync(3);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        await ExecuteAsync(env, HalfOfRebuildingMigration);
+        await LeaveMigrationLockAsync(env);
+
+        var logger = new ListLogger<DatabaseStartupTests>();
+        Assert.False(await DatabaseStartup.PrepareAsync(env.Factory, env.Location, env.Time, logger).WaitAsync(TimeSpan.FromMinutes(1)));
+
+        var reason = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical).Message;
+        Assert.Contains(backup.FileName, reason, StringComparison.Ordinal);
+        var preUpgrade = Assert.Single(await env.Service.ListAsync(), e => e.Kind == BackupKind.PreUpgrade);
+        Assert.Contains(preUpgrade.FileName, reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sqlite_RestoredDatabaseCannotBeOpened_DoesNotSayThatNothingChanged()
+    {
+        using var env = new BackupTestEnvironment();
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        var unopenable = new BackupTestEnvironment.FileDbFactory($"Data Source={Path.Combine(root.FullName, "missing", "x.db")}");
+        var logger = new ListLogger<DatabaseStartupTests>();
+
+        Assert.False(await DatabaseStartup.PrepareAsync(unopenable, env.Location, env.Time, logger));
+
+        var reason = Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical).Message;
+        Assert.DoesNotContain("nothing was changed", reason, StringComparison.Ordinal);
+        Assert.Contains(backup.FileName, reason, StringComparison.Ordinal);
+        Assert.Contains(Assert.Single(await env.Service.ListAsync(), e => e.Kind == BackupKind.PreRestore).FileName, reason, StringComparison.Ordinal);
+        Assert.Contains("ConnectionStrings__Default", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sqlite_UpgradeWithoutARestoreFails_StillNamesThePreUpgradeBackup()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: Before(RebuildingMigration));
+        await ExecuteAsync(env, HalfOfRebuildingMigration);
+        var logger = new ListLogger<DatabaseStartupTests>();
+
+        Assert.False(await DatabaseStartup.PrepareAsync(env.Factory, env.Location, env.Time, logger));
+
+        Assert.Contains(DatabaseMigrations.MigrationFailedMessage, Assert.Single(logger.Entries, e => e.Level == LogLevel.Critical).Message, StringComparison.Ordinal);
     }
 
     /// <summary>Going back to the old version, using it and upgrading again: the first backup lacks what changed since.</summary>

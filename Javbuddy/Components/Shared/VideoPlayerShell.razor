@@ -36,12 +36,16 @@
                     @if (!string.IsNullOrWhiteSpace(streamUrl) && versions.Count > 1)
                     {
                         <select class="video-player-version-select" aria-label="Version" title="Switch to another version of this movie"
-                                value="@playingFileId" @onchange="SwitchVersionAsync">
+                                @bind:get="pickedFileId" @bind:set="SwitchVersionAsync">
                             @foreach (var version in versions)
                             {
                                 <option value="@version.FileId">@version.Label@(version.IsPrimary ? " (Primary)" : null)</option>
                             }
                         </select>
+                        @if (versionError is not null)
+                        {
+                            <span class="video-player-version-error @(SidePanel is not null ? "video-player-version-error-beside-panel" : null)" role="alert">@versionError</span>
+                        }
                     }
                     @if (!string.IsNullOrWhiteSpace(streamUrl) && isVr)
                     {
@@ -93,6 +97,14 @@
                             <a class="btn btn-outline-light" href="@ExternalWebUrl" target="_blank" rel="noopener noreferrer">
                                 Open in Jellyfin
                             </a>
+                        }
+                        @if (OnNext.HasDelegate)
+                        {
+                            @* The controls that have these otherwise need a video. *@
+                            <div class="video-player-error-playlist">
+                                <button type="button" class="btn btn-outline-light" title="Previous (P)" disabled="@(!CanPrevious)" @onclick="OnPrevious">Previous</button>
+                                <button type="button" class="btn btn-outline-light" title="Next (N)" @onclick="OnNext">Next</button>
+                            </div>
                         }
                     </div>
                 }
@@ -176,6 +188,10 @@
     /// <summary>Whether there is an earlier movie to go back to; Previous is disabled otherwise.</summary>
     [Parameter] public bool CanPrevious { get; set; }
 
+    /// <summary>Set when the host's Controls have Previous / Next and the N / P keys themselves. The player then only
+    /// offers them while it can't show those controls, so one key press never moves on twice.</summary>
+    [Parameter] public bool PlaylistInControls { get; set; }
+
     [Parameter] public double? DurationSeconds { get; set; }
 
     /// <summary>Where playback starts when the player opens.</summary>
@@ -251,7 +267,7 @@
     private IReadOnlyList<KeyboardShortcut> AllShortcuts =>
     [
         .. Shortcuts,
-        .. (OnNext.HasDelegate ? PlaylistShortcuts : Array.Empty<KeyboardShortcut>()),
+        .. (OnNext.HasDelegate && !PlaylistInControls ? PlaylistShortcuts : Array.Empty<KeyboardShortcut>()),
         .. (scrubBarShown ? [KeyboardShortcut.PlayPause] : Array.Empty<KeyboardShortcut>()),
         KeyboardShortcut.Seek,
         KeyboardShortcut.FrameStep,
@@ -295,6 +311,10 @@
     // when switching, so the new one carries on from there.
     private IReadOnlyList<MovieVersionOption> versions = [];
     private int? playingFileId;
+    // What the version list shows: the version playing, or the one picked while it is still being looked up.
+    private int? pickedFileId;
+    // Why the version picked last can't be played; the one before it plays on.
+    private string? versionError;
     private double? resumeAtSeconds;
     // Counts version picks and opened videos, so a version that loads slowly can tell it was overtaken.
     private int versionSwitch;
@@ -305,13 +325,17 @@
     private DotNetObjectReference<VideoPlayerShell>? selfRef;
     private bool keysBound;
     private KeyOptions? sentKeys;
+    // What was last shown: loading, the error or the video, of which movie or clip, and whether Previous was enabled.
+    private (bool Loading, bool Column, PlaybackTarget? Target, bool CanPrevious)? shownBody;
 
     /// <summary>What VideoPlayerShell.razor.js needs to filter keys, serialized camelCase.</summary>
     public sealed record KeyOptions(bool Playlist);
 
     private string PlayerLabel => string.Join(" ", new[] { Code, Title }.Where(t => !string.IsNullOrWhiteSpace(t))) is { Length: > 0 } label ? label : "Video player";
 
-    private bool PlaylistKeys => OnNext.HasDelegate && SidePanel is null;
+    private bool ColumnShown => !loading && errorMessage is null && streamUrl is not null;
+
+    private bool PlaylistKeys => OnNext.HasDelegate && SidePanel is null && !(PlaylistInControls && ColumnShown);
 
     private PlaybackTarget? Target => Clip ?? (MovieId is { } id ? new PlaybackTarget(id) : null);
 
@@ -373,6 +397,8 @@
             errorMessage = null;
             versions = [];
             playingFileId = null;
+            pickedFileId = null;
+            versionError = null;
             resumeAtSeconds = null;
         }
     }
@@ -387,6 +413,7 @@
         prevMovieId = movieId;
         trickplay = null;
         errorMessage = null;
+        versionError = null;
         resumeAtSeconds = null;
 
         if (movieId is null)
@@ -429,6 +456,7 @@
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Loading the video stream of movie #{MovieId} failed", movieId);
             error = $"Error loading video stream: {ex.Message}";
         }
 
@@ -443,6 +471,7 @@
         UseVrViewerFor(loadedVrType);
         versions = loadedVersions;
         playingFileId = fileId ?? loadedVersions.FirstOrDefault(v => v.IsPrimary)?.FileId ?? loadedVersions.FirstOrDefault()?.FileId;
+        pickedFileId = playingFileId;
         errorMessage = error;
         openedAtSeconds = StartAtSeconds;
         openedEndAtSeconds = EndAtSeconds;
@@ -458,7 +487,10 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Asked before anything is awaited: going on and straight back would otherwise look like no change.
+        var bodyChanged = NoteShownBody();
         await SyncKeysAsync();
+        if (bodyChanged) await keysModule.InvokeVoidAsync(JS, "keepFocus", () => [backdropRef]);
     }
 
     protected override void OnInitialized() => TrickplayGeneration.Changed += OnTrickplayGenerationChanged;
@@ -501,9 +533,12 @@
     // Swaps the stream to another version, carrying on from where the current one is.
     // The trickplay follows the version played; scenes and highlights are times on the movie, so they're
     // kept as they are.
-    private async Task SwitchVersionAsync(ChangeEventArgs e)
+    private async Task SwitchVersionAsync(int? picked)
     {
-        if (!int.TryParse(e.Value?.ToString(), out var fileId) || streamMovieId is not { } movieId) return;
+        if (picked is not { } fileId || streamMovieId is not { } movieId) return;
+
+        pickedFileId = fileId;
+        versionError = null;
 
         // Counted before the check below: going back to the version that plays drops the one still loading.
         var thisSwitch = ++versionSwitch;
@@ -533,14 +568,15 @@
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Loading another version of movie #{MovieId} failed", movieId);
             if (Overtaken()) return;
-            errorMessage = $"Error loading video stream: {ex.Message}";
+            KeepPlaying($"Error loading video stream: {ex.Message}");
             return;
         }
         if (Overtaken()) return;
         if (path is null)
         {
-            errorMessage = "That version isn't available locally.";
+            KeepPlaying("That version isn't available locally.");
             return;
         }
 
@@ -557,13 +593,19 @@
 
         subtitles = LoadSubtitles(path, movieId, fileId);
         playingFileId = fileId;
-        errorMessage = null;
         UseVrViewerFor(vrType);
         resumeAtSeconds = at ?? StartSeconds;
         streamUrl = MovieStreamService.PlayerUrl(movieId, path, fileId);
         trickplay = null;
         generating = PlayingMainFile ? TrickplayGeneration.Get(new TrickplayTarget(movieId)) : null;
         _ = LoadTrickplayAsync(movieId);
+    }
+
+    // The version picked can't be played: the one before it plays on, and the list shows it again.
+    private void KeepPlaying(string error)
+    {
+        versionError = error;
+        pickedFileId = playingFileId;
     }
 
     // Subtitles are a convenience: without them the video just plays.
@@ -658,6 +700,17 @@
         catch (JSDisconnectedException)
         {
         }
+    }
+
+    // A focused button goes with the part of the body it is in (the error's Next, the controls' Next), or is disabled at
+    // the first clip (Previous), and with the focus go the keys the backdrop listens for.
+    private bool NoteShownBody()
+    {
+        (bool, bool, PlaybackTarget?, bool)? body = Show ? (loading, ColumnShown, Target, CanPrevious) : null;
+        if (body == shownBody) return false;
+        var swapped = body is not null && shownBody is not null;
+        shownBody = body;
+        return swapped;
     }
 
     [JSInvokable]

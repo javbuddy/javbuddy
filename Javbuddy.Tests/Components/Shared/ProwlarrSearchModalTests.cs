@@ -90,8 +90,8 @@ public class ProwlarrSearchModalTests : BunitContext
 
         var addedMovie = new Movie { Id = 42, Code = "ABC-123" };
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(addedMovie, true, null));
+        movieAddService.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(addedMovie, true, null), null));
         Services.AddSingleton(movieAddService);
 
         var torrentGrabService = Substitute.For<ITorrentGrabService>();
@@ -110,7 +110,7 @@ public class ProwlarrSearchModalTests : BunitContext
         cut.Find("button.btn-primary").Click();
 
         cut.WaitForAssertion(() => Assert.Contains("Added ABC-123 to library and grabbed", cut.Markup));
-        await movieAddService.Received(1).AddAsync("ABC-123", Arg.Any<CancellationToken>());
+        await movieAddService.Received(1).AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>());
         await torrentGrabService.Received(1).GrabAsync(addedMovie, release, Arg.Any<CancellationToken>());
         Assert.Same(addedMovie, notifiedMovie);
     }
@@ -129,8 +129,8 @@ public class ProwlarrSearchModalTests : BunitContext
 
         var addedMovie = new Movie { Id = 42, Code = "ABC-123" };
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(addedMovie, true, null));
+        movieAddService.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(addedMovie, true, null), null));
         Services.AddSingleton(movieAddService);
 
         var torrentGrabService = Substitute.For<ITorrentGrabService>();
@@ -343,8 +343,8 @@ public class ProwlarrSearchModalTests : BunitContext
         var (prowlarr, grab) = AddServices(out var movieAddService);
         prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(Found(releaseA));
         prowlarr.SearchAsync("XYZ-999", Arg.Any<CancellationToken>()).Returns(Found(Release("XYZ-999")));
-        var adding = new TaskCompletionSource<MovieAddResult>();
-        movieAddService.AddAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(adding.Task);
+        var adding = new TaskCompletionSource<MovieAddOutcome>();
+        movieAddService.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(adding.Task);
         grab.GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
         Movie? notified = null;
         var cut = Render<ProwlarrSearchModal>(parameters => parameters
@@ -355,13 +355,45 @@ public class ProwlarrSearchModalTests : BunitContext
         cut.Find("button.btn-primary").Click();
 
         cut.Render(parameters => parameters.Add(x => x.Code, "XYZ-999"));
-        await cut.InvokeAsync(() => adding.SetResult(new MovieAddResult(movieA, true, null)));
+        await cut.InvokeAsync(() => adding.SetResult(new MovieAddOutcome(new MovieAddResult(movieA, true, null), null)));
 
         cut.WaitForAssertion(() => Assert.Same(movieA, notified));
         await grab.Received(1).GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>());
         Assert.Contains("XYZ-999 release", cut.Markup);
         Assert.Contains("Add & Download", cut.Find("button.btn-primary").TextContent);
         Assert.Empty(cut.FindAll(".alert-success"));
+    }
+
+    [Theory]
+    [InlineData("ABC-123")]
+    [InlineData("ABC-0123")]
+    public async Task AddAndDownload_OfAMovieTheLibraryHas_GrabsForIt_AndLinksToIt(string trackedCode)
+    {
+        var tracked = new Movie { Id = 42, Code = trackedCode, Status = MovieStatus.Got };
+        var release = Release("ABC-123");
+        var (prowlarr, grab) = AddServices(out var movieAddService);
+        prowlarr.SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Found(release));
+        movieAddService.AddIfNotTrackedAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, tracked));
+        grab.GrabAsync(tracked, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+        Movie? notified = null;
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.Show, true)
+            .Add(x => x.OnMovieAdded, (Movie m) => notified = m));
+        cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
+
+        cut.Find("button.btn-primary").Click();
+        cut.WaitForAssertion(() => cut.Find(".alert-success"));
+        // As the parent does after OnMovieAdded.
+        cut.Render(parameters => parameters.Add(x => x.Code, "ABC-123"));
+
+        Assert.Equal($"Grabbed \"ABC-123 release\" for {trackedCode}.", cut.Find(".alert-success").TextContent);
+        Assert.Equal($"/movies/{trackedCode}", cut.Find(".already-in-library a").GetAttribute("href"));
+        Assert.Contains("(Got)", cut.Find(".already-in-library").TextContent, StringComparison.Ordinal);
+        Assert.Same(tracked, notified);
+        await grab.Received(1).GrabAsync(tracked, release, Arg.Any<CancellationToken>());
+        // The results stay: the other form of the code isn't searched for.
+        await prowlarr.Received(1).SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

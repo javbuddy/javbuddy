@@ -94,7 +94,7 @@ public sealed class SceneMediaService(
 
     protected override void Enqueue(ClipWindow clip) => queue.Enqueue(clip.ClipId, clip.MovieId, clip.Window);
 
-    protected override void MarkFailed(int sceneId, SceneMediaWindow window) => queue.MarkFailed(sceneId, window);
+    protected override void MarkFailed(int sceneId, SceneMediaWindow window, bool fileNotFound) => queue.MarkFailed(sceneId, window, fileNotFound);
 
     /// <summary>The scene, its siblings (for its effective end) and the movie's files in one query: this runs for every
     /// scene image served and every scene the worker generates. Null when the scene is gone.</summary>

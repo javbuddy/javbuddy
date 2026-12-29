@@ -139,16 +139,28 @@ public static class MovieActorAssociation
         }
         foreach (var compactName in names.Select(name => name.CompactName()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var pattern = CaseFoldingContainsPattern(compactName);
-            movieIds.UnionWith(await db.Movies
-                .Where(movie => movie.MetaActresses != null
-                    && DbText.Like(movie.MetaActresses.Replace(" ", "").Replace("\u3000", ""), pattern, SqlLike.EscapeChar))
-                .Select(movie => movie.Id)
-                .ToListAsync(ct));
+            movieIds.UnionWith(await MoviesNaming(db, compactName).Select(movie => movie.Id).ToListAsync(ct));
         }
 
         await db.SaveDerivedAsync(async again =>
             await ResolveMoviesAsync(db, again is null ? actors : await LoadActorIndexAsync(db, ct), again ?? movieIds, ct), ct);
+    }
+
+    /// <summary>How many movies credit exactly <paramref name="name"/> (ignoring case): those whose credit a sync would
+    /// replace once that is an actor's r18.dev name, linked to the actor already or not.</summary>
+    public static async Task<int> CountCreditingAsync(AppDbContext db, string name, CancellationToken ct = default)
+    {
+        var casts = await MoviesNaming(db, name.CompactName()).Select(movie => movie.MetaActresses).ToListAsync(ct);
+        return casts.Count(cast => ActorMatching.SplitNames(cast).Contains(name, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The movies whose cast text contains a name, ignoring case and spaces. Looser than the matching itself, so
+    /// the caller checks each cast.</summary>
+    private static IQueryable<Movie> MoviesNaming(AppDbContext db, string compactName)
+    {
+        var pattern = CaseFoldingContainsPattern(compactName);
+        return db.Movies.Where(movie => movie.MetaActresses != null
+            && DbText.Like(movie.MetaActresses.Replace(" ", "").Replace("\u3000", ""), pattern, SqlLike.EscapeChar));
     }
 
     /// <summary>Resolves the cast of the given movies against <paramref name="actors"/> and updates their cast text, flags

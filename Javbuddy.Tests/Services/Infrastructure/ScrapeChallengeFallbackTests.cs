@@ -192,7 +192,7 @@ public class ScrapeChallengeFallbackTests
         var solver = Solver();
         var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.NotFound, "gone")), dbFactory, challengeSolver: solver);
 
-        Assert.Empty(await client.SearchPerformersAsync("美帆"));
+        await Assert.ThrowsAsync<ScrapeFailedException>(() => client.SearchPerformersAsync("美帆"));
         Assert.Null(await client.GetPerformerDetailAsync("actress1.html"));
         await solver.DidNotReceiveWithAnyArgs().GetAsync(default!, default, default);
     }
@@ -274,5 +274,19 @@ public class ScrapeChallengeFallbackTests
         var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
 
         await Assert.ThrowsAsync<HttpRequestException>(() => client.SearchPerformersAsync("美帆"));
+    }
+
+    [Fact]
+    public async Task APageThatCarriesACloudflareScript_IsReadLikeAnyOther_DirectlyAndThroughTheSolver()
+    {
+        const string page = ListHtml + "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>";
+        using var dbFactory = new TestDbContextFactory();
+        await SaveMinnanoAsync(dbFactory, useSolver: true);
+        var direct = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, page)), dbFactory);
+        var solved = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
+            challengeSolver: Solver(Solved(page, "https://www.minnano-av.com/search_result.php")));
+
+        Assert.Single(await direct.SearchPerformersAsync("美帆"));
+        Assert.Single(await solved.SearchPerformersAsync("美帆"));
     }
 }

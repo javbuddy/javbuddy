@@ -29,11 +29,21 @@ public static class DatabaseStartup
             return false;
         }
 
-        var keptBeforeUpgrade = false;
+        // Also at the starts after the restore, until the restored database is migrated. Only for what the log says when that
+        // fails: whether a pre-upgrade backup is made doesn't depend on it.
+        var lastRestore = StagedRestore.ReadLastRestore(location, logger)
+            ?? (restored ? new RestoredBackup(null, null, time.GetUtcNow().UtcDateTime) { Build = RestoredBackup.ThisBuild } : null);
+        if (lastRestore is { DatabaseStamp: not null })
+        {
+            // This start is about to change the database, and may be killed.
+            StagedRestore.WriteLastRestore(location, lastRestore with { DatabaseStamp = null }, logger);
+        }
+
+        string? keptBeforeUpgrade = null;
         Func<CancellationToken, Task>? backup = restored ? null : async token =>
         {
             var kept = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, time, logger, token);
-            keptBeforeUpgrade = true;
+            keptBeforeUpgrade = kept.Path;
             if (kept.Reused)
             {
                 logger.LogWarning("The database is unchanged since an earlier start backed it up before upgrading it, so that backup is kept: {Path}.", kept.Path);
@@ -44,24 +54,36 @@ public static class DatabaseStartup
             }
         };
 
+        bool migrated;
         await using (var db = await factory.CreateDbContextAsync(ct))
         {
             // Refuses a database migrated by a newer build (after rolling back an image tag, say) rather than running
             // against a schema this build doesn't know.
-            if (!await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time, backup, ct))
-            {
-                return false;
-            }
-            if (db.Database.IsSqlite())
+            migrated = await DatabaseMigrations.MigrateAtStartupAsync(db.Database, logger, time, backup,
+                lastRestore is null ? null : () => lastRestore.UpgradeFailedMessage(keptBeforeUpgrade),
+                restored ? lastRestore?.CannotOpenMessage : null, ct);
+            if (migrated && db.Database.IsSqlite())
             {
                 SqlitePragmaInterceptor.EnableWal(db.Database, logger);
             }
+        }
+        if (!migrated)
+        {
+            if (lastRestore is not null)
+            {
+                StagedRestore.WriteLastRestore(location, lastRestore with { DatabaseStamp = StagedRestore.StampDatabase(location) }, logger);
+            }
+            return false;
+        }
+        if (lastRestore is not null)
+        {
+            StagedRestore.ForgetLastRestore(location, logger);
         }
 
         if (location.Provider == DatabaseProvider.Postgres)
         {
             // Postgres restores into the migrated schema, row by row, before anything else reads the database.
-            await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, logger, keptBeforeUpgrade, ct: ct);
+            await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, logger, keptBeforeUpgrade is not null, ct: ct);
         }
 
         await using (var db = await factory.CreateDbContextAsync(ct))

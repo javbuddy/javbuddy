@@ -104,7 +104,7 @@ public sealed class ClipExportService(
     private string? CheckFreeSpace(string sourcePath, double seconds, double? movieSeconds)
     {
         var share = movieSeconds is > 0 and var total ? Math.Clamp(seconds / total, 0, 1) : 1;
-        var estimatedBytes = (long)(new FileInfo(sourcePath).Length * share);
+        var estimatedBytes = (long)(LibraryFile.Resolve(new FileInfo(sourcePath)).Length * share);
         Directory.CreateDirectory(downloads.Folder);
         return DiskSpaceGuard.CheckFreeSpace(downloads.Folder, estimatedBytes + SpareBytes,
             $"Not enough free disk space in the image cache folder to prepare this clip (about {estimatedBytes / (1024 * 1024)} MB, plus 512 MB kept free).");

@@ -112,7 +112,7 @@ public class MinnanoAvActorMetadataSourceTests
     }
 
     [Fact]
-    public async Task LookupAsync_ReturnsNullWhenMatchedPerformerHasNoKnownAttributes()
+    public async Task LookupAsync_AProfileWithOnlyANameAndReading_StillGivesThose()
     {
         using var dbFactory = new TestDbContextFactory();
         await dbFactory.AddAsync(new MinnanoAvSettings { Enabled = true });
@@ -156,6 +156,6 @@ public class MinnanoAvActorMetadataSourceTests
 
         var result = await source.LookupAsync(context);
 
-        Assert.Null(result);
+        Assert.Equal(("伊藤はる", "いとうはる", null), (result?.JapaneseNameKanji, result?.JapaneseNameKana, result?.IsRetired));
     }
 }

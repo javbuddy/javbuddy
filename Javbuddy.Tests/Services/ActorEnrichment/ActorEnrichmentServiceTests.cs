@@ -600,4 +600,55 @@ public class ActorEnrichmentServiceTests
 
         Assert.Equal("Enriched 9 of 10 actors (30 fields updated).", summary);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnrichAllAsync_Overwriting_NeverClearsTheRetiredFlag_ButSetsIt(bool found)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(new Actor { FirstName = "Retired", IsRetired = true }, new Actor { FirstName = "Active" });
+        var source = Source("MinnanoAv", 10);
+        source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ActorMetadataResult { SourceName = "MinnanoAv", IsRetired = found });
+
+        await TestServices.ActorEnrichmentService([source], factory)
+            .EnrichAllAsync(new ActorEnrichmentOptions { Source = "MinnanoAv", OverwriteExisting = true });
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.True((await db.Actors.SingleAsync(a => a.FirstName == "Retired")).IsRetired);
+        Assert.Equal(found, (await db.Actors.SingleAsync(a => a.FirstName == "Active")).IsRetired);
+    }
+
+    [Fact]
+    public async Task EnrichAllAsync_CountsActorsTheSourceFailedFor_AndGoesOnWithTheNext()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddRangeAsync(new Actor { FirstName = "One" }, new Actor { FirstName = "Two" }, new Actor { FirstName = "Three" });
+        var source = Source("MinnanoAv", 10);
+        source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>()).Returns<ActorMetadataResult?>(
+            _ => throw new ScrapeFailedException("HTTP 500"),
+            _ => throw new HttpRequestException("connection refused"),
+            _ => new ActorMetadataResult { SourceName = "MinnanoAv", HeightCm = 160 });
+
+        var result = await TestServices.ActorEnrichmentService([source], factory).EnrichAllAsync(new ActorEnrichmentOptions { Source = "MinnanoAv" });
+
+        Assert.Equal((1, 2, 2, 0), (result.Succeeded, result.Failed, result.SourceFailed, result.Blocked));
+        Assert.Contains("2 not looked up because the source failed", result.Summary);
+    }
+
+    [Fact]
+    public async Task EnrichActorAsync_WhenTheSourceFails_ReturnsWhy()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await SeedActorAsync(factory);
+        var source = Source("MinnanoAv", 10);
+        source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
+            .Returns<ActorMetadataResult?>(_ => throw new ScrapeFailedException("answered with an error (HTTP 500)"));
+
+        var result = await TestServices.ActorEnrichmentService([source], factory).EnrichActorAsync(actorId);
+
+        Assert.True(result.SourceFailed);
+        Assert.Equal("answered with an error (HTTP 500)", result.ErrorMessage);
+    }
 }

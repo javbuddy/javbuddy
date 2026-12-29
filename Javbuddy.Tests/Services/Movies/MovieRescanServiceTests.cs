@@ -682,7 +682,8 @@ public class MovieRescanServiceTests
 
         var result = await CreateService(factory, javinizerClient: javinizerClient).RescanAsync(movieId);
 
-        Assert.True(result.ExternalMetadataApplied);
+        Assert.True(result.Success);
+        Assert.Equal(expected != stored, result.ExternalMetadataApplied);
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).MetaRuntimeMinutes);
     }
@@ -728,7 +729,8 @@ public class MovieRescanServiceTests
 
         var result = await CreateService(factory, localLibraryClient, javinizerClient).RescanAsync(movieId);
 
-        Assert.True(result.ExternalMetadataApplied);
+        Assert.True(result.Success);
+        Assert.Equal(expected != null, result.ExternalMetadataApplied);
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).MetaRuntimeMinutes);
     }
@@ -766,6 +768,206 @@ public class MovieRescanServiceTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         var tags = await verifyDb.Tags.OrderBy(t => t.Name).ToListAsync();
         Assert.Equal(["Nasty, hardcore", "VR"], tags.Select(t => t.Name).ToArray());
+    }
+
+    [Theory]
+    [InlineData("Local")]
+    [InlineData("javinizer-go")]
+    public async Task RescanAsync_KeepsATagWithACommaInItsName(string source)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "Title", MetaGenres = "Nasty, hardcore, VR", MetaSourceName = source };
+        movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Nasty, hardcore" } });
+        movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "VR" } });
+        await factory.AddAsync(movie);
+
+        Assert.True((await CreateService(factory).RescanAsync(movie.Id)).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("Nasty, hardcore, VR", (await db.Movies.SingleAsync()).MetaGenres);
+        Assert.Equal(["Nasty, hardcore", "VR"], await db.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToListAsync());
+        Assert.Equal(2, await db.MovieTags.CountAsync());
+    }
+
+    private static IJavinizerClient Javinizer(MovieViewDto scraped)
+    {
+        var client = Substitute.For<IJavinizerClient>();
+        client.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://javinizer:8080");
+        client.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, scraped, null));
+        return client;
+    }
+
+    private static MovieViewDto FullScrape() => new()
+    {
+        Title = "Scraped Title",
+        OriginalTitle = "Scraped Original",
+        Description = "Scraped Plot",
+        ReleaseDate = new DateTime(2024, 2, 2),
+        Runtime = 120,
+        Director = "Scraped Director",
+        Maker = "Scraped Maker",
+        Label = "Scraped Label",
+        Series = "Scraped Series",
+        RatingScore = 4.5,
+        RatingVotes = 10,
+        CoverUrl = "https://example.test/scraped.jpg",
+        SourceName = "scraper",
+        SourceUrl = "https://example.test/scraped",
+        Actresses = [new ActressViewDto { FirstName = "Hana", LastName = "Scraped" }],
+        Genres = [new GenreViewDto { Name = "Scraped, genre" }],
+    };
+
+    private static async Task<int> AddEditedMovieAsync(TestDbContextFactory factory)
+    {
+        var movie = new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            MetaTitle = "My Title",
+            MetaOriginalTitle = "My Original",
+            MetaDescription = "My Plot",
+            MetaReleaseDate = new DateTime(2020, 1, 1),
+            MetaRuntimeMinutes = 90,
+            MetaDirector = "My Director",
+            MetaStudio = "My Studio",
+            MetaLabel = "My Label",
+            MetaSeries = "My Series",
+            MetaRatingScore = 3,
+            MetaRatingVotes = 5,
+            MetaCoverUrl = "https://example.test/mine.jpg",
+            MetaBackdropUrl = "https://example.test/mine-back.jpg",
+            MetaActresses = "Mine Aoi",
+            MetaGenres = "My tag",
+            MetaSourceName = "javinizer-go",
+            MetaSourceUrl = "https://example.test/mine",
+            MetaFetchedAt = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        };
+        movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "My tag" } });
+        movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Aoi", LastName = "Mine" } });
+        await factory.AddAsync(movie);
+        return movie.Id;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the scrapers found next to nothing that day
+    public async Task RescanAsync_JavinizerMetadata_ReplacesNothingThatIsThere(bool full)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await AddEditedMovieAsync(factory);
+
+        var result = await CreateService(factory, javinizerClient: Javinizer(full ? FullScrape() : new MovieViewDto { Genres = [], Actresses = [] })).RescanAsync(movieId);
+
+        Assert.True(result.Success);
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.Include(m => m.MovieTags).ThenInclude(t => t.Tag).Include(m => m.MovieActors).AsSingleQuery().SingleAsync();
+        Assert.Equal(("My Title", "My Original", "My Plot"), (movie.MetaTitle, movie.MetaOriginalTitle, movie.MetaDescription));
+        Assert.Equal((new DateTime(2020, 1, 1), 90, "My Director"), (movie.MetaReleaseDate, movie.MetaRuntimeMinutes, movie.MetaDirector));
+        Assert.Equal(("My Studio", "My Label", "My Series"), (movie.MetaStudio, movie.MetaLabel, movie.MetaSeries));
+        Assert.Equal((3, 5), (movie.MetaRatingScore, movie.MetaRatingVotes));
+        Assert.Equal(("https://example.test/mine.jpg", "https://example.test/mine-back.jpg"), (movie.MetaCoverUrl, movie.MetaBackdropUrl));
+        Assert.Equal(("javinizer-go", "https://example.test/mine"), (movie.MetaSourceName, movie.MetaSourceUrl));
+        Assert.Equal(("Mine Aoi", "My tag"), (movie.MetaActresses, movie.MetaGenres));
+        Assert.Equal("My tag", Assert.Single(movie.MovieTags).Tag.Name);
+        Assert.Single(movie.MovieActors);
+        // Nothing was taken over, so the details are as old as they were.
+        Assert.False(result.ExternalMetadataApplied);
+        Assert.Equal(new DateTime(2025, 1, 1), movie.MetaFetchedAt);
+    }
+
+    [Fact]
+    public async Task RescanAsync_JavinizerMetadata_FillsEveryEmptyField()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaTitle = "My Title", MetaStudio = " " })).Id;
+
+        var result = await CreateService(factory, javinizerClient: Javinizer(FullScrape())).RescanAsync(movieId);
+
+        Assert.True(result.ExternalMetadataApplied);
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.Include(m => m.MovieTags).ThenInclude(t => t.Tag).SingleAsync();
+        Assert.Equal(("My Title", "Scraped Original", "Scraped Plot"), (movie.MetaTitle, movie.MetaOriginalTitle, movie.MetaDescription));
+        Assert.Equal((new DateTime(2024, 2, 2), 120, "Scraped Director"), (movie.MetaReleaseDate, movie.MetaRuntimeMinutes, movie.MetaDirector));
+        Assert.Equal(("Scraped Maker", "Scraped Label", "Scraped Series"), (movie.MetaStudio, movie.MetaLabel, movie.MetaSeries));
+        Assert.Equal((4.5, 10), (movie.MetaRatingScore, movie.MetaRatingVotes));
+        Assert.Equal(("https://example.test/scraped.jpg", "https://example.test/scraped.jpg"), (movie.MetaCoverUrl, movie.MetaBackdropUrl));
+        Assert.Equal(("scraper", "https://example.test/scraped"), (movie.MetaSourceName, movie.MetaSourceUrl));
+        Assert.Equal(("Scraped Hana", "Scraped, genre"), (movie.MetaActresses, movie.MetaGenres));
+        Assert.Equal("Scraped, genre", Assert.Single(movie.MovieTags).Tag.Name);
+        Assert.NotNull(movie.MetaFetchedAt);
+    }
+
+    [Fact]
+    public async Task RescanAsync_JavinizerGenres_AreAddedToAMovieThatOnlyHasItsClipsTags()
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "My Title", MetaGenres = "Clip tag" };
+        movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Clip tag" }, IsExplicit = false, FromClips = true });
+        await factory.AddAsync(movie);
+
+        await CreateService(factory, javinizerClient: Javinizer(FullScrape())).RescanAsync(movie.Id);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("Clip tag, Scraped, genre", (await db.Movies.SingleAsync()).MetaGenres);
+        var links = await db.MovieTags.OrderBy(t => t.Tag.Name).Select(t => new { t.IsExplicit, t.FromClips }).ToListAsync();
+        Assert.Equal([(false, true), (true, false)], links.Select(t => (t.IsExplicit, t.FromClips)));
+    }
+
+    [Theory]
+    [InlineData(true)] // the ignore list drops the only genre found
+    [InlineData(false)] // the only genre found is a tag the movie has through a clip
+    public async Task RescanAsync_JavinizerGenresThatChangeNothing_AreNotReportedAsApplied(bool ignored)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "My Title", MetaSourceName = "javinizer-go", MetaGenres = ignored ? null : "Drama" };
+        if (!ignored) movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Drama" }, IsExplicit = false, FromClips = true });
+        await factory.AddAsync(movie);
+        if (ignored) await factory.AddAsync(new IgnoredTag { Value = "Drama", MatchMode = TagMatchMode.CaseInsensitive });
+
+        var result = await CreateService(factory, javinizerClient: Javinizer(new MovieViewDto { Genres = [new GenreViewDto { Name = "Drama" }] })).RescanAsync(movie.Id);
+
+        Assert.True(result.Success);
+        Assert.False(result.ExternalMetadataApplied);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(ignored ? null : "Drama", (await db.Movies.SingleAsync()).MetaGenres);
+        Assert.Equal(ignored ? 0 : 1, await db.MovieTags.CountAsync());
+        Assert.False(await db.MovieTags.AnyAsync(t => t.IsExplicit));
+    }
+
+    [Fact]
+    public async Task RescanAsync_OnlyGenresFilledIn_IsReportedAsApplied_Once()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaTitle = "My Title", MetaSourceName = "javinizer-go" })).Id;
+        var service = CreateService(factory, javinizerClient: Javinizer(new MovieViewDto { Genres = [new GenreViewDto { Name = "Drama" }] }));
+
+        Assert.True((await service.RescanAsync(movieId)).ExternalMetadataApplied);
+        Assert.False((await service.RescanAsync(movieId)).ExternalMetadataApplied);
+    }
+
+    [Fact]
+    public async Task RescanAsync_EditedWhileJavinizerIsAsked_KeepsTheEdits()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123" })).Id;
+        var client = Javinizer(FullScrape());
+        client.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var edited = await db.Movies.SingleAsync();
+            edited.MetaTitle = "My Title";
+            edited.MetaGenres = "My tag";
+            db.MovieTags.Add(new MovieTag { MovieId = movieId, Tag = new Tag { Name = "My tag" } });
+            await db.SaveChangesAsync();
+            return new JavinizerScrapeResult(true, FullScrape(), null);
+        });
+
+        Assert.True((await CreateService(factory, javinizerClient: client).RescanAsync(movieId)).Success);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var movie = await verifyDb.Movies.SingleAsync();
+        Assert.Equal(("My Title", "My tag", "Scraped Plot"), (movie.MetaTitle, movie.MetaGenres, movie.MetaDescription));
+        await client.Received(1).ScrapeAsync("ABC-123", Arg.Any<CancellationToken>());
     }
 
     [Fact]

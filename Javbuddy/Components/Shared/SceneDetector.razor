@@ -124,22 +124,28 @@
         await OnSuggestionsChanged.InvokeAsync(suggestions);
     }
 
-    private async Task StartAsync()
+    private Task StartAsync() => RunAsync(async () =>
     {
-        busy = true;
-        message = null;
         try
         {
             Follow(await Detection.StartAsync(MovieId));
         }
         catch (InvalidOperationException ex)
         {
+            // The service's own refusal, worded for the user.
             Show(ex.Message, isError: true);
         }
-        finally
+    }, "Could not start the scan");
+
+    private async Task RunAsync(Func<Task> action, string failureMessage)
+    {
+        busy = true;
+        await UiGuard.RunAsync(action, Logger, e =>
         {
-            busy = false;
-        }
+            message = e;
+            failed = e is not null;
+        }, failureMessage);
+        busy = false;
     }
 
     private void Follow(VideoRepairJob job)
@@ -213,67 +219,47 @@
 
     private void CancelOpening() => openingPrompt = null;
 
-    private async Task AcceptAsync(SceneSuggestionItem suggestion, bool insertOpeningScene)
+    // What was accepted or dismissed is stored by now, so a failed reload gets a message of its own, unless there is
+    // already one saying why something wasn't. The scenes reload even if the suggestions couldn't.
+    private async Task ReloadAsync(bool scenesAdded, bool saved = true)
     {
-        busy = true;
-        try
-        {
-            var result = await Detection.AcceptAsync(suggestion.Id, insertOpeningScene);
-            if (!result.Success)
-            {
-                Show(result.ErrorMessage ?? "Couldn't add the scene.", isError: true);
-                if (!insertOpeningScene) return;
-                // The suggestion's scene may have been added even though the one from 0:00 wasn't.
-            }
-            else
-            {
-                message = null;
-            }
-            await LoadSuggestionsAsync();
-            await OnScenesAdded.InvokeAsync();
-        }
-        finally
-        {
-            busy = false;
-        }
+        var prefix = saved ? "Saved, but the" : "The";
+        await UiGuard.RunAsync(LoadSuggestionsAsync, Logger, ShowUnlessShown, $"{prefix} list could not be reloaded");
+        if (scenesAdded) await UiGuard.RunAsync(() => OnScenesAdded.InvokeAsync(), Logger, ShowUnlessShown, $"{prefix} scenes could not be reloaded");
     }
 
-    private async Task AcceptAllAsync(bool insertOpeningScene)
+    private void ShowUnlessShown(string? error)
     {
-        busy = true;
-        try
-        {
-            var result = await Detection.AcceptAllAsync(MovieId, insertOpeningScene);
-            if (result.Errors.Count > 0)
-            {
-                Show($"Added {result.Accepted}; skipped {string.Join("; ", result.Errors)}", isError: true);
-            }
-            else
-            {
-                message = null;
-            }
-            await LoadSuggestionsAsync();
-            await OnScenesAdded.InvokeAsync();
-        }
-        finally
-        {
-            busy = false;
-        }
+        if (error is not null && message is null) Show(error, isError: true);
     }
 
-    private async Task DismissAsync(SceneSuggestionItem suggestion)
+    private Task AcceptAsync(SceneSuggestionItem suggestion, bool insertOpeningScene) => RunAsync(async () =>
     {
-        busy = true;
-        try
+        var result = await Detection.AcceptAsync(suggestion.Id, insertOpeningScene);
+        if (!result.Success)
         {
-            await Detection.DismissAsync(suggestion.Id);
-            await LoadSuggestionsAsync();
+            Show(result.ErrorMessage ?? "Couldn't add the scene.", isError: true);
+            if (!insertOpeningScene) return;
+            // The suggestion's scene may have been added even though the one from 0:00 wasn't.
         }
-        finally
+        await ReloadAsync(scenesAdded: true);
+    }, "Could not add the scene");
+
+    private Task AcceptAllAsync(bool insertOpeningScene) => RunAsync(async () =>
+    {
+        var result = await Detection.AcceptAllAsync(MovieId, insertOpeningScene);
+        if (result.Errors.Count > 0)
         {
-            busy = false;
+            Show($"Added {result.Accepted}; skipped {string.Join("; ", result.Errors)}", isError: true);
         }
-    }
+        await ReloadAsync(scenesAdded: true, saved: result.Accepted > 0);
+    }, "Could not add the scenes");
+
+    private Task DismissAsync(SceneSuggestionItem suggestion) => RunAsync(async () =>
+    {
+        await Detection.DismissAsync(suggestion.Id);
+        await ReloadAsync(scenesAdded: false);
+    }, "Could not dismiss the suggestion");
 
     private void Show(string text, bool isError)
     {
