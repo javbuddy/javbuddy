@@ -34,6 +34,8 @@ DB-backed tests reuse `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs`, whic
 
 Look in `Javbuddy.Tests/TestSupport/` before writing a helper or a fake of your own. The general ones:
 
+- `TestServices`: builds a service from the dependencies the test cares about (`TestServices.MovieService(factory)`); use it instead of calling the constructor.
+- `StandIns`: fakes that answer as the real service does when its feature isn't set up (`StandIns.NoJavinizer()`).
 - `DbSeedingExtensions`: saves a test's starting rows (`factory.AddAsync(entity)`, `AddRangeAsync(...)`).
 - `ApiTestHelpers`: an `/api/v1` client with the API key, and the JSON and problem details checks.
 - `TestConfig`: an `IConfiguration` from key/value pairs, or an empty one.
@@ -52,9 +54,10 @@ Look in `Javbuddy.Tests/TestSupport/` before writing a helper or a fake of your 
 2. Identify the smallest externally observable behavior that proves the change.
 3. Add or update focused tests in the matching existing test area.
 4. Run `dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName~<related class>"` when unit or component tests changed.
-5. Run `dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj` only when E2E tests changed.
-6. Run `dotnet format Javbuddy.slnx --verify-no-changes --include <changed files>`.
-7. Report the tests added, why that level was chosen, and the exact command results.
+5. When the change touches queries or the schema, run its tests on both providers: once as above (SQLite) and once with `JAVBUDDY_TEST_POSTGRES` set to a PostgreSQL server. See [Testing on PostgreSQL](../../../docs/database-workflow.md#testing-on-postgresql). bUnit component tests always run on SQLite.
+6. Run `dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj` only when E2E tests changed.
+7. Run `dotnet format Javbuddy.slnx --verify-no-changes --include <changed files>`.
+8. Report the tests added, why that level was chosen, and the exact command results.
 
 ## Delegating This Work
 
@@ -72,4 +75,4 @@ A delegated child cannot ask the user questions. Keep ambiguous acceptance decis
 
 ## Verification
 
-The work is complete only when every changed test project passes and `dotnet format Javbuddy.slnx --verify-no-changes` exits successfully. A written test that was not executed is not verified.
+The work is complete only when every changed test project passes and `dotnet format Javbuddy.slnx --verify-no-changes --include <changed files>` exits successfully. A written test that was not executed is not verified.

@@ -150,14 +150,14 @@ public sealed class ApiDownloadOperationsTests
         var movie = GivenMovie(7, "ABP-123");
         var release = Release("one", 5);
         var id = handoffs.Add(7, release).Id;
-        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(new OperationResult(true));
 
         var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
         var again = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
 
         Assert.Equal(new ReleaseGrab(7, "ABP-123", "one", "Nyaa", 1000), outcome.Value);
         Assert.Equal(ApiErrorKind.Gone, again.Error?.Kind);
-        await grabs.Received(1).GrabAsync(movie, release, Arg.Any<CancellationToken>());
+        await grabs.Received(1).GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>());
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class ApiDownloadOperationsTests
         var release = Release("one", 5);
         var id = handoffs.Add(7, release).Id;
         var gate = new TaskCompletionSource<OperationResult>();
-        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(gate.Task);
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(gate.Task);
 
         var first = ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
         // The first call is now inside the grab; the second must not get past the claim.
@@ -177,7 +177,7 @@ public sealed class ApiDownloadOperationsTests
 
         Assert.Equal(ApiErrorKind.Gone, second.Error?.Kind);
         Assert.NotNull(firstOutcome.Value);
-        await grabs.Received(1).GrabAsync(movie, release, Arg.Any<CancellationToken>());
+        await grabs.Received(1).GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>());
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class ApiDownloadOperationsTests
         var movie = GivenMovie(7, "ABP-123");
         var release = Release("one", 5);
         var id = handoffs.Add(7, release).Id;
-        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent said no"), new OperationResult(true));
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(new OperationResult(false, "qBittorrent said no"), new OperationResult(true));
 
         var refused = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
         var retried = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
@@ -239,13 +239,47 @@ public sealed class ApiDownloadOperationsTests
         var movie = GivenMovie(7, "ABP-123");
         var release = Release("one", 5);
         var id = handoffs.Add(7, release).Id;
-        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent rejected the torrent."));
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(new OperationResult(false, "qBittorrent rejected the torrent."));
 
         var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
 
         Assert.Equal(ApiErrorKind.Unprocessable, outcome.Error?.Kind);
         Assert.Equal("qBittorrent rejected the torrent.", outcome.Error!.Message);
         Assert.NotNull(handoffs.Find<ReleaseResourceDto>(id, 7));
+    }
+
+    [Fact]
+    public async Task Grab_AnIntegrationFails_IsBadGateway_RedactedAndKeepingTheRelease()
+    {
+        var movie = GivenMovie(7, "ABP-123");
+        var release = Release("one", 5);
+        var id = handoffs.Add(7, release).Id;
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(OperationResult.IntegrationFailure("qBittorrent returned 500: /srv/torrents/x is read-only"));
+
+        var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.BadGateway, outcome.Error?.Kind);
+        Assert.DoesNotContain("/srv/torrents", outcome.Error!.Message);
+        Assert.NotNull(handoffs.Find<ReleaseResourceDto>(id, 7));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Grab_ThatThrows_KeepsTheReleaseOnlyWhenQBittorrentWasNotAskedYet(bool asked)
+    {
+        var movie = GivenMovie(7, "ABP-123");
+        var release = Release("one", 5);
+        var id = handoffs.Add(7, release).Id;
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>(), Arg.Any<Action?>()).Returns(call =>
+        {
+            if (asked) call.Arg<Action?>()!();
+            return Task.FromException<OperationResult>(new OperationCanceledException());
+        });
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None));
+
+        Assert.Equal(!asked, handoffs.Find<ReleaseResourceDto>(id, 7) is not null);
     }
 
     // ---- queue ----

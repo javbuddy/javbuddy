@@ -13,8 +13,8 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Startup;
 
-/// <summary>The /api/v1 movie writes that go through javinizer-go or the bulk .nfo push, with both substituted
-/// (<see cref="FakeIntegrationsApiAppFactory"/>): the fetch → apply handoff, its 410s, the 502 and 503, and the push's
+/// <summary>The /api/v1 movie lookup, and the movie writes that go through javinizer-go or the bulk .nfo push, with both substituted
+/// (<see cref="FakeIntegrationsApiAppFactory"/>): the fetch → apply handoff, its 410s, the 422, 502 and 503, and the push's
 /// 409 while one is running.</summary>
 public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAppFactory factory) : IClassFixture<FakeIntegrationsApiAppFactory>
 {
@@ -85,6 +85,33 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         var problem = await (await factory.CreateApiClient().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null)).ProblemAsync(HttpStatusCode.BadGateway);
 
         Assert.Equal("Couldn't read …", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task JavinizerFetch_UnknownRelease_Is422()
+    {
+        var movie = await SeedMovieAsync(new Movie { Code = "APIJF-6" });
+        ConfigureJavinizer("APIJF-6", new JavinizerScrapeResult(false, null, "javinizer-go returned 404: Movie not found", JavinizerScrapeFailure.NotFound));
+
+        await (await factory.CreateApiClient().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null)).ProblemAsync(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
+    public async Task Lookup_JavinizerFails_Is502_WithoutServerPaths()
+    {
+        ConfigureJavinizer("APILK-502", new JavinizerScrapeResult(false, null, "Couldn't read /srv/javinizer/cache/APILK-502.json"));
+
+        var problem = await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-502")).ProblemAsync(HttpStatusCode.BadGateway);
+
+        Assert.DoesNotContain("/srv", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Lookup_JavinizerKnowsNoSuchRelease_Is404()
+    {
+        ConfigureJavinizer("APILK-404", new JavinizerScrapeResult(false, null, "javinizer-go returned 404: Movie not found", JavinizerScrapeFailure.NotFound));
+
+        await (await factory.CreateApiClient().GetAsync("/api/v1/movies/lookup?code=APILK-404")).ProblemAsync(HttpStatusCode.NotFound);
     }
 
     [Fact]

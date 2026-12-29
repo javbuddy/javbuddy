@@ -1079,7 +1079,7 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public async Task ActorDetail_SortingMoviesByTitle_OrdersCorrectly()
+    public async Task ActorDetail_SortingMoviesByCode_OrdersCorrectly()
     {
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         using var factory = SetUpPage(actor);
@@ -1098,8 +1098,8 @@ public class ActorDetailTests : InteractiveBunitContext
         var sortBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:"));
         sortBtn.Click();
 
-        var titleBtn = cut.FindAll("button").First(b => b.TextContent.Contains("Title"));
-        titleBtn.Click();
+        var codeBtn = cut.FindAll("button").First(b => b.TextContent.Trim() == "Code");
+        codeBtn.Click();
 
         var renderedCodes = cut.FindAll(".poster-title").Select(e => e.TextContent).ToList();
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, renderedCodes);
@@ -1155,7 +1155,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.FindAll("button").First(b => b.TextContent.Contains("Got (2)")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Sort:")).Click();
-        cut.FindAll("button").First(b => b.TextContent.Contains("Title")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Code").Click();
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, cut.FindAll(".poster-title").Select(e => e.TextContent));
         // The counts ignore the status filter, so the Missing chip still shows its movie.
@@ -1667,5 +1667,24 @@ public class ActorDetailTests : InteractiveBunitContext
 
         HandoverJson.AssertActorSurvived(back.Actor);
         Assert.Equal(header with { Actor = back.Actor }, back);
+    }
+
+    [Fact]
+    public async Task ADeleteThatEndsAfterThePageWasLeft_DoesNotNavigate()
+    {
+        var delete = new TaskCompletionSource();
+        actorService.DeleteAsync(1, Arg.Any<CancellationToken>()).Returns(delete.Task);
+        using var factory = SetUpPage(new Actor { Id = 1, FirstName = "Hana", LastName = "Example" });
+        var cut = Render<ActorDetail>(p => p.Add(x => x.RouteName, "Example Hana"));
+        await cut.InvokeAsync(() => cut.Find("button.page-toolbar-btn-danger").Click());
+        var deleting = cut.Find(".delete-confirm-confirm-btn").ClickAsync(new());
+        var nav = Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("/movies/ABC-123");
+
+        await DisposeComponentsAsync();
+        delete.SetResult();
+        await deleting;
+
+        Assert.EndsWith("/movies/ABC-123", nav.Uri);
     }
 }

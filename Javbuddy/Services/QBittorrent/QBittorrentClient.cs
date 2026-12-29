@@ -29,9 +29,12 @@ public sealed record QBittorrentFolderResult(bool Success, List<string> FileName
 
 /// <summary>Outcome of listing torrents. <see cref="Success"/> false means qBittorrent couldn't be
 /// queried (not configured, API key rejected, non-2xx, timeout/unreachable) — distinct from a
-/// successful query that returned no torrents, so callers must not treat it as "nothing exists".</summary>
-public sealed record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null)
+/// successful query that returned no torrents, so callers must not treat it as "nothing exists".
+/// <see cref="NotConfigured"/> tells the first of those apart, which is no error.</summary>
+public sealed record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null, bool NotConfigured = false)
 {
+    public static QBittorrentTorrentsResult WithoutSettings() => new(false, [], "qBittorrent is not configured.", NotConfigured: true);
+
     public static QBittorrentTorrentsResult Failure(string message) => new(false, [], message);
 }
 
@@ -44,7 +47,10 @@ public interface IQBittorrentClient
     Task<string?> GetCategoryAsync(CancellationToken ct = default);
     Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
-    /// <summary>For magnet links only — qBittorrent resolves these itself via DHT/trackers, so
+    /// <summary>Adds a torrent. A failure is an <see cref="OperationResult.IsIntegrationFailure"/> when qBittorrent couldn't
+    /// be asked or answered an error, and a plain refusal when it won't take this torrent (it has it already, or the file
+    /// isn't a torrent).
+    /// For magnet links only — qBittorrent resolves these itself via DHT/trackers, so
     /// handing it the URL is safe regardless of qBittorrent's network position.</summary>
     Task<OperationResult> AddMagnetAsync(string movieCode, string magnetUrl, CancellationToken ct = default);
 
@@ -104,7 +110,7 @@ public static class QBittorrentEnvConfig
 /// scoped to it, so this app's downloads don't mix with unrelated torrents in the same
 /// qBittorrent instance. GetAllTorrentsAsync and GetTorrentsByHashAsync ignore the category,
 /// for Activity &gt; Torrents and for torrents taken over from it.</summary>
-public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration, QBittorrentEnvConfig.Fields, QBittorrentEnvConfig.HasRequiredFields), IQBittorrentClient
+public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, ILogger<QBittorrentClient> logger) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration, QBittorrentEnvConfig.Fields, QBittorrentEnvConfig.HasRequiredFields), IQBittorrentClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
@@ -171,11 +177,21 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
             var content = new MultipartFormDataContent();
             var fileContent = new ByteArrayContent(torrentFileBytes);
             fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/x-bittorrent");
-            content.Add(fileContent, "torrents", fileName);
+            content.Add(fileContent, "torrents", UploadFileName(fileName));
             content.Add(new StringContent(movieCode), "tags");
             if (!string.IsNullOrWhiteSpace(settings.Category)) content.Add(new StringContent(settings.Category), "category");
             return content;
         }, ct);
+
+    /// <summary>The name to upload a .torrent file under. It comes from the indexer or the release's title, and one that is
+    /// blank or has a quote, a backslash or a control character in it makes building the form throw.</summary>
+    private static string UploadFileName(string fileName)
+    {
+        const string extension = ".torrent";
+        var name = fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ? fileName[..^extension.Length] : fileName;
+        name = string.Concat(name.Select(c => char.IsControl(c) || c is '"' or '\\' ? '_' : c)).Trim();
+        return (name.Length == 0 ? "release" : name) + extension;
+    }
 
     /// <summary>Shared add flow: make sure the movie-code tag (and category, if
     /// configured) exist, then submit the caller-built content — either a magnet URL or an
@@ -186,60 +202,78 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
         var settings = await GetSettingsAsync(ct);
         if (settings is null)
         {
-            return new OperationResult(false, "qBittorrent is not configured. Set a base URL and API key in Settings.");
+            return OperationResult.IntegrationFailure("qBittorrent is not configured. Set a base URL and API key in Settings.");
         }
 
         return await ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
             {
-                // Idempotent — makes sure the movie-code tag exists before tagging the new torrent
-                // with it, so QBittorrentSyncTask can later correlate this grab to a live torrent.
-                using (var createTagsRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createTags",
-                    new FormUrlEncodedContent(new Dictionary<string, string> { ["tags"] = movieCode })))
-                using (var createTagsResponse = await client.SendAsync(createTagsRequest, token))
+                try
                 {
-                    // Otherwise best-effort — some qBittorrent versions auto-create tags on add anyway.
-                    if (IsRejected(createTagsResponse)) return new OperationResult(false, ApiKeyRejectedMessage);
+                    return await SubmitAsync(client, settings, movieCode, buildAddContent, token);
                 }
-
-                var category = settings.Category;
-                if (!string.IsNullOrWhiteSpace(category))
+                catch (HttpRequestException ex)
                 {
-                    // Idempotent — qBittorrent errors if the category doesn't exist yet on add, and
-                    // answers 409 if it's already there.
-                    using var createCategoryRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createCategory",
-                        new FormUrlEncodedContent(new Dictionary<string, string> { ["category"] = category }));
-                    using var createCategoryResponse = await client.SendAsync(createCategoryRequest, token);
-                    if (IsRejected(createCategoryResponse)) return new OperationResult(false, ApiKeyRejectedMessage);
+                    // The exception's own message names the host and port, and the API passes this one on.
+                    logger.LogWarning(ex, "Could not reach qBittorrent to add a torrent for {MovieCode}", movieCode);
+                    return OperationResult.IntegrationFailure("Could not reach qBittorrent.");
                 }
-
-                using var addRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/add", buildAddContent(settings));
-                using var addResponse = await client.SendAsync(addRequest, token);
-                if (IsRejected(addResponse)) return new OperationResult(false, ApiKeyRejectedMessage);
-
-                // 5.2.0 and later (the first with API keys) answer 409, without a reason, when they added nothing,
-                // which for a single torrent nearly always means it is already there.
-                if (addResponse.StatusCode == HttpStatusCode.Conflict) return new OperationResult(false, NotAddedMessage);
-
-                var body = await addResponse.Content.ReadAsStringAsync(token);
-                if (!addResponse.IsSuccessStatusCode)
-                {
-                    return new OperationResult(false, $"qBittorrent returned {(int)addResponse.StatusCode}: {body}");
-                }
-
-                // How a version before 5.2.0 says the same, with a 200. It doesn't know API keys, but lets Javbuddy in when
-                // its authentication is bypassed for Javbuddy's address, and the grab would then count as sent.
-                if (body.Trim() == "Fails.") return new OperationResult(false, NotAddedMessage);
-
-                return new OperationResult(true, null);
             },
-            message => new OperationResult(false, message));
+            OperationResult.IntegrationFailure);
+    }
+
+    private static async Task<OperationResult> SubmitAsync(HttpClient client, QBittorrentSettings settings, string movieCode, Func<QBittorrentSettings, HttpContent> buildAddContent, CancellationToken token)
+    {
+        // Idempotent — makes sure the movie-code tag exists before tagging the new torrent
+        // with it, so QBittorrentSyncTask can later correlate this grab to a live torrent.
+        using (var createTagsRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createTags",
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["tags"] = movieCode })))
+        using (var createTagsResponse = await client.SendAsync(createTagsRequest, token))
+        {
+            // Otherwise best-effort — some qBittorrent versions auto-create tags on add anyway.
+            if (IsRejected(createTagsResponse)) return OperationResult.IntegrationFailure(ApiKeyRejectedMessage);
+        }
+
+        var category = settings.Category;
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            // Idempotent — qBittorrent errors if the category doesn't exist yet on add, and
+            // answers 409 if it's already there.
+            using var createCategoryRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createCategory",
+                new FormUrlEncodedContent(new Dictionary<string, string> { ["category"] = category }));
+            using var createCategoryResponse = await client.SendAsync(createCategoryRequest, token);
+            if (IsRejected(createCategoryResponse)) return OperationResult.IntegrationFailure(ApiKeyRejectedMessage);
+        }
+
+        using var addRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/add", buildAddContent(settings));
+        using var addResponse = await client.SendAsync(addRequest, token);
+        if (IsRejected(addResponse)) return OperationResult.IntegrationFailure(ApiKeyRejectedMessage);
+
+        // 5.2.0 and later (the first with API keys) answer 409, without a reason, when they added nothing,
+        // which for a single torrent nearly always means it is already there.
+        if (addResponse.StatusCode == HttpStatusCode.Conflict) return new OperationResult(false, NotAddedMessage);
+
+        var body = await addResponse.Content.ReadAsStringAsync(token);
+        if (!addResponse.IsSuccessStatusCode)
+        {
+            var message = $"qBittorrent returned {(int)addResponse.StatusCode}: {body}";
+            // 415: the uploaded file isn't a valid torrent, so the release is at fault.
+            return addResponse.StatusCode == HttpStatusCode.UnsupportedMediaType
+                ? new OperationResult(false, message)
+                : OperationResult.IntegrationFailure(message);
+        }
+
+        // How a version before 5.2.0 says the same, with a 200. It doesn't know API keys, but lets Javbuddy in when
+        // its authentication is bypassed for Javbuddy's address, and the grab would then count as sent.
+        if (body.Trim() == "Fails.") return new OperationResult(false, NotAddedMessage);
+
+        return new OperationResult(true, null);
     }
 
     public async Task<QBittorrentTorrentsResult> GetTorrentsAsync(CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        if (settings is null) return QBittorrentTorrentsResult.WithoutSettings();
 
         // Scoped to our category (when one is configured) so torrents added outside this app don't
         // show up in the Queue/History pages or get touched by the sync. The parameter is left out
@@ -253,7 +287,7 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
     public async Task<QBittorrentTorrentsResult> GetAllTorrentsAsync(CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        if (settings is null) return QBittorrentTorrentsResult.WithoutSettings();
         return await QueryTorrentsAsync(settings, null, ct);
     }
 
@@ -262,7 +296,7 @@ public sealed class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbC
         if (hashes.Count == 0) return new QBittorrentTorrentsResult(true, []);
 
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        if (settings is null) return QBittorrentTorrentsResult.WithoutSettings();
 
         // qBittorrent takes a "|"-separated list and matches it case-insensitively.
         return await QueryTorrentsAsync(settings, $"hashes={Uri.EscapeDataString(string.Join('|', hashes))}", ct);

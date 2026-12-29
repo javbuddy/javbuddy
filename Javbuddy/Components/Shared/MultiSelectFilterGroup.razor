@@ -9,7 +9,7 @@
     @if (Searchable)
     {
         <div class="multiselect-search-row">
-            <input type="text" class="multiselect-search-input" placeholder="@($"Search {GroupLabel.ToLowerInvariant()}…")" value="@searchTerm" @oninput="OnSearchInput" />
+            <input type="text" class="multiselect-search-input" placeholder="@($"Search {GroupLabel.ToLowerInvariant()}…")" aria-label="@($"Search {GroupLabel.ToLowerInvariant()}")" value="@searchTerm" @oninput="OnSearchInput" />
         </div>
         <div class="multiselect-actions-row">
             <button type="button" class="multiselect-action-link" @onclick="SelectAllVisible">Select All</button>

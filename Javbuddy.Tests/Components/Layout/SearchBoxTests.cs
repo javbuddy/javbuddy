@@ -6,6 +6,7 @@ using Javbuddy.Services.R18Dev;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.JSInterop;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -20,6 +21,8 @@ namespace Javbuddy.Tests.Components.Layout;
 /// placeholder even though the movie had a perfectly good cached cover.</summary>
 public class SearchBoxTests : BunitContext
 {
+    public SearchBoxTests() => JSInterop.Mode = JSRuntimeMode.Loose;
+
     private readonly IR18DevReleaseBrowseService catalog = Substitute.For<IR18DevReleaseBrowseService>();
 
     private ISearchService SetUpServices(SearchResults results, TimeProvider? time = null)
@@ -142,7 +145,7 @@ public class SearchBoxTests : BunitContext
 
     // The box lives in the layout, so a query left behind would linger in the header.
     [Fact]
-    public void LosingFocus_ClearsTheQuery()
+    public async Task LeavingTheBox_ClearsTheQuery()
     {
         SetUpServices(new SearchResults([], []));
 
@@ -151,21 +154,21 @@ public class SearchBoxTests : BunitContext
         input.Input("ABP");
         Assert.Equal("ABP", input.GetAttribute("value"));
 
-        cut.Find("input.search-input").FocusOut();
+        await cut.InvokeAsync(cut.Instance.OnLeave);
 
         Assert.Equal("", cut.Find("input.search-input").GetAttribute("value"));
         Assert.Empty(cut.FindAll(".search-dropdown"));
     }
 
     [Fact]
-    public async Task LosingFocus_BeforeThePendingSearchRuns_DoesNotSearchAfterwards()
+    public async Task LeavingTheBox_BeforeThePendingSearchRuns_DoesNotSearchAfterwards()
     {
         var time = new FakeTimeProvider();
         var searchService = SetUpServices(new SearchResults([new Movie { Code = "ABP-001" }], []), time);
 
         var cut = Render<SearchBox>();
         cut.Find("input.search-input").Input("ABP");
-        cut.Find("input.search-input").FocusOut();
+        await cut.InvokeAsync(cut.Instance.OnLeave);
         cut.Find("input.search-input").Focus();
 
         // Past the debounce; anything it left to run is on the renderer's dispatcher ahead of this no-op.
@@ -238,5 +241,47 @@ public class SearchBoxTests : BunitContext
 
         Assert.Equal("Could not search the r18.dev catalog: database is locked", cut.Find("[role=alert]").TextContent);
         Assert.Contains("AAA-001", cut.Find(".search-dropdown").TextContent);
+    }
+
+    [Fact]
+    public void TheInputHasAName()
+    {
+        SetUpServices(new SearchResults([], []));
+
+        Assert.Equal("Search", Render<SearchBox>().Find("input.search-input").GetAttribute("aria-label"));
+    }
+
+    // The input losing the focus says nothing yet: it may have gone to one of the results.
+    [Fact]
+    public void TheInputLosingFocus_ByItself_KeepsTheResults()
+    {
+        SetUpServices(new SearchResults([], []));
+        var cut = Render<SearchBox>();
+        cut.Find("input.search-input").Input("ABP");
+
+        Assert.Throws<MissingEventHandlerException>(() => cut.Find("input.search-input").FocusOut());
+
+        Assert.NotEmpty(cut.FindAll(".search-dropdown"));
+    }
+
+    // The box is on every page.
+    [Fact]
+    public void WhenItsScriptCannotBeLoaded_TheBoxStillWorks()
+    {
+        SetUpServices(new SearchResults([], []));
+        var import = new TaskCompletionSource<IJSObjectReference>();
+        import.SetException(new JSException("Failed to fetch dynamically imported module"));
+        var js = Substitute.For<IJSRuntime>();
+#pragma warning disable BL0016 // Sets a substitute up.
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]?>())
+            .Returns(_ => new ValueTask<IJSObjectReference>(import.Task));
+#pragma warning restore BL0016
+        Services.AddSingleton(js);
+
+        var cut = Render<SearchBox>();
+        cut.Find("input.search-input").Input("ABP");
+
+        Assert.NotEmpty(cut.FindAll(".search-dropdown"));
+        Assert.False(Renderer.UnhandledException.IsCompleted);
     }
 }

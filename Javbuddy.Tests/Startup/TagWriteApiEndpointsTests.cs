@@ -74,6 +74,26 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         await (await factory.CreateApiClient().PostAsync("/api/v1/tags", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
+    // API-7 (#625): a parent id that names no tag /tags lists is an unknown id, not a refusal.
+    [Fact]
+    public async Task CreateAndPatch_AnUnknownOrActorTagAsParent_Is404_AndChangesNothing()
+    {
+        var actorTag = await SeedAsync(new Tag { Name = "Tagparent404 Actor Tag", IsActorTag = true });
+        var tag = await SeedAsync(new Tag { Name = "Tagparent404 Kept" });
+        var client = factory.CreateApiClient();
+
+        foreach (var parentId in new[] { 999999, actorTag.Id })
+        {
+            var created = await (await client.PostAsync("/api/v1/tags", Body($$"""{"name":"Tagparent404 New","parentTagId":{{parentId}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
+            var patched = await (await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagparent404 Renamed","parentTagId":{{parentId}}}"""))).ProblemAsync(HttpStatusCode.NotFound);
+
+            Assert.All([created, patched], p => Assert.Equal($"No tag has the id {parentId}.", p.GetProperty("detail").GetString()));
+        }
+
+        Assert.False(await QueryAsync(db => db.Tags.AnyAsync(t => t.Name == "Tagparent404 New")));
+        Assert.Equal("Tagparent404 Kept", (await ReadAsync(tag.Id)).Name);
+    }
+
     // ---- PATCH /tags/{id} ----
 
     [Fact]
@@ -180,7 +200,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
 
         var json = await (await factory.CreateApiClient().PostAsync(
             "/api/v1/tags/bulk",
-            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{approved.Id}},999999],"action":"approve"}"""))).JsonAsync();
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{approved.Id}}],"action":"approve"}"""))).JsonAsync();
         var again = await (await factory.CreateApiClient().PostAsync(
             "/api/v1/tags/bulk",
             Body($$"""{"tagIds":[{{first.Id}}],"action":"approve"}"""))).JsonAsync();
@@ -192,6 +212,23 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         Assert.Equal(0, again.GetProperty("updated").GetInt32());
         Assert.False((await ReadAsync(first.Id)).NeedsReview);
         Assert.False((await ReadAsync(second.Id)).NeedsReview);
+    }
+
+    // API-11 (#625): the unknown id used to be skipped, and the actor tag approved.
+    [Fact]
+    public async Task Bulk_Approve_AnUnknownOrActorTag_Is404_AndApprovesNothing()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Tagbulkapprove404 One", NeedsReview = true });
+        var actorTag = await SeedAsync(new Tag { Name = "Tagbulkapprove404 Actor Tag", IsActorTag = true, NeedsReview = true });
+
+        foreach (var badId in new[] { 999999, actorTag.Id })
+        {
+            var problem = await (await factory.CreateApiClient().PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},{{badId}}],"action":"approve"}"""))).ProblemAsync(HttpStatusCode.NotFound);
+            Assert.Equal($"No tag has the id {badId}.", problem.GetProperty("detail").GetString());
+        }
+
+        Assert.True((await ReadAsync(tag.Id)).NeedsReview);
+        Assert.True((await ReadAsync(actorTag.Id)).NeedsReview);
     }
 
     [Theory]

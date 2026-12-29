@@ -4,16 +4,21 @@
 
 @code {
     /// <summary>One action inside a <see cref="ToolbarMenuButton"/>. Picking it closes the menu,
-    /// then runs <see cref="OnClick"/>.</summary>
+    /// then runs <see cref="OnClick"/>. Picked with the keyboard, it leaves the focus on the menu's button, which a dialog
+    /// it opens then gives the focus back to.</summary>
     [CascadingParameter] public ToolbarMenuButton? Menu { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Title { get; set; }
     [Parameter] public EventCallback OnClick { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    private async Task OnClickAsync()
+    private async Task OnClickAsync(MouseEventArgs e)
     {
+        // Sent before the click's own work, so the button has the focus when a dialog opens. A click made with Enter or
+        // Space has no click count.
+        var focusing = e.Detail == 0 && Menu is not null ? Menu.FocusButtonAsync() : Task.CompletedTask;
         Menu?.Close();
         await OnClick.InvokeAsync();
+        await focusing;
     }
 }

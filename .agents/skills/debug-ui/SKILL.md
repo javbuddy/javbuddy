@@ -153,13 +153,18 @@ Either way:
   separate sibling worktree or otherwise compare without discarding the user's
   working-tree changes. Use a **fresh browser tab** so a stale circuit and old
   diagnostics cannot contaminate the comparison.
-- One concrete known cause worth checking first if you hit this: **Blazor's
-  `PersistentComponentState` payload exceeding SignalR's default 32KB
-  message-size limit** silently kills the circuit on reconnect with exactly
-  this symptom. If a component persists a nontrivial list of EF entities,
-  measure the actual JSON size before assuming the logic is wrong — a page
-  of 60 full `Movie` rows serializes to ~45KB, over the limit; a trimmed
-  per-field projection came in under 10KB. Quick way to measure without a
+- One concrete known cause worth checking first if you hit this: **a persisted
+  prerender state (`PersistentComponentState`, `[PersistentState]`) that
+  exceeds the app's 128 KB SignalR message limit**
+  (`MaximumReceiveMessageSize` in `Javbuddy/Startup/ServiceRegistration.cs`;
+  SignalR's own default is 32 KB) silently kills the circuit on reconnect with
+  exactly this symptom. If a component persists a nontrivial list of EF
+  entities, measure the actual size before assuming the logic is wrong. What
+  counts is the encoded message, not the raw JSON: ~19 KB of JSON became
+  ~34 KB. `MoviesPersistedStateTests.CircuitStartStateSize` computes the
+  encoded size for the Movies page. A page of 60 full `Movie` rows is already
+  ~45 KB of raw JSON, so persist a trimmed projection of the fields the page
+  shows. Quick way to measure the raw JSON without a
   browser round trip: query the same rows with `sqlite3` or
   Python (see below) and `json.dumps(...)` them.
 
@@ -222,5 +227,7 @@ database. On PostgreSQL, use `psql`.
    the previous commit from a separate worktree and a fresh tab before theorizing.
 6. Clean up: stopped dev server, deleted temp folders, closed tabs, and (on a
    database you borrowed) scratch rows and settings toggles.
-7. Re-run `dotnet test`/`dotnet format --verify-no-changes` — a live-verified
-   fix should still pass the deterministic checks too.
+7. Re-run the tests related to the change (`dotnet test
+   Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName~<Class>"`)
+   and `dotnet format Javbuddy.slnx --verify-no-changes --include <changed files>`
+   — a live-verified fix should still pass the deterministic checks too.

@@ -10,7 +10,7 @@
 
 @if (showRawNfo)
 {
-    <ModalShell Themed="true" MaxWidth="900px" Height="85vh" Busy="@(savingNfo || restoring)" OnClose="Close"
+    <ModalShell Themed="true" MaxWidth="900px" Height="85vh" Busy="@(savingNfo || restoring)" OnClose="RequestCloseAsync"
                 Title="@(isConflictReview ? "Resolve .nfo Conflict" : showHistory ? ".nfo History" : "Edit .nfo")">
         <ChildContent>
             @* A flex column so the Monaco wrapper can fill the panel's fixed height. *@
@@ -136,9 +136,18 @@
                     </button>
                 }
             }
-            <button class="btn btn-sm btn-outline-secondary" @onclick="Close" disabled="@(savingNfo || restoring)">Close</button>
+            <button class="btn btn-sm btn-outline-secondary" @ref="closeButton" @onclick="RequestCloseAsync" disabled="@(savingNfo || restoring)">Close</button>
         </FooterContent>
     </ModalShell>
+
+    @if (confirmingDiscard)
+    {
+        <div class="nfo-discard-theme">
+            <DeleteConfirmDialog Title="Discard your changes?" Themed="true" ConfirmText="Discard"
+                                 Message="Your edits to the .nfo haven't been saved."
+                                 OnConfirm="Close" OnCancel="KeepEditing" />
+        </div>
+    }
 }
 
 @code {
@@ -179,6 +188,11 @@
     private StandaloneCodeEditor? nfoEditor;
     private int nfoEditorInstance;
     private bool nfoDirty;
+    // The question whether to close over unsaved edits is open.
+    private bool confirmingDiscard;
+    private ElementReference closeButton;
+    // What a conflict review proposed: its text before any edit.
+    private string? proposedNfo;
     private bool savingNfo;
     private bool nfoSaved;
     private string? nfoSaveError;
@@ -229,6 +243,7 @@
         {
             wasShown = false;
             openVersion++;
+            confirmingDiscard = false;
             if (showRawNfo)
             {
                 await ReleaseEditorsAsync();
@@ -270,7 +285,7 @@
                 var proposed = MovieId > 0 ? await NfoSyncService.GenerateProposedNfoAsync(MovieId) : null;
                 if (version != openVersion) return;
                 rawNfoContent = raw;
-                diffModifiedSeed = proposed ?? raw;
+                diffModifiedSeed = proposedNfo = proposed ?? raw;
             }
             finally
             {
@@ -371,9 +386,65 @@
         }
     }
 
+    // Esc, a click beside the editor, the × and Close: unsaved edits are only thrown away once that is confirmed.
+    private async Task RequestCloseAsync()
+    {
+        // A click on Close can be on its way before the browser has drawn it disabled.
+        if (savingNfo || restoring) return;
+        var version = openVersion;
+        var unsaved = nfoDirty && await HasUnsavedEditsAsync(isConflictReview ? proposedNfo : rawNfoContent);
+        // Closed, or a save started, while the browser was asked for the text.
+        if (version != openVersion || savingNfo) return;
+        if (unsaved) confirmingDiscard = true;
+        else await Close();
+    }
+
+    // Whether the text differs from the given one, ignoring line endings, which Monaco makes uniform. Edits that were
+    // undone don't count. When the text can't be read (the editor is still being created), it counts as edited.
+    private async Task<bool> HasUnsavedEditsAsync(string? unedited)
+    {
+        string? text;
+        try
+        {
+            text = showDiff ? diffModifiedSeed : nfoEditor is null ? null : await nfoEditor.GetValue();
+        }
+        catch (JSException)
+        {
+            return true;
+        }
+        return text is null || text.ReplaceLineEndings("\n") != unedited?.ReplaceLineEndings("\n");
+    }
+
+    // The question took the focus; without it back in the editor, Esc would do nothing. Once the question is off the page.
+    private bool refocus;
+
+    private void KeepEditing()
+    {
+        confirmingDiscard = false;
+        refocus = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!refocus) return;
+        refocus = false;
+        try
+        {
+            if (nfoEditor is not null) await nfoEditor.Focus();
+            else await closeButton.FocusAsync();
+        }
+        catch (JSException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
     private async Task Close()
     {
         openVersion++;
+        confirmingDiscard = false;
         await ReleaseEditorsAsync();
         showRawNfo = false;
         await OnClose.InvokeAsync();
@@ -616,6 +687,7 @@
         }
 
         savingNfo = true;
+        confirmingDiscard = false;
         StateHasChanged();
         await TryWriteAsync(write, () => savingNfo = false);
     }
@@ -654,8 +726,9 @@
         if (result is ConditionalNfoSaveResult.Saved)
         {
             rawNfoContent = content;
+            // Typing goes on while the save runs.
+            nfoDirty = await HasUnsavedEditsAsync(content);
             diffModifiedSeed = null;
-            nfoDirty = false;
             return true;
         }
 

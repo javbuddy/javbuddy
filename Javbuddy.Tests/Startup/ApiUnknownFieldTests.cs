@@ -163,6 +163,10 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
     [InlineData("""{"filter":{"studio":["Nobody"]}}""", "filter.studio")]
     [InlineData("""{"filter":{"ranges":{"releaseYear":{"from":2020}}}}""", "filter.ranges.releaseYear.from")]
     [InlineData("""{"filter":{},"includeExternals":true}""", "includeExternals")]
+    // The names these had until #626.
+    [InlineData("""{"filter":{"text":"ABC"}}""", "filter.text")]
+    [InlineData("""{"filter":{"ranges":{"fileSizeGb":{"min":5}}}}""", "filter.ranges.fileSizeGb")]
+    [InlineData("""{"filter":{"actorAttributes":{"height":{"min":160}}}}""", "filter.actorAttributes.height")]
     public async Task NfoPush_WithAMisspelledField_StartsNothing(string json, string field)
     {
         var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();

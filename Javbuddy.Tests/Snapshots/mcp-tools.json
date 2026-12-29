@@ -1375,7 +1375,7 @@
     },
     "apply_movie_metadata": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -1824,7 +1824,7 @@
     },
     "bulk_update_movies": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -4763,7 +4763,7 @@
       },
       "inputSchema": {
         "properties": {
-          "favoriteOnly": {
+          "favorite": {
             "default": null,
             "type": [
               "boolean",
@@ -5217,6 +5217,13 @@
               "string"
             ]
           },
+          "query": {
+            "default": null,
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "skip": {
             "default": null,
             "type": [
@@ -5239,7 +5246,6 @@
               "scenes",
               "size",
               "status",
-              "title",
               null
             ],
             "type": [
@@ -5286,13 +5292,6 @@
               "integer",
               "null"
             ]
-          },
-          "text": {
-            "default": null,
-            "type": [
-              "null",
-              "string"
-            ]
           }
         },
         "type": "object"
@@ -5313,9 +5312,6 @@
                     "uncensored"
                   ],
                   "type": "string"
-                },
-                "fileCount": {
-                  "type": "integer"
                 },
                 "id": {
                   "type": "integer"
@@ -5358,6 +5354,9 @@
                     "string"
                   ]
                 },
+                "versionCount": {
+                  "type": "integer"
+                },
                 "webUrl": {
                   "type": "string"
                 }
@@ -5365,7 +5364,6 @@
               "required": [
                 "code",
                 "contentType",
-                "fileCount",
                 "id",
                 "isFavorite",
                 "isVr",
@@ -5374,6 +5372,7 @@
                 "status",
                 "studio",
                 "title",
+                "versionCount",
                 "webUrl"
               ],
               "type": "object"
@@ -6019,7 +6018,7 @@
     },
     "remove_actor_alias": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -6472,7 +6471,7 @@
     },
     "run_task": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false
@@ -8251,7 +8250,7 @@
     },
     "unlink_actor": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -8397,7 +8396,7 @@
     },
     "untag_movie": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -8543,7 +8542,7 @@
     },
     "update_actor": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -8807,7 +8806,7 @@
     },
     "update_movie_metadata": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -9047,7 +9046,7 @@
     },
     "update_tag": {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false

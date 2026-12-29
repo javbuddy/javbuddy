@@ -6,13 +6,14 @@
 @inject NavigationManager Nav
 @inject TimeProvider Time
 @inject ILogger<SearchBox> Logger
+@inject IJSRuntime JS
 @rendermode InteractiveServer
-@implements IDisposable
+@implements IAsyncDisposable
 
 @* A form so Enter submits it, rather than a key handler sending every keystroke to the server on top of
    its input event. Before the circuit starts, Enter submits it natively to the same /?q= results; required keeps
    an empty box from submitting then (once connected, OnSubmit also ignores a blank query). *@
-<form class="search-box" role="search" action="/" method="get" @onsubmit="OnSubmit" @onsubmit:preventDefault>
+<form class="search-box" role="search" action="/" method="get" @onsubmit="OnSubmit" @onsubmit:preventDefault @ref="form">
     <svg class="search-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <circle cx="6.5" cy="6.5" r="5" fill="none" stroke="white" stroke-width="1.3" />
         <line x1="10.3" y1="10.3" x2="14.5" y2="14.5" stroke="white" stroke-width="1.3" stroke-linecap="round" />
@@ -22,16 +23,16 @@
            name="q"
            required
            placeholder="Search"
+           aria-label="Search"
            autocomplete="off"
            value="@query"
            @oninput="OnInput"
-           @onfocus="OnFocus"
-           @onfocusout="OnFocusOut" />
+           @onfocus="OnFocus" />
     <input type="hidden" name="@Pages.Movies.NewSearchParameter" value="1" />
 
     @if (showDropdown && !string.IsNullOrWhiteSpace(query))
     {
-        @* Keeps focus on the input when a result is pressed, so focusout can't hide the dropdown
+        @* Keeps the focus where it is when the dropdown is pressed, so that leaving the box can't hide it
            between mousedown and the click that follows on mouseup. *@
         <div class="search-dropdown" @onmousedown:preventDefault>
             @if (searchError is not null)
@@ -153,6 +154,9 @@
     private string? searchError;
     private const int CatalogResultCount = 5;
     private Debouncer debouncer = null!;
+    private readonly JsModule module = new("./Components/Layout/SearchBox.razor.js");
+    private DotNetObjectReference<SearchBox>? selfRef;
+    private ElementReference form;
 
     protected override void OnInitialized()
     {
@@ -165,7 +169,29 @@
         showDropdown = true;
     }
 
-    private void OnFocusOut() => Clear();
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        selfRef = DotNetObjectReference.Create(this);
+        try
+        {
+            await module.BindAsync(JS, "bindLeave", () => [form, selfRef]);
+        }
+        catch (JSException ex)
+        {
+            // Only the closing on leaving is lost; this box is on every page, so it mustn't take the page down.
+            Logger.LogWarning(ex, "Could not watch the search box for the focus leaving it");
+        }
+    }
+
+    /// <summary>Called by SearchBox.razor.js once the focus is neither in the input nor on one of the results. In the
+    /// browser because a Blazor focusout doesn't say where the focus went.</summary>
+    [JSInvokable]
+    public void OnLeave()
+    {
+        Clear();
+        StateHasChanged();
+    }
 
     private void OnSubmit()
     {
@@ -266,9 +292,11 @@
 
     private static string ActorThumbUrl(int actorId) => $"/actor-image/{actorId}/thumb";
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         Nav.LocationChanged -= OnLocationChanged;
         debouncer?.Dispose();
+        selfRef?.Dispose();
+        await module.DisposeAsync();
     }
 }

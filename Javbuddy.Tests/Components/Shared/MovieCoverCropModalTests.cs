@@ -559,4 +559,146 @@ public class MovieCoverCropModalTests : BunitContext
         Assert.False(Renderer.UnhandledException.IsCompleted);
         Assert.DoesNotContain("setAspectRatio", js.Calls);
     }
+
+    // Cancel works while the image is still being fetched. The answer then has no dialog to go to (#659).
+    [Theory]
+    [InlineData("sources", false)]
+    [InlineData("sources", true)]
+    [InlineData("bytes", false)]
+    [InlineData("bytes", true)]
+    [InlineData("url", false)]
+    [InlineData("url", true)]
+    public async Task ClosingWhileTheImageIsFetched_DropsTheLateAnswer(string held, bool fails)
+    {
+        var module = SetUpCropperModule();
+        var answer = new TaskCompletionSource();
+        var cropService = ServiceHolding(held, answer.Task);
+        var cut = RenderHosted();
+        if (held == "url") StartUrlImport(cut);
+
+        cut.FindAll(".modal-shell-footer button").Single(b => b.TextContent.Trim() == "Cancel").Click();
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+        await cut.InvokeAsync(() => Answer(answer, fails));
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.DoesNotContain(module.Invocations, i => i.Identifier == "setImageSource");
+
+        // Nothing of it is left for the next opening, which here has no image of its own.
+        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources("IPX-535", null, []));
+        cut.Render(p => p.Add(x => x.Show, true));
+        Assert.NotEmpty(cut.FindAll(".upload-dropzone"));
+        Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReopeningWhileTheFirstImageIsFetched_ShowsOnlyTheSecondOnesImage(bool firstFails)
+    {
+        var module = SetUpCropperModule();
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        var cropService = ServiceHolding("bytes", first.Task);
+        cropService.GetCropSourcesAsync("IPX-536", Arg.Any<CancellationToken>())
+            .Returns(new MovieCropSources("IPX-536", "backdrop", [new MovieCropSource("backdrop", "Backdrop", "/full")]));
+        cropService.GetSourceBytesAsync("IPX-536", "backdrop", Arg.Any<CancellationToken>()).Returns(_ => After<byte[]?>(second.Task, [5, 6]));
+        var cut = RenderHosted();
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.Code, "IPX-536"));
+
+        await cut.InvokeAsync(() => Answer(first, firstFails));
+
+        // The second opening is still waiting for its own image.
+        Assert.Contains("Loading image...", cut.Markup);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.DoesNotContain(module.Invocations, i => i.Identifier == "setImageSource");
+
+        await cut.InvokeAsync(second.SetResult);
+        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Fact]
+    public async Task PickingASourceWhileAUrlIsImported_KeepsTheSource()
+    {
+        var module = SetUpCropperModule();
+        var answer = new TaskCompletionSource();
+        ServiceHolding("url", answer.Task);
+        var cut = RenderHosted();
+        StartUrlImport(cut);
+
+        cut.Find(".source-thumb").Click();
+        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        await cut.InvokeAsync(answer.SetResult);
+
+        module.VerifyInvoke("setImageSource", 1);
+        Assert.Equal("image/jpeg", module.Invocations.Single(i => i.Identifier == "setImageSource").Arguments[2]);
+    }
+
+    // The dialog can't be cancelled during a turn, but its page hides it when another movie is opened with Back.
+    [Fact]
+    public async Task HidingTheDialogDuringATurn_LeavesNoImageForTheNextMovie()
+    {
+        var module = SetUpCropperModule();
+        var turned = new TaskCompletionSource<byte[]?>();
+        var cropService = Substitute.For<IMovieCoverCropService>();
+        cropService.RotateImageAsync(Arg.Any<byte[]>(), true, Arg.Any<CancellationToken>()).Returns(_ => turned.Task);
+        cropService.GetCropSourcesAsync("IPX-536", Arg.Any<CancellationToken>()).Returns(new MovieCropSources("IPX-536", null, []));
+        var cut = RenderWithLoadedImage(module, cropService);
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".rotate-right-btn").HasAttribute("disabled")));
+        var turn = cut.Find(".rotate-right-btn").ClickAsync();
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        turned.SetResult([9, 9]);
+        await turn;
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.Code, "IPX-536"));
+
+        Assert.NotEmpty(cut.FindAll(".upload-dropzone"));
+        Assert.Empty(cut.FindAll(".crop-save-btn"));
+    }
+
+    /// <summary>A crop service that gives one of its answers only after <paramref name="gate"/>: the source list, the
+    /// default source's bytes, or a PNG imported from a URL.</summary>
+    private IMovieCoverCropService ServiceHolding(string held, Task gate)
+    {
+        var sources = new MovieCropSources("IPX-535", held == "url" ? null : "backdrop", [new MovieCropSource("backdrop", "Backdrop", "/full")]);
+        var cropService = Substitute.For<IMovieCoverCropService>();
+        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>())
+            .Returns(_ => After(held == "sources" ? gate : Task.CompletedTask, sources));
+        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>())
+            .Returns(_ => After<byte[]?>(held == "bytes" ? gate : Task.CompletedTask, [1, 2, 3, 4]));
+        cropService.DownloadImageFromUrlAsync("https://example.com/cover.png", Arg.Any<CancellationToken>())
+            .Returns(_ => After(gate, new MovieCoverCropDownloadResult(true, [7, 8, 9], "image/png", null)));
+        Services.AddSingleton(cropService);
+        return cropService;
+    }
+
+    private static async Task<T> After<T>(Task gate, T value)
+    {
+        await gate;
+        return value;
+    }
+
+    private static void Answer(TaskCompletionSource answer, bool fails)
+    {
+        if (fails) answer.SetException(new IOException("Too late."));
+        else answer.SetResult();
+    }
+
+    /// <summary>The open dialog, hidden again when it asks to close, as its page does.</summary>
+    private IRenderedComponent<MovieCoverCropModal> RenderHosted()
+    {
+        IRenderedComponent<MovieCoverCropModal>? cut = null;
+        cut = Render<MovieCoverCropModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Code, "IPX-535")
+            .Add(x => x.OnClose, () => cut!.Render(q => q.Add(x => x.Show, false))));
+        return cut;
+    }
+
+    private static void StartUrlImport(IRenderedComponent<MovieCoverCropModal> cut)
+    {
+        cut.Find("input[type='url']").Input("https://example.com/cover.png");
+        cut.Find("button.fetch-btn").Click();
+    }
 }

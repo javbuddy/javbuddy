@@ -296,6 +296,23 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Empty((await GalleryAsync(actor.Id)).Photos);
     }
 
+    // API-8 (#625): each answered "send the image as multipart/form-data, or a JSON object", naming no field.
+    [Theory]
+    [InlineData("photos", "POST", """{"url":5}""", "url", "url has a value of the wrong type.")]
+    [InlineData("photos", "POST", """{"url":"http://127.0.0.1/a.png","albumId":"x"}""", "albumId", "albumId has a value of the wrong type.")]
+    [InlineData("photos", "POST", """{"url":""", "", "The body isn't valid JSON.")]
+    [InlineData("portrait", "PUT", """{"photoId":"x"}""", "photoId", "photoId has a value of the wrong type.")]
+    [InlineData("portrait", "PUT", "not json", "", "The body isn't valid JSON.")]
+    public async Task AWrongJsonBody_Is400_SayingWhatIsWrong(string route, string method, string json, string field, string message)
+    {
+        var actor = await SeedActorAsync($"Badjson{Guid.NewGuid():N}");
+        using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v1/actors/{actor.Id}/{route}") { Content = Body(json) };
+
+        var problem = await (await factory.CreateApiClient().SendAsync(request)).ProblemAsync(HttpStatusCode.BadRequest);
+
+        Assert.Equal(message, problem.GetProperty("errors").GetProperty(field)[0].GetString());
+    }
+
     // ---- PATCH /photos/{photoId} ----
 
     [Fact]

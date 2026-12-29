@@ -17,7 +17,8 @@ public static class MovieDeletion
     /// <summary>Deletes a movie: with <paramref name="deleteFiles"/> its folder first
     /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
     /// the deletion history, what its watch history keeps of it (<see cref="PlaybackDetails"/>), the space it freed (<see cref="MovieFileDeletion"/>), its unidentified performers' images, the
-    /// record itself and its stored cover crop.
+    /// record itself and its stored cover crop. The database deletes the downloads grabbed for the movie with its record, running
+    /// ones too, with their place in the sort queue and their pack's other movies; the torrents stay in qBittorrent, untracked.
     /// Takes the clock, not a time: the deletion is stamped after the folder is gone, which can take a while.</summary>
     /// <param name="whenGone">The answer for a movie that doesn't exist any more.</param>
     public static Task<OperationResult> DeleteAsync(

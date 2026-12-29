@@ -362,6 +362,37 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task StoppingDuringATick_IsNotLoggedAsAnError()
+    {
+        // The tick is held where it asks for the interval, until the service has been told to stop.
+        var inTick = new TaskCompletionSource();
+        using var goOn = new ManualResetEventSlim();
+        var asked = 0;
+        var task = new CountingTask("Slow", Minute, onInterval: () =>
+        {
+            if (Interlocked.Increment(ref asked) == 1)
+            {
+                inTick.SetResult();
+                goOn.Wait(Failsafe);
+            }
+            return 0;
+        });
+        // The tick goes on to look up this one's last run, with the cancelled token.
+        await StartAsync(task, new CountingTask("Next", Minute));
+        // On its own thread: the tick runs on the one that advances the clock.
+        var advancing = Task.Run(() => time.AdvanceWhenWaitingAsync(Minute));
+        await inTick.Task.WaitAsync(Failsafe);
+
+        var stopped = service!.StopAsync(CancellationToken.None);
+        goOn.Set();
+        await stopped;
+
+        Assert.True(service.ExecuteTask!.IsCompletedSuccessfully);
+        await advancing;
+        Assert.DoesNotContain(logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task StoppingDuringTheStartupDelay_ReturnsWithoutRunningAnything()
     {
         var task = new CountingTask("Never", Minute);

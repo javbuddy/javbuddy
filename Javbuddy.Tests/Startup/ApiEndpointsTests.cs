@@ -298,7 +298,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Fact]
     public async Task SystemDiskSpace_ListsLocationsWithTheirSpace()
     {
-        var locations = await (await factory.CreateApiClient().GetAsync("/api/v1/system/diskspace")).JsonAsync();
+        var locations = (await (await factory.CreateApiClient().GetAsync("/api/v1/system/diskspace")).JsonAsync()).GetProperty("items");
 
         Assert.True(locations.GetArrayLength() > 0);
         var data = locations[0];
@@ -443,9 +443,9 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/broken-bframes", "put", "200")]
     [InlineData("/api/v1/movies/{id}/metadata", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "patch", "200")]
-    [InlineData("/api/v1/movies/{id}/review/snooze", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/snooze", "post", "200")]
     [InlineData("/api/v1/movies/{id}/review/blacklisted", "put", "200")]
-    [InlineData("/api/v1/movies/{id}/review/reviewed", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/reviewed", "post", "200")]
     [InlineData("/api/v1/movies/{id}/actors", "post", "200")]
     [InlineData("/api/v1/movies/{id}/actors/{actorId}", "delete", "200")]
     [InlineData("/api/v1/movies/{id}/cast", "delete", "200")]

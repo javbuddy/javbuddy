@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 
@@ -8,12 +9,18 @@ namespace Javbuddy.Tests.Components.Shared;
 public class GalleryLightboxTests : BunitContext
 {
     private readonly BunitJSModuleInterop zoomModule;
+    private readonly BunitJSModuleInterop inertModule;
 
     public GalleryLightboxTests()
     {
         zoomModule = JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js");
         zoomModule.Mode = JSRuntimeMode.Loose;
+        inertModule = JSInterop.AllowModalShell();
     }
+
+    // The keys are heard in the browser (javbuddyKeys), which calls this.
+    private static Task PressAsync(IRenderedComponent<GalleryLightbox> cut, string key) =>
+        cut.InvokeAsync(() => cut.Instance.HandleBoundKey(key));
 
     private int closeCount;
 
@@ -75,18 +82,17 @@ public class GalleryLightboxTests : BunitContext
     }
 
     [Fact]
-    public void ArrowKeysNavigate_AndEscapeCloses()
+    public async Task ArrowKeysNavigate_AndEscapeCloses()
     {
         var cut = RenderLightbox();
-        var lightbox = cut.Find(".gallery-lightbox");
 
-        lightbox.KeyDown(new KeyboardEventArgs { Key = "ArrowRight" });
+        await PressAsync(cut, "ArrowRight");
         Assert.Equal("full-1.jpg", Src(cut));
 
-        cut.Find(".gallery-lightbox").KeyDown(new KeyboardEventArgs { Key = "ArrowLeft" });
+        await PressAsync(cut, "ArrowLeft");
         Assert.Equal("full-0.jpg", Src(cut));
 
-        cut.Find(".gallery-lightbox").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await PressAsync(cut, "Escape");
         Assert.Equal(1, closeCount);
     }
 
@@ -236,34 +242,40 @@ public class GalleryLightboxTests : BunitContext
     }
 
     [Fact]
-    public void FocusesTheLightbox_WhenItOpens()
-    {
-        RenderLightbox();
-
-        JSInterop.VerifyFocusAsyncInvoke();
-    }
-
-    [Fact]
-    public void TakesFocusBack_WhenADialogOverItCloses()
-    {
-        // e.g. Movie Detail's delete confirmation, opened from the viewer's Delete button
-        // Once it closes, arrows and Esc should work again without a click.
-        var cut = RenderLightbox(configure: p => p.Add(x => x.Covered, true));
-        Assert.Single(JSInterop.Invocations, i => i.Identifier == "Blazor._internal.domWrapper.focus");
-
-        cut.Render(p => p.Add(x => x.Covered, false));
-
-        Assert.Equal(2, JSInterop.Invocations.Count(i => i.Identifier == "Blazor._internal.domWrapper.focus"));
-    }
-
-    [Fact]
-    public void DoesNotRefocus_OnOrdinaryRerenders()
+    public void BindsItsKeysAndTakesTheFocus_WhenItOpens_AndOnlyThen()
     {
         var cut = RenderLightbox();
 
         cut.Render(p => p.Add(x => x.Index, 1));
 
-        Assert.Single(JSInterop.Invocations, i => i.Identifier == "Blazor._internal.domWrapper.focus");
+        Assert.Single(inertModule.Invocations, i => i.Identifier == "init");
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+    }
+
+    [Fact]
+    public async Task WhileCovered_ItsKeysDoNothing()
+    {
+        // e.g. Movie Detail's delete confirmation, opened from the viewer's Delete button.
+        var cut = RenderLightbox(configure: p => p.Add(x => x.Covered, true));
+
+        await PressAsync(cut, "ArrowRight");
+        await PressAsync(cut, "Escape");
+
+        Assert.Equal("full-0.jpg", Src(cut));
+        Assert.Equal(0, closeCount);
+    }
+
+    [Fact]
+    public void IsAModalDialog_NamedAfterItsTitleOrWhatItShows()
+    {
+        var dialog = RenderLightbox(configure: p => p.Add(x => x.ItemName, "photo")).Find("[role=dialog][aria-modal=true][data-modal-root]");
+        Assert.Equal("photo viewer", dialog.GetAttribute("aria-label"));
+        Assert.False(dialog.HasAttribute("aria-labelledby"));
+
+        var titled = RenderLightbox(configure: p => p.Add(x => x.Title, i => b => b.AddContent(0, "Name")));
+        dialog = titled.Find("[role=dialog]");
+        Assert.False(dialog.HasAttribute("aria-label"));
+        Assert.Equal(titled.Find(".gallery-title-area").Id, dialog.GetAttribute("aria-labelledby"));
     }
 
     [Fact]

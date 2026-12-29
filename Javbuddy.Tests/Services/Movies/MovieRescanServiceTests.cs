@@ -467,6 +467,46 @@ public class MovieRescanServiceTests
         Assert.Equal((MovieStatus.Got, 9999L, root), (kept.Status, kept.LocalFileSizeBytes, kept.LocalRootPath));
     }
 
+    /// <summary>The movie's own folder, the one above it, or one it was moved into since.</summary>
+    [Theory]
+    [InlineData("Studio/ABC-123", "Studio", "Studio/ABC-123", false)]
+    [InlineData("Studio/ABC-123", "Studio", "Studio", true)]
+    [InlineData("Studio/ABC-123", "", "Studio", true)]
+    public async Task RescanAsync_FolderCannotBeRead_LeavesTheMovieAlone_AndSaysSo(string onDisk, string recordedGroup, string restricted, bool filesNotFound)
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = new TestDbContextFactory();
+        using var library = new TempDirectory();
+        library.AddMovieFolder("ABC-999");
+        library.AddMovieFolder(onDisk);
+        File.WriteAllText(Path.Combine(library.Path, onDisk, "ABC-123.mp4"), "video");
+        var movieId = (await factory.AddAsync(new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            LocalFileSizeBytes = 9999,
+            LocalRootPath = library.Path,
+            LocalGroupFolder = recordedGroup,
+            MediaImagesSignature = "poster:5:1",
+            MovieFiles = { new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true } },
+        })).Id;
+
+        MovieRescanResult result;
+        using (new RestrictedFolder(Path.Combine(library.Path, restricted), UnixFileMode.None))
+        {
+            result = await CreateService(factory, localLibraryClient: TestLocalLibrary.Over(factory, library.Path)).RescanAsync(movieId);
+        }
+
+        Assert.Contains("couldn't be read", result.Message);
+        Assert.DoesNotContain("missing, or empty", result.Message);
+        Assert.Equal(filesNotFound, result.Message!.Contains("Mark as Wanted", StringComparison.Ordinal));
+        Assert.True(result.LibraryUnreachable);
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.Include(m => m.MovieFiles).SingleAsync();
+        Assert.Equal((MovieStatus.Got, 9999L, "poster:5:1"), (movie.Status, movie.LocalFileSizeBytes, movie.MediaImagesSignature));
+        Assert.Single(movie.MovieFiles);
+    }
+
     // MOVIES-1: the drive is mounted at "vr" inside the root, where another movie is still found.
     [Theory]
     [InlineData("vr", "vr", MovieStatus.Got)]
@@ -624,6 +664,73 @@ public class MovieRescanServiceTests
         Assert.Equal("Scraped Plot", updated.MetaDescription);
         Assert.Equal("Scraped Maker", updated.MetaStudio);
         Assert.Equal("Mikami Yua", updated.MetaActresses);
+    }
+
+    [Theory]
+    [InlineData(null, 120)]
+    [InlineData(95, 95)] // e.g. the shortened length a scene removal stored
+    public async Task RescanAsync_JavinizerRuntime_FillsOnlyAnEmptyRuntime(int? stored, int expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaTitle = "Old Title", MetaRuntimeMinutes = stored, MetaSourceName = "javinizer-go" })).Id;
+
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
+            .Returns("http://javinizer:8080");
+        javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", Runtime = 120, SourceName = "javinizer-go" }, null));
+
+        var result = await CreateService(factory, javinizerClient: javinizerClient).RescanAsync(movieId);
+
+        Assert.True(result.ExternalMetadataApplied);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).MetaRuntimeMinutes);
+    }
+
+    [Theory]
+    [InlineData(true, 5700.0, null)]
+    [InlineData(true, null, null)] // length unknown: may well be the shortened file
+    [InlineData(true, 7200.0, 120)] // downloaded again, at full length
+    [InlineData(false, 5700.0, 120)] // the shortened file is gone
+    public async Task RescanAsync_JavinizerRuntime_IsNotFilledInWhileTheFileIsTheShortenedOne(bool hasFile, double? durationSeconds, int? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            MetaTitle = "Old Title",
+            MetaSourceName = "javinizer-go",
+            LocalFileSizeBytes = 1000,
+            MediaVideoFileName = "ABC-123.mp4",
+            MediaDurationSeconds = durationSeconds,
+        })).Id;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.CompletedSceneRemovals.Add(new CompletedSceneRemoval { MovieId = movieId, OriginalDurationSeconds = 7200, NewDurationSeconds = 5700, RemovedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        ITestLocalLibrary? localLibraryClient = null;
+        if (hasFile)
+        {
+            localLibraryClient = Substitute.For<ITestLocalLibrary>();
+            localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
+                .Returns(new LocalLookupResult(true, null, null, null));
+            localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
+                .Returns(new OperationResult(true, null));
+        }
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
+            .Returns("http://javinizer:8080");
+        javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", Runtime = 120, SourceName = "javinizer-go" }, null));
+
+        var result = await CreateService(factory, localLibraryClient, javinizerClient).RescanAsync(movieId);
+
+        Assert.True(result.ExternalMetadataApplied);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).MetaRuntimeMinutes);
     }
 
     [Fact]

@@ -31,7 +31,6 @@ public sealed record DeletionSavings(long Bytes, int Movies, IReadOnlyList<StatR
                 .Select(g => new MonthStat(g.Key, g.Count(), g.Sum(d => d.FreedBytes)))));
     }
 
-    // Only the spelling may differ. LibraryCodeIndex would also match distributor variants, but it takes codes with two
-    // numbers, like "HEYDOUGA-4017-123" and "HEYDOUGA-4017-456", for the same movie.
+    // Only the spelling may differ: LibraryCodeIndex would also match distributor variants, like "ABC-123" and "TKABC-123".
     private static string MovieKey(string code) => CodeNormalization.GetZeroPaddingToleranceKey(code) ?? CodeNormalization.Normalize(code);
 }

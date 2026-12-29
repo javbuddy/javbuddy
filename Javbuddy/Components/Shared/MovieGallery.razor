@@ -12,59 +12,13 @@
                 {
                     <h5 class="card-title">@Heading</h5>
                 }
-                <div class="fanart-thumb-grid">
-                    @for (var i = 0; i < ThumbUrls.Count; i++)
-                    {
-                        var index = i;
-                        <div class="fanart-thumb-cell">
-                            @if (Lazy)
-                            {
-                                <img class="fanart-thumb js-lazy-gallery-img" data-src="@ThumbUrls[index]" alt="Image @(index + 1)" @onclick="() => OpenGallery(index)" />
-                            }
-                            else
-                            {
-                                <img class="fanart-thumb" src="@ThumbUrls[index]" alt="Image @(index + 1)" loading="lazy" @onclick="() => OpenGallery(index)" />
-                            }
-                            @if (ThumbBadge is not null)
-                            {
-                                @ThumbBadge(index)
-                            }
-                            @if (ThumbOverlay is not null)
-                            {
-                                <div class="fanart-thumb-overlay">@ThumbOverlay(index)</div>
-                            }
-                        </div>
-                    }
-                </div>
+                @ThumbGrid
             </div>
         </div>
     }
     else
     {
-        <div class="fanart-thumb-grid">
-            @for (var i = 0; i < ThumbUrls.Count; i++)
-            {
-                var index = i;
-                <div class="fanart-thumb-cell">
-                    @if (Lazy)
-                    {
-                        <img class="fanart-thumb js-lazy-gallery-img" data-src="@ThumbUrls[index]" alt="Image @(index + 1)" @onclick="() => OpenGallery(index)" />
-                    }
-                    else
-                    {
-                        <img class="fanart-thumb" src="@ThumbUrls[index]" alt="Image @(index + 1)" loading="lazy" @onclick="() => OpenGallery(index)" />
-                    }
-                    @if (ThumbBadge is not null)
-                    {
-                        @ThumbBadge(index)
-                    }
-                    @if (ThumbOverlay is not null)
-                    {
-                        <div class="fanart-thumb-overlay">@ThumbOverlay(index)</div>
-                    }
-                </div>
-            }
-        </div>
+        @ThumbGrid
     }
 }
 
@@ -135,6 +89,34 @@
     /// <summary>True while the caller shows a dialog over the open viewer (e.g. one of
     /// LightboxActions' confirmations); see GalleryLightbox.Covered.</summary>
     [Parameter] public bool LightboxCovered { get; set; }
+
+    // The badge and overlay sit beside the button, not in it: an overlay can hold buttons of its own.
+    private RenderFragment ThumbGrid => @<div class="fanart-thumb-grid">
+        @for (var i = 0; i < ThumbUrls.Count; i++)
+        {
+            var index = i;
+            <div class="fanart-thumb-cell">
+                <button type="button" class="fanart-thumb-btn" aria-label="View image @(index + 1)" @onclick="() => OpenGallery(index)">
+                    @if (Lazy)
+                    {
+                        <img class="fanart-thumb js-lazy-gallery-img" data-src="@ThumbUrls[index]" alt="Image @(index + 1)" />
+                    }
+                    else
+                    {
+                        <img class="fanart-thumb" src="@ThumbUrls[index]" alt="Image @(index + 1)" loading="lazy" />
+                    }
+                </button>
+                @if (ThumbBadge is not null)
+                {
+                    @ThumbBadge(index)
+                }
+                @if (ThumbOverlay is not null)
+                {
+                    <div class="fanart-thumb-overlay">@ThumbOverlay(index)</div>
+                }
+            </div>
+        }
+    </div>;
 
     private bool galleryOpen;
     private int galleryIndex;

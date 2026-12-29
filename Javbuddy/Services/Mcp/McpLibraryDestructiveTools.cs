@@ -29,11 +29,11 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "delete_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
-    [Description("Remove a movie from the library, as Delete on its page does without deleting files: its record, versions, tags and clips in Javbuddy go, and it's listed in get_deleted_movies. Its folder and files in the library are always kept.")]
+    [Description("Remove a movie from the library, as Delete on its page does without deleting files: its record, versions, tags and clips in Javbuddy go, and it's listed in get_deleted_movies. The downloads grabbed for it leave the queue and the download history too, running ones included and also for the other movies of a pack; their torrents stay in qBittorrent, but Javbuddy no longer tracks, sorts or deletes them, and a sort already running may still move its files into the library. Its folder and files in the library are always kept.")]
     public async Task<CallToolResult> DeleteMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         CancellationToken ct = default) =>
-        // Never the folder: deleting files is REST-only (DELETE /movies/{id}?deleteFiles=true), for a person to confirm.
+        // Never the folder: deleting files is REST-only (DELETE /movies/{id}?deleteFiles=true), for a person to decide on.
         Deleted(
             await ApiMovieWriteOperations.DeleteAsync(movieId, deleteFiles: false, movies, details, ct),
             "movie",
@@ -73,7 +73,7 @@ public sealed class McpLibraryDestructiveTools(
         [Description("The id of the actor to merge away (id in actor results).")] int sourceActorId,
         [Description("The id of the actor to keep (id in actor results).")] int targetActorId,
         CancellationToken ct = default) =>
-        // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to confirm.
+        // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to decide on.
         McpToolResults.From(
             await ApiActorOperations.MergeAsync(sourceActorId, targetActorId, updateNfoOnDisk: false, actors, actorMerges, ct),
             a => $"Merged actor {sourceActorId} into {a.Name} (id {a.Id}).");

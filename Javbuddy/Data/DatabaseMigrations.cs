@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
@@ -29,7 +31,7 @@ public static class DatabaseMigrations
     /// and returns false without touching the database, and the app must not start. When migrations are pending on a
     /// database that already has some applied (not a fresh install), <paramref name="backupBeforeMigrating"/> runs first;
     /// if it throws, nothing is migrated and this returns false too, since an upgrade must not run without a backup. Also
-    /// false, with the cause logged, when a migration fails. On SQLite, a lock that an interrupted upgrade left behind is
+    /// false, with the cause logged, when the database can't be opened or a migration fails. On SQLite, a lock that an interrupted upgrade left behind is
     /// cleared first (<see cref="SqliteMigrationLock"/>).</summary>
     public static async Task<bool> MigrateAtStartupAsync(
         DatabaseFacade database, ILogger logger, TimeProvider time, Func<CancellationToken, Task>? backupBeforeMigrating = null, CancellationToken ct = default)
@@ -37,16 +39,27 @@ public static class DatabaseMigrations
         using var migrationLock = await SqliteMigrationLock.AcquireAsync(database, logger, time, ct);
         // Checked before clearing the lock, to leave a newer build's database alone, and again after, since that may have
         // waited for a newer build to finish migrating.
-        if (await RefuseNewerDatabaseAsync(database, logger, ct)
+        bool refused;
+        try
+        {
+            refused = await RefuseNewerDatabaseAsync(database, logger, ct);
+        }
+        // The first use of the database: a server that can't be reached, a wrong password, a file that isn't a database.
+        catch (DbException ex)
+        {
+            logger.LogCritical(ex, "Refusing to start. {Reason}", CannotOpenMessage);
+            return false;
+        }
+        if (refused
             || !await migrationLock.ClearLeftoverAsync(logger, ct)
             || await RefuseNewerDatabaseAsync(database, logger, ct))
         {
             return false;
         }
 
-        if (backupBeforeMigrating is not null
-            && (await database.GetPendingMigrationsAsync(ct)).ToList() is { Count: > 0 } pending
-            && (await database.GetAppliedMigrationsAsync(ct)).Any())
+        var isNew = !(await database.GetAppliedMigrationsAsync(ct)).Any();
+        var pending = (await database.GetPendingMigrationsAsync(ct)).ToList();
+        if (backupBeforeMigrating is not null && !isNew && pending.Count > 0)
         {
             logger.LogInformation("Backing up the database before applying {Count} pending migrations ({Migrations}).",
                 pending.Count, string.Join(", ", pending));
@@ -66,6 +79,13 @@ public static class DatabaseMigrations
             await database.MigrateAsync(ct);
             return true;
         }
+        // EF Core takes a SQLite file it can't open for one that doesn't exist yet, so the checks above passed. They only read,
+        // so a read-only file passes too; with nothing to migrate it fails on EF Core's migration lock.
+        catch (SqliteException ex) when (isNew && ex.SqliteErrorCode == SqliteCannotOpen || pending.Count == 0 && ex.SqliteErrorCode == SqliteReadOnly)
+        {
+            logger.LogCritical(ex, "Refusing to start. {Reason}", CannotOpenMessage);
+            return false;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogCritical(ex, "Refusing to start. {Reason}", MigrationFailedMessage);
@@ -83,6 +103,19 @@ public static class DatabaseMigrations
         logger.LogCritical("Refusing to start. {Reason}", NewerDatabaseMessage(unknown));
         return true;
     }
+
+    /// <summary><c>SQLITE_CANTOPEN</c>.</summary>
+    private const int SqliteCannotOpen = 14;
+
+    /// <summary><c>SQLITE_READONLY</c>.</summary>
+    private const int SqliteReadOnly = 8;
+
+    /// <summary>Why the app won't start when the database can't be opened. Never names the connection string, which can hold a
+    /// password.</summary>
+    public const string CannotOpenMessage =
+        "Javbuddy can't open its database; nothing was changed in it. With PostgreSQL, check that the server is running and that "
+        + "ConnectionStrings__Default has the right host, port, database, user and password. With SQLite, check that the file it "
+        + "names, and the folder that file is in, can be read and written by the user Javbuddy runs as. The cause is in the error below.";
 
     /// <summary>Why the app won't start when a migration failed. A SQLite migration that rebuilds a table commits partway, so
     /// one that failed or was killed there can't be run again, and only a backup from before the first attempt helps.</summary>

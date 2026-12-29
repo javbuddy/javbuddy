@@ -4,6 +4,8 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.QBittorrent;
 
@@ -80,7 +82,10 @@ public class QBittorrentClientTests
     }
 
     private static QBittorrentClient CreateClient(FakeQBittorrent server, TestDbContextFactory factory, IConfiguration? configuration = null) =>
-        new(new FakeHttpClientFactory(server.Handler), factory, configuration ?? TestConfig.Empty);
+        CreateClient(server.Handler, factory, configuration);
+
+    private static QBittorrentClient CreateClient(HttpMessageHandler handler, TestDbContextFactory factory, IConfiguration? configuration = null, ILogger<QBittorrentClient>? logger = null) =>
+        new(new FakeHttpClientFactory(handler), factory, configuration ?? TestConfig.Empty, logger ?? NullLogger<QBittorrentClient>.Instance);
 
     [Fact]
     public async Task EveryCall_SendsTheBearerKey_AndNeverCallsAuthEndpoints()
@@ -127,6 +132,58 @@ public class QBittorrentClientTests
         Assert.Equal(new OperationResult(false, QBittorrentClient.NotAddedMessage), await client.AddTorrentFileAsync("ABC-123", "abc.torrent", [1, 2, 3]));
     }
 
+    // API-3 (#625): qBittorrent 5.2.0 and later answer 415 for a file that isn't a torrent; any other error is its own.
+    [Theory]
+    [InlineData(HttpStatusCode.UnsupportedMediaType, false)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    public async Task Add_AnsweredWithAnError_SaysWhetherItMayWorkLater(HttpStatusCode status, bool integrationFailure)
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var client = CreateClient(new FakeQBittorrent { AddStatus = status }, factory);
+
+        var add = await client.AddTorrentFileAsync("ABC-123", "abc.torrent", [1, 2, 3]);
+
+        Assert.False(add.Success);
+        Assert.Equal(integrationFailure, add.IsIntegrationFailure);
+    }
+
+    // Each of these file names made building the upload throw.
+    [Theory]
+    [InlineData("A \"quoted\" title.torrent", "A _quoted_ title.torrent")]
+    [InlineData("Two\r\nlines.torrent", "Two__lines.torrent")]
+    [InlineData("back\\slash\\.torrent", "back_slash_.torrent")]
+    [InlineData("", "release.torrent")]
+    [InlineData(" .torrent", "release.torrent")]
+    [InlineData("plain.torrent", "plain.torrent")]
+    public async Task AddTorrentFileAsync_SendsAFileNameTheUploadCanHold(string fileName, string sent)
+    {
+        using var factory = await SeededFactoryAsync();
+        string? body = null;
+        var handler = new FakeHttpMessageHandler(async (request, ct) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/add", StringComparison.Ordinal)) body = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
+        });
+
+        var add = await CreateClient(handler, factory).AddTorrentFileAsync("ABC-123", fileName, [1, 2, 3]);
+
+        Assert.True(add.Success, add.ErrorMessage);
+        Assert.Contains($"filename=\"{sent}\"", body!.Replace($"filename={sent}", $"filename=\"{sent}\"", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Add_WhenUnreachable_IsAnIntegrationFailure_WithTheAddressOnlyInTheLog()
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var logger = new ListLogger<QBittorrentClient>();
+        var client = CreateClient(FakeHttpMessageHandler.Throwing(new HttpRequestException("Connection refused (localhost:8080)")), factory, logger: logger);
+
+        var add = await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc");
+
+        Assert.Equal(OperationResult.IntegrationFailure("Could not reach qBittorrent."), add);
+        Assert.Single(logger.Entries);
+    }
+
     // Before 5.2.0, reachable without an API key when its authentication is bypassed for Javbuddy's address.
     [Theory]
     [InlineData("Ok.", true)]
@@ -161,6 +218,7 @@ public class QBittorrentClientTests
         var add = await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc");
         Assert.False(add.Success);
         Assert.Equal(QBittorrentClient.ApiKeyRejectedMessage, add.ErrorMessage);
+        Assert.True(add.IsIntegrationFailure);
 
         Assert.Equal(new QBittorrentDeleteResult(false, QBittorrentClient.ApiKeyRejectedMessage), await client.DeleteTorrentAsync("abc"));
 
@@ -175,7 +233,7 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync();
         var handler = new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("Connection refused (localhost:8080)"));
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
+        var client = CreateClient(handler, factory);
 
         Assert.Equal(new QBittorrentDeleteResult(false, "Could not reach qBittorrent.", Unreachable: true), await client.DeleteTorrentAsync("abc"));
     }
@@ -271,7 +329,7 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync();
         var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
+        var client = CreateClient(handler, factory);
 
         var result = await client.TestConnectionAsync();
 

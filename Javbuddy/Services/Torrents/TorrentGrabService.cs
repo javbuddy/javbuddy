@@ -1,3 +1,4 @@
+using System.Net;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
@@ -12,7 +13,12 @@ namespace Javbuddy.Services.Torrents;
 
 public interface ITorrentGrabService
 {
-    Task<OperationResult> GrabAsync(Movie movie, ReleaseResourceDto release, CancellationToken ct = default);
+    /// <summary>Sends the release to qBittorrent and tracks it. A failure is an
+    /// <see cref="OperationResult.IsIntegrationFailure"/> when qBittorrent or the indexer failed, and a plain refusal when
+    /// the release itself can't be grabbed (no usable link, gone from the indexer, already in qBittorrent).</summary>
+    /// <param name="onSending">Called right before qBittorrent is asked: when this throws without having called it,
+    /// qBittorrent can't have the torrent.</param>
+    Task<OperationResult> GrabAsync(Movie movie, ReleaseResourceDto release, CancellationToken ct = default, Action? onSending = null);
 }
 
 /// <summary>Sends a Prowlarr search result to qBittorrent and records it as a TorrentDownload
@@ -36,15 +42,18 @@ public sealed class TorrentGrabService(
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
     JavbuddyMetrics metrics,
-    DatabaseMaintenanceGate maintenanceGate) : ITorrentGrabService
+    DatabaseMaintenanceGate maintenanceGate,
+    ILogger<TorrentGrabService> logger) : ITorrentGrabService
 {
+    public const string UnusableLinkMessage = "The release's download link can't be used: only http, https and magnet links work.";
+
     private const string NoRedirectClientName = "NoRedirect";
     private const int MaxRedirects = 5;
     /// <summary>A real .torrent file is a few hundred KB at most.</summary>
     private const long MaxTorrentFileBytes = 10L * 1024 * 1024;
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(30);
 
-    public async Task<OperationResult> GrabAsync(Movie movie, ReleaseResourceDto release, CancellationToken ct = default)
+    public async Task<OperationResult> GrabAsync(Movie movie, ReleaseResourceDto release, CancellationToken ct = default, Action? onSending = null)
     {
         if (string.IsNullOrWhiteSpace(movie.Code))
         {
@@ -63,16 +72,18 @@ public sealed class TorrentGrabService(
 
         if (url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
         {
+            onSending?.Invoke();
             addResult = await qBittorrentClient.AddMagnetAsync(movie.Code, url, ct);
         }
         else
         {
             var resolved = await ResolveDownloadUrlAsync(url, release.Title, ct);
-            if (!resolved.Success)
+            if (resolved.Failure is not null)
             {
-                return RecordOutcome(new OperationResult(false, resolved.ErrorMessage));
+                return RecordOutcome(resolved.Failure);
             }
 
+            onSending?.Invoke();
             addResult = resolved.MagnetUrl is not null
                 ? await qBittorrentClient.AddMagnetAsync(movie.Code, resolved.MagnetUrl, ct)
                 : await qBittorrentClient.AddTorrentFileAsync(movie.Code, resolved.FileName!, resolved.Bytes!, ct);
@@ -80,7 +91,7 @@ public sealed class TorrentGrabService(
 
         if (!addResult.Success)
         {
-            return RecordOutcome(new OperationResult(false, addResult.ErrorMessage ?? "qBittorrent rejected the torrent."));
+            return RecordOutcome(addResult with { ErrorMessage = addResult.ErrorMessage ?? "qBittorrent rejected the torrent." });
         }
 
         // qBittorrent already has the torrent, so the row that tracks it is saved even if the caller has gone away
@@ -109,6 +120,15 @@ public sealed class TorrentGrabService(
         return result;
     }
 
+    /// <summary>What a download URL led to: a magnet link or a .torrent file's name and bytes, or why neither.</summary>
+    private sealed record ResolvedDownload(OperationResult? Failure, string? MagnetUrl = null, string? FileName = null, byte[]? Bytes = null)
+    {
+        /// <summary>Something is wrong with this release, so trying it again won't help.</summary>
+        public static ResolvedDownload Refused(string message) => new(new OperationResult(false, message));
+
+        public static ResolvedDownload IndexerFailed(string message) => new(OperationResult.IntegrationFailure(message));
+    }
+
     /// <summary>Fetches a release's download URL, following redirects itself. Some indexers
     /// (nyaa/sukebei-based ones via Prowlarr, notably) don't host a .torrent file at all — their
     /// "download" link just 301s straight to a magnet URI. The default HttpClient can't be used
@@ -117,7 +137,7 @@ public sealed class TorrentGrabService(
     /// can't parse "magnet:...” as a host rather than just returning the 3xx response — so this
     /// uses a dedicated named client with AllowAutoRedirect disabled and follows normal http(s)
     /// hops manually, stopping as soon as a hop redirects to a magnet: URI.</summary>
-    private async Task<(bool Success, string? ErrorMessage, string? MagnetUrl, string? FileName, byte[]? Bytes)> ResolveDownloadUrlAsync(string url, string? releaseTitle, CancellationToken ct)
+    private async Task<ResolvedDownload> ResolveDownloadUrlAsync(string url, string? releaseTitle, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(DownloadTimeout);
@@ -139,7 +159,7 @@ public sealed class TorrentGrabService(
                     var resolved = location.IsAbsoluteUri ? location : new Uri(new Uri(currentUrl), location);
                     if (resolved.Scheme.Equals("magnet", StringComparison.OrdinalIgnoreCase))
                     {
-                        return (true, null, resolved.OriginalString, null, null);
+                        return new ResolvedDownload(null, MagnetUrl: resolved.OriginalString);
                     }
                     currentUrl = resolved.AbsoluteUri;
                     continue;
@@ -147,30 +167,46 @@ public sealed class TorrentGrabService(
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    return (false, $"Could not download the .torrent file — indexer returned {(int)response.StatusCode}.", null, null, null);
+                    var message = $"Could not download the .torrent file — indexer returned {(int)response.StatusCode}.";
+                    return response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone
+                        ? ResolvedDownload.Refused(message)
+                        : ResolvedDownload.IndexerFailed(message);
                 }
 
-                var bytes = await BoundedHttpContent.ReadBytesAsync(response.Content, MaxTorrentFileBytes, cts.Token);
+                await using var body = await response.Content.ReadAsStreamAsync(cts.Token);
+                if (await BoundedHttpContent.ReadStreamAsync(body, MaxTorrentFileBytes, cts.Token) is not { } bytes)
+                {
+                    return ResolvedDownload.Refused($"The .torrent file is over the {MaxTorrentFileBytes / (1024 * 1024)} MB limit.");
+                }
                 var fileName = response.Content.Headers.ContentDisposition?.FileNameStar
                     ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"')
                     ?? SanitizeFileName(releaseTitle) + ".torrent";
 
-                return (true, null, null, fileName, bytes);
+                return new ResolvedDownload(null, FileName: fileName, Bytes: bytes);
             }
 
-            return (false, "Too many redirects while resolving the download URL.", null, null, null);
+            return ResolvedDownload.IndexerFailed("Too many redirects while resolving the download URL.");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return (false, "Timed out downloading the .torrent file from the indexer.", null, null, null);
+            return ResolvedDownload.IndexerFailed("Timed out downloading the .torrent file from the indexer.");
         }
+        // Neither exception's message is passed on, since it can name the host and port; the log has it.
         catch (HttpRequestException ex)
         {
-            return (false, $"Could not download the .torrent file: {ex.Message}", null, null, null);
+            logger.LogWarning(ex, "Could not reach the indexer to download a .torrent file");
+            return ResolvedDownload.IndexerFailed("Could not reach the indexer.");
         }
-        catch (UriFormatException ex)
+        catch (IOException ex)
         {
-            return (false, $"Indexer returned a malformed redirect: {ex.Message}", null, null, null);
+            // While the body is read, HttpClient doesn't wrap it.
+            logger.LogWarning(ex, "Lost the connection to the indexer while downloading a .torrent file");
+            return ResolvedDownload.IndexerFailed("The connection to the indexer was lost while downloading the .torrent file.");
+        }
+        // A malformed link, one of another scheme (ftp:) and a relative one, of the release or of a redirect.
+        catch (Exception ex) when (ex is UriFormatException or NotSupportedException or InvalidOperationException)
+        {
+            return ResolvedDownload.Refused(UnusableLinkMessage);
         }
     }
 

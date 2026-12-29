@@ -37,9 +37,9 @@ public sealed class McpSystemTools(
         return McpToolResults.Ok(tasks, $"{tasks.Tasks.Count} tasks, {running} queued or running.");
     }
 
-    [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
+    [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(TaskDetail))]
-    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; poll list_tasks for progress. A task already running is an error.")]
+    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; poll list_tasks for progress. A task already running is an error. Some tasks also remove or write files: database-backup removes automatic backups past their retention, library-maintenance, image-cache and trickplay-backfill remove stored images nothing uses any more, and library-rescan sets movies whose folder is gone back to wanted, removes their version records, and can have missing artwork generated into the folders of movies it imports.")]
     public async Task<CallToolResult> RunTask(
         [Description("The task's slug, as list_tasks shows it.")] string slug,
         CancellationToken ct = default) =>
@@ -48,13 +48,13 @@ public sealed class McpSystemTools(
             task => $"{task.Name} queued.");
 
     [McpServerTool(Name = "get_disk_space", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(McpList<DiskSpaceItem>))]
+        UseStructuredContent = true, OutputSchemaType = typeof(ItemList<DiskSpaceItem>))]
     [Description("Free and total space for the data directory, library roots, image cache and object store, by name (never the server path).")]
     public async Task<CallToolResult> GetDiskSpace(CancellationToken ct = default)
     {
         var items = (await diskSpace.GetDiskSpaceAsync(ct)).Select(ApiMappers.ToDiskSpaceItem).ToList();
         var lowest = items.Where(i => i.TotalBytes > 0).OrderBy(i => (double)i.FreeBytes / i.TotalBytes).FirstOrDefault();
-        return McpToolResults.Ok(new McpList<DiskSpaceItem>(items), lowest is null
+        return McpToolResults.Ok(new ItemList<DiskSpaceItem>(items), lowest is null
             ? $"{items.Count} locations."
             : $"{items.Count} locations; the fullest is {lowest.Label} with {FormatBytes(lowest.FreeBytes)} free of {FormatBytes(lowest.TotalBytes)}.");
     }

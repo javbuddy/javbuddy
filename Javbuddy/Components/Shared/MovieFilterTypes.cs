@@ -234,7 +234,6 @@ public static class MovieFilterOptions
 
     public static string SortFieldLabel(string field) => field switch
     {
-        "title" => "Title",
         "code" => "Code",
         "size" => "Size on disk",
         "bitrate" => "Bitrate",

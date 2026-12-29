@@ -48,12 +48,12 @@ public class DeoVrServiceTests : IDisposable
     public async Task GetScenesAsync_ListsEachGroupInOrder_OnlyMoviesWithAFile()
     {
         var (mide, sivr, _) = await SeedAsync();
-        await new DeoVrGroupService(dbFactory).SaveAsync(0, "S1 only", new MovieGridFilter(Studios: ["S1"]), "title", false);
-        await new DeoVrGroupService(dbFactory).SaveAsync(0, "By title", new MovieGridFilter(), "title", false);
+        await new DeoVrGroupService(dbFactory).SaveAsync(0, "S1 only", new MovieGridFilter(Studios: ["S1"]), "code", false);
+        await new DeoVrGroupService(dbFactory).SaveAsync(0, "By code", new MovieGridFilter(), "code", false);
 
         var response = await Service().GetScenesAsync(Base);
 
-        Assert.Equal(["All movies", "S1 only", "By title"], response.Scenes.Select(s => s.Name));
+        Assert.Equal(["All movies", "S1 only", "By code"], response.Scenes.Select(s => s.Name));
         Assert.Equal(
             [
                 new DeoVrListItem("SIVR-001", 1800, $"{Base}/deovr/movies/{sivr.Id}", $"{Base}/deovr/thumb/{sivr.Id}"),
@@ -92,7 +92,7 @@ public class DeoVrServiceTests : IDisposable
     {
         await SeedAsync();
         var groups = new DeoVrGroupService(dbFactory);
-        await groups.SaveAsync(0, "S1 only", new MovieGridFilter(Studios: ["S1"]), "title", false);
+        await groups.SaveAsync(0, "S1 only", new MovieGridFilter(Studios: ["S1"]), "code", false);
         await groups.MoveAsync(DeoVrGroup.AllMovies.Id, 1);
         Assert.Equal(["S1 only", "All movies"], (await Service().GetScenesAsync(Base)).Scenes.Select(s => s.Name));
 

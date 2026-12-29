@@ -212,6 +212,7 @@ public class R18DevDumpStoreCatalogTests : IDisposable
         Assert.Equal(new[] { "MIDE-002", "MIDE-001" }, await CodesAsync(store, new R18DevCatalogFilter { YearFrom = 2020, YearTo = 2020 }));
         Assert.Equal(new[] { "MIAA-001", "SSIS-001", "MIDEA-001" }, await CodesAsync(store, new R18DevCatalogFilter { YearFrom = 2021 }));
         Assert.Equal(new[] { "VRKM-001", "OFJE-001" }, await CodesAsync(store, new R18DevCatalogFilter { YearTo = 2019 }));
+        Assert.Equal(new[] { "MIAA-001", "SSIS-001", "MIDEA-001" }, await CodesAsync(store, new R18DevCatalogFilter { YearFrom = 2021, YearTo = 9999 }));
     }
 
     [Fact]

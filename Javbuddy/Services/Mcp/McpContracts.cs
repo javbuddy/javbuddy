@@ -4,10 +4,7 @@ namespace Javbuddy.Services.Mcp;
 
 // The few results only the MCP tools have. Most wrap the REST contracts (Services/Api); the movie write tools answer a
 // compact movie state instead of the full MovieDetail, so a one-field change doesn't send the whole movie back into the
-// assistant's context. A tool's structured content is always a JSON object, so a list comes wrapped in McpList.
-
-/// <summary>A list result: <c>items</c>, in order.</summary>
-public sealed record McpList<T>(IReadOnlyList<T> Items);
+// assistant's context. A tool's structured content is always a JSON object, so a list comes in ItemList or Page.
 
 /// <summary>add_movie and add_discovery_candidate: the movie's state, and whether this call added it (false: the
 /// library already tracked it, under <c>matchedCode</c>).</summary>

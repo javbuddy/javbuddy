@@ -351,14 +351,41 @@
         // into a field there cost a SignalR round trip and a re-render of the container and all its child content
         // (every row of an expanded filter list, a whole form). Listening here instead, only the keys the container
         // acts on reach .NET, as VideoPlayerShell.razor.js does for the player: the host's [JSInvokable]
-        // HandleBoundKey(key) receives "Escape" or "Ctrl+Enter". Here rather than in a module, so binding is one
-        // interop call sent with the container's first render, with no module import before it: a dialog that
-        // focuses a button of its own as it opens must already hear an Escape pressed the moment it has focus.
+        // HandleBoundKey(key) receives "Escape", "Ctrl+Enter" or a key it named itself. Here rather than in a module, so
+        // binding is one interop call sent with the container's first render, with no module import before it: a
+        // dialog that opens must already hear an Escape pressed the moment it has focus.
         // Kept per element (the listener is on it, so it goes away with it): a host that is disposed late can't
         // unbind another one's element.
         var bound = new WeakMap();
         // Set on an event by a container bound with stopPropagation, so enclosing bound containers ignore it.
         var STOPPED = '__javbuddyKeysStopped';
+        // What stays usable beside an open dialog, and keeps its own keys: the reconnect dialog, the error bar, and what the
+        // .nfo editor (Monaco) puts on <body>, its right-click menu and its messages for screen readers.
+        var BESIDE_DIALOGS = '#components-reconnect-modal, #blazor-error-ui, .context-view, .monaco-aria-container';
+        // Dialogs an Escape was meant for before they were bound.
+        var missed = new WeakSet();
+        // The dialog, drawer or viewer that can be used now: InertBackground makes those below it inert. One opened over
+        // another comes after it in the document.
+        function topDialog() {
+            var roots = document.querySelectorAll('[data-modal-root]');
+            for (var i = roots.length - 1; i >= 0; i--) {
+                if (!roots[i].closest('[inert]')) return roots[i];
+            }
+            return null;
+        }
+        // A key pressed while the focus isn't in the top dialog is still meant for it: just opened, it gets the focus after a
+        // round trip or two, and it loses it when the focused button is removed or disabled.
+        document.addEventListener('keydown', function (event) {
+            // Ctrl+Enter submits only from inside the form.
+            if (event.key === 'Enter') return;
+            var dialog = topDialog();
+            if (!dialog || dialog.contains(event.target) || event.target.closest(BESIDE_DIALOGS)) return;
+            var onKeyDown = bound.get(dialog);
+            if (onKeyDown) onKeyDown(event);
+            else if (event.key === 'Escape') missed.add(dialog);
+            // Not for the dialog below, which may still have the focus.
+            event[STOPPED] = true;
+        }, true);
         function unbindEscape(element) {
             var onKeyDown = element && bound.get(element);
             if (!onKeyDown) return;
@@ -368,6 +395,7 @@
         }
         window.javbuddyKeys = {
             // options: { ctrlEnter: also forward Ctrl+Enter;
+            //            keys: other keys to forward by their KeyboardEvent.key (an image viewer's arrows);
             //            stopPropagation: keep every key pressed inside from reaching enclosing bound containers, as
             //            Blazor's @onkeydown:stopPropagation does for enclosing Blazor handlers (a dialog over a
             //            drawer: Esc closes only the dialog). The event itself still bubbles, so Blazor's own
@@ -376,11 +404,12 @@
                 unbindEscape(element);
                 if (!(element instanceof HTMLElement) || !dotNetRef) return;
                 var ctrlEnter = !!(options && options.ctrlEnter);
+                var keys = options && options.keys || [];
                 var stopPropagation = !!(options && options.stopPropagation);
                 var onKeyDown = function (event) {
                     if (event[STOPPED]) return;
                     if (stopPropagation) event[STOPPED] = true;
-                    var key = event.key === 'Escape' ? 'Escape'
+                    var key = event.key === 'Escape' || keys.indexOf(event.key) >= 0 ? event.key
                         : ctrlEnter && event.key === 'Enter' && event.ctrlKey ? 'Ctrl+Enter'
                         : null;
                     if (key) dotNetRef.invokeMethodAsync('HandleBoundKey', key).catch(function () { });
@@ -389,8 +418,10 @@
                 // An attribute Blazor never renders, so it survives its re-renders: tests wait for it.
                 element.dataset.escapeBound = '';
                 bound.set(element, onKeyDown);
+                if (missed.delete(element)) dotNetRef.invokeMethodAsync('HandleBoundKey', 'Escape').catch(function () { });
             },
-            unbindEscape: unbindEscape
+            unbindEscape: unbindEscape,
+            besideDialogs: BESIDE_DIALOGS
         };
     })();
 

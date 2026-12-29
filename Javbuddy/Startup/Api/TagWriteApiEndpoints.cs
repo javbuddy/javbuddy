@@ -19,15 +19,16 @@ public static class TagWriteApiEndpoints
 
         tags.MapPost("", CreateAsync)
             .WithSummary("Add a tag, approved; with parentTagId, as a subtag")
-            .WithDescription("A name another tag has is a 409 whose tagId names that tag. The parent must be an approved top-level tag (not an actor tag), else 422.")
+            .WithDescription("A name another tag has is a 409 whose tagId names that tag. An unknown parentTagId, or an actor tag's, is a 404; a parent that is a subtag or still awaiting review a 422.")
             .Produces<TagItem>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         tags.MapPatch("/{id:int}", PatchAsync)
             .WithSummary("Rename the tag or change its parent: only the fields sent change")
-            .WithDescription("Renaming also approves the tag. parentTagId null makes it a top-level tag. The movies carrying the tag get their genres updated in Javbuddy, and their .nfo drift is re-checked in the background; no .nfo is rewritten.")
+            .WithDescription("Renaming also approves the tag. parentTagId null makes it a top-level tag; an unknown one, or an actor tag's, is a 404, and nothing changes. The movies carrying the tag get their genres updated in Javbuddy, and their .nfo drift is re-checked in the background; no .nfo is rewritten.")
             .Accepts<TagPatch>("application/json")
             .Produces<TagItem>()
             .ProducesValidationProblem()
@@ -66,7 +67,7 @@ public static class TagWriteApiEndpoints
 
         tags.MapPost("/bulk", BulkAsync)
             .WithSummary("Apply one action to up to 500 tags: approve, ignore or merge")
-            .WithDescription("approve counts only the tags that were awaiting review. ignore skips (and doesn't count) a tag with subtags. merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. For ignore and merge every id must name a tag /tags lists, else 404 and nothing changes.")
+            .WithDescription("approve counts only the tags that were awaiting review. ignore skips (and doesn't count) a tag with subtags. merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. Every id must name a tag /tags lists, else 404 and nothing changes.")
             .Produces<TagBulkResult>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

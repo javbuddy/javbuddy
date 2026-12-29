@@ -313,7 +313,7 @@ public class ActorDiscoveryServiceTests
         Assert.Equal(["Before Actor", "Duplicate Actor", "After Actor"], result.ImportedNames);
         var failure = Assert.Single(result.Failures);
         Assert.Equal("Duplicate Actor", failure.ActorName);
-        Assert.Equal("An actor with the same first and last name already exists.", failure.Reason);
+        Assert.Equal("\"Duplicate Actor\" is already a name of actor \"Duplicate Actor\".", failure.Reason);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var actorNames = (await verifyDb.Actors.OrderBy(actor => actor.Id).ToListAsync())
@@ -402,6 +402,25 @@ public class ActorDiscoveryServiceTests
         Assert.Equal("Araki Noa", actor.DisplayName);
         Assert.Empty(actor.Aliases);
         Assert.Equal(0, await verifyDb.ActorAliases.CountAsync());
+    }
+
+    [Fact]
+    public async Task ImportCandidatesAsync_ReportsACandidateWhoseReversedNameIsAnothersAlias()
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Noa Araki" } } });
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
+        var imageCacheService = Substitute.For<IActorImageCacheService>();
+        imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(((string?)null, (string?)null));
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+
+        var result = await service.ImportCandidatesAsync(
+            [DiscoveredActorCandidate.FromName("Araki Noa", "ABC-123"), DiscoveredActorCandidate.FromName("Aoi Sora", "ABC-123")]);
+
+        Assert.Equal(["Aoi Sora"], result.ImportedNames);
+        var failure = Assert.Single(result.Failures);
+        Assert.Contains("Mikami Yua", failure.Reason);
     }
 
     [Fact]

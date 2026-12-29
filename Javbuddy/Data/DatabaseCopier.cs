@@ -26,8 +26,11 @@ public static class DatabaseCopier
     /// It doesn't look for rows a Postgres target would refuse: call <see cref="ThrowIfIncompatibleAsync"/> first, which
     /// reads the whole source and names every problem. Without it the copy fails at the first one.
     /// Emptying deletes table by table, so the target must hold no rows that reference rows of their own table (a SQLite
-    /// target, where a subtag would block deleting its parent tag): callers pass a fresh file or a truncated database.</summary>
-    public static async Task<int> CopyAllAsync(AppDbContext source, AppDbContext target, CancellationToken ct = default)
+    /// target, where a subtag would block deleting its parent tag): callers pass a fresh file or a truncated database.
+    /// <paramref name="missingValues"/> holds what every row gets in the columns the source doesn't have, by entity type and
+    /// property name (see <see cref="OlderSchema.ForWritingInto"/>).</summary>
+    public static async Task<int> CopyAllAsync(AppDbContext source, AppDbContext target, CancellationToken ct = default,
+        IReadOnlyDictionary<(Type Entity, string Property), object>? missingValues = null)
     {
         var tables = TablesInInsertOrder(target.Model);
         // A freshly migrated database isn't empty: migrations seed some rows (the default DeoVR groups).
@@ -48,8 +51,9 @@ public static class DatabaseCopier
         foreach (var entityType in tables)
         {
             // A table that references itself goes in one save, which EF orders so every parent row precedes its children.
+            var values = missingValues?.Where(v => v.Key.Entity == entityType.ClrType).Select(v => (v.Key.Property, v.Value)).ToArray() ?? [];
             var task = (Task<int>)CopyTableMethod.MakeGenericMethod(entityType.ClrType)
-                .Invoke(null, [source, target, HasSelfReference(entityType) ? int.MaxValue : batchSize, ct])!;
+                .Invoke(null, [source, target, HasSelfReference(entityType) ? int.MaxValue : batchSize, values, ct])!;
             total += await task;
         }
         return total;
@@ -107,14 +111,21 @@ public static class DatabaseCopier
     private static bool HasSelfReference(IEntityType entityType) =>
         entityType.GetForeignKeys().Any(fk => fk.PrincipalEntityType == entityType);
 
-    private static async Task<int> CopyTableAsync<TEntity>(AppDbContext source, AppDbContext target, int batchSize, CancellationToken ct)
+    private static async Task<int> CopyTableAsync<TEntity>(AppDbContext source, AppDbContext target, int batchSize,
+        (string Property, object Value)[] missingValues, CancellationToken ct)
         where TEntity : class
     {
         var count = 0;
         var pending = 0;
         await foreach (var row in source.Set<TEntity>().AsNoTracking().AsAsyncEnumerable().WithCancellation(ct))
         {
-            target.Entry(row).State = EntityState.Added;
+            var entry = target.Entry(row);
+            foreach (var (property, value) in missingValues)
+            {
+                // Else the row would keep the property's initial value, which can differ from what the migration gave it.
+                entry.Property(property).CurrentValue = value;
+            }
+            entry.State = EntityState.Added;
             count++;
             if (++pending >= batchSize)
             {

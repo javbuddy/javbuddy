@@ -14,9 +14,9 @@ public static class MovieSortOrders
     private const long RandomSortModulus = int.MaxValue;
 
     /// <summary>The direction <paramref name="field"/> sorts in when none is chosen: ascending for the text-like sorts
-    /// (title and code A–Z, status wanted first), descending for the rest (dates, sizes and counts, largest or newest
+    /// (code A–Z, status wanted first), descending for the rest (dates, sizes and counts, largest or newest
     /// first). The Sort menu picks it when a sort is chosen, and the API when <c>desc</c> is left out.</summary>
-    public static bool DefaultDescending(string field) => field is not ("title" or "code" or "status");
+    public static bool DefaultDescending(string field) => field is not ("code" or "status");
 
     /// <param name="dateAdded">The "added" key: the DateAdded column in SQL, its own expression in memory (EF.Property
     /// only works inside an EF query).</param>
@@ -32,9 +32,6 @@ public static class MovieSortOrders
 
         return sort.Field switch
         {
-            "title" => descending
-                ? query.OrderByDescending(m => m.Code)
-                : query.OrderBy(m => m.Code),
             // Natural order: by the prefix before the first '-', then the rest by length before text, so ABC-2 comes
             // before ABC-10. A code without a '-' is all prefix. Upper-cased so codes compare ignoring case both in SQL
             // (substr drops the Code column's NOCASE collation) and in memory.

@@ -412,4 +412,143 @@ public class NfoEditorTests : BunitContext
         Assert.DoesNotContain("ensureMonaco", js.Calls);
         Assert.DoesNotContain(js.Unreleased, r => r.EndsWith("NfoEditor.razor.js", StringComparison.Ordinal));
     }
+
+    private (IRenderedComponent<NfoEditor> Cut, Func<int> CloseRequests) RenderOpenEditor()
+    {
+        var closeRequests = 0;
+        var cut = Render<NfoEditor>(p => p
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.MovieId, 7)
+            .Add(x => x.OnClose, () => closeRequests++));
+        cut.Render(p => p.Add(x => x.Show, true));
+        return (cut, () => closeRequests);
+    }
+
+    private static Task CloseByAsync(IRenderedComponent<NfoEditor> cut, string way) => way switch
+    {
+        "escape" => cut.PressEscapeInModalAsync(".modal-shell-backdrop"),
+        "backdrop" => cut.InvokeAsync(() => cut.Find(".modal-shell-backdrop").Click()),
+        "x" => cut.InvokeAsync(() => cut.Find(".modal-shell-close-btn").Click()),
+        _ => cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent == "Close").Click()),
+    };
+
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("backdrop")]
+    [InlineData("x")]
+    [InlineData("button")]
+    public async Task ClosingOverUnsavedEdits_AsksFirst(string way)
+    {
+        var (cut, closeRequests) = RenderOpenEditor();
+        await TypeInEditorAsync(cut);
+
+        await CloseByAsync(cut, way);
+
+        Assert.Contains("Discard your changes?", cut.Find(".delete-confirm-backdrop").TextContent);
+        Assert.Equal(0, closeRequests());
+
+        // Cancel leaves the same editor, still unsaved.
+        var editor = cut.FindComponent<StandaloneCodeEditor>().Instance;
+        cut.Find(".delete-confirm-cancel-btn").Click();
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+        Assert.Same(editor, cut.FindComponent<StandaloneCodeEditor>().Instance);
+        Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled"));
+
+        await CloseByAsync(cut, way);
+        cut.Find(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(1, closeRequests()));
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("backdrop")]
+    [InlineData("x")]
+    [InlineData("button")]
+    public async Task ClosingWithoutEdits_DoesNotAsk(string way)
+    {
+        var (cut, closeRequests) = RenderOpenEditor();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<StandaloneCodeEditor>()));
+
+        await CloseByAsync(cut, way);
+
+        cut.WaitForAssertion(() => Assert.Equal(1, closeRequests()));
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    [Fact]
+    public async Task ClosedFromOutsideWhileAsking_DoesNotAskAgainOnTheNextOpen()
+    {
+        var (cut, _) = RenderOpenEditor();
+        await TypeInEditorAsync(cut);
+        await CloseByAsync(cut, "escape");
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<StandaloneCodeEditor>()));
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+    }
+
+    [Fact]
+    public async Task TextTypedWhileASaveRuns_StaysUnsaved_AndClosingAsks()
+    {
+        const string saved = "<movie><title>Saved</title></movie>";
+        var text = JSInterop.Setup<string>("blazorMonaco.editor.getValue", _ => true);
+        text.SetResult(saved);
+        JSInterop.Setup<TextModel>("blazorMonaco.editor.getInstanceModel", _ => true).SetResult(new TextModel { Id = "model", Uri = "inmemory://model" });
+        var save = new TaskCompletionSource<ConditionalNfoSaveResult>();
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(save.Task);
+        var (cut, closeRequests) = RenderOpenEditor();
+        await TypeInEditorAsync(cut);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+
+        text.SetResult("<movie><title>Typed since</title></movie>");
+        await TypeInEditorAsync(cut);
+        await cut.InvokeAsync(() => save.SetResult(ConditionalNfoSaveResult.Saved));
+
+        cut.WaitForAssertion(() => Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled")));
+        await CloseByAsync(cut, "escape");
+        Assert.NotEmpty(cut.FindAll(".delete-confirm-backdrop"));
+        Assert.Equal(0, closeRequests());
+    }
+
+    [Fact]
+    public async Task EditsUndoneBackToTheFile_CloseWithoutAsking()
+    {
+        // Monaco makes line endings uniform.
+        localLibrary.GetRawNfoAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("<movie>\r\n<title>On disk</title>\n</movie>");
+        SetEditorValue("<movie>\r\n<title>On disk</title>\r\n</movie>");
+        var (cut, closeRequests) = RenderOpenEditor();
+        await TypeInEditorAsync(cut);
+
+        await CloseByAsync(cut, "escape");
+
+        cut.WaitForAssertion(() => Assert.Equal(1, closeRequests()));
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    [Fact]
+    public async Task ManualEditsInAConflictReview_AreComparedWithTheProposedNfo()
+    {
+        const string proposed = "<movie><title>Proposed</title></movie>";
+        nfoSync.GenerateProposedNfoAsync(7, Arg.Any<CancellationToken>()).Returns(proposed);
+        var text = JSInterop.Setup<string>("blazorMonaco.editor.getValue", _ => true);
+        text.SetResult("<movie><title>By hand</title></movie>");
+        var closeRequests = 0;
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7).Add(x => x.OnClose, () => closeRequests++));
+        cut.Render(p => p.Add(x => x.ConflictReview, true).Add(x => x.Show, true));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<StandaloneDiffEditor>()));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Edit manually").Click();
+        await TypeInEditorAsync(cut);
+
+        await CloseByAsync(cut, "escape");
+        cut.Find(".delete-confirm-cancel-btn").Click();
+        Assert.Equal(0, closeRequests);
+
+        text.SetResult(proposed);
+        await CloseByAsync(cut, "escape");
+        cut.WaitForAssertion(() => Assert.Equal(1, closeRequests));
+    }
 }

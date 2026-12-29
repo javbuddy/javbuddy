@@ -97,4 +97,15 @@ public class ChipMultiSelectGroupTests : BunitContext
 
         Assert.True(called);
     }
+
+    [Fact]
+    public void TheSelectedChipsArePressed()
+    {
+        var cut = Render<ChipMultiSelectGroup>(p => p
+            .Add(x => x.GroupLabel, "Cup Size")
+            .Add(x => x.Options, [new MultiSelectOption("A", false, default), new MultiSelectOption("B", true, default)]));
+        cut.Find("button.sort-dropdown-item").Click();
+
+        Assert.Equal(["false", "true"], cut.FindAll(".filter-chip").Select(c => c.GetAttribute("aria-pressed")));
+    }
 }

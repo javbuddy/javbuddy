@@ -5,6 +5,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using SkiaSharp;
 
@@ -34,6 +35,7 @@ public class ImageCacheTaskTests
         client.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
         client.ListExtraFanartFileNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new List<string>());
         client.SetUnreachableFolders();
+        client.ResolveMovieFolderPathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         return client;
     }
 
@@ -872,6 +874,53 @@ public class ImageCacheTaskTests
 
         using var verifyDb = factory.CreateDbContext();
         Assert.Equal(kept, verifyDb.CachedImages.Select(c => c.StorageId).ToHashSet());
+    }
+
+    /// <summary>Not being able to look for a movie's images doesn't mean it has none.</summary>
+    [Fact]
+    public async Task RunAsync_MovieFolderCannotBeRead_KeepsItsImages_AndSaysSo()
+    {
+        if (!RestrictedFolder.Applies) return;
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
+        using var library = new TempDirectory();
+        var unreadable = library.AddMovieFolder("ABC-001");
+        library.AddMovieFolder("ABC-002");
+        var noScreenshots = library.AddMovieFolder("ABC-003/extrafanart");
+        var studio = library.AddMovieFolder("Studio");
+        // Moved there since the last rescan.
+        library.AddMovieFolder("Studio/ABC-004");
+        using (var db = factory.CreateDbContext())
+        {
+            foreach (var code in new[] { "ABC-001", "ABC-002", "ABC-003", "ABC-004" })
+            {
+                db.Movies.Add(new Movie { Code = code, Status = MovieStatus.Got, LocalRootPath = library.Path, LocalGroupFolder = "" });
+                foreach (var role in new[] { LocalImageCacheService.RolePoster, LocalImageCacheService.RoleFanart, LocalImageCacheService.RoleExtraFanart })
+                {
+                    db.CachedImages.Add(new CachedImage { Code = code, Role = role, Variant = "thumb", StorageId = Guid.NewGuid() });
+                }
+            }
+            db.SaveChanges();
+        }
+        var images = Substitute.For<ILocalImageCacheService>();
+        images.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(((string?)null, (string?)null));
+        var actorImages = Substitute.For<IActorImageCacheService>();
+        var logger = new ListLogger<ImageCacheTask>();
+        var client = TestLocalLibrary.Over(factory, library.Path);
+
+        using (new RestrictedFolder(unreadable, UnixFileMode.None))
+        using (new RestrictedFolder(noScreenshots, UnixFileMode.None))
+        using (new RestrictedFolder(studio, UnixFileMode.None))
+        {
+            await TestServices.ImageCacheTask(client, client, images, actorImages, cache, factory, logger: logger).RunAsync(CancellationToken.None, NoopProgress);
+        }
+
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Equal(["ABC-001", "ABC-003", "ABC-004"], verifyDb.CachedImages.Select(c => c.Code).Distinct().OrderBy(c => c).ToList());
+        Assert.Equal(9, verifyDb.CachedImages.Count());
+        var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Message).ToList();
+        Assert.Equal(3, warnings.Count);
+        Assert.All([unreadable, noScreenshots, studio], folder => Assert.Single(warnings, w => w.StartsWith($"Library folder {folder} couldn't be read", StringComparison.Ordinal)));
     }
 
     [Fact]

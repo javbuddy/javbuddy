@@ -18,11 +18,13 @@ public interface ITestLocalLibrary : ILibraryFolderResolver, ILocalNfoStore, ILo
 
 public static class TestLocalLibraryRegistration
 {
-    /// <summary>Makes a substitute report these folders as unreachable, whichever movies it is asked for.</summary>
+    /// <summary>Makes a substitute report these folders as unreachable, whichever movies it is asked for, and none that can't be
+    /// read.</summary>
     public static void SetUnreachableFolders(this ILibraryFolderResolver library, params List<string> folders)
     {
         library.GetUnreachableFoldersAsync(Arg.Any<CancellationToken>()).Returns(folders);
         library.GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>()).Returns(folders);
+        library.ListUnreadableFoldersAsync(Arg.Any<CancellationToken>()).Returns([]);
     }
 
     public static IServiceCollection AddLocalLibrary(this IServiceCollection services, ITestLocalLibrary library) => services
@@ -81,6 +83,7 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default) => folders.GetUnreachableFoldersAsync(ct);
     public Task<List<string>> GetUnreachableFoldersAsync(IReadOnlyCollection<MovieLocation> movies, CancellationToken ct = default) => folders.GetUnreachableFoldersAsync(movies, ct);
     public Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default) => folders.ListMovieFoldersAsync(ct);
+    public Task<List<string>> ListUnreadableFoldersAsync(CancellationToken ct = default) => folders.ListUnreadableFoldersAsync(ct);
     public Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default) => folders.ResolveRootForCodeAsync(code, ct);
     public Task<string?> ResolveMovieFolderPathAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderPathAsync(code, ct);
     public Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderWithRootAsync(code, ct);
@@ -92,6 +95,8 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<ConditionalNfoSaveResult> SaveRawNfoIfUnchangedAsync(string code, string expectedContent, string content, CancellationToken ct = default) => nfo.SaveRawNfoIfUnchangedAsync(code, expectedContent, content, ct);
     public Task<List<LocalActorMetadata>> GetMovieActorsAsync(string code, CancellationToken ct = default) => nfo.GetMovieActorsAsync(code, ct);
     public Task<string?> ResolveNfoFilePathAsync(string code, CancellationToken ct = default) => nfo.ResolveNfoFilePathAsync(code, ct);
+    public Task<bool> MayHaveUnseenNfoAsync(MovieLocation movie, Func<Task<UnreachableFolders>> unreachableFolders, CancellationToken ct = default) => nfo.MayHaveUnseenNfoAsync(movie, unreachableFolders, ct);
+    public Task<UnreachableFolders> FindUnreachableFoldersAsync(MovieLocation? movie, CancellationToken ct = default) => nfo.FindUnreachableFoldersAsync(movie, ct);
 
     public Task<LocalLookupResult> TryGetMetadataAsync(string code, CancellationToken ct = default, bool includeMediaInfo = true) => client.TryGetMetadataAsync(code, ct, includeMediaInfo);
     public Task<string?> ResolveLiveLocalFilePathAsync(string code, string fileName, CancellationToken ct = default) => client.ResolveLiveLocalFilePathAsync(code, fileName, ct);

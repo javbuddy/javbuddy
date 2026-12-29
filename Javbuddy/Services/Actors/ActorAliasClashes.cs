@@ -4,20 +4,43 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
-/// <summary>A name that can't become an actor's alias because another actor already has it, as one of their own names
+/// <summary>A name that can't become an actor's name or alias because another actor already has it, as one of their own names
 /// (<paramref name="IsPrimaryName"/>) or as an alias.</summary>
 public sealed record ActorAliasClash(string Name, int ActorId, string ActorName, bool IsPrimaryName);
 
-/// <summary>The check for an alias added by hand, by an import or by enrichment: a name belongs to one actor only, or the
-/// movies crediting it are linked to both. Merging and renaming don't use it, since the aliases they store are names the
-/// actors already had.</summary>
+/// <summary>The check for an actor's new name, and for an alias added by hand, by an import or by enrichment: a name
+/// belongs to one actor only, or the movies crediting it are linked to both. The aliases that merging and renaming store
+/// aren't checked, since they are names the actors already had.</summary>
 public static class ActorAliasClashes
 {
     /// <summary>The names among <paramref name="names"/> that an actor other than <paramref name="actorId"/> (null for a
     /// new actor) already has, keyed by the trimmed name. Case and spaces are ignored: movie linking matches an alias
     /// without its spaces (<see cref="ActorMatching.ActorIndex"/>), so "通野 未帆" also reaches the movies of 通野未帆.</summary>
-    public static async Task<IReadOnlyDictionary<string, ActorAliasClash>> FindAsync(
-        AppDbContext db, int? actorId, IEnumerable<string> names, CancellationToken ct)
+    public static Task<IReadOnlyDictionary<string, ActorAliasClash>> FindAsync(
+        AppDbContext db, int? actorId, IEnumerable<string> names, CancellationToken ct) =>
+        FindAsync(db, actorId, names, asOwnNames: false, ct);
+
+    /// <summary>The first of <paramref name="names"/>, which are to be the actor's own (<see cref="OwnNames"/>), that
+    /// another actor has, or null. Movie linking compares two actors' own names with their spaces, so
+    /// "Mina" is free next to an actor "Mi Na"; only aliases and Japanese names are compared without.</summary>
+    public static async Task<ActorAliasClash?> FindForOwnNamesAsync(
+        AppDbContext db, int? actorId, IReadOnlyList<string> names, CancellationToken ct)
+    {
+        var clashes = await FindAsync(db, actorId, names, asOwnNames: true, ct);
+        return names.Select(name => clashes.GetValueOrDefault(name.Trim())).FirstOrDefault(clash => clash is not null);
+    }
+
+    /// <summary>The names an actor called this is found by: the display name, then the reversed one.</summary>
+    public static IReadOnlyList<string> OwnNames(string firstName, string? lastName) =>
+        [ActorDisplayName.Format(firstName, lastName), ActorDisplayName.WesternOrder(firstName, lastName)];
+
+    /// <summary>Why an actor can't be given a name another one has.</summary>
+    public static string RefuseOwnName(ActorAliasClash clash) => clash.IsPrimaryName
+        ? $"\"{clash.Name}\" is already a name of actor \"{clash.ActorName}\"."
+        : $"\"{clash.Name}\" is already an alias of actor \"{clash.ActorName}\". If this is someone else, remove that alias first.";
+
+    private static async Task<IReadOnlyDictionary<string, ActorAliasClash>> FindAsync(
+        AppDbContext db, int? actorId, IEnumerable<string> names, bool asOwnNames, CancellationToken ct)
     {
         var clashes = new Dictionary<string, ActorAliasClash>(StringComparer.OrdinalIgnoreCase);
         var wanted = names.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -34,6 +57,7 @@ public static class ActorAliasClashes
                 a.Id,
                 a.FirstName,
                 a.LastName,
+                a.R18DevName,
                 a.PlaceholderMovieId,
                 Display = DbText.NoCase(((a.LastName ?? "") + a.FirstName).Replace(" ", "").Replace("\u3000", "")),
                 Reversed = DbText.NoCase((a.FirstName + (a.LastName ?? "")).Replace(" ", "").Replace("\u3000", "")),
@@ -56,11 +80,13 @@ public static class ActorAliasClashes
             .Select(al => new { al.Name, al.ActorId, al.Actor.FirstName, al.Actor.LastName, al.Actor.PlaceholderMovieId })
             .ToListAsync(ct);
 
-        void Add(string? compactName, int id, string actorName, bool isPrimaryName)
+        // spacedName: the name with its spaces, where those tell two actors' own names apart.
+        void Add(string? compactName, int id, string actorName, bool isPrimaryName, string? spacedName = null)
         {
             if (compactName is null) return;
             foreach (var name in wanted[compactName])
             {
+                if (asOwnNames && spacedName is not null && !string.Equals(name, spacedName, StringComparison.OrdinalIgnoreCase)) continue;
                 clashes.TryAdd(name, new ActorAliasClash(name, id, actorName, isPrimaryName));
             }
         }
@@ -68,10 +94,11 @@ public static class ActorAliasClashes
         foreach (var a in actors)
         {
             var actorName = ActorDisplayName.For(a.FirstName, a.LastName, a.PlaceholderMovieId);
-            foreach (var name in new[] { a.Display, a.Reversed, a.Kanji, a.Kana, a.R18Dev })
-            {
-                Add(name, a.Id, actorName, isPrimaryName: true);
-            }
+            Add(a.Display, a.Id, actorName, isPrimaryName: true, ActorDisplayName.Format(a.FirstName, a.LastName));
+            Add(a.Reversed, a.Id, actorName, isPrimaryName: true, ActorDisplayName.WesternOrder(a.FirstName, a.LastName));
+            Add(a.R18Dev, a.Id, actorName, isPrimaryName: true, a.R18DevName);
+            Add(a.Kanji, a.Id, actorName, isPrimaryName: true);
+            Add(a.Kana, a.Id, actorName, isPrimaryName: true);
         }
         foreach (var al in aliases)
         {

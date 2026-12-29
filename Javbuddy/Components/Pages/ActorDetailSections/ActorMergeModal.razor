@@ -116,12 +116,13 @@
             </div>
 
             <div class="mt-3">
-                <label class="form-label fw-semibold mb-1">Select Target Actor</label>
+                <label class="form-label fw-semibold mb-1" for="actorMergeTargetFilter">Select Target Actor</label>
                 <div class="input-group mb-2">
                     <span class="input-group-text bg-dark border-secondary text-muted">
                         <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/></svg>
                     </span>
                     <input type="text"
+                           id="actorMergeTargetFilter"
                            class="form-control bg-dark text-light border-secondary"
                            placeholder="Filter actors by name, kanji, kana..."
                            value="@picker.Query"
@@ -157,37 +158,37 @@
                         @foreach (var candidate in picker.Candidates)
                         {
                             var isSelected = picker.Selected?.Id == candidate.Id;
-                            <div class="candidate-item @(isSelected ? "selected" : "")"
+                            <button type="button" class="candidate-item @(isSelected ? "selected" : "")" aria-pressed="@(isSelected ? "true" : "false")"
                                  @onclick="() => SelectTarget(candidate)">
                                 @if (candidate.HasImage)
                                 {
-                                    <div class="candidate-avatar candidate-avatar-photo">
+                                    <span class="candidate-avatar candidate-avatar-photo">
                                         <img src="@($"/actor-image/{candidate.Id}/thumb")" alt="@candidate.DisplayName" loading="lazy" />
-                                    </div>
+                                    </span>
                                 }
                                 else
                                 {
-                                    <div class="candidate-avatar">@ActorMatching.Initials(candidate.DisplayName)</div>
+                                    <span class="candidate-avatar">@ActorMatching.Initials(candidate.DisplayName)</span>
                                 }
-                                <div class="candidate-info">
-                                    <div class="candidate-name">
+                                <span class="candidate-info">
+                                    <span class="candidate-name">
                                         @candidate.DisplayName
                                         @if (candidate.IsSuggested)
                                         {
                                             <span class="badge bg-primary ms-2">Suggested</span>
                                         }
-                                    </div>
+                                    </span>
                                     @if (!string.IsNullOrWhiteSpace(candidate.JapaneseNameKanji) || !string.IsNullOrWhiteSpace(candidate.JapaneseNameKana))
                                     {
-                                        <div class="candidate-japanese">
+                                        <span class="candidate-japanese">
                                             @candidate.JapaneseNameKanji @candidate.JapaneseNameKana
-                                        </div>
+                                        </span>
                                     }
-                                </div>
-                                <div class="candidate-meta text-muted small">
+                                </span>
+                                <span class="candidate-meta text-muted small">
                                     @candidate.MovieCount movie@(candidate.MovieCount == 1 ? "" : "s")
-                                </div>
-                            </div>
+                                </span>
+                            </button>
                         }
                     }
                 </div>

@@ -13,7 +13,6 @@ namespace Javbuddy.Services.Mcp;
 public enum McpMovieSort
 {
     [JsonStringEnumMemberName("added")] Added,
-    [JsonStringEnumMemberName("title")] Title,
     [JsonStringEnumMemberName("code")] Code,
     [JsonStringEnumMemberName("size")] Size,
     [JsonStringEnumMemberName("bitrate")] Bitrate,

@@ -47,4 +47,26 @@ public static class DeletedMovieHistory
             .Where(m => normalized.Contains(m.NormalizedCode) || canonical.Contains(m.CanonicalKey))
             .ToListAsync(ct);
     }
+
+    /// <summary>Works the stored keys out again and saves those an older version computed differently, so a change of
+    /// <see cref="CodeNormalization.GetCanonicalKey"/> needs no migration. Changes nothing but the key.</summary>
+    /// <returns>How many records were changed.</returns>
+    public static async Task<int> UpdateCanonicalKeysAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var stored = await db.DeletedMovies.AsNoTracking().Select(m => new { m.Id, m.Code, m.CanonicalKey }).ToListAsync(ct);
+        var outdated = stored
+            .Where(m => !string.IsNullOrWhiteSpace(m.Code))
+            .Select(m => (m.Id, m.CanonicalKey, Key: CodeNormalization.GetCanonicalKey(m.Code)))
+            .Where(m => m.CanonicalKey != m.Key)
+            .ToList();
+        foreach (var (id, oldKey, key) in outdated)
+        {
+            // Only the key is written: the rest of the record wasn't read.
+            var record = new DeletedMovie { Id = id, CanonicalKey = oldKey };
+            db.DeletedMovies.Attach(record);
+            record.CanonicalKey = key;
+        }
+        await db.SaveChangesAsync(ct);
+        return outdated.Count;
+    }
 }

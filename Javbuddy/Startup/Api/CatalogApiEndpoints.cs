@@ -39,7 +39,7 @@ public static class CatalogApiEndpoints
         catalog.MapGet("/suggest", SuggestAsync)
             .WithSummary("r18.dev releases whose code starts with the text, as the header search suggests them")
             .WithDescription("Each release's status is the one /movies/status gives, downloading included.")
-            .Produces<IReadOnlyList<CatalogRelease>>()
+            .Produces<ItemList<CatalogRelease>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
@@ -60,8 +60,8 @@ public static class CatalogApiEndpoints
     /// <param name="codePrefix">A code prefix such as MIDE, matched whole ("MIDE" doesn't match "MIDEA-…").</param>
     /// <param name="studio">An exact maker name.</param>
     /// <param name="genre">An r18.dev category name.</param>
-    /// <param name="yearFrom">The earliest release year.</param>
-    /// <param name="yearTo">The latest release year.</param>
+    /// <param name="yearFrom">The earliest release year (at most 9999).</param>
+    /// <param name="yearTo">The latest release year (at most 9999), not before yearFrom.</param>
     /// <param name="status">all (the default), untracked, wanted (tracked but not owned yet, so its items say wanted or downloading) or got. There is no separate downloading filter.</param>
     /// <param name="vr">any (the default), only or exclude.</param>
     /// <param name="compilation">any (the default), only or exclude.</param>

@@ -52,12 +52,16 @@ public static class ApiTagOperations
         await tags.GetTagItemAsync(id, ct) is { } item ? ApiOutcome.Ok(ApiMappers.ToTagItem(item)) : ApiError.TagNotFound(id);
 
     /// <summary>Adds an approved tag; with <paramref name="parentTagId"/>, as a subtag of that approved top-level
-    /// tag.</summary>
+    /// tag. A parent id that names no tag /tags lists is not found; an unapproved parent or a subtag is refused.</summary>
     public static async Task<ApiOutcome<TagItem>> CreateAsync(string? name, int? parentTagId, ITagService tags, CancellationToken ct)
     {
         if (ApiMappers.ValidateTagName(name) is { } nameError)
         {
             return ApiError.Invalid("name", nameError);
+        }
+        if (parentTagId is { } parentId && await tags.GetTagItemAsync(parentId, ct) is null)
+        {
+            return ApiError.TagNotFound(parentId);
         }
         var result = await tags.CreateTagAsync(name!, parentTagId, ct);
         if (!result.Success || result.Tag is not { } tag)
@@ -68,12 +72,18 @@ public static class ApiTagOperations
     }
 
     /// <summary>Applies a PATCH /tags/{id} body (<see cref="TagPatch"/>) to <paramref name="current"/>, which the caller
-    /// has already found: only the parts sent change.</summary>
+    /// has already found: only the parts sent change. An unknown parent id is not found, and nothing changes.</summary>
     public static async Task<ApiOutcome<TagItem>> PatchAsync(TagListItem current, JsonElement body, ITagService tags, CancellationToken ct)
     {
         if (!ApiMappers.TryReadTagPatch(body, out var edit, out var errors))
         {
             return ApiError.Invalid(errors);
+        }
+
+        if (edit.SetParent && edit.ParentTagId is { } parentId && parentId != current.ParentTagId
+            && await tags.GetTagItemAsync(parentId, ct) is null)
+        {
+            return ApiError.TagNotFound(parentId);
         }
 
         // The parent first: a refused parent then leaves the name alone too. A part that changes nothing isn't sent,
@@ -174,7 +184,7 @@ public static class ApiTagOperations
     }
 
     /// <summary>Approves up to <paramref name="maxTags"/> tags at once (repeated ids count once): how many were
-    /// awaiting review and are approved now.</summary>
+    /// awaiting review and are approved now. Every id must name a tag /tags lists, or nothing is approved.</summary>
     public static async Task<ApiOutcome<TagBulkResult>> ApproveManyAsync(IReadOnlyList<int>? tagIds, int maxTags, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
@@ -183,7 +193,12 @@ public static class ApiTagOperations
         {
             return ApiError.Invalid(errors);
         }
-        var updated = await tags.ApproveManyAsync([.. tagIds!.Distinct()], ct);
+        var ids = tagIds!.Distinct().ToList();
+        if (await FirstUnknownAsync(ids, tags, ct) is { } unknown)
+        {
+            return ApiError.TagNotFound(unknown);
+        }
+        var updated = await tags.ApproveManyAsync(ids, ct);
         return ApiOutcome.Ok(new TagBulkResult(TagBulkAction.Approve, updated));
     }
 

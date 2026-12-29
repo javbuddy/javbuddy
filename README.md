@@ -10,7 +10,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 
 - **AI disclosure.** This project was created 100% with AI.
 - **Adult content.** Javbuddy manages collections of adult videos and pulls metadata and cover images from adult-content sources. It is for adults only and ships no media. You are responsible for what you add to your library and for following the law where you live. Download only what you are allowed to.
-- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`).
+- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`). To open it under a name of your own, such as `jav.example.com`, list the name in [`AllowedHosts`](docs/configuration.md#host-names).
 - **Docker only.** Docker is the only supported way to run it. Anything else, including native hosting on Windows or macOS, is best effort.
 - **Browser support.** It has been tested only on Chromium on desktop.
 
@@ -154,6 +154,15 @@ Javbuddy also has an MCP server at `/mcp`, so an AI assistant such as Claude Cod
 - [Credits & inspirations](docs/credits.md) — the projects and data sources Javbuddy builds on
 - [Third-party notices](THIRD-PARTY-NOTICES.md) — licenses and source locations for FFmpeg, BusyBox and the other components in the Docker image
 
+If something doesn't work:
+
+- [Common errors](docs/getting-started.md#common-errors) — access denied, a read-only database, folders that aren't found
+- [Folder permissions](docs/getting-started.md#folder-permissions) — check which user the container runs as, and fix the folders
+- [When the services see different paths](docs/library-guide.md#when-the-services-see-different-paths) — Torrent sort finds no files
+- [Reverse proxy troubleshooting](docs/reverse-proxy.md#troubleshooting) — "Attempting to reconnect", refused uploads, videos that stop
+- [Restoring by hand when Javbuddy won't start](docs/getting-started.md#restoring-by-hand-when-javbuddy-wont-start) — after a failed upgrade or restore
+- [Logs](docs/operations.md#logs) — where they are and how to see more
+
 For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security policy](SECURITY.md)):
 
 - [Architecture](docs/architecture.md) — layering rules and why
@@ -168,4 +177,4 @@ For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security pol
 
 Javbuddy is released under the [MIT License](LICENSE). The Docker image also contains FFmpeg (LGPL-2.1+), BusyBox (GPL-2.0) and other third-party components under their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which is also in the image at `/usr/share/licenses/javbuddy/`.
 
-The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License.
+The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License. [Studio logos](THIRD-PARTY-NOTICES.md#studio-logos) lists where each one comes from and how an owner can have one removed.

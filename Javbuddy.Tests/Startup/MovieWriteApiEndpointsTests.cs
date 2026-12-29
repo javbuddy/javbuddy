@@ -293,8 +293,8 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await SeedAsync(movie);
         var other = movie.MovieFiles.Single(f => !f.IsPrimary);
 
-        var versions = await (await PatchAsync(factory.CreateApiClient(), $"/api/v1/movies/{movie.Id}/files/{other.Id}",
-            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"decensored"}""")).JsonAsync();
+        var versions = (await (await PatchAsync(factory.CreateApiClient(), $"/api/v1/movies/{movie.Id}/files/{other.Id}",
+            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"decensored"}""")).JsonAsync()).GetProperty("items");
 
         var first = versions[0];
         Assert.Equal(other.Id, first.GetProperty("fileId").GetInt32());
@@ -305,7 +305,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.False(versions[1].GetProperty("isPrimary").GetBoolean());
 
         var flat = await (await PatchAsync(factory.CreateApiClient(), $"/api/v1/movies/{movie.Id}/files/{other.Id}", """{"vrType":null}""")).JsonAsync();
-        Assert.Equal(JsonValueKind.Null, flat[0].GetProperty("vrType").ValueKind);
+        Assert.Equal(JsonValueKind.Null, flat.GetProperty("items")[0].GetProperty("vrType").ValueKind);
     }
 
     [Fact]
@@ -327,19 +327,23 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     // ---- POST /movies/{id}/review/* ----
 
     [Fact]
-    public async Task Review_SetsTheCleanupFlags_With204()
+    public async Task Review_SetsTheCleanupFlags_AndAnswersTheMovie()
     {
         var movie = await SeedAsync(new Movie { Code = "APIREV-1", Status = MovieStatus.Got });
         var client = factory.CreateApiClient();
 
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/snooze", null)).StatusCode);
+        var snoozed = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/snooze", null)).JsonAsync();
         var blacklisted = await (await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("""{"value":true}"""))).JsonAsync();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/reviewed", null)).StatusCode);
+        var reviewed = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/reviewed", null)).JsonAsync();
         var flagged = await ReadMovieAsync(movie.Id);
         Assert.True(flagged.CleanupSnoozedUntil > DateTime.UtcNow.AddDays(89));
         Assert.True(flagged.CleanupBlacklisted);
         Assert.True(blacklisted.GetProperty("review").GetProperty("blacklisted").GetBoolean());
         Assert.NotNull(flagged.LastReviewedAt);
+        // API-4 (#625): these two answered an empty 204.
+        Assert.Equal(movie.Id, snoozed.GetProperty("id").GetInt32());
+        Assert.Equal(JsonValueKind.String, snoozed.GetProperty("review").GetProperty("snoozedUntil").ValueKind);
+        Assert.Equal(JsonValueKind.String, reviewed.GetProperty("review").GetProperty("lastReviewedAt").ValueKind);
 
         var cleared = await (await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("""{"value":false}"""))).JsonAsync();
         Assert.False(cleared.GetProperty("review").GetProperty("blacklisted").GetBoolean());

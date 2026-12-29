@@ -23,6 +23,10 @@ public static class ConfigurationDiagnostics
 
     public static readonly IReadOnlyList<TypedSetting> TypedSettings =
     [
+        Bool("AutomaticSorting:DeleteAfterSorting"),
+        Bool("AutomaticSorting:OnlyMissingMovies"),
+        Bool("AutomaticSorting:PrepareFinished"),
+        Bool("AutomaticSorting:SortWhenReady"),
         Bool("Backup:Enabled"),
         Bool("ForwardedHeaders:Enabled"),
         Bool("DeoVr:Enabled"),

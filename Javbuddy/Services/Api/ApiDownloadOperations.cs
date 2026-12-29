@@ -1,4 +1,5 @@
 using System.Globalization;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
@@ -86,8 +87,10 @@ public static class ApiDownloadOperations
 
     /// <summary>Sends the release held under <paramref name="releaseId"/> for the movie to qBittorrent, as the movie
     /// page's Grab does, and uses the id up. The release is claimed (taken out of the cache) before the grab, so two
-    /// concurrent calls with one id can't both send it. A grab that's refused puts it back, so the id can be tried
-    /// again; one that throws doesn't, as qBittorrent may already have the torrent.</summary>
+    /// concurrent calls with one id can't both send it. A grab that fails puts it back, so the id can be tried
+    /// again. One that throws (a database vacuum, a cancelled request) does so only when qBittorrent wasn't asked yet, as it
+    /// may already have the torrent otherwise. qBittorrent or the indexer failing is
+    /// <see cref="ApiErrorKind.BadGateway"/>, something wrong with the release <see cref="ApiErrorKind.Unprocessable"/>.</summary>
     public static async Task<ApiOutcome<ReleaseGrab>> GrabAsync(
         int movieId,
         string? releaseId,
@@ -119,11 +122,21 @@ public static class ApiDownloadOperations
         {
             return ReleaseGone();
         }
-        var result = await grabs.GrabAsync(movie, claim.Value, ct);
+        var sending = false;
+        OperationResult result;
+        try
+        {
+            result = await grabs.GrabAsync(movie, claim.Value, ct, () => sending = true);
+        }
+        catch
+        {
+            if (!sending) claim.Restore();
+            throw;
+        }
         if (!result.Success)
         {
             claim.Restore();
-            return ApiError.Unprocessable(result.ErrorMessage);
+            return ApiError.Refused(result);
         }
         return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code, release.Title, release.Indexer, release.Size));
     }
@@ -186,15 +199,17 @@ public static class ApiDownloadOperations
         return ApiError.BadGateway(message, new Dictionary<string, object?> { ["removed"] = removal.Removed, ["failed"] = failed });
     }
 
-    /// <summary>Runs the qBittorrent sync now and answers the queue afterwards.</summary>
+    /// <summary>Runs the qBittorrent sync now and answers the queue afterwards. <see cref="ApiErrorKind.BadGateway"/> when
+    /// the sync didn't get through; the live progress, read separately after it, doesn't decide that.</summary>
     public static async Task<ApiOutcome<QueueList>> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct)
     {
         if (!await IsConfiguredAsync(qBittorrent, ct))
         {
             return QBittorrentUnavailable();
         }
-        await queue.RefreshAsync(ct);
-        return ApiOutcome.Ok(await GetQueueAsync(queue, ct));
+        return await queue.RefreshAsync(ct)
+            ? ApiOutcome.Ok(await GetQueueAsync(queue, ct))
+            : ApiError.BadGateway("The sync with qBittorrent failed, so the queue wasn't refreshed.");
     }
 
     /// <summary>An ISO-8601 time as UTC (one without an offset is taken as UTC), null for none, or why it isn't

@@ -102,7 +102,7 @@ The wall filters on a stored copy: `SceneEffectiveActor`, `HighlightEffectiveAct
 - **Worker.** `ClipActorRefreshWorker` refreshes stale movies on startup and whenever `ClipActorRefreshSignal` fires, up to 100 movies per transaction. On Postgres that transaction locks its movies in id order, as every multi-movie save does, so the two don't deadlock (see "Concurrency" in [database-workflow.md](database-workflow.md)). The wall can lag an edit by a moment; Movie Detail and the editor never do, since they use `ClipActors` directly.
 - **First fill and self-heal.** New movies start stale, and the migration made every existing movie stale, so the first start after upgrading fills the tables in the background. "Apply Rules to Library" marks every movie stale again (`TagNormalization.ApplyToLibraryAsync`), fixing rows a missed write path left behind.
 
-- **Scenes inherit the cast.** A new scene, added or imported from chapters, gets no actors of its own (until then it was given every cast member), so its effective actors are the cast, and it passes the cast on to the highlights and apexes inheriting from it. Picking actors narrows it like any other clip; `SetSceneActorsAsync` replaces the set, and an empty set goes back to inheriting.
+- **Scenes inherit the cast.** A new scene, added or imported from chapters, gets no actors of its own, so its effective actors are the cast, and it passes the cast on to the highlights and apexes inheriting from it. Picking actors narrows it like any other clip; `SetSceneActorsAsync` replaces the set, and an empty set goes back to inheriting.
 - **Own actors replace inherited ones**, so a clip can be narrowed to a subset. An empty own set means "inherit": a clip can't be set to "no actors" while the movie has a cast.
 - **Inheritance follows changes.** Moving a clip, editing a scene's actors or changing the cast changes what it inherits, without touching any clip's own actors (the stored copy above is refreshed).
 - **The A key** opens the Mark apex form with the previous apex's tags and its own actors (`ApexRanges.PreviousFor`); a previous apex with none of its own leaves the new one inheriting. The form also offers the previous apex's tags.
@@ -143,7 +143,7 @@ The Scenes wall and Actor Detail's clip sections (whose first cards the page loa
 
 | View | Tag filter and options | Actor and actress-attribute filters, options, card actors |
 |---|---|---|
-| Scenes | own + inherited + rolled up from highlights and apexes | own |
+| Scenes | own + inherited + rolled up from highlights and apexes | effective (own, else the cast) |
 | Highlights | own + inherited + rolled up from its apexes | effective (own, else inherited) |
 | Apexes | own + inherited (the **Apex tag** filter) | effective (own, else inherited) |
 
@@ -190,7 +190,7 @@ Movie Detail > **Tools > Remove scenes…** cuts whole scenes out of the video f
 - **The video isn't re-encoded**, so it can only be cut at certain frames. A few seconds of a removed scene can remain at each cut; they never belong to a scene that stays.
 - **Highlights and apexes** inside a removed part are deleted. A highlight that only reaches into one is shortened. Everything after a cut moves to its new time, and so do the file's chapters.
 - **Subtitles** next to the video as `.srt`, `.vtt`, `.ass` or `.ssa` are adjusted, and those inside the file are cut with it. Other subtitle files (`.sub`, `.sup`, `.smi`) can't be adjusted; the confirmation names them.
-- **The runtime** is set to the new length, in Javbuddy and in the movie's `.nfo`; nothing else in the `.nfo` changes. Where there was no runtime, none is added.
+- **The runtime** is set to the new length, in Javbuddy and in the movie's `.nfo`; nothing else in the `.nfo` changes. Where there was no runtime, none is added, and **Rescan** doesn't fill in the full one from javinizer-go while the file is the shortened one.
 - **Checks before the original goes:** the new file must have the expected length and streams, it must start with the same frame, and playing across every cut must not leave a gap in the picture. If anything fails, the original stays as it was.
 - **Not possible** for a movie with several versions, a file that isn't MP4, M4V, MOV, MKV or WebM or has more than one video track, and a file whose frame timestamps need **Repair Video** first.
 - **System > Statistics** shows what removals save. Each finished one is recorded as a `CompletedSceneRemoval`, in the same transaction that moves the clips. It goes with its movie, and doesn't count while the movie has no file or one that is as long as before the removal (`SceneRemovalSavings`).

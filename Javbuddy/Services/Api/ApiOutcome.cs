@@ -65,12 +65,14 @@ public sealed record ApiError(
     public static ApiError Unprocessable(string? message) =>
         new(ApiErrorKind.Unprocessable, ApiMappers.RedactPaths(message) ?? "The change couldn't be made.");
 
-    /// <summary>What a service refused: a <see cref="Conflict"/> when the movie was changed elsewhere since it was read,
-    /// else <see cref="Unprocessable"/>.</summary>
+    /// <summary>What a service refused: a <see cref="Conflict"/> when the movie was changed elsewhere since it was read, a
+    /// <see cref="BadGateway"/> when an integration failed, else <see cref="Unprocessable"/>.</summary>
     public static ApiError Refused(OperationResult result) =>
         result.IsConflict
             ? Conflict(ApiMappers.RedactPaths(result.ErrorMessage) ?? OperationResult.ChangedElsewhereMessage)
-            : Unprocessable(result.ErrorMessage);
+            : result.IsIntegrationFailure
+                ? BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "An integration failed.")
+                : Unprocessable(result.ErrorMessage);
 
     public static ApiError BadGateway(string message, IReadOnlyDictionary<string, object?>? extensions = null) =>
         new(ApiErrorKind.BadGateway, message, Extensions: extensions);

@@ -4,6 +4,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortQueue;
 using Javbuddy.Services.VrMerge;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Torrents.SortQueue;
@@ -25,6 +27,8 @@ public sealed class SortQueueTests : IDisposable
     private readonly ITorrentSortService sortService = Substitute.For<ITorrentSortService>();
     private readonly IVrMergeService mergeService = Substitute.For<IVrMergeService>();
     private readonly SortQueueSignal signal = new();
+    // Its clock stands still, so finished activities stay listed.
+    private readonly TaskActivityTracker activities = TestServices.TaskActivityTracker(timeProvider: new FakeTimeProvider());
     private readonly ServiceProvider services;
     private readonly BackgroundJobRunner jobRunner;
     private readonly VrMergeJobTracker mergeJobs;
@@ -41,11 +45,11 @@ public sealed class SortQueueTests : IDisposable
         mergeJobs = new VrMergeJobTracker(TestServices.JavbuddyMetrics(), TestServices.TaskActivityTracker(), jobRunner, NullLogger<VrMergeJobTracker>.Instance);
         queue = new SortQueueService(factory, mergeJobs, signal, TestServices.TorrentChangeNotifier(), TimeProvider.System);
         overview = new SortQueueOverviewService(factory, TimeProvider.System);
-        worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, TestServices.TaskActivityTracker(),
+        worker = new SortQueueWorker(services.GetRequiredService<IServiceScopeFactory>(), factory, mergeJobs, signal, activities,
             TestServices.TorrentChangeNotifier(), gate, NullLogger<SortQueueWorker>.Instance, TimeProvider.System);
 
         sortService.PollJobAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
-        sortService.OrganizeAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        sortService.OrganizeAsync(Arg.Any<int>(), Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>()).Returns(new TorrentCleanupResult(true));
         mergeService.ProbeAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<VrFileEntry>>(), Arg.Any<CancellationToken>())
             .Returns(call => new VrMergeCandidate { FolderPath = call.ArgAt<string>(0), CodeBase = call.ArgAt<string>(1), Parts = [] });
@@ -76,7 +80,7 @@ public sealed class SortQueueTests : IDisposable
         Assert.Equal([ids[2], ids[0], ids[1]], (await overview.GetAsync()).Select(r => r.Id));
 
         var organized = new List<int>();
-        sortService.OrganizeAsync(Arg.Do<int>(organized.Add), "/media", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        sortService.OrganizeAsync(Arg.Do<int>(organized.Add), "/media", "job-1", Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         while (await worker.RunNextAsync(CancellationToken.None))
         {
         }
@@ -91,7 +95,7 @@ public sealed class SortQueueTests : IDisposable
         int first = await DownloadAsync("ABCD-001"), second = await DownloadAsync("ABCD-002");
         await queue.AddAsync(Request(first));
         await queue.AddAsync(Request(second));
-        sortService.OrganizeAsync(first, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("disk full"));
+        sortService.OrganizeAsync(first, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("disk full"));
 
         await worker.RunNextAsync(CancellationToken.None);
         await worker.RunNextAsync(CancellationToken.None);
@@ -160,7 +164,49 @@ public sealed class SortQueueTests : IDisposable
         await worker.RunNextAsync(CancellationToken.None);
 
         Assert.Equal(SortStage.Failed, (await queue.FindAsync(id))!.Stage);
-        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default!, default);
+    }
+
+    /// <summary>Only a sort that left the queue was taken care of. One that is still there wasn't sorted.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LookedUpAgainWhileOrganizing_FailsUnlessTheSortLeftTheQueue(bool leftTheQueue)
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id, delete: true));
+        sortService.OrganizeAsync(id, "/media", "job-1", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            using var db = factory.CreateDbContext();
+            if (leftTheQueue) db.QueuedSorts.ExecuteDelete();
+            return OperationResult.ChangedElsewhere("looked up again");
+        });
+
+        await worker.RunNextAsync(CancellationToken.None);
+
+        var sort = await queue.FindAsync(id);
+        Assert.Equal((leftTheQueue ? null : SortStage.Failed, leftTheQueue ? null : "looked up again"), (sort?.Stage, sort?.Error));
+        Assert.Equal(!leftTheQueue, Assert.Single(activities.GetAll()).Activity.Failed);
+        await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default, default);
+    }
+
+    /// <summary>The other movies couldn't be looked up, so the download has no job to wait for.</summary>
+    [Fact]
+    public async Task LeftTheQueueWhileWaitingForJavinizer_StopsAtOnce()
+    {
+        var id = await DownloadAsync("ABCD-001");
+        await queue.AddAsync(Request(id));
+        sortService.PollJobAsync(id, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            using var db = factory.CreateDbContext();
+            db.QueuedSorts.ExecuteDelete();
+            return new JavinizerBatchJobResult(false, null, "no job");
+        });
+
+        await worker.RunNextAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(Assert.Single(activities.GetAll()).Activity.Failed);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default!, default);
     }
 
     [Fact]
@@ -178,7 +224,7 @@ public sealed class SortQueueTests : IDisposable
     {
         var id = await DownloadAsync("ABCD-001");
         await queue.AddAsync(Request(id, merge: true));
-        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>())
+        sortService.OrganizeAsync(id, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>())
             .Returns(_ => File.Exists(MergedPath) ? OperationResult.Ok() : OperationResult.Fail("organized before the merge"));
 
         await worker.RunNextAsync(CancellationToken.None);
@@ -195,7 +241,7 @@ public sealed class SortQueueTests : IDisposable
     {
         var id = await DownloadAsync("ABCD-001");
         await queue.AddAsync(Request(id, merge: true));
-        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("no"), OperationResult.Ok(), OperationResult.Ok());
+        sortService.OrganizeAsync(id, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("no"), OperationResult.Ok(), OperationResult.Ok());
         await worker.RunNextAsync(CancellationToken.None);
 
         await queue.RetryAsync(id);
@@ -221,7 +267,7 @@ public sealed class SortQueueTests : IDisposable
         await queue.RetryAsync(id);
         await worker.RunNextAsync(CancellationToken.None);
         Assert.Contains("changed", (await queue.FindAsync(id))!.Error);
-        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default!, default);
     }
 
     [Fact]
@@ -294,7 +340,7 @@ public sealed class SortQueueTests : IDisposable
 
         Assert.Equal(SortStage.Sorted, (await queue.FindAsync(interrupted))!.Stage);
         Assert.Equal(SortStage.Waiting, (await queue.FindAsync(waiting))!.Stage);
-        await sortService.Received(organizeCalls).OrganizeAsync(interrupted, "/media", Arg.Any<CancellationToken>());
+        await sortService.Received(organizeCalls).OrganizeAsync(interrupted, "/media", "job-1", Arg.Any<CancellationToken>());
         await sortService.Received(1).CleanupSourceAsync(interrupted, null, Arg.Any<CancellationToken>());
     }
 
@@ -323,7 +369,7 @@ public sealed class SortQueueTests : IDisposable
     {
         var id = await DownloadAsync("ABCD-001");
         await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = seeding ? new SeedRule { Tracker = "a.example", Days = 30 } : null });
-        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        sortService.OrganizeAsync(id, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(_ =>
         {
             // By then the worker has read the choice.
             beforeChoiceIsUsed.Action = () => queue.SetDeleteAfterwardsAsync(id, false);
@@ -345,7 +391,7 @@ public sealed class SortQueueTests : IDisposable
         var id = await DownloadAsync("ABCD-001");
         await queue.AddAsync(Request(id, delete: true) with { KeepSeeding = new SeedRule { Tracker = "a.example", Days = 30 } });
         beforeChoiceIsUsed.Column = "KeptReason";
-        sortService.OrganizeAsync(id, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        sortService.OrganizeAsync(id, Arg.Any<string>(), "job-1", Arg.Any<CancellationToken>()).Returns(_ =>
         {
             // By then the download is marked, and only the end of the sort is left to save.
             beforeChoiceIsUsed.Action = async () =>
@@ -472,7 +518,7 @@ public sealed class SortQueueTests : IDisposable
         Assert.True((await queue.FinishAsync(Request(id, delete: delete) with { LeftOut = [new SortMovieRequest("WXYZ-001", ["/dl/b.mp4"])] })).Success);
         Assert.Equal(delete, await worker.RunNextAsync(CancellationToken.None));
 
-        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default);
+        await sortService.DidNotReceiveWithAnyArgs().OrganizeAsync(default, default!, default!, default);
         await sortService.Received(delete && !seeding ? 1 : 0).CleanupSourceAsync(id, null, Arg.Any<CancellationToken>());
         await using var after = await factory.CreateDbContextAsync();
         var finished = await after.TorrentDownloads.SingleAsync();

@@ -523,14 +523,14 @@ public class MoviesTests : BunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Title")).Click();
+        cut.FindAll(".sort-dropdown-item").Single(b => b.TextContent.Contains("Code")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
 
         Assert.Equal("×", cut.Find(".dropdown-clear-btn").TextContent.Trim());
         cut.Find(".dropdown-clear-btn").Click();
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(cut));
-        Assert.StartsWith("Sort: Title", cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).TextContent);
+        Assert.StartsWith("Sort: Code", cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).TextContent);
         Assert.Empty(cut.FindAll(".dropdown-clear-btn"));
     }
 

@@ -111,7 +111,7 @@ h1:focus {
     color: #e50000;
 }
 
-/* Dark theme — see Components/App.razor for the script that resolves
+/* Dark theme — see wwwroot/js/app-shell.js for the script that resolves
    "auto"/"light"/"dark" (from the ls-theme cookie) into this attribute. */
 :root[data-theme="dark"] {
     color-scheme: dark;

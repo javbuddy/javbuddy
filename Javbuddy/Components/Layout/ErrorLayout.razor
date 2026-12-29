@@ -1,0 +1,7 @@
+@inherits LayoutComponentBase
+
+@* The Error page's own layout. MainLayout's menu reads the database, so when that is what failed, an error page inside it
+   would fail the same way and the browser would get an empty 500. Keep this free of services. *@
+<main class="error-layout">
+    @Body
+</main>

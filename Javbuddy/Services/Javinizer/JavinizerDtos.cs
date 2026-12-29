@@ -259,6 +259,10 @@ public sealed class ErrorResponseDto
     [JsonPropertyName("errors")]
     public List<string>? Errors { get; set; }
 
+    /// <summary>The path asked for, sent only with the 404 for a route javinizer-go doesn't have.</summary>
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
+
     /// <summary>The summary followed by any detail lines ("summary: detail1; detail2"), or null
     /// when the body carried neither.</summary>
     public string? Describe()

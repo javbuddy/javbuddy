@@ -1,5 +1,8 @@
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.VideoRepair;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -11,7 +14,7 @@ public class VideoJobFollowerTests
 
     private static async Task<string?> FollowToEndAsync(Task<VideoRepairResult> task)
     {
-        using var follower = new VideoJobFollower(Inline, Fast);
+        using var follower = new VideoJobFollower(Inline, NullLogger.Instance, Fast);
         var finished = new TaskCompletionSource<string?>();
         follower.Follow(new VideoRepairJob { StartedAt = DateTime.UtcNow, Task = task }, "Scene detection", () => Task.CompletedTask, error =>
         {
@@ -48,7 +51,7 @@ public class VideoJobFollowerTests
     [Fact]
     public async Task TicksWhileTheJobRuns()
     {
-        using var follower = new VideoJobFollower(Inline, Fast);
+        using var follower = new VideoJobFollower(Inline, NullLogger.Instance, Fast);
         var running = new TaskCompletionSource<VideoRepairResult>();
         var ticks = 0;
         var tickedTwice = new TaskCompletionSource();
@@ -74,7 +77,7 @@ public class VideoJobFollowerTests
     {
         var running = new TaskCompletionSource<VideoRepairResult>();
         var finished = false;
-        var follower = new VideoJobFollower(Inline, Fast);
+        var follower = new VideoJobFollower(Inline, NullLogger.Instance, Fast);
         follower.Follow(new VideoRepairJob { StartedAt = DateTime.UtcNow, Task = running.Task }, "X", () => Task.CompletedTask, _ =>
         {
             finished = true;
@@ -84,5 +87,88 @@ public class VideoJobFollowerTests
         running.SetResult(VideoRepairResult.Ok("out"));
         await Task.Delay(100);
         Assert.False(finished);
+    }
+
+    private static VideoRepairJob Job(Task<VideoRepairResult> task) => new() { StartedAt = DateTime.UtcNow, Task = task };
+
+    [Fact]
+    public async Task AFailedTick_IsLoggedOnce_AndTheJobIsStillFollowedToItsEnd()
+    {
+        var logger = new ListLogger<VideoJobFollower>();
+        using var follower = new VideoJobFollower(Inline, logger, Fast);
+        var running = new TaskCompletionSource<VideoRepairResult>();
+        var ticks = 0;
+        var goesOn = new TaskCompletionSource();
+        var finished = new TaskCompletionSource<string?>();
+        follower.Follow(Job(running.Task), "Scene detection", () =>
+        {
+            var tick = Interlocked.Increment(ref ticks);
+            if (tick <= 3) throw new InvalidOperationException("database is locked");
+            goesOn.TrySetResult();
+            return Task.CompletedTask;
+        }, error =>
+        {
+            finished.TrySetResult(error);
+            return Task.CompletedTask;
+        });
+
+        await goesOn.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        running.SetResult(VideoRepairResult.Ok("out"));
+
+        Assert.Null(await finished.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(LogLevel.Warning, Assert.Single(logger.Entries).Level);
+    }
+
+    [Fact]
+    public async Task AFailedFinalReport_IsTriedAgain()
+    {
+        using var follower = new VideoJobFollower(Inline, NullLogger.Instance, Fast);
+        var attempts = 0;
+        var finished = new TaskCompletionSource<string?>();
+        follower.Follow(Job(Task.FromResult(VideoRepairResult.Failed("disk full"))), "Scene detection", () => Task.CompletedTask, error =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1) throw new InvalidOperationException("database is locked");
+            finished.TrySetResult(error);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal("disk full", await finished.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task AFinalReportThatKeepsFailing_IsGivenUpOnWithAnError()
+    {
+        var logger = new ListLogger<VideoJobFollower>();
+        using var follower = new VideoJobFollower(Inline, logger, Fast);
+        var attempts = 0;
+        follower.Follow(Job(Task.FromResult(VideoRepairResult.Ok("out"))), "Scene detection", () => Task.CompletedTask, _ =>
+        {
+            Interlocked.Increment(ref attempts);
+            throw new InvalidOperationException("database is locked");
+        });
+
+        await Poll.UntilAsync(() => logger.Entries.Any(e => e.Level == LogLevel.Error));
+
+        Assert.Equal(VideoJobFollower.FinishAttempts, attempts);
+    }
+
+    [Fact]
+    public async Task ACallbackFailingBecauseThePageWasLeft_IsNotLogged()
+    {
+        var logger = new ListLogger<VideoJobFollower>();
+        var follower = new VideoJobFollower(Inline, logger, Fast);
+        var left = new TaskCompletionSource();
+        follower.Follow(Job(new TaskCompletionSource<VideoRepairResult>().Task), "Scene detection", () =>
+        {
+            follower.Dispose();
+            left.SetResult();
+            throw new ObjectDisposedException("component");
+        }, _ => Task.CompletedTask);
+
+        await left.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(100);
+
+        Assert.Empty(logger.Entries);
     }
 }

@@ -171,19 +171,15 @@ public static class ApiMovieWriteOperations
         return await WriteAsync(id, details, null, () => flag ? cleanup.BlacklistAsync(id, ct) : cleanup.UnblacklistAsync(id, ct), ct);
     }
 
-    /// <summary>Runs one of <see cref="ReviewActions"/> on the movie. An unknown action is invalid.</summary>
-    public static async Task<ApiOutcome<bool>> ReviewAsync(int id, string? action, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
+    /// <summary>Runs one of <see cref="ReviewActions"/> on the movie and answers the movie afterwards. An unknown action is
+    /// invalid.</summary>
+    public static async Task<ApiOutcome<MovieDetail>> ReviewAsync(int id, string? action, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (action is null || !ReviewActions.TryGetValue(action.Trim().ToLowerInvariant(), out var apply))
         {
             return ApiError.Invalid("action", $"action must be one of {string.Join(", ", ReviewActions.Keys)}.");
         }
-        if (!await details.ExistsAsync(id, ct))
-        {
-            return ApiError.MovieNotFound(id);
-        }
-        var result = await apply(cleanup, id, ct);
-        return result.Success ? ApiOutcome.Ok(true) : ApiError.Refused(result);
+        return await WriteAsync(id, details, null, () => apply(cleanup, id, ct), ct);
     }
 
     /// <summary>Overlays a metadata PATCH body onto <paramref name="current"/> and saves it (see
@@ -224,7 +220,7 @@ public static class ApiMovieWriteOperations
 
     /// <summary>Applies a version edit read from a files PATCH body (see <see cref="ApiMappers.TryReadFilePatch"/>) and
     /// answers the movie's versions afterwards.</summary>
-    public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> PatchFileAsync(int id, int fileId, JsonElement body, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<ApiOutcome<ItemList<MovieVersion>>> PatchFileAsync(int id, int fileId, JsonElement body, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (!ApiMappers.TryReadFilePatch(body, out var edit, out var errors))
         {
@@ -310,7 +306,8 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>Scrapes the movie with javinizer-go and compares it field by field, holding the scrape in
-    /// <paramref name="handoffs"/> under the returned <c>fetchId</c>. Changes nothing.</summary>
+    /// <paramref name="handoffs"/> under the returned <c>fetchId</c>. Changes nothing. A release javinizer-go
+    /// doesn't know is <see cref="ApiErrorKind.Unprocessable"/>: a 404 would read as an unknown movie id.</summary>
     public static async Task<ApiOutcome<JavinizerFetch>> FetchJavinizerAsync(int id, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct)
     {
         if (await details.GetByIdAsync(id, ct) is not { } movie)
@@ -319,13 +316,14 @@ public static class ApiMovieWriteOperations
         }
 
         var fetched = await movies.FetchJavinizerMetadataAsync(id, ct);
-        if (fetched.NotConfigured)
-        {
-            return ApiError.Unavailable("javinizer-go isn't configured.");
-        }
         if (!fetched.Success || fetched.Scraped is not { } scraped)
         {
-            return ApiError.BadGateway(ApiMappers.RedactPaths(fetched.ErrorMessage) ?? "javinizer-go returned no metadata.");
+            return fetched.Failure switch
+            {
+                JavinizerScrapeFailure.NotConfigured => ApiError.Unavailable("javinizer-go isn't configured."),
+                JavinizerScrapeFailure.NotFound => ApiError.Unprocessable(fetched.ErrorMessage),
+                _ => ApiError.BadGateway(ApiMappers.RedactPaths(fetched.ErrorMessage) ?? "javinizer-go returned no metadata."),
+            };
         }
 
         var handoff = handoffs.Add(id, fetched);
@@ -402,6 +400,7 @@ public static class ApiMovieWriteOperations
         }
 
         var errors = new Dictionary<string, string[]>();
+        ApiMovieOperations.CheckFilterRanges(request.Filter, errors);
         await ApiMovieOperations.CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
         if (errors.Count > 0)
         {

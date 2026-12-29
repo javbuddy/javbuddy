@@ -4,6 +4,7 @@ using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -64,11 +65,15 @@ public class QBittorrentSyncTaskTests
             return await db.TorrentDownloads.SingleAsync();
         }
 
-        public async Task<string?> RunFailedAsync()
+        public QBittorrentReachability Reachability { get; } = new();
+        public ListLogger<QBittorrentSyncTask> Logger { get; } = new();
+
+        /// <summary>One run answered with <paramref name="result"/>, by a new task as in the app; its failure is returned.</summary>
+        public Task<Exception?> RunWithAsync(QBittorrentTorrentsResult result)
         {
-            Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("down"));
-            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier);
-            return await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+            Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(result);
+            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier, reachability: Reachability, logger: Logger);
+            return Record.ExceptionAsync(() => task.RunAsync(CancellationToken.None, new Progress<TaskProgress>()))!;
         }
 
         public void Dispose() => Factory.Dispose();
@@ -84,10 +89,11 @@ public class QBittorrentSyncTaskTests
         if (fails) sortService.MarkOrganizedTorrentsSortedAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new IOException("unreadable")));
         f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("down"));
 
-        var result = await TestServices.QBittorrentSyncTask(f.Client, f.Factory, f.Notifier, torrentSortService: sortService)
-            .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var failure = await Assert.ThrowsAsync<ScheduledTaskFailureLoggedException>(() =>
+            TestServices.QBittorrentSyncTask(f.Client, f.Factory, f.Notifier, torrentSortService: sortService)
+                .RunAsync(CancellationToken.None, new Progress<TaskProgress>()));
 
-        Assert.Equal("skipped: down", result);
+        Assert.Equal("down", failure.Message);
         await sortService.Received(1).MarkOrganizedTorrentsSortedAsync(Arg.Any<CancellationToken>());
     }
 
@@ -110,7 +116,7 @@ public class QBittorrentSyncTaskTests
 
         await synced.Task.WaitAsync(TimeSpan.FromSeconds(30));
         javinizerAnswers.SetResult();
-        Assert.Equal("skipped: down", await run);
+        await Assert.ThrowsAsync<ScheduledTaskFailureLoggedException>(() => run);
     }
 
     [Fact]
@@ -119,12 +125,42 @@ public class QBittorrentSyncTaskTests
         using var f = new Fixture();
         await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
 
-        var result = await f.RunFailedAsync();
-
-        Assert.Equal("skipped: down", result);
+        Assert.IsType<ScheduledTaskFailureLoggedException>(await f.RunWithAsync(QBittorrentTorrentsResult.Failure("down")));
         await using var db = await f.Factory.CreateDbContextAsync();
         Assert.Null((await db.TorrentDownloads.SingleAsync()).RemovedFromClientAt);
         Assert.Equal(0, f.Notifications);
+    }
+
+    [Fact]
+    public async Task RunAsync_Unreachable_FailsEveryRunButLogsOnlyTheChanges()
+    {
+        using var f = new Fixture();
+        var works = new QBittorrentTorrentsResult(true, []);
+        var down = QBittorrentTorrentsResult.Failure("Request to qBittorrent timed out.");
+
+        Assert.Null(await f.RunWithAsync(works));
+        Assert.Empty(f.Logger.Entries);
+
+        for (var run = 0; run < 3; run++) Assert.NotNull(await f.RunWithAsync(down));
+        var warning = Assert.Single(f.Logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains("(Request to qBittorrent timed out)", warning.Message);
+
+        for (var run = 0; run < 2; run++) Assert.Null(await f.RunWithAsync(works));
+        Assert.Equal([LogLevel.Warning, LogLevel.Information], f.Logger.Entries.Select(e => e.Level));
+
+        Assert.NotNull(await f.RunWithAsync(down));
+        Assert.Equal(3, f.Logger.Entries.Count);
+    }
+
+    [Fact]
+    public async Task RunAsync_NotConfigured_IsNoFailure()
+    {
+        using var f = new Fixture();
+
+        Assert.Null(await f.RunWithAsync(QBittorrentTorrentsResult.WithoutSettings()));
+
+        Assert.Empty(f.Logger.Entries);
     }
 
     [Fact]
@@ -308,8 +344,10 @@ public class QBittorrentSyncTaskTests
         f.Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
             .Returns(QBittorrentTorrentsResult.Failure("down"));
 
-        var row = await f.RunAsync();
+        Assert.IsType<ScheduledTaskFailureLoggedException>(await f.RunWithAsync(new QBittorrentTorrentsResult(true, [])));
 
+        await using var db = await f.Factory.CreateDbContextAsync();
+        var row = await db.TorrentDownloads.SingleAsync();
         Assert.Null(row.RemovedFromClientAt);
         Assert.Equal(0, f.Notifications);
     }

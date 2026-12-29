@@ -140,11 +140,13 @@ public class ApiOperationsTests
         var cleanup = Substitute.For<IMovieCleanupService>();
         var details = Substitute.For<IMovieDetailQueryService>();
         details.ExistsAsync(1, Arg.Any<CancellationToken>()).Returns(true);
+        details.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Movie { Id = 1, Code = "ABC-123" });
+        details.GetCastAsync(Arg.Any<Movie>(), Arg.Any<CancellationToken>()).Returns([]);
         cleanup.StampReviewedAsync(1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
 
         var outcome = await ApiMovieWriteOperations.ReviewAsync(1, " Reviewed ", cleanup, details, default);
 
-        Assert.True(outcome.Value);
+        Assert.Equal(1, outcome.Value?.Id);
         await cleanup.Received(1).StampReviewedAsync(1, Arg.Any<CancellationToken>());
     }
 

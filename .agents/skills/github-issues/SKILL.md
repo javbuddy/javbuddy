@@ -1,6 +1,6 @@
 ---
 name: github-issues
-description: Use when working with Javbuddy GitHub issues. Covers backlog lookup, repository labels and templates, issue creation, comments, and linking implementation work.
+description: Use when working with Javbuddy GitHub issues. Covers backlog lookup, repository labels, issue creation, comments, and linking implementation work.
 ---
 
 # GitHub issues
@@ -51,9 +51,8 @@ gh issue list --search "<terms>"
 gh issue view <number> --comments
 gh issue list --label "<existing-label>"
 
-# Inspect labels and templates before filing
+# Inspect labels before filing
 gh label list
-find .github/ISSUE_TEMPLATE -maxdepth 2 -type f -print
 
 # File or update an issue using verified labels
 gh issue create --title "..." --body "..." --label "<existing-label>"
@@ -71,12 +70,12 @@ When the user has authorized issue comments, use `gh issue comment <number> --bo
 Co-Authored-By: <Model name and version> (<provider>)
 ```
 
-For an issue-driven implementation, use the milestones from `docs/feature-workflow.md`:
+An issue-driven implementation gets up to two comments:
 
 - **Start** — before implementation, briefly say work is starting.
-- **Finish** — after implementation and verification, summarize what changed and how it was verified. Include the implementation plan and its completed `## Improvements & Issues Resolved` section when the issue workflow calls for the full feature plan.
+- **Finish** — after implementation and verification, summarize what changed and how it was verified. Include the implementation plan and its completed `## Improvements & Issues Resolved` section (see `docs/feature-workflow.md`) when the work had a full feature plan.
 
-Do not post intermediate plan drafts. Post only milestones the user has authorized. A plan belongs in the issue when that is the agreed issue workflow; do not add a disposable `docs/<feature>-plan.md` file.
+Do not post intermediate plan drafts. Post only the comments the user has authorized. A plan belongs in the issue when that is the agreed issue workflow; do not add a disposable `docs/<feature>-plan.md` file.
 
 ## Workflow integration
 

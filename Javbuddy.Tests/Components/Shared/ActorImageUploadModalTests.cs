@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NSubstitute;
@@ -430,5 +431,164 @@ public class ActorImageUploadModalTests : BunitContext
 
         Assert.False(Renderer.UnhandledException.IsCompleted);
         Assert.DoesNotContain("setAspectRatio", js.Calls);
+    }
+
+    // Cancel works while the image is still being fetched. The answer then has no dialog to go to (#659).
+    [Theory]
+    [InlineData("url", false)]
+    [InlineData("url", true)]
+    [InlineData("file", false)]
+    [InlineData("file", true)]
+    [InlineData("custom image check", false)]
+    public async Task ClosingWhileTheImageIsFetched_DropsTheLateAnswer(string held, bool fails)
+    {
+        var module = SetUpCropperModule();
+        var answer = new TaskCompletionSource();
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        cacheService.HasCustomImageAsync(1, Arg.Any<CancellationToken>())
+            .Returns(_ => After(held == "custom image check" ? answer.Task : Task.CompletedTask, false));
+        cacheService.DownloadImageFromUrlAsync("https://example.com/photo.png", Arg.Any<CancellationToken>())
+            .Returns(_ => After(answer.Task, new ActorImageDownloadResult(true, Bytes: [1, 2, 3, 4], ContentType: "image/png")));
+        Services.AddSingleton(cacheService);
+        var cut = RenderHosted(held == "custom image check" ? new ActorImageUploadModal.InitialImageSource([1, 2], "image/png") : null);
+        if (held == "url") StartUrlImport(cut, "https://example.com/photo.png");
+        var reading = held == "file" ? StartReadingAFile(cut, answer.Task) : Task.CompletedTask;
+
+        cut.FindAll(".modal-shell-footer button").Single(b => b.TextContent.Trim() == "Cancel").Click();
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+        await cut.InvokeAsync(() => Answer(answer, fails));
+        // The read ends off the dispatcher, so what it does with the answer may come later than the line above.
+        await reading;
+
+        Assert.False(Renderer.UnhandledException.IsCompleted);
+        Assert.DoesNotContain(module.Invocations, i => i.Identifier == "setImageSource");
+
+        // Nothing of it is left for the next opening.
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.InitialImage, null));
+        Assert.NotEmpty(cut.FindAll(".upload-dropzone"));
+        Assert.Empty(cut.FindAll(".alert-danger"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReopeningWhileTheFirstImageIsFetched_KeepsWaitingForTheSecond(bool firstFails)
+    {
+        var module = SetUpCropperModule();
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        cacheService.DownloadImageFromUrlAsync("https://example.com/first.png", Arg.Any<CancellationToken>())
+            .Returns(_ => After(first.Task, new ActorImageDownloadResult(true, Bytes: [1, 2], ContentType: "image/png")));
+        cacheService.DownloadImageFromUrlAsync("https://example.com/second.webp", Arg.Any<CancellationToken>())
+            .Returns(_ => After(second.Task, new ActorImageDownloadResult(true, Bytes: [3, 4], ContentType: "image/webp")));
+        Services.AddSingleton(cacheService);
+        var cut = RenderHosted();
+        StartUrlImport(cut, "https://example.com/first.png");
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.ActorId, 2));
+        StartUrlImport(cut, "https://example.com/second.webp");
+
+        await cut.InvokeAsync(() => Answer(first, firstFails));
+
+        // The dialog still counts as busy with the second import, so Esc and the backdrop don't close it.
+        Assert.True(cut.FindComponent<ModalShell>().Instance.Busy);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.DoesNotContain(module.Invocations, i => i.Identifier == "setImageSource");
+
+        await cut.InvokeAsync(second.SetResult);
+        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        Assert.Equal("image/webp", module.VerifyInvoke("setImageSource").Arguments[2]);
+        Assert.False(cut.FindComponent<ModalShell>().Instance.Busy);
+    }
+
+    // The drop zone and the page can bring another image while a URL is imported. That removes the picker, which then
+    // never reports the import's end, and a dialog still counted as busy ignores X, Esc and the backdrop.
+    [Theory]
+    [InlineData("file")]
+    [InlineData("initial image")]
+    public async Task AnotherImageDuringAUrlImport_ReplacesIt_AndTheDialogCanBeClosed(string other)
+    {
+        var module = SetUpCropperModule();
+        var answer = new TaskCompletionSource();
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        cacheService.DownloadImageFromUrlAsync("https://example.com/photo.webp", Arg.Any<CancellationToken>())
+            .Returns(_ => After(answer.Task, new ActorImageDownloadResult(true, Bytes: [3, 4], ContentType: "image/webp")));
+        Services.AddSingleton(cacheService);
+        var cut = RenderHosted();
+        StartUrlImport(cut, "https://example.com/photo.webp");
+        Assert.True(cut.FindComponent<ModalShell>().Instance.Busy);
+
+        if (other == "file") await StartReadingAFile(cut, Task.CompletedTask);
+        else cut.Render(p => p.Add(x => x.InitialImage, new ActorImageUploadModal.InitialImageSource([1, 2], "image/png")));
+
+        cut.WaitForAssertion(() => module.VerifyInvoke("initCropper"));
+        Assert.False(cut.FindComponent<ModalShell>().Instance.Busy);
+
+        // The import's own image comes too late to replace the one shown.
+        await cut.InvokeAsync(answer.SetResult);
+        Assert.Equal("image/png", module.VerifyInvoke("setImageSource").Arguments[2]);
+
+        cut.Find("button.modal-shell-close-btn").Click();
+        Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    private BunitJSModuleInterop SetUpCropperModule()
+    {
+        var module = JSInterop.SetupModule("./Components/Shared/ActorImageUploadModal.razor.js");
+        module.Mode = JSRuntimeMode.Loose;
+        return module;
+    }
+
+    private static async Task<T> After<T>(Task gate, T value)
+    {
+        await gate;
+        return value;
+    }
+
+    private static void Answer(TaskCompletionSource answer, bool fails)
+    {
+        if (fails) answer.SetException(new IOException("Too late."));
+        else answer.SetResult();
+    }
+
+    /// <summary>The open dialog, hidden again when it asks to close, as its page does.</summary>
+    private IRenderedComponent<ActorImageUploadModal> RenderHosted(ActorImageUploadModal.InitialImageSource? initialImage = null)
+    {
+        IRenderedComponent<ActorImageUploadModal>? cut = null;
+        cut = Render<ActorImageUploadModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.ActorId, 1)
+            .Add(x => x.ActorName, "Yua Mikami")
+            .Add(x => x.InitialImage, initialImage)
+            .Add(x => x.OnClose, () => cut!.Render(q => q.Add(x => x.Show, false))));
+        return cut;
+    }
+
+    private static void StartUrlImport(IRenderedComponent<ActorImageUploadModal> cut, string url)
+    {
+        cut.Find("input[type='url']").Input(url);
+        cut.Find("button.fetch-btn").Click();
+    }
+
+    /// <summary>Picks a file whose upload from the browser only goes on after <paramref name="gate"/>.</summary>
+    private static Task StartReadingAFile(IRenderedComponent<ActorImageUploadModal> cut, Task gate)
+    {
+        var file = Substitute.For<IBrowserFile>();
+        file.Name.Returns("photo.png");
+        file.ContentType.Returns("image/png");
+        file.Size.Returns(4);
+        file.OpenReadStream(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new GatedStream(gate));
+        var input = cut.FindComponent<InputFile>().Instance;
+        return cut.InvokeAsync(() => input.OnChange.InvokeAsync(new InputFileChangeEventArgs([file])));
+    }
+
+    private sealed class GatedStream(Task gate) : MemoryStream([1, 2, 3, 4])
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await gate;
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
     }
 }

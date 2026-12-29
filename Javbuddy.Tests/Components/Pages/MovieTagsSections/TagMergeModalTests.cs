@@ -77,8 +77,9 @@ public class TagMergeModalTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.SourceTag, source));
 
-        var items = cut.FindAll(".tag-candidate-item");
+        var items = cut.FindAll("button[type=button].tag-candidate-item");
         await cut.InvokeAsync(() => items[1].Click());
+        Assert.Equal(["false", "true"], cut.FindAll(".tag-candidate-item").Select(c => c.GetAttribute("aria-pressed")));
 
         var mergeBtn = cut.Find(".btn-danger");
         Assert.Contains("Merge into Target Two", mergeBtn.TextContent);

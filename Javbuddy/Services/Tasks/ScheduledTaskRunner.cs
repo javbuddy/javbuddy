@@ -180,7 +180,8 @@ public sealed class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactor
 
     /// <summary>Runs a task whose IScheduledTask.RecordRunHistory is false: no ScheduledTaskRun
     /// row, no progress reporting (the task's progress reports are simply discarded), still
-    /// records metrics and still logs a failure — only the noisy per-run bookkeeping is
+    /// records metrics and still logs a failure (unless the task did, see
+    /// <see cref="ScheduledTaskFailureLoggedException"/>) — only the noisy per-run bookkeeping is
     /// skipped.</summary>
     private async Task<ScheduledTaskCompletion> RunWithoutHistoryAsync(IScheduledTask task, Activity? activity, CancellationToken ct)
     {
@@ -200,6 +201,10 @@ public sealed class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactor
             // Without a run of its own to cancel, only the app stopping cancels it.
             outcome = ScheduledTaskOutcome.Interrupted;
             activity.SetOutcome("cancelled");
+        }
+        catch (ScheduledTaskFailureLoggedException ex)
+        {
+            activity.SetOutcome("failure", ex);
         }
         catch (Exception ex)
         {

@@ -10,7 +10,7 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public sealed class MovieGridQueryServiceTests : IDisposable
 {
-    private static readonly MovieGridSort CodeAscending = new("title", Descending: false, RandomSeed: 1);
+    private static readonly MovieGridSort CodeAscending = new("code", Descending: false, RandomSeed: 1);
 
     private readonly TestDbContextFactory factory = new();
     private readonly MovieGridQueryService service;
@@ -65,7 +65,6 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("title")]
     [InlineData("code")]
     [InlineData("size")]
     [InlineData("bitrate")]
@@ -956,6 +955,25 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RangeFilters_AtTheLimitsOfTheirTypes_StillFilterRight()
+    {
+        await factory.AddRangeAsync(
+            new Movie { Code = "LIM-001", MetaReleaseDate = Utc(2020, 6, 1), MediaVideoBitRateKbps = 5500, LocalFileSizeBytes = 100 },
+            new Movie { Code = "LIM-002" });
+
+        Task<List<string>> Matching(MovieRangeSelection ranges) => FilteredCodes(new(Ranges: ranges));
+
+        Assert.Equal(["LIM-001"], await Matching(new() { ReleaseYear = new(1, 9999) }));
+        Assert.Equal(["LIM-001"], await Matching(new() { ReleaseYear = new(null, 9999) }));
+        Assert.Empty(await Matching(new() { ReleaseYear = new(9999, null) }));
+        Assert.Empty(await Matching(new() { ReleaseYear = new(null, 1) }));
+        Assert.Equal(["LIM-001"], await Matching(new() { BitrateMbps = new(0, int.MaxValue) }));
+        Assert.Empty(await Matching(new() { BitrateMbps = new(4294968, null) }));
+        Assert.Equal(["LIM-001"], await Matching(new() { FileSizeGb = new(0, int.MaxValue) }));
+        Assert.Empty(await Matching(new() { FileSizeGb = new(int.MaxValue, null) }));
+    }
+
+    [Fact]
     public async Task Summary_RangeOptions_SpanTheLibrary_AndSkipRangesWithNothingToSlide()
     {
         var movie = new Movie { Code = "OPT-001", MetaReleaseDate = Utc(2018, 6, 1), MetaRuntimeMinutes = 60, MediaVideoBitRateKbps = 1500, LocalFileSizeBytes = MovieRangeOptions.BytesPerGb };
@@ -1122,7 +1140,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             WithPlaybacks("WAT-004", Played(now, 20), Played(now, 1000, PlaybackKind.Scene)),
             WithPlaybacks("WAT-005"));
 
-        async Task<string> Matching(WatchedSelection watched, string sort = "title", bool descending = false) =>
+        async Task<string> Matching(WatchedSelection watched, string sort = "code", bool descending = false) =>
             string.Join(",", (await service.GetRangeAsync(new(Watched: watched), new(sort, descending, 1), 0, 10)).Select(m => m.Code[^1..]));
 
         Assert.Equal("1,3", await Matching(new() { Plays = new(2) }));

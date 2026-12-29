@@ -16,9 +16,9 @@
    HeaderActions and replaces the native controls and scrub bar with its own clip Controls. *@
 @if (Show)
 {
-    <div class="video-player-modal-backdrop" data-backdrop-dismiss tabindex="0" @ref="backdropRef" @onclick="CloseAsync">
-        <InertBackground Root="backdropRef" />
-        <div class="video-player-modal-panel" @ref="panelRef" @onclick:stopPropagation="true">
+    <div class="video-player-modal-backdrop" data-modal-root data-backdrop-dismiss tabindex="0" @ref="backdropRef" @onclick="CloseAsync">
+        <InertBackground Root="() => backdropRef" />
+        <div class="video-player-modal-panel" role="dialog" aria-modal="true" aria-label="@PlayerLabel" @ref="panelRef" @onclick:stopPropagation="true">
             <div class="video-player-modal-header">
                 <div class="video-player-modal-title">
                     @if (!string.IsNullOrWhiteSpace(Code))
@@ -269,7 +269,6 @@
 
     private ElementReference backdropRef;
     private ElementReference panelRef;
-    private bool focusNeeded;
     private bool prevShow;
     private int? prevMovieId;
     private string? streamUrl;
@@ -310,6 +309,8 @@
     /// <summary>What VideoPlayerShell.razor.js needs to filter keys, serialized camelCase.</summary>
     public sealed record KeyOptions(bool Playlist);
 
+    private string PlayerLabel => string.Join(" ", new[] { Code, Title }.Where(t => !string.IsNullOrWhiteSpace(t))) is { Length: > 0 } label ? label : "Video player";
+
     private bool PlaylistKeys => OnNext.HasDelegate && SidePanel is null;
 
     private PlaybackTarget? Target => Clip ?? (MovieId is { } id ? new PlaybackTarget(id) : null);
@@ -332,7 +333,6 @@
         if (Show && !prevShow)
         {
             prevShow = true;
-            focusNeeded = true;
             vrMode = false;
             streamUrl = null;
             playback = new PlaybackSession(PlaybackHistory);
@@ -458,17 +458,6 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (Show && focusNeeded)
-        {
-            focusNeeded = false;
-            try
-            {
-                await backdropRef.FocusAsync();
-            }
-            catch
-            {
-            }
-        }
         await SyncKeysAsync();
     }
 

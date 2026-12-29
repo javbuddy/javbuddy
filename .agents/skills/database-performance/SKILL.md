@@ -30,7 +30,7 @@ Use this skill when:
 
 ## Both Providers
 
-Every query runs on SQLite and PostgreSQL. Case-insensitive text goes through `DbText` (never `EF.Functions.Like`), and NULL ordering and timestamp precision differ: see "Writing code for both providers" in `docs/database-workflow.md`.
+Every query runs on SQLite and PostgreSQL. Case-insensitive text goes through `DbText` (never `EF.Functions.Like`), and NULL ordering and timestamp precision differ: see "Writing provider-neutral queries" in `docs/database-workflow.md`. A query that loads collections also needs the right split-query handling, below.
 
 ---
 
@@ -39,9 +39,10 @@ Every query runs on SQLite and PostgreSQL. Case-insensitive text goes through `D
 A Blazor Server circuit is long-lived — it survives across many renders and background work, unlike a typical web request. A scoped `DbContext` captured once at circuit start goes stale and isn't thread-safe to use from background tasks (timers, SignalR callbacks) running alongside the UI. Every service method that touches the database creates its own short-lived context instead:
 
 ```csharp
-public class MovieService(IDbContextFactory<AppDbContext> dbFactory) : IMovieService
+// A made-up service, to show the shape.
+public sealed class ExampleMovieLookup(IDbContextFactory<AppDbContext> dbFactory)
 {
-    public async Task<Movie?> GetByCodeAsync(string code, CancellationToken ct = default)
+    public async Task<Movie?> FindByCodeAsync(string code, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.Movies
@@ -63,13 +64,24 @@ var movies = await db.Movies
     .AsNoTracking()
     .Where(m => m.Status == MovieStatus.Missing)
     .ToListAsync(ct);
-
-// Only when you intend to mutate and SaveChangesAsync in the same context:
-var movie = await db.Movies
-    .FirstOrDefaultAsync(m => m.Id == id, ct);   // tracked, on purpose
-movie.Status = MovieStatus.Got;
-await db.SaveChangesAsync(ct);
 ```
+
+Track only when you intend to mutate and `SaveChangesAsync` in the same context. An edit of a movie can lose to another save, so it goes through `MovieConcurrency` (`Data/MovieConcurrency.cs`), which runs it again from the start; it must read everything again on a fresh context. See "Editing movies" in `docs/database-workflow.md`; `MovieService.SetStatusAsync` is a real one.
+
+```csharp
+var found = await MovieConcurrency.RetryAsync(async () =>
+{
+    await using var db = await dbFactory.CreateDbContextAsync(ct);
+    var movie = await db.Movies.FindAsync([id], ct);   // tracked, on purpose
+    if (movie is null) return false;
+
+    movie.Status = MovieStatus.Got;
+    await db.SaveChangesAsync(ct);
+    return true;
+});
+```
+
+Use `MovieConcurrency.RunAsync` instead when the method returns an `OperationResult`.
 
 ---
 
@@ -102,16 +114,18 @@ foreach (var movie in movies)
     var actors = await db.MovieActors.Where(a => a.MovieId == movie.Id).ToListAsync(ct);
 }
 
-// GOOD: single query with Include
+// GOOD: Include (one collection joined to another table, so AsSingleQueryOnPostgres: see "Split Queries")
 var movies = await db.Movies
     .AsNoTracking()
     .Include(m => m.MovieActors)
         .ThenInclude(ma => ma.Actor)
+    .AsSingleQueryOnPostgres(db)
     .ToListAsync(ct);
 
 // GOOD: projection avoids loading full navigation graphs you don't need
 var summaries = await db.Movies
     .AsNoTracking()
+    .AsSingleQueryOnPostgres(db)
     .Select(m => new MovieWithActorNames(m.Id, m.Code, m.MovieActors.Select(ma => ma.Actor!.DisplayName).ToList()))
     .ToListAsync(ct);
 ```
@@ -134,22 +148,52 @@ var result = await db.Movies
     .AsNoTracking()
     .Include(m => m.MovieActors)
         .ThenInclude(ma => ma.Actor)
+    .AsSingleQueryOnPostgres(db)
     .ToListAsync(ct);
 ```
 
 ---
 
-## Avoid Cartesian Explosions
+## Split Queries
 
-Multiple `Include` calls on collection navigations can multiply row counts. `JavbuddyDatabase.Configure` already makes split queries the default on both providers; use an explicit projection when you don't need the whole graph.
+Multiple `Include` calls on collection navigations can multiply row counts, so `JavbuddyDatabase.Configure` makes split queries the default on both providers: one statement per collection. On PostgreSQL a save that lands between two of those statements makes EF Core throw `DbQueryConcurrencyException`. Read [Split queries](../../../docs/database-workflow.md#writing-provider-neutral-queries) in `docs/database-workflow.md` before writing a query that loads a collection, by `Include` or in a projection. In short:
 
 ```csharp
-// As one SQL query this would return N files * M tags rows; split queries load each on its own.
+// Lookup by primary key, or by a fixed list of them, no collection inside a collection: the default split query is safe.
 var movie = await db.Movies
     .Include(m => m.MovieFiles)
     .Include(m => m.MovieTags)
     .FirstOrDefaultAsync(m => m.Id == id, ct);
+
+// A list with one collection straight from its table: AsSingleQuery.
+var actors = await db.Actors
+    .AsNoTracking()
+    .Include(a => a.Aliases)
+    .AsSingleQuery()
+    .ToListAsync(ct);
+
+// A list with one collection whose rows are joined to further tables: AsSingleQueryOnPostgres (Data/ReadSnapshot.cs).
+// Not plain AsSingleQuery: SQLite then builds that join for the whole table before it picks the few rows asked for.
+var scenes = await db.Scenes
+    .AsNoTracking()
+    .Include(s => s.SceneActors)
+        .ThenInclude(sa => sa.MovieActor)
+        .ThenInclude(ma => ma.Actor)
+    .Where(s => movieIds.Contains(s.MovieId))
+    .AsSingleQueryOnPostgres(db)
+    .ToListAsync(ct);
+
+// Several collections, or one inside another, in a list or a lookup several rows can match: ReadSnapshotAsync
+// (Data/ReadSnapshot.cs). It opens a transaction on PostgreSQL, so don't call it inside one.
+var wanted = await db.ReadSnapshotAsync(() => db.Movies
+    .AsNoTracking()
+    .Where(m => m.Status == MovieStatus.Missing)
+    .Include(m => m.MovieFiles)
+    .Include(m => m.MovieTags)
+    .ToListAsync(ct), ct);
 ```
+
+Real uses: `Services/Scenes/ClipAssignments.cs` (`AsSingleQueryOnPostgres`), `Services/Actors/ActorService.cs` (`ReadSnapshotAsync`). Cover a new `ReadSnapshotAsync` or `AsSingleQueryOnPostgres` query in `SplitQueryConsistencyTests`, and compare its SQLite plan (`EXPLAIN QUERY PLAN`) with the split form's: a list of a few movies must not scan a table. `ClipQueryPlanTests` shows how to test that.
 
 ---
 
@@ -158,7 +202,7 @@ var movie = await db.Movies
 Set `[StringLength]` on new model properties rather than leaving them unbounded — matches this codebase's existing convention (e.g. `Models/Torrents/TorrentDownload.cs`). Neither database enforces it (see `docs/database-workflow.md`, "String lengths"): code that needs a hard limit truncates the value itself.
 
 ```csharp
-public class TorrentDownload
+public sealed class TorrentDownload
 {
     [StringLength(1000)]
     public string? SavePath { get; set; }
@@ -181,7 +225,7 @@ A generic `IRepository<T>` hides query complexity, can't enforce row limits, and
 | No row limit | Add a `limit`/`Take` to any query whose result can grow unbounded |
 | N+1 queries | Use `Include` or a `Select` projection |
 | Application joins | Use navigation properties / EF Core `join` |
-| Cartesian explosion | Use `AsSplitQuery` or projection when including multiple collections |
+| Collections loaded without split-query handling | `AsSingleQuery`, `AsSingleQueryOnPostgres` or `ReadSnapshotAsync`: see "Split Queries" |
 | Tracking read-only data | Use `AsNoTracking` |
 | Generic repository | Purpose-built service methods |
 | Unbounded strings | `[StringLength]`/`HasMaxLength` in the model |

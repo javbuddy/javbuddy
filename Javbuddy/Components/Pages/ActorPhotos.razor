@@ -27,7 +27,7 @@ else
         <input type="search"
                class="form-control form-control-sm w-auto"
                style="min-width: 220px;"
-               placeholder="Filter by actor or album…"
+               placeholder="Filter by actor or album…" aria-label="Filter photos"
                value="@textFilter"
                disabled="@(totalPhotoCount is null)"
                @oninput="OnTextFilterInput" />

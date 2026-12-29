@@ -370,6 +370,13 @@ public sealed class ActorDiscoveryService(
                     var newActor = CreateActorFromCandidate(candidate);
 
                     await using var candidateDb = await dbFactory.CreateDbContextAsync(ct);
+                    // Matching two Latin names compares neither the reversed order nor the Japanese and r18.dev names.
+                    if (await ActorAliasClashes.FindForOwnNamesAsync(candidateDb, null,
+                        ActorAliasClashes.OwnNames(newActor.FirstName, newActor.LastName), ct) is { } clash)
+                    {
+                        failures.Add(new ActorImportFailure(candidate.DisplayName, ActorAliasClashes.RefuseOwnName(clash)));
+                        continue;
+                    }
                     candidateDb.Actors.Add(newActor);
                     await candidateDb.SaveChangesAsync(ct);
 

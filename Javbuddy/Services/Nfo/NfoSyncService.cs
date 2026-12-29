@@ -403,6 +403,9 @@ public sealed class NfoSyncService(
         var conflicts = new List<ActorNfoConflictCheckResult>();
         var processed = 0;
         var lastId = 0;
+        // Looked for once, when the first movie's folder isn't found: it reads every folder movies are recorded in.
+        UnreachableFolders? unreachableFolders = null;
+        async Task<UnreachableFolders> UnreachableFoldersAsync() => unreachableFolders ??= await nfoStore.FindUnreachableFoldersAsync(null, ct);
 
         while (true)
         {
@@ -423,7 +426,7 @@ public sealed class NfoSyncService(
                 processed++;
                 progress?.Report(new TaskProgress(Math.Min(processed, total), total, "Detecting .nfo metadata conflicts"));
 
-                var result = await CheckMovieNfoConflictInMemoryAsync(movie, ct);
+                var result = await CheckMovieNfoConflictInMemoryAsync(movie, ct, UnreachableFoldersAsync);
                 if (result.changed) anyDirty = true;
                 if (result.result.HasConflict)
                 {
@@ -452,14 +455,23 @@ public sealed class NfoSyncService(
     /// responsible for calling SaveChangesAsync on the owning context. The .nfo is only re-read
     /// when its last-write time or size differs from the fingerprint of the values cached in
     /// NfoBaselineJson — an unchanged file costs one stat, so a library-wide rescan only parses
-    /// the files that actually changed.</summary>
+    /// the files that actually changed. A run over many movies passes <paramref name="unreachableFolders"/>, to
+    /// look for the offline library folders once.</summary>
     private async Task<(ActorNfoConflictCheckResult result, bool changed)> CheckMovieNfoConflictInMemoryAsync(
-        Movie movie, CancellationToken ct)
+        Movie movie, CancellationToken ct, Func<Task<UnreachableFolders>>? unreachableFolders = null)
     {
         var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
         var info = nfoPath is null ? null : new FileInfo(nfoPath);
         if (info is null || !info.Exists)
         {
+            var location = new MovieLocation(movie.Code, movie.LocalRootPath, movie.LocalGroupFolder);
+            if (await nfoStore.MayHaveUnseenNfoAsync(location, unreachableFolders ?? (() => nfoStore.FindUnreachableFoldersAsync(location, ct)), ct))
+            {
+                // What the last look at the .nfo found still stands.
+                return (new ActorNfoConflictCheckResult(
+                    movie.Id, movie.Code, movie.NfoDriftKind != NfoDriftKind.None, movie.NfoConflictDetails, movie.NfoDriftKind == NfoDriftKind.Unreadable), false);
+            }
+
             // The baseline is kept: if the .nfo comes back, drift is still judged against it.
             bool cleared = movie.NfoDriftKind != NfoDriftKind.None || movie.NfoConflictDetails is not null;
             movie.NfoDriftKind = NfoDriftKind.None;

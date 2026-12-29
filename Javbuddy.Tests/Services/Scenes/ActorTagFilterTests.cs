@@ -117,7 +117,7 @@ public sealed class ActorTagFilterTests : IDisposable
         Assert.Equal(1, await grid.CountAsync(new MovieGridFilter(ActorTagIds: [blonde])));
         Assert.Equal(1, await grid.CountAsync(new MovieGridFilter(ActorIds: [aika], ActorTagIds: [brunette])));
         Assert.Equal(0, await grid.CountAsync(new MovieGridFilter(ActorIds: [bea], ActorTagIds: [brunette])));
-        Assert.Equal(["ATF-001"], (await grid.GetRangeAsync(new MovieGridFilter(ActorTagIds: [blonde, brunette]), new MovieGridSort("title", false, 1), 0, 10)).Select(m => m.Code));
+        Assert.Equal(["ATF-001"], (await grid.GetRangeAsync(new MovieGridFilter(ActorTagIds: [blonde, brunette]), new MovieGridSort("code", false, 1), 0, 10)).Select(m => m.Code));
         Assert.NotEqual(movieId, otherMovieId);
     }
 

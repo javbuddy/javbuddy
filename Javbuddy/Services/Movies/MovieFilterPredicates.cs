@@ -265,9 +265,10 @@ public static class MovieFilterPredicates
 
         if (ranges.ReleaseYear.IsSet)
         {
-            // Whole years as date bounds rather than .Year, so SQLite compares the stored date directly.
-            DateTime? from = ranges.ReleaseYear.Min is { } y0 ? new DateTime(y0, 1, 1) : null;
-            DateTime? before = ranges.ReleaseYear.Max is { } y1 ? new DateTime(y1 + 1, 1, 1) : null;
+            // Whole years as date bounds rather than .Year, so SQLite compares the stored date directly. DateTime ends with
+            // 9999, so that year or a later one is no upper bound; a year before 1 has no movies.
+            DateTime? from = ranges.ReleaseYear.Min is { } y0 ? new DateTime(Math.Clamp(y0, 1, DateTime.MaxValue.Year), 1, 1) : null;
+            DateTime? before = ranges.ReleaseYear.Max is { } y1 && y1 < DateTime.MaxValue.Year ? new DateTime(Math.Max(y1, 0) + 1, 1, 1) : null;
             query = query.Where(m => m.MetaReleaseDate != null
                 && (from == null || m.MetaReleaseDate >= from) && (before == null || m.MetaReleaseDate < before));
         }
@@ -279,8 +280,8 @@ public static class MovieFilterPredicates
         }
         if (ranges.BitrateMbps.IsSet)
         {
-            int? min = ranges.BitrateMbps.Min * 1000;
-            int? below = (ranges.BitrateMbps.Max + 1) * 1000;
+            long? min = ranges.BitrateMbps.Min * 1000L;
+            long? below = (ranges.BitrateMbps.Max + 1L) * 1000;
             query = query.Where(m => (m.MediaVideoBitRateKbps ?? m.MediaOverallBitRateKbps) != null
                 && (min == null || (m.MediaVideoBitRateKbps ?? m.MediaOverallBitRateKbps) >= min)
                 && (below == null || (m.MediaVideoBitRateKbps ?? m.MediaOverallBitRateKbps) < below));
@@ -288,7 +289,7 @@ public static class MovieFilterPredicates
         if (ranges.FileSizeGb.IsSet)
         {
             long? min = ranges.FileSizeGb.Min * MovieRangeOptions.BytesPerGb;
-            long? below = (ranges.FileSizeGb.Max + 1) * MovieRangeOptions.BytesPerGb;
+            long? below = (ranges.FileSizeGb.Max + 1L) * MovieRangeOptions.BytesPerGb;
             query = query.Where(m => m.LocalFileSizeBytes != null
                 && (min == null || m.LocalFileSizeBytes >= min) && (below == null || m.LocalFileSizeBytes < below));
         }

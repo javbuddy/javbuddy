@@ -12,7 +12,8 @@ public sealed class TorrentDownloadMovie
     public int TorrentDownloadId { get; set; }
     public TorrentDownload? TorrentDownload { get; set; }
 
-    /// <summary>Set once sorted; null again when the movie is deleted.</summary>
+    /// <summary>Set once sorted; null again when the movie is deleted, unless it is the one the download was grabbed for:
+    /// then the download goes, and this row with it.</summary>
     public int? MovieId { get; set; }
     public Movie? Movie { get; set; }
 

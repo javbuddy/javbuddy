@@ -10,12 +10,12 @@
             <h2 class="h5">Add Rule</h2>
             <div class="row g-2 align-items-end">
                 <div class="col-md-4">
-                    <label class="form-label small text-muted mb-1">Source value</label>
-                    <input type="text" class="form-control" @bind="source" @bind:event="oninput" placeholder="e.g. Solowork" />
+                    <label class="form-label small text-muted mb-1" for="tagRuleValue">Source value</label>
+                    <input id="tagRuleValue" type="text" class="form-control" @bind="source" @bind:event="oninput" placeholder="e.g. Solowork" />
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label small text-muted mb-1">Match mode</label>
-                    <select class="form-select" @bind="matchMode">
+                    <label class="form-label small text-muted mb-1" for="tagRuleMatchMode">Match mode</label>
+                    <select id="tagRuleMatchMode" class="form-select" @bind="matchMode">
                         <option value="@TagMatchMode.CaseInsensitive">Case-insensitive</option>
                         <option value="@TagMatchMode.Exact">Exact</option>
                     </select>

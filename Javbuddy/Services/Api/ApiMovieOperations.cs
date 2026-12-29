@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
@@ -31,7 +32,7 @@ public static class ApiMovieOperations
     /// <summary>The Movies grid's sorts the API offers. Random isn't one: its order depends on a per-session seed.</summary>
     public static readonly IReadOnlySet<string> SortFields = new HashSet<string>(StringComparer.Ordinal)
     {
-        "added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast",
+        "added", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast",
     };
 
     /// <summary>The library status of each code, in order (1 to <see cref="MaxStatusCodes"/> codes, none null).</summary>
@@ -108,6 +109,62 @@ public static class ApiMovieOperations
     public static string UnknownIds(string kind, IReadOnlyList<int> ids) =>
         $"No {kind} has the {(ids.Count == 1 ? "id" : "ids")} {string.Join(", ", ids)}.";
 
+    /// <summary>The message for a release year outside 1-9999, the years a date can have; null for one inside or left out.
+    /// 9999 is accepted, as it's a natural way to say "no upper limit".</summary>
+    public static string? YearError(string field, int? year) =>
+        year < DateTime.MinValue.Year || year > DateTime.MaxValue.Year
+            ? $"{field} must be between {DateTime.MinValue.Year} and {DateTime.MaxValue.Year}."
+            : null;
+
+    /// <summary>Adds an error for each range of <paramref name="filter"/> no movie could be in: a negative end, a release
+    /// year outside 1-9999, or a min above its max.</summary>
+    public static void CheckFilterRanges(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
+    {
+        if (filter?.Counts is { } counts)
+        {
+            Check("counts.scenes", counts.Scenes, NegativeError);
+            Check("counts.highlights", counts.Highlights, NegativeError);
+            Check("counts.apexes", counts.Apexes, NegativeError);
+        }
+        if (filter?.Ranges is { } ranges)
+        {
+            Check("ranges.releaseYear", ranges.ReleaseYear, YearError);
+            Check("ranges.runtimeMinutes", ranges.RuntimeMinutes, NegativeError);
+            Check("ranges.bitrateMbps", ranges.BitrateMbps, NegativeError);
+            Check("ranges.fileSizeGib", ranges.FileSizeGib, NegativeError);
+            Check("ranges.castSize", ranges.CastSize, NegativeError);
+        }
+        if (filter?.ActorAttributes is { } attributes)
+        {
+            Check("actorAttributes.heightCm", attributes.HeightCm, NegativeError);
+            Check("actorAttributes.bustCm", attributes.BustCm, NegativeError);
+            Check("actorAttributes.waistCm", attributes.WaistCm, NegativeError);
+            Check("actorAttributes.hipsCm", attributes.HipsCm, NegativeError);
+            Check("actorAttributes.age", attributes.Age, NegativeError);
+        }
+
+        static string? NegativeError(string field, int? value) => value < 0 ? $"{field} must be 0 or more." : null;
+
+        void Check(string name, NumberRange? range, Func<string, int?, string?> findError)
+        {
+            var (min, max) = ($"filter.{name}.min", $"filter.{name}.max");
+            var minError = findError(min, range?.Min);
+            var maxError = findError(max, range?.Max);
+            if (minError is null && maxError is null && range?.Min > range?.Max)
+            {
+                maxError = $"{max} must not be below {min}.";
+            }
+            if (minError is not null)
+            {
+                errors[min] = [minError];
+            }
+            if (maxError is not null)
+            {
+                errors[max] = [maxError];
+            }
+        }
+    }
+
     /// <summary>Adds an error for each id list of <paramref name="filter"/> that names an actor or actor tag there
     /// isn't, so a mistyped id isn't answered as "no movies". One query per kind of id sent, none without any.</summary>
     public static async Task CheckFilterIdsAsync(MovieQueryFilter? filter, IActorService actors, ITagService tags, Dictionary<string, string[]> errors, CancellationToken ct)
@@ -175,7 +232,9 @@ public static class ApiMovieOperations
         return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 
-    /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go.</summary>
+    /// <summary>A release's metadata by code without adding it: r18.dev first, else javinizer-go. Only a
+    /// javinizer-go that knows no such release is a <see cref="ApiErrorKind.NotFound"/>; one that failed or isn't
+    /// configured says nothing about the code.</summary>
     public static async Task<ApiOutcome<MovieLookup>> LookupAsync(string? code, IMovieLookupService lookup, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(code))
@@ -188,9 +247,14 @@ public static class ApiMovieOperations
         {
             return ApiOutcome.Ok(ApiMappers.ToMovieLookup(result));
         }
-        return ApiError.NotFound(outcome.JavinizerError is { } error
-            ? $"r18.dev doesn't know {code.Trim()}, and javinizer-go found nothing: {ApiMappers.RedactPaths(error)}"
-            : $"r18.dev doesn't know {code.Trim()}, and javinizer-go isn't configured.");
+        var unknown = $"r18.dev doesn't know {code.Trim()}, and javinizer-go";
+        var reason = ApiMappers.RedactPaths(outcome.JavinizerError);
+        return outcome.Failure switch
+        {
+            JavinizerScrapeFailure.NotFound => ApiError.NotFound($"{unknown} found nothing: {reason}"),
+            JavinizerScrapeFailure.NotConfigured => ApiError.Unavailable($"{unknown} isn't configured."),
+            _ => ApiError.BadGateway($"{unknown} failed: {reason}"),
+        };
     }
 
     /// <summary>The movie as the API answers it: with its cast and Jellyfin link, and the code a fuzzy match resolved
@@ -225,6 +289,7 @@ public static class ApiMovieOperations
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
         ResolveSort(request.Sort, request.Desc, errors, out var sort, exact: true);
+        CheckFilterRanges(request.Filter, errors);
         await CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
         if (errors.Count > 0)
         {
@@ -233,19 +298,19 @@ public static class ApiMovieOperations
         return ApiOutcome.Ok(await PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, ct));
     }
 
-    public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> GetVersionsAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static async Task<ApiOutcome<ItemList<MovieVersion>>> GetVersionsAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
         await details.GetFilesAsync(id, ct) is { } files
-            ? ApiOutcome.Ok(ApiMappers.ToMovieVersions(files))
+            ? ApiOutcome.Ok(new ItemList<MovieVersion>(ApiMappers.ToMovieVersions(files)))
             : ApiError.MovieNotFound(id);
 
-    public static async Task<ApiOutcome<IReadOnlyList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, CancellationToken ct)
+    public static async Task<ApiOutcome<ItemList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
         var cast = await details.GetCastAsync(id, ct);
-        return ApiOutcome.Ok<IReadOnlyList<CastMember>>([.. cast.Select(c => ApiMappers.ToCastMember(c))]);
+        return ApiOutcome.Ok(new ItemList<CastMember>([.. cast.Select(c => ApiMappers.ToCastMember(c))]));
     }
 
     /// <summary>What deleting the movie's folder would remove. Deletes nothing.</summary>

@@ -72,7 +72,7 @@ public sealed class MovieVersionEditRaceTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private Task<ApiOutcome<IReadOnlyList<MovieVersion>>> PatchAsync(int movieId, int fileId, string json) =>
+    private Task<ApiOutcome<ItemList<MovieVersion>>> PatchAsync(int movieId, int fileId, string json) =>
         ApiMovieWriteOperations.PatchFileAsync(
             movieId, fileId, JsonSerializer.Deserialize<JsonElement>(json),
             TestServices.MovieService(factory, notifier, mainVideoChanged: mainVideoChanged),

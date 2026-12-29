@@ -16,7 +16,7 @@ namespace Javbuddy.Services.Tasks;
 /// javinizer-go job was organized unnoticed (<see cref="ITorrentSortService.MarkOrganizedTorrentsSortedAsync"/>). Runs once a minute, on
 /// the shared ScheduledTaskHostedService loop; the Activity &gt; Queue page also triggers it on demand via its Refresh
 /// button, and separately live-polls qBittorrent directly for sub-minute progress while it's open.</summary>
-public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, ITorrentSortService torrentSortService, TimeProvider time, ILogger<QBittorrentSyncTask> logger) : IScheduledTask
+public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, ITorrentSortService torrentSortService, QBittorrentReachability reachability, TimeProvider time, ILogger<QBittorrentSyncTask> logger) : IScheduledTask
 {
     /// <summary>Shorter than the scheduler's 1-minute tick, so the task is due on every tick.</summary>
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
@@ -43,6 +43,9 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
     public bool RecordRunHistory => false;
 
     public TimeSpan GetInterval() => Interval;
+
+    /// <summary>Whether this instance's run synced the downloads: false when qBittorrent gave no answer.</summary>
+    public bool Synced { get; private set; }
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
@@ -93,7 +96,7 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         {
             // An unreachable/failing qBittorrent says nothing about which torrents exist — reconciling
             // against an empty list would mark every tracked row removed, permanently.
-            return $"skipped: {liveResult.ErrorMessage ?? "qBittorrent unreachable"}";
+            return Skip(liveResult);
         }
         var liveTorrents = liveResult.Torrents;
         var byHash = liveTorrents
@@ -116,13 +119,15 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
             var byHashResult = await qBittorrentClient.GetTorrentsByHashAsync(missingHashes, ct);
             if (!byHashResult.Success)
             {
-                return $"skipped: {byHashResult.ErrorMessage ?? "qBittorrent unreachable"}";
+                return Skip(byHashResult);
             }
             foreach (var torrent in byHashResult.Torrents.Where(t => t.Hash is not null))
             {
                 byHash[torrent.Hash!] = torrent;
             }
         }
+
+        if (reachability.MarkWorking()) logger.LogInformation("qBittorrent answers again; its downloads are being synced.");
 
         var correlated = 0;
         var updated = 0;
@@ -189,7 +194,26 @@ public sealed class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, ID
         {
             changeNotifier.NotifyChanged();
         }
+        Synced = true;
         return $"correlated {correlated}, updated {updated}, removed {removed}";
+    }
+
+    /// <summary>The run's summary when qBittorrent isn't configured, which is no failure. Otherwise the run fails, and the
+    /// reason is logged once rather than every minute.</summary>
+    private string Skip(QBittorrentTorrentsResult failed)
+    {
+        var reason = failed.ErrorMessage ?? "qBittorrent unreachable";
+        if (failed.NotConfigured)
+        {
+            reachability.MarkWorking();
+            return $"skipped: {reason}";
+        }
+
+        if (reachability.MarkFailing())
+        {
+            logger.LogWarning("Can't sync downloads with qBittorrent ({Reason}). Trying again every minute; this is logged once until it works again.", reason.TrimEnd('.'));
+        }
+        throw new ScheduledTaskFailureLoggedException(reason);
     }
 
     private static bool HasTag(QBittorrentTorrentDto torrent, string tag) =>

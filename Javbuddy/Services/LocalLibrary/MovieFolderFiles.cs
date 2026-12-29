@@ -22,6 +22,47 @@ public static class MovieFolderFiles
     /// <summary>The movie's subfolder holding its screenshots.</summary>
     public const string ExtraFanartFolderName = "extrafanart";
 
+    /// <summary>Throws the IOException or UnauthorizedAccessException that keeps the folder from being read: listed, or (mode
+    /// r--) entered. The methods here answer "none" for such a folder, which is wrong for a caller that acts on a file's
+    /// absence.</summary>
+    public static void EnsureReadable(string folder)
+    {
+        using var entries = Directory.EnumerateFileSystemEntries(folder).GetEnumerator();
+        if (entries.MoveNext()) File.GetAttributes(entries.Current);
+    }
+
+    /// <summary>What an operation that needs the movie's folder reports when <see cref="EnsureReadable"/> threw.</summary>
+    public const string UnreadableMessage = "The movie's folder couldn't be read.";
+
+    /// <summary>The folder's files. Throws as <see cref="EnsureReadable"/> does, so an empty list means that there are
+    /// none.</summary>
+    public static string[] ListFiles(string folder)
+    {
+        EnsureReadable(folder);
+        return Directory.GetFiles(folder);
+    }
+
+    /// <summary>What keeps the folder, or the one with its screenshots, from being read, and which of the two it is. Null when
+    /// both can be, and when either is gone.</summary>
+    public static (string Folder, Exception Reason)? FindUnreadable(string movieFolder)
+    {
+        foreach (var folder in new[] { movieFolder, Path.Combine(movieFolder, ExtraFanartFolderName) })
+        {
+            try
+            {
+                EnsureReadable(folder);
+            }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException)
+            {
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (folder, ex);
+            }
+        }
+        return null;
+    }
+
     public static string? FindNfoFile(string folder, string code)
     {
         var exact = Path.Combine(folder, code + ".nfo");
@@ -49,8 +90,7 @@ public static class MovieFolderFiles
     {
         try
         {
-            return Directory.EnumerateFiles(folder)
-                .Any(f => SubtitleExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
+            return HasSubtitleFile(Directory.EnumerateFiles(folder));
         }
         catch (IOException)
         {
@@ -62,6 +102,9 @@ public static class MovieFolderFiles
         }
     }
 
+    public static bool HasSubtitleFile(IEnumerable<string> files) =>
+        files.Any(f => SubtitleExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
+
     // Same "-trailer" suffix convention video-file selection already excludes when picking the movie's own
     // video file (e.g. "ABC-123-trailer.mp4" alongside "ABC-123.webm") — here that's exactly what
     // we're looking for instead of excluding.
@@ -69,9 +112,7 @@ public static class MovieFolderFiles
     {
         try
         {
-            return Directory.EnumerateFiles(folder)
-                .Any(f => MovieVersionParser.VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)
-                    && MovieVersionParser.HasTrailerName(f));
+            return HasTrailerFile(Directory.EnumerateFiles(folder));
         }
         catch (IOException)
         {
@@ -82,6 +123,10 @@ public static class MovieFolderFiles
             return false;
         }
     }
+
+    public static bool HasTrailerFile(IEnumerable<string> files) =>
+        files.Any(f => MovieVersionParser.VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)
+            && MovieVersionParser.HasTrailerName(f));
 
     public static IEnumerable<string> EnumerateExtraFanartFiles(string extraFanartFolder)
     {

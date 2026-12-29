@@ -31,6 +31,15 @@ public interface ILocalNfoStore
 
     /// <summary>Resolves the on-disk file path to the movie's .nfo file if one exists, or null if not found.</summary>
     Task<string?> ResolveNfoFilePathAsync(string code, CancellationToken ct = default);
+
+    /// <summary>Whether <see cref="ResolveNfoFilePathAsync"/> finding nothing leaves open that the movie has an .nfo: its folder
+    /// can't be read, or wasn't found while one it may be in can't be or is offline. <paramref name="unreachableFolders"/> is only
+    /// asked for a movie whose folder wasn't found.</summary>
+    Task<bool> MayHaveUnseenNfoAsync(MovieLocation movie, Func<Task<UnreachableFolders>> unreachableFolders, CancellationToken ct = default);
+
+    /// <summary>The library folders that are offline now, for <see cref="MayHaveUnseenNfoAsync"/>: those that matter to
+    /// <paramref name="movie"/>, or all of them, for a run over many movies.</summary>
+    Task<UnreachableFolders> FindUnreachableFoldersAsync(MovieLocation? movie, CancellationToken ct = default);
 }
 
 public enum ConditionalNfoSaveResult
@@ -123,6 +132,28 @@ public sealed class LocalNfoStore(ILibraryFolderResolver folderResolver, ILogger
         var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         if (folder is null) return null;
         return MovieFolderFiles.FindNfoFile(folder, code);
+    }
+
+    public async Task<UnreachableFolders> FindUnreachableFoldersAsync(MovieLocation? movie, CancellationToken ct = default) =>
+        new(movie is null ? await folderResolver.GetUnreachableFoldersAsync(ct) : await folderResolver.GetUnreachableFoldersAsync([movie], ct));
+
+    public async Task<bool> MayHaveUnseenNfoAsync(MovieLocation movie, Func<Task<UnreachableFolders>> unreachableFolders, CancellationToken ct = default)
+    {
+        if (await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct) is not { } folder)
+        {
+            return (await folderResolver.ListUnreadableFoldersAsync(ct)).Count > 0
+                || (await unreachableFolders()).MayHide(movie.Root, movie.GroupFolder);
+        }
+
+        try
+        {
+            MovieFolderFiles.EnsureReadable(folder);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     public async Task<List<LocalActorMetadata>> GetMovieActorsAsync(string code, CancellationToken ct = default)

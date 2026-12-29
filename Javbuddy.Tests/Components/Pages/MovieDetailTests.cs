@@ -2554,4 +2554,81 @@ public class MovieDetailTests : InteractiveBunitContext
 
         cut.WaitForAssertion(() => Assert.Equal("Tall", cut.Find(".actor-pill").TextContent));
     }
+
+    private static Movie PlayableMovie(int id, string code) =>
+        new() { Id = id, Code = code, Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, MediaDurationSeconds = 3600 };
+
+    private static MovieClips OneSceneAndOneHighlight() => new(
+        [new SceneItem(5, 0, "Scene", null, 750, 900, 900)],
+        [new HighlightItem(6, 0, "Highlight", null, 700, 760, false, 0)],
+        []);
+
+    private void NavigateTo(string address) => Services.GetRequiredService<NavigationManager>().NavigateTo(address);
+
+    [Theory]
+    [InlineData("?scene=5", 750d)]
+    [InlineData("?highlight=6", 700d)]
+    [InlineData("?t=95.5", 95.5)]
+    public async Task DeepLink_WhoseMovieLoadsAfterTheFirstRender_StillOpensThePlayer(string query, double expectedStart)
+    {
+        var imageServing = Substitute.For<IImageServingService>();
+        using var factory = SetUpServices(imageServing: imageServing);
+        await factory.AddAsync(PlayableMovie(1, "ABC-123"));
+        var clips = new TaskCompletionSource<MovieClips>();
+        var movie = new TaskCompletionSource<Movie?>();
+        var spies = SpyOnReads(factory, imageServing);
+        spies.Clips.GetClipsAsync(1, Arg.Any<CancellationToken>()).Returns(clips.Task);
+        spies.Query.GetByCodeAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(movie.Task);
+        NavigateTo("/movies/ABC-123" + query);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+
+        var loadedMovie = await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("ABC-123");
+        await cut.InvokeAsync(() => movie.SetResult(loadedMovie));
+        await cut.InvokeAsync(() => clips.SetResult(OneSceneAndOneHighlight()));
+
+        cut.WaitForAssertion(() => Assert.True(cut.FindComponent<VideoPlayerModal>().Instance.Show));
+        Assert.Equal(expectedStart, cut.FindComponent<VideoPlayerModal>().Instance.StartAtSeconds);
+
+        // Closed, it stays closed while the address is the same.
+        await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
+        cut.Render(p => p.Add(x => x.RouteCode, "ABC-123"));
+        Assert.False(cut.FindComponent<VideoPlayerModal>().Instance.Show);
+    }
+
+    [Fact]
+    public async Task ANewDeepLinkIntoTheSameMovie_OpensThePlayer()
+    {
+        var imageServing = Substitute.For<IImageServingService>();
+        using var factory = SetUpServices(imageServing: imageServing);
+        await factory.AddAsync(PlayableMovie(1, "ABC-123"));
+        SpyOnReads(factory, imageServing).Clips.GetClipsAsync(1, Arg.Any<CancellationToken>()).Returns(OneSceneAndOneHighlight());
+        NavigateTo("/movies/ABC-123");
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+        Assert.False(cut.FindComponent<VideoPlayerModal>().Instance.Show);
+
+        await cut.InvokeAsync(() => NavigateTo("/movies/ABC-123?scene=5"));
+
+        cut.WaitForAssertion(() => Assert.True(cut.FindComponent<VideoPlayerModal>().Instance.Show));
+        Assert.Equal(750d, cut.FindComponent<VideoPlayerModal>().Instance.StartAtSeconds);
+    }
+
+    [Fact]
+    public async Task ADeepLinkIntoAnotherMovie_OpensThePlayerThere_NotOnTheMovieBeingLeft()
+    {
+        var imageServing = Substitute.For<IImageServingService>();
+        using var factory = SetUpServices(imageServing: imageServing);
+        await factory.AddRangeAsync(PlayableMovie(1, "ABC-123"), PlayableMovie(2, "DEF-456"));
+        SpyOnReads(factory, imageServing);
+        NavigateTo("/movies/ABC-123");
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+
+        // The page being left still gets the new address's query.
+        await cut.InvokeAsync(() => NavigateTo("/movies/DEF-456?t=95.5"));
+        Assert.False(cut.FindComponent<VideoPlayerModal>().Instance.Show);
+        cut.Render(p => p.Add(x => x.RouteCode, "DEF-456"));
+
+        cut.WaitForAssertion(() => Assert.True(cut.FindComponent<VideoPlayerModal>().Instance.Show));
+        var player = cut.FindComponent<VideoPlayerModal>().Instance;
+        Assert.Equal(("DEF-456", (double?)95.5), (player.Code, player.StartAtSeconds));
+    }
 }

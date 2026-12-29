@@ -153,6 +153,7 @@ public class ActorImportTests : BunitContext
         // Check candidate 1 checkbox
         var checkboxes = cut.FindAll("input.candidate-checkbox");
         Assert.Equal(2, checkboxes.Count);
+        Assert.All(checkboxes, c => Assert.Matches("^Select .+", c.GetAttribute("aria-label")));
 
         await cut.InvokeAsync(() => checkboxes[0].Change(true));
 

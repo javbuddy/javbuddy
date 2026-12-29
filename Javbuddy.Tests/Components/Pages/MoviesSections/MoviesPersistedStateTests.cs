@@ -10,7 +10,7 @@ namespace Javbuddy.Tests.Components.Pages.MoviesSections;
 
 public class MoviesPersistedStateTests
 {
-    // Program.cs's HubOptions.MaximumReceiveMessageSize: the browser hands the persisted state back in one message,
+    // HubOptions.MaximumReceiveMessageSize in Startup/ServiceRegistration.cs: the browser hands the persisted state back in one message,
     // and one over this kills the circuit before any component code runs (issue #275).
     private const int HubMessageLimit = 128 * 1024;
 

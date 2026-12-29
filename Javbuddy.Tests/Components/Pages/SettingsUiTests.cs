@@ -41,6 +41,8 @@ public class SettingsUiTests : BunitContext
     {
         var cut = Render<SettingsUi>();
         Assert.True(cut.Find("#watch-history-check").HasAttribute("checked"));
+        Assert.Equal("Theme", cut.Find("label[for=uiTheme]").TextContent);
+        Assert.NotNull(cut.Find("select#uiTheme"));
 
         cut.Find("#watch-history-check").Change(false);
         cut.WaitForAssertion(() =>

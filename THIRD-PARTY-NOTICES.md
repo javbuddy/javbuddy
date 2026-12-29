@@ -12,6 +12,7 @@ The image's `org.opencontainers.image.licenses` label is `MIT AND LGPL-2.1-or-la
 - [Native libraries from NuGet packages](#native-libraries-from-nuget-packages)
 - [.NET libraries (NuGet)](#net-libraries-nuget)
 - [Web assets](#web-assets)
+- [Studio logos](#studio-logos) (not under any license listed here)
 
 ## FFmpeg
 
@@ -90,4 +91,41 @@ The .NET runtime and ASP.NET Core come from Microsoft's `mcr.microsoft.com/dotne
 | Scalar API Reference (the JavaScript and CSS embedded in `Scalar.AspNetCore` 3.5.1 and served by Javbuddy at `/api/docs`, not loaded from a CDN) | MIT, Copyright (c) Scalar. The bundle includes Vue, Tailwind CSS and other npm packages under their own (MIT and similar) licenses | The bundle's `@license MIT` banners; `Scalar.AspNetCore`'s `.nuspec` license; <https://github.com/scalar/scalar> |
 | Codicon icon font, embedded in Monaco's `editor.main.css` | Creative Commons Attribution 4.0 International (CC-BY-4.0) for the font; MIT for its code. Copyright (c) Microsoft Corporation | The `LICENSE` and `README.md` of <https://github.com/microsoft/vscode-codicons> |
 
-Javbuddy vendors no other web fonts or third-party scripts; the interface uses the visitor's system fonts, and `wwwroot/js/app-shell.js` is Javbuddy's own. The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners and are not covered by any of the licenses above.
+Javbuddy vendors no other web fonts or third-party scripts; the interface uses the visitor's system fonts, and `wwwroot/js/app-shell.js` and `wwwroot/js/circuit-connection.js` are Javbuddy's own.
+
+## Studio logos
+
+The logos in `Javbuddy/wwwroot/studio-logos/` (`/app/wwwroot/studio-logos/` in the image) belong to the studios and are trademarks of their respective owners. Javbuddy shows them only to identify each studio on the Discover page. It is not affiliated with or endorsed by any of the studios.
+
+They are **not** covered by Javbuddy's MIT License or by any other license in this file. No permission from the studios is on record, and Javbuddy can't grant you any rights to them. If you redistribute Javbuddy, decide for yourself whether to include them.
+
+**Removal on request:** if you own one of these logos and want it removed, [open an issue](https://github.com/javbuddy/javbuddy/issues) and it will be removed.
+
+The sources below were opened and compared with the bundled files on 2026-12-28; a studio may have changed its site since.
+
+| File | Studio | Source | Bundled copy |
+|---|---|---|---|
+| `attackers.png` | Attackers | [file](https://cdn.up-timely.com/image/15/site_design/base/logo_image/PYOm4S3qP5RvzUzJsu8oGttaYT6TdkCPl4OlUj4W.png) used on <https://attackers.net> | Scaled down, margin and white background added |
+| `befree.png` | BeFree | [file](https://cdn.up-timely.com/image/13/site_design/base/logo_image/h4PInmUOcLNfZJAiWOSE8lbnFy1c15azesf9Mp7E.gif) used on <https://befreebe.com> | Converted from GIF |
+| `chijoheaven.png` | Chijo Heaven | [file](https://cdn.up-timely.com/image/7/site_design/base/logo_image/c5FTMR4xrqEAvHjSEjtcZARqSmpw2oonc8HGoWs2.png) used on <https://bi-av.com> | Margin and dark background added |
+| `das.png` | Das! | [file](https://cdn.up-timely.com/image/17/site_design/base/logo_image/QQkWhXICzqqyeeQA5yqczbMmNoHRsStlTbvX02HJ.jpg) used on <https://dasdas.jp> | Converted from JPEG |
+| `deeps.png` | Deep's | [file](https://deeps.net/img/common/logo.svg) used on <https://deeps.net> | Same artwork, as a PNG instead of SVG |
+| `ebody.png` | E-BODY | [file](https://cdn.up-timely.com/image/6/site_design/base/logo_image/411Drwym11l7sTHwe22Vn70WQcM1aQapfRDsGL7F.png) used on <https://av-e-body.com> | Scaled down |
+| `fitch.png` | Fitch | [file](https://cdn.up-timely.com/image/12/site_design/base/logo_image/jCFXRA4RmpNkl01XKzCjX4wVeQK27ivsyvMaNwq2.png) used on <https://fitch-av.com> | Same pixels, saved again as PNG |
+| `hajimekikaku.png` | Hajime Kikaku | [file](https://cdn.up-timely.com/image/28/site_design/base/logo_image/d2Bfj1fF8wUhZC7mCo4Ul6qxjvIkDUNrnKGWgf0z.png) used on <https://hajimekikaku.com> | Same pixels, saved again as PNG |
+| `hhh.png` | HHH Group | [file](https://cdn.up-timely.com/image/29/site_design/base/logo_image/oV67NItRHabirg3sAM6H0sHA1zikjsF5N2xu4KWy.png) used on <https://hhh-av.com> | Margin and white background added |
+| `honnaka.png` | Honnaka | [file](https://cdn.up-timely.com/image/25/site_design/base/logo_image/MTbIeAhJDw6XIrhHyXhmQkVaVlTdS4xs1GVZ2ulz.png) used on <https://honnaka.jp> | Same pixels, saved again as PNG |
+| `ideapocket.png` | Idea Pocket | [file](https://cdn.up-timely.com/image/4/site_design/base/logo_image/g3mwbZSWpdR7apWDpXfPjTVw9zaHJ575QRPXd6AS.png) used on <https://ideapocket.com> | Unchanged |
+| `kawaii.png` | kawaii | [file](https://cdn.up-timely.com/image/32/site_design/base/logo_image/xXVXwl8XDs7BXXmCuJidKQttQ67jyuVvQsEPGFWO.png) used on <https://kawaiikawaii.jp> | Unchanged |
+| `madonna.png` | Madonna | [file](https://cdn.up-timely.com/image/10/site_design/base/logo_image/rOklPBXG9NV3NAnNhhRki0Mf21gj7QD1NEjoSBrE.png) used on <https://madonna-av.com> | Margin and dark background added |
+| `mkolabo.png` | M Girls' Lab | [file](https://cdn.up-timely.com/image/16/site_design/base/logo_image/agm4a2ESultyKGcW2F3tWNjLS0VTjbjzXuueyhai.png) used on <https://mko-labo.net> | Margin and dark background added |
+| `moodyz.png` | MOODYZ | [MOODYZ_logo.png](https://commons.wikimedia.org/wiki/File:MOODYZ_logo.png) on Wikimedia Commons, whose page names MOODYZ as source and author, and tags the logo as public domain (too simple for copyright) but trademarked | Unchanged |
+| `muku.png` | Muku | [file](https://cdn.up-timely.com/image/14/site_design/base/logo_image/ZUielyfdzvTlyhwzryoqjI32VJkkvDwc5lP0DIFZ.png) used on <https://muku.tv> | Scaled down, margin and white background added |
+| `mvg.png` | M's Video Group | [file](https://cdn.up-timely.com/image/18/site_design/base/logo_image/wGCQpuri3a3j8KQiomRH9mjNHKKgbS22OBoOcPaN.png) used on <https://mvg.jp> | Same pixels, saved again as PNG |
+| `oppai.png` | OPPAI | [file](https://cdn.up-timely.com/image/20/site_design/base/logo_image/L3WuQ3dmjEgvcCtfl6ZWiJDC6RU42TEOilvIajun.png) used on <https://oppai-av.com> | Same pixels, saved again as PNG |
+| `premium.png` | PREMIUM | [file](https://cdn.up-timely.com/image/8/site_design/base/logo_image/F59I1xFYE2IeMt0OLIgpxH3biYHFZ2RvWfjdMGUj.png) used on <https://premium-beauty.com> | Same pixels, saved again as PNG |
+| `rookie.png` | ROOKIE | [file](https://cdn.up-timely.com/image/26/site_design/base/logo_image/TtyAKuPvgHN4b0BJzl8O7bWNQSlDAnkXijOKSFFL.png) used on <https://rookie-av.jp> | Same pixels, saved again as PNG |
+| `s1.png` | S1 NO.1 STYLE | [file](https://cdn.up-timely.com/image/2/site_design/base/logo_image/Z9ZZskoDQRlTE4UBVQKiEvxlrU1h9tSRW4TIYP96.png) used on <https://s1s1s1.com> | Unchanged |
+| `sod.png` | SOD Create | [file](https://www.sod.co.jp/static/information/images/logo.png) used on <https://www.sod.co.jp> | Margin and white background added |
+| `tameikegoro.png` | Tameike Goro | [file](https://cdn.up-timely.com/image/11/site_design/base/logo_image/Z4auZhghS8niLWfJCgXTKsPKi5ImJXWHc5bZRN2u.jpg) used on <https://tameikegoro.jp> | Converted from JPEG and scaled down |
+| `wanz.png` | WANZ FACTORY | [file](https://cdn.up-timely.com/image/31/site_design/base/logo_image/f7q28pRKxBOEtdNdEj2dNcdWXW7gtVjq2LYtolvC.png) used on <https://wanz-factory.com> | Margin and white background added |

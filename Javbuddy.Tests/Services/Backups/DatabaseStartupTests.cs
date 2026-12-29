@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
+using Javbuddy.Tests.Data;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,14 +14,11 @@ namespace Javbuddy.Tests.Services.Backups;
 
 /// <summary>The startup sequence around migrations: a database an older build left gets a <c>pre-upgrade</c> backup
 /// before it is migrated, a fresh or current one gets none, a staged restore isn't snapshotted twice, and a failed backup
-/// stops the upgrade.</summary>
+/// stops the upgrade. <see cref="OlderSchemaUpgradeTests"/> starts from every older schema.</summary>
 [Collection(SqlitePoolCollection.Name)]
 [Trait(SerialTests.Trait, SerialTests.Value)]
 public sealed class DatabaseStartupTests : IDisposable
 {
-    /// <summary>The oldest Postgres schema a released build left (0.16.0, the first with Postgres support).</summary>
-    private const string OldestReleasedPostgresMigration = "20261220172539_CachedImagePreviewCodec";
-
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-startup-");
     private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero));
     private readonly List<string> databases = [];
@@ -103,6 +101,83 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
+    /// <summary>Versions before 0.22.0 gave every uncensored release of a day the same key.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sqlite_KeysOfAnOlderVersion_AreCorrected_WithoutLosingARecord(bool olderSchema)
+    {
+        using var env = new BackupTestEnvironment(migrateTo: olderSchema ? SqliteMigrations[^2] : null);
+        await AddDeletedWithOldKeysAsync(env.Factory);
+
+        await AssertKeysAreCorrectedAsync(env.Factory, env.Location, env.Time);
+    }
+
+    [Fact]
+    public async Task Sqlite_RestoredBackupWithOldKeys_GetsThemCorrected()
+    {
+        using var env = new BackupTestEnvironment();
+        await AddDeletedWithOldKeysAsync(env.Factory);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        await using (var db = env.Factory.CreateDbContext()) await db.DeletedMovies.ExecuteDeleteAsync();
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+
+        await AssertKeysAreCorrectedAsync(env.Factory, env.Location, env.Time);
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Postgres_KeysOfAnOlderVersion_AreCorrected_WithoutLosingARecord(bool olderSchema)
+    {
+        var previous = MigrationsOf(TestPostgres.Open(TestPostgres.ServerConnectionString!))[^2];
+        var (location, _, factory) = await CreatePostgresAtAsync(olderSchema ? previous : null);
+        await AddDeletedWithOldKeysAsync(factory);
+
+        await AssertKeysAreCorrectedAsync(factory, location, time);
+    }
+
+    /// <summary>A restore into Postgres is applied after the migrations, so the keys must be corrected after both.</summary>
+    [PostgresFact]
+    public async Task Postgres_RestoredBackupWithOldKeys_GetsThemCorrected()
+    {
+        var (location, service, factory) = await CreatePostgresAtAsync(migration: null);
+        await AddDeletedWithOldKeysAsync(factory);
+        var backup = await service.CreateAsync(BackupKind.Manual);
+        await using (var db = factory.CreateDbContext()) await db.DeletedMovies.ExecuteDeleteAsync();
+        Assert.True((await service.StageRestoreAsync(backup.FileName)).Success);
+
+        await AssertKeysAreCorrectedAsync(factory, location, time);
+    }
+
+    private static async Task AddDeletedWithOldKeysAsync(IDbContextFactory<AppDbContext> factory)
+    {
+        await using var db = factory.CreateDbContext();
+        db.DeletedMovies.AddRange(
+            new DeletedMovie { Code = "1pondo-010120_001", NormalizedCode = "1PONDO010120_001", CanonicalKey = "PONDO-10120", Title = "First" },
+            new DeletedMovie { Code = "1pondo-010120_002", NormalizedCode = "1PONDO010120_002", CanonicalKey = "PONDO-10120", Title = "Second" },
+            new DeletedMovie { Code = "ABC-00123", NormalizedCode = "ABC00123", CanonicalKey = "ABC-123", Title = "Third" });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Starts twice: the second start finds nothing to do.</summary>
+    private static async Task AssertKeysAreCorrectedAsync(IDbContextFactory<AppDbContext> factory, BackupLocation location, TimeProvider time)
+    {
+        for (var start = 0; start < 2; start++)
+        {
+            Assert.True(await DatabaseStartup.PrepareAsync(factory, location, time, NullLogger.Instance));
+
+            await using var db = factory.CreateDbContext();
+            Assert.Equal(
+                [
+                    ("1pondo-010120_001", "1PONDO010120_001", "1PONDO-010120-001", "First"),
+                    ("1pondo-010120_002", "1PONDO010120_002", "1PONDO-010120-002", "Second"),
+                    ("ABC-00123", "ABC00123", "ABC-123", "Third"),
+                ],
+                (await db.DeletedMovies.OrderBy(m => m.Id).ToListAsync()).Select(m => (m.Code, m.NormalizedCode, m.CanonicalKey, m.Title)));
+        }
+    }
+
     [Fact]
     public async Task Sqlite_BackupFails_RefusesToStartWithoutMigrating()
     {
@@ -131,32 +206,6 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Contains("/backups-volume", error.Message, StringComparison.Ordinal);
 
         BackupRestoreApplier.ThrowIfNoRoomForSqliteBackup(env.Location, _ => ("/backups-volume", size));
-    }
-
-    /// <summary>Every schema a released build can leave on Postgres must be readable by this build's snapshot, or
-    /// upgrading from it would refuse to start. Added tables and columns are left out of the read (<see cref="OlderSchema"/>);
-    /// a column whose type this build reads differently fails this test: see "Pre-upgrade backups" in
-    /// docs/database-workflow.md.</summary>
-    [PostgresFact]
-    public async Task Postgres_EveryReleasedOlderSchema_IsBackedUpAsItWas_ThenMigrated()
-    {
-        var migrations = MigrationsOf(TestPostgres.Open(TestPostgres.ServerConnectionString!));
-        var olderSchemas = migrations.SkipWhile(m => m != OldestReleasedPostgresMigration).SkipLast(1).ToList();
-        Assert.NotEmpty(olderSchemas);
-
-        foreach (var migration in olderSchemas)
-        {
-            var (location, service, factory) = await CreatePostgresAtAsync(migration);
-            await AddTagsAsync(factory, "Before upgrade", 3);
-
-            Assert.True(await DatabaseStartup.PrepareAsync(factory, location, time, NullLogger.Instance), migration);
-
-            var backup = Assert.Single(await service.ListAsync());
-            Assert.Equal(BackupKind.PreUpgrade, backup.Kind);
-            Assert.Equal(3, backup.Manifest.Tags);
-            await using var db = factory.CreateDbContext();
-            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
-        }
     }
 
     [PostgresFact]
@@ -279,6 +328,79 @@ public sealed class DatabaseStartupTests : IDisposable
             Assert.Equal(2, await db.Tags.CountAsync());
             Assert.Equal("ABC-123", (await db.CachedImages.SingleAsync()).Code);
         }
+    }
+
+    /// <summary>SQLite rebuilds a table from the model, which declares no defaults, so <c>MoviePlaybacks.MovieCode</c> lost the
+    /// one its migration gave it when a later migration rebuilt the table. The copy fills such a column in itself.</summary>
+    [Fact]
+    public async Task CopyIntoSnapshot_MissingColumnWhoseDefaultARebuildDropped_IsFilledIn()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: "20261227104904_AddMoviePlayback");
+        await AddPlaybackAsync(s => s.OpenSqlite(env.Location.ConnectionString));
+        var snapshot = Path.Combine(root.FullName, "snapshot.db");
+
+        await BackupDatabase.CopyIntoSnapshotAsync(s => s.OpenSqlite(env.Location.ConnectionString), snapshot, CancellationToken.None);
+
+        await AssertPlaybackAsync(snapshot);
+    }
+
+    /// <summary>A missing column gets the default its migration gave the rows it found, read as the property's type, rather
+    /// than an empty value; one that can be NULL stays out of the insert.</summary>
+    [Fact]
+    public async Task ForWritingInto_GivesMissingColumnsTheirMigrationsDefault()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: "20261029085107_NameCollationsAndIndexCleanup");
+        await using var db = env.Factory.CreateDbContext();
+
+        var (schema, values) = (await OlderSchema.OfAsync(db)).ForWritingInto(db);
+
+        Assert.Equal(true, values[(typeof(MinnanoAvSettings), nameof(MinnanoAvSettings.UseChallengeSolver))]);
+        Assert.Equal(ActorPhotoMediaKind.Still, values[(typeof(ActorPhoto), nameof(ActorPhoto.MediaKind))]);
+        Assert.Equal(MovieContentType.Censored, values[(typeof(MovieFile), nameof(MovieFile.ContentType))]);
+        Assert.Contains((typeof(TorrentDownload), nameof(TorrentDownload.Ratio)), schema.MissingColumns);
+        Assert.Empty(schema.MissingColumns.Intersect(values.Keys));
+    }
+
+    /// <summary>Without that, the pre-upgrade backup fails and the app refuses to start.</summary>
+    [PostgresFact]
+    public async Task Postgres_MissingColumnWhoseDefaultARebuildDropped_IsBackedUp_ThenMigrated()
+    {
+        var (location, service, factory) = await CreatePostgresAtAsync("20261227104909_AddMoviePlayback");
+        await AddPlaybackAsync(s => s.OpenPostgres(location.ConnectionString));
+
+        Assert.True(await DatabaseStartup.PrepareAsync(factory, location, time, NullLogger.Instance));
+
+        await AssertPlaybackAsync(await ExtractAsync(location, Assert.Single(await service.ListAsync())));
+    }
+
+    private static async Task AddPlaybackAsync(Func<OlderSchema, AppDbContext> open)
+    {
+        await using var old = await OpenAtItsSchemaAsync(open);
+        old.MoviePlaybacks.Add(new MoviePlayback { Movie = new Movie { Code = "ABC-123" }, SecondsPlayed = 400 });
+        await old.SaveChangesAsync();
+    }
+
+    private static async Task AssertPlaybackAsync(string snapshot)
+    {
+        await using var copy = OlderSchema.Current.OpenSqlite($"Data Source={snapshot};Pooling=False");
+        var playback = await copy.MoviePlaybacks.Include(p => p.Movie).SingleAsync();
+        // The migration's default: the copy does no data fix-ups.
+        Assert.Equal(("ABC-123", 400, ""), (playback.Movie!.Code, playback.SecondsPlayed, playback.MovieCode));
+        Assert.Equal(PlaybackKind.Movie, playback.Kind);
+    }
+
+    /// <summary>A context with only the tables and columns the database has at its last applied migration.</summary>
+    private static async Task<AppDbContext> OpenAtItsSchemaAsync(Func<OlderSchema, AppDbContext> open)
+    {
+        await using var probe = open(OlderSchema.Current);
+        return open(await OlderSchema.OfAsync(probe));
+    }
+
+    private async Task<string> ExtractAsync(BackupLocation location, BackupEntry backup)
+    {
+        var path = Path.Combine(root.FullName, $"{Guid.NewGuid():N}.db");
+        await BackupArchive.ExtractDatabaseAsync(Path.Combine(location.Folder, backup.FileName), path, long.MaxValue, CancellationToken.None);
+        return path;
     }
 
     /// <summary>The last migration that rebuilds a table: SQLite commits it partway, so one killed there can't run again.</summary>

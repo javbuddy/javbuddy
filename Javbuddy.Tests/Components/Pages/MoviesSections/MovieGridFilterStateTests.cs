@@ -10,7 +10,7 @@ public class MovieGridFilterStateTests
     [Fact]
     public void ViewState_RoundTripsTheSelection()
     {
-        var state = new MovieGridFilterState { Status = MovieStatus.Got, Library = "Main", Text = "abc", SortField = "title", SortDescending = false };
+        var state = new MovieGridFilterState { Status = MovieStatus.Got, Library = "Main", Text = "abc", SortField = "code", SortDescending = false };
         state.Studios.Add("S1");
         state.Features.Add(MovieFeatureFilterOption.Favorites);
         state.ActorIds.Add(7);
@@ -21,6 +21,19 @@ public class MovieGridFilterStateTests
 
         Assert.Equal(JsonSerializer.Serialize(state.ToViewState()), JsonSerializer.Serialize(restored.ToViewState()));
         Assert.Equal([MovieContentType.Decensored], restored.ContentTypes);
+    }
+
+    // A view-state cookie from before the title sort was removed (#626): the filters stay, the sort is the default one.
+    [Fact]
+    public void ACookieWithTheRemovedTitleSort_SortsByNewestAdded_AndKeepsItsFilters()
+    {
+        var cookie = JsonSerializer.Deserialize<MoviesViewState>("""{"SortField":"title","SortDescending":false,"TextFilter":"abc","Ranges":{"FileSizeGb":{"Min":2,"Max":5}},"ActorAttributes":{"Height":{"Min":150}}}""")!;
+        var state = new MovieGridFilterState();
+
+        state.Apply(cookie);
+
+        Assert.Equal(("added", true), (state.SortField, state.SortDescending));
+        Assert.Equal(("abc", new IntRange(2, 5), new IntRange(150, null)), (state.Text, state.Ranges.FileSizeGb, state.ActorAttributes.Height));
     }
 
     [Fact]
@@ -168,14 +181,14 @@ public class MovieGridFilterStateTests
     [Fact]
     public void Clear_ResetsEveryFilterButKeepsTheSort()
     {
-        var state = new MovieGridFilterState { Text = "abc", CodePrefix = "ABC", SortField = "title" };
+        var state = new MovieGridFilterState { Text = "abc", CodePrefix = "ABC", SortField = "code" };
         state.Studios.Add("S1");
         Assert.True(state.HasActiveFilters);
 
         state.Clear();
 
         Assert.False(state.HasActiveFilters);
-        Assert.Equal("title", state.SortField);
+        Assert.Equal("code", state.SortField);
     }
 
     [Fact]

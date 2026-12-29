@@ -1,7 +1,7 @@
 <div class="btn-group" role="group">
     @foreach (var option in Options)
     {
-        <button class="btn btn-sm @(option.IsActive ? "btn-secondary" : "btn-outline-secondary")" @onclick="option.OnClick">
+        <button type="button" class="btn btn-sm @(option.IsActive ? "btn-secondary" : "btn-outline-secondary")" aria-pressed="@(option.IsActive ? "true" : "false")" @onclick="option.OnClick">
             @option.Label
         </button>
     }

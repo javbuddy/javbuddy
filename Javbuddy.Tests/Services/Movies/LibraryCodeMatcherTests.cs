@@ -44,6 +44,19 @@ public class LibraryCodeMatcherTests
         Assert.Equal("ABP-1", match.Tracked?.Code);
     }
 
+    [Theory]
+    [InlineData("1pondo-010120_001", "1pondo-010120_002")]
+    [InlineData("heydouga-4017-123", "heydouga-4017-456")]
+    [InlineData("tokyo-hot-n1234", "tokyo-hot-k1234")]
+    public void Match_AnotherUncensoredReleaseIsNotTheTrackedOrDeletedMovie(string known, string sibling)
+    {
+        var none = new LibraryCodeIndex([Tracked(1, known)], [Deleted(known)]).Match(sibling);
+
+        Assert.Null(none.Tracked);
+        Assert.Null(none.Deleted);
+        Assert.Equal(1, new LibraryCodeIndex([Tracked(1, known)]).Match(known.Replace('_', '-')).Tracked?.Id);
+    }
+
     [Fact]
     public void Match_ExactCodeBeatsACanonicalSibling()
     {

@@ -11,7 +11,7 @@
     <div class="chip-grid">
         @foreach (var option in Options)
         {
-            <button type="button" class="filter-chip @(option.IsSelected ? "active" : "")" @onclick="option.OnClick">
+            <button type="button" class="filter-chip @(option.IsSelected ? "active" : "")" aria-pressed="@(option.IsSelected ? "true" : "false")" @onclick="option.OnClick">
                 @option.Label
             </button>
         }

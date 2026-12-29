@@ -304,6 +304,37 @@ public class MovieServiceTests
     }
 
     [Fact]
+    public async Task CountDownloadsAsync_CountsExactlyTheDownloadsThatDeletingTheMovieDeletes()
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123" });
+        var other = await factory.AddAsync(new Movie { Code = "XYZ-9" });
+        var download = await factory.AddAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123" });
+        var sort = await factory.AddAsync(new QueuedSort { TorrentDownloadId = download.Id, Destination = "/media/jav" });
+        await factory.AddAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "ABC-123", RemovedFromClientAt = DateTime.UtcNow });
+        // Another movie's pack that this one is in too.
+        var pack = await factory.AddAsync(new TorrentDownload { MovieId = other.Id, MovieCode = "XYZ-9" });
+        await factory.AddAsync(new TorrentDownloadMovie { TorrentDownloadId = pack.Id, MovieId = movie.Id, MovieCode = "ABC-123" });
+        await factory.AddAsync(new QueuedSort { TorrentDownloadId = pack.Id, Destination = "/media/jav", Stage = SortStage.Organizing });
+        var service = TestServices.MovieService(factory);
+
+        // Its own sort only waits; the running one is the other movie's.
+        Assert.Equal(new MovieDownloadCount(2, 1, SortRunning: false), await service.CountDownloadsAsync(movie.Id));
+        await using (var update = await factory.CreateDbContextAsync())
+        {
+            (await update.QueuedSorts.SingleAsync(s => s.Id == sort.Id)).Stage = SortStage.Organizing;
+            await update.SaveChangesAsync();
+        }
+        Assert.Equal(new MovieDownloadCount(2, 1, SortRunning: true), await service.CountDownloadsAsync(movie.Id));
+        await service.DeleteAsync(movie.Id);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(pack.Id, (await db.TorrentDownloads.SingleAsync()).Id);
+        Assert.Null((await db.TorrentDownloadMovies.SingleAsync()).MovieId);
+        Assert.Equal(pack.Id, (await db.QueuedSorts.SingleAsync()).TorrentDownloadId);
+    }
+
+    [Fact]
     public async Task DeleteAsync_PreservesHistoryAndRepeatedDeletionUpdatesOneRow()
     {
         using var factory = new TestDbContextFactory();
@@ -1368,7 +1399,7 @@ public class MovieServiceTests
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
-        Assert.True(result.NotConfigured);
+        Assert.Equal(JavinizerScrapeFailure.NotConfigured, result.Failure);
         Assert.Null(result.Scraped);
     }
 
@@ -1383,7 +1414,7 @@ public class MovieServiceTests
         var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
-        Assert.True(result.NotConfigured);
+        Assert.Equal(JavinizerScrapeFailure.NotConfigured, result.Failure);
         await javinizerClient.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -1451,13 +1482,14 @@ public class MovieServiceTests
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>())
-            .Returns(new JavinizerScrapeResult(false, null, "code not found"));
+            .Returns(new JavinizerScrapeResult(false, null, "code not found", JavinizerScrapeFailure.NotFound));
 
         var service = TestServices.MovieService(factory, javinizerClient: javinizerClient);
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
         Assert.Equal("code not found", result.ErrorMessage);
+        Assert.Equal(JavinizerScrapeFailure.NotFound, result.Failure);
     }
 
     [Fact]

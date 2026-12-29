@@ -25,8 +25,8 @@
     </EnvBanner>
     <FormFields>
         <div class="mb-3">
-            <label class="form-label">Root paths</label>
-            <InputTextArea class="form-control" rows="3" @bind-Value="settings!.RootPaths"
+            <label class="form-label" for="localLibraryRootPaths">Root paths</label>
+            <InputTextArea id="localLibraryRootPaths" class="form-control" rows="3" @bind-Value="settings!.RootPaths"
                            placeholder="D:\media\movies\jav&#10;D:\media\movies\vr" disabled="@envConfigured" />
             <div class="form-text">Enter one root path per line or comma-separated.</div>
         </div>
