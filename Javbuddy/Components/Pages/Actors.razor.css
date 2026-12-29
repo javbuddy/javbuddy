@@ -507,6 +507,14 @@ button.actor-table-sort:hover,
         color: #e23b57;
     }
 
+/* While the mark is being saved. */
+.actor-card-favorite:disabled,
+.actor-row-favorite:disabled {
+    opacity: 0.4;
+    transform: none;
+    cursor: default;
+}
+
 :root[data-theme="dark"] .actor-card {
     background: var(--jb-dark-surface);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);

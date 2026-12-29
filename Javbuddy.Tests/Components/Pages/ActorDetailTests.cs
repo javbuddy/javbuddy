@@ -6,6 +6,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.MinnanoAv;
@@ -383,7 +384,7 @@ public class ActorDetailTests : InteractiveBunitContext
             new Actor { Id = actor.Id, FirstName = actor.FirstName, LastName = actor.LastName },
             new Movie { Id = 10, Code = "FAV-001", Status = MovieStatus.Got },
             new MovieActor { ActorId = actor.Id, MovieId = 10 });
-        actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>()).Returns(true);
+        actorService.SetFavoriteAsync(1, true, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".poster-title")));
@@ -560,6 +561,27 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task ActorDetail_AFavoriteBeingSaved_IgnoresFurtherClicks_AndOneThatFails_SaysWhy()
+    {
+        using var factory = SetUpPage(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami", IsFavorite = true });
+        var saving = new TaskCompletionSource<OperationResult>();
+        actorService.SetFavoriteAsync(1, false, Arg.Any<CancellationToken>()).Returns(saving.Task);
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
+        AngleSharp.Dom.IElement Button() => cut.FindAll("button.page-toolbar-btn").Single(b => b.TextContent.Contains("Favorite"));
+
+        var first = Button().ClickAsync();
+        cut.WaitForAssertion(() => Assert.True(Button().HasAttribute("disabled")));
+        await Button().ClickAsync();
+        saving.SetResult(OperationResult.Fail("Actor not found."));
+        await first;
+
+        await actorService.ReceivedWithAnyArgs(1).SetFavoriteAsync(default, default);
+        Assert.Contains("Actor not found.", cut.Find(".alert-danger").TextContent);
+        Assert.Contains("Favorited", Button().TextContent);
+        Assert.False(Button().HasAttribute("disabled"));
+    }
+
+    [Fact]
     public async Task ActorDetail_RendersFavoriteButton_InToolbar_AndUpdatesOnToggle()
     {
         var actor = new Actor
@@ -571,8 +593,8 @@ public class ActorDetailTests : InteractiveBunitContext
         };
         using var factory = SetUpPage(actor);
 
-        actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>())
-            .Returns(true);
+        actorService.SetFavoriteAsync(1, true, Arg.Any<CancellationToken>())
+            .Returns(OperationResult.Ok());
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -588,7 +610,7 @@ public class ActorDetailTests : InteractiveBunitContext
         // Click favorite button
         await cut.InvokeAsync(() => favBtn.Click());
 
-        await actorService.Received(1).ToggleFavoriteAsync(1, Arg.Any<CancellationToken>());
+        await actorService.Received(1).SetFavoriteAsync(1, true, Arg.Any<CancellationToken>());
 
         // Button is now active and labeled "Favorited"
         var updatedFavBtn = cut.FindAll("button.page-toolbar-btn")

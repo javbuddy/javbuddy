@@ -34,6 +34,7 @@ public sealed class ActorMergeService(
     INfoSyncService nfoSyncService,
     MovieChangeNotifier movieChangeNotifier,
     DatabaseMaintenanceGate maintenanceGate,
+    ActorEditLock actorLock,
     TimeProvider timeProvider) : IActorMergeService
 {
     private const int MaxMergeCandidates = 50;
@@ -150,6 +151,9 @@ public sealed class ActorMergeService(
         // Refused before anything is saved, image files are deleted and, if asked for, .nfo files are rewritten.
         using var access = maintenanceGate.EnterSharedOrThrow();
 
+        // From before the first read to the save: whatever another edit, upload or merge gives the source in between would be
+        // deleted with them.
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var source = await db.Actors
@@ -323,6 +327,10 @@ public sealed class ActorMergeService(
 
         // From here on until the casts are saved it can't be cancelled, as every edit of an actor's names (see ActorService).
         await db.SaveChangesAsync(CancellationToken.None);
+        held.Dispose();
+
+        // What the sync below reads is what's stored now: a movie deleted since would otherwise still be tracked, with its links.
+        db.ChangeTracker.Clear();
 
         // Files are only deleted once the merge is saved, so a failed merge leaves both actors as they were.
         await imageCacheService.DeleteFilesAsync(discardedImages);
@@ -332,7 +340,6 @@ public sealed class ActorMergeService(
         {
             await db.SaveDerivedAsync(async _ =>
             {
-                // Read again only after a conflict; until then it's the tracked movie.
                 if (await db.Movies.FindAsync(placeholderMovie.Id) is { } movie) await MovieActorAssociation.SynchronizeAsync(db, movie, CancellationToken.None);
             }, CancellationToken.None);
         }

@@ -329,13 +329,21 @@ else
 
     private Actor? actor;
     private ActorUpdateModel model = new();
+    // What the form was opened with, so that a save only changes what was edited here.
+    private ActorUpdateModel startedFrom = new();
     private UnsavedInput<ActorUpdateModel> unsaved = null!;
+    // The dated cup sizes the unsaved ones were edited from: UnsavedInput keeps the list as one field, which doesn't tell
+    // the dates edited here from those changed elsewhere while the circuit was gone.
+    private ResumedState<List<ActorCupSizePeriodModel>> keptCupSizeStart = null!;
+    private List<ActorCupSizePeriodModel>? resumedCupSizeStart;
     private bool loaded;
     private bool saving;
     private bool interactive;
     private bool FormDisabled => saving || !interactive;
     private string? errorMessage;
     private string? loadedRouteName;
+    // Bumped when the page is given another address, so a save that still waits then leaves the new form alone.
+    private int routeVersion;
     private bool showUploadModal;
     private bool showAliasModal;
     private bool hasCustomImage;
@@ -345,10 +353,18 @@ else
     protected override void OnInitialized()
     {
         imageVersion = TimeProvider.GetUtcNow().UtcDateTime.Ticks;
-        unsaved = new(ServiceProvider, "actor-edit", () => actor is null ? null : model);
+        unsaved = new(ServiceProvider, "actor-edit", () => actor is null ? null : model.WithBlanksOf(startedFrom));
+        // Until the actor has loaded, a second disconnect passes on what the first one kept.
+        keptCupSizeStart = new(ServiceProvider, "actor-edit-cup-sizes",
+            () => !unsaved.HasEdits ? null : actor is null ? resumedCupSizeStart : startedFrom.CupSizePeriods);
+        resumedCupSizeStart = keptCupSizeStart.Value;
     }
 
-    public void Dispose() => unsaved.Dispose();
+    public void Dispose()
+    {
+        unsaved.Dispose();
+        keptCupSizeStart.Dispose();
+    }
 
     // Prerendered HTML has no live circuit yet, so anything typed into the form in that window is
     // wiped when the interactive render replaces it — OnAfterRender's firstRender only fires once
@@ -366,6 +382,7 @@ else
     {
         if (loadedRouteName == RouteName) return;
         loadedRouteName = RouteName;
+        routeVersion++;
         await LoadAsync();
     }
 
@@ -412,11 +429,24 @@ else
     {
         actor = header.Actor;
         loaded = true;
+        // A save of the actor shown before can still be waiting.
+        saving = false;
         errorMessage = null;
         hasCustomImage = header.HasCustomImage;
         hasImage = header.HasImage;
-        if (actor is not null) model = unsaved.Load(ActorUpdateModel.From(actor));
-        else unsaved.Drop();
+        if (actor is not null)
+        {
+            // A resumed circuit puts the kept input over these values too, so what it brings back counts as edited.
+            startedFrom = ActorUpdateModel.From(actor);
+            model = unsaved.Load(ActorUpdateModel.From(actor));
+            // Null too after a disconnect that an older build kept the input of: its whole list is taken as edited.
+            if (resumedCupSizeStart is not null) model.CupSizePeriods = model.CupSizeEditsOver(resumedCupSizeStart, actor);
+        }
+        else
+        {
+            unsaved.Drop();
+        }
+        resumedCupSizeStart = null;
     }
 
     // From the 18th birthday of the birthdate being edited (none without one) to today.
@@ -461,9 +491,17 @@ else
     {
         saving = true;
 
+        // The save can wait for a merge, and another actor's address can replace these meanwhile.
+        var (edited, before, version) = (model, startedFrom, routeVersion);
         ActorOperationResult? result = null;
-        if (!await UiGuard.RunAsync(async () => result = await ActorService.UpdateAsync(model),
-            Logger, e => errorMessage = e, "Could not save the actor"))
+        var completed = await UiGuard.RunAsync(async () => result = await ActorService.UpdateAsync(edited.Id, now => edited.EditsOver(before, now)),
+            Logger, e => { if (version == routeVersion) errorMessage = e; }, "Could not save the actor");
+        if (version != routeVersion)
+        {
+            if (result is { Success: false }) Logger.LogWarning("Actor {ActorId} wasn't saved, and their form was left by then: {Reason}", edited.Id, result.ErrorMessage);
+            return;
+        }
+        if (!completed)
         {
             saving = false;
             return;

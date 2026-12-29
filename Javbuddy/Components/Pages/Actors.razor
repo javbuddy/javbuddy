@@ -250,6 +250,7 @@ else
                                 <button type="button"
                                         class="actor-row-favorite @(actor.IsFavorite ? "active" : "")"
                                         @onclick="() => ToggleFavorite(actor)"
+                                        disabled="@savingFavorites.Contains(actor.Id)"
                                         title="@(actor.IsFavorite ? "Remove from favorites" : "Add to favorites")"
                                         aria-label="@(actor.IsFavorite ? $"Unfavorite {actor.DisplayName}" : $"Favorite {actor.DisplayName}")">@(actor.IsFavorite ? "♥" : "♡")</button>
                             }
@@ -285,6 +286,7 @@ else
                                 <button type="button"
                                         class="actor-card-favorite @(actor.IsFavorite ? "active" : "")"
                                         @onclick="() => ToggleFavorite(actor)"
+                                        disabled="@savingFavorites.Contains(actor.Id)"
                                         title="@(actor.IsFavorite ? "Remove from favorites" : "Add to favorites")"
                                         aria-label="@(actor.IsFavorite ? $"Unfavorite {actor.DisplayName}" : $"Favorite {actor.DisplayName}")">
                                     <FavoriteHeartIcon Filled="actor.IsFavorite" Size="16" />
@@ -348,6 +350,9 @@ else
 @code {
     // A heart that couldn't be saved.
     private string? actionError;
+
+    // The actors whose heart is being saved, which can wait for a merge: until then further clicks on it are ignored.
+    private readonly HashSet<int> savingFavorites = [];
 
     /// <summary>The cup sizes and heights to show only, from a link on the Statistics page. Taken out of the address once
     /// they are applied, so that going back to the page keeps later changes to the filters.</summary>
@@ -641,13 +646,25 @@ else
         await ResetWindow();
     }
 
-    private Task ToggleFavorite(ActorCardModel actor) => UiGuard.RunAsync(async () =>
+    private async Task ToggleFavorite(ActorCardModel actor)
     {
-        var newStatus = await ActorService.ToggleFavoriteAsync(actor.Id);
-        var idx = visibleActors.FindIndex(a => a.Id == actor.Id);
+        if (!savingFavorites.Add(actor.Id)) return;
+        await UiGuard.RunAsync(() => SaveFavoriteAsync(actor.Id, !actor.IsFavorite), Logger, e => actionError = e, "Could not change the favorite");
+        savingFavorites.Remove(actor.Id);
+    }
+
+    private async Task SaveFavoriteAsync(int actorId, bool isFavorite)
+    {
+        var result = await ActorService.SetFavoriteAsync(actorId, isFavorite);
+        if (!result.Success)
+        {
+            actionError = result.ErrorMessage ?? "Could not change the favorite.";
+            return;
+        }
+        var idx = visibleActors.FindIndex(a => a.Id == actorId);
         if (idx >= 0)
         {
-            visibleActors[idx] = visibleActors[idx] with { IsFavorite = newStatus };
+            visibleActors[idx] = visibleActors[idx] with { IsFavorite = isFavorite };
         }
         if (filter.FavoritesOnly)
         {
@@ -658,7 +675,7 @@ else
             // The sort moves the actor.
             await LoadWindowAsync();
         }
-    }, Logger, e => actionError = e, "Could not change the favorite");
+    }
 
     // The needs-attention chips are one-click shortcuts: "No photo" and "No movies" drive the same
     // photo / movie filter the Filter dropdown cycles, so the two never disagree.

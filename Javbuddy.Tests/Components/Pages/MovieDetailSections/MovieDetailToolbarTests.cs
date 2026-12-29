@@ -176,7 +176,22 @@ public class MovieDetailToolbarTests : BunitContext
 
         await rescanService.Received(1).RescanAsync(7, Arg.Any<CancellationToken>());
         Assert.Equal([MovieParts.All], reloaded);
-        Assert.Empty(notices);
+        Assert.Equal([null], notices);
+    }
+
+    [Fact]
+    public async Task Rescan_Failure_ReportsAWarning_AndTheNextRescanClearsIt()
+    {
+        rescanService.RescanAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieRescanResult(false, "Rescan failed: no."), new MovieRescanResult(true, "Rescan completed."));
+        var cut = RenderToolbar();
+        OpenMenu(cut, "Refresh");
+
+        await cut.InvokeAsync(() => MenuItem(cut, "Rescan").Click());
+        cut.WaitForAssertion(() => Assert.Equal([null, new MovieNotice("Rescan failed: no.", true)], notices));
+
+        if (cut.FindAll(".toolbar-menu-item").Count == 0) OpenMenu(cut, "Refresh");
+        await cut.InvokeAsync(() => MenuItem(cut, "Rescan").Click());
+        cut.WaitForAssertion(() => Assert.Equal([null, new MovieNotice("Rescan failed: no.", true), null], notices));
     }
 
     [Fact]
@@ -188,7 +203,7 @@ public class MovieDetailToolbarTests : BunitContext
 
         await cut.InvokeAsync(() => MenuItem(cut, "Rescan").Click());
 
-        cut.WaitForAssertion(() => Assert.Equal([new MovieNotice("Removed the link.", false)], notices));
+        cut.WaitForAssertion(() => Assert.Equal([null, new MovieNotice("Removed the link.", false)], notices));
         Assert.Equal([MovieParts.All], reloaded);
     }
 
@@ -203,7 +218,7 @@ public class MovieDetailToolbarTests : BunitContext
 
         await cut.InvokeAsync(() => MenuItem(cut, "Rescan").Click());
 
-        cut.WaitForAssertion(() => Assert.Equal([new MovieNotice("Not reachable.", true)], notices));
+        cut.WaitForAssertion(() => Assert.Equal([null, new MovieNotice("Not reachable.", true)], notices));
     }
 
     [Fact]

@@ -341,6 +341,7 @@ public static class ServiceRegistration
         services.AddSingleton<ILocalImageCache, LocalImageCache>();
         services.AddSingleton<InFlightImageConversions>();
         services.AddSingleton<MissingActorPortraits>();
+        services.AddSingleton<ActorEditLock>();
         services.AddSingleton<ImageCacheSizeTracker>();
         services.AddHostedService<ImageCacheEvictionWorker>();
         services.AddSingleton(ImageUploadSettings.FromConfiguration(configuration));

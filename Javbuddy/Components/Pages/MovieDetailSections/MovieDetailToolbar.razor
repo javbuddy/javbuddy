@@ -147,13 +147,14 @@
         if (string.IsNullOrWhiteSpace(Movie.Code) || rescanning) return;
 
         rescanning = true;
+        await OnNotice.InvokeAsync(null);
         await GuardAsync(async () =>
         {
             var result = await MovieRescanService.RescanAsync(Movie.Id);
             await OnReload.InvokeAsync(MovieParts.All);
-            if (result is { JellyfinLinkCleared: true } or { LibraryUnreachable: true } or { NfoUnreadable: true })
+            if (result is { Success: false } or { JellyfinLinkCleared: true } or { LibraryUnreachable: true } or { NfoUnreadable: true })
             {
-                await OnNotice.InvokeAsync(new MovieNotice(result.Message, result.LibraryUnreachable || result.NfoUnreadable));
+                await OnNotice.InvokeAsync(new MovieNotice(result.Message, !result.Success || result.LibraryUnreachable || result.NfoUnreadable));
             }
         }, "Could not rescan the movie");
         rescanning = false;

@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
@@ -342,8 +343,8 @@ public class ActorsTests : InteractiveBunitContext
         };
 
         ServeCards(items);
-        actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>())
-            .Returns(true);
+        actorService.SetFavoriteAsync(1, true, Arg.Any<CancellationToken>())
+            .Returns(OperationResult.Ok());
 
         var cut = Render<Actors>();
         var nav = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
@@ -354,9 +355,35 @@ public class ActorsTests : InteractiveBunitContext
 
         favBtn.Click();
 
-        actorService.Received(1).ToggleFavoriteAsync(1, Arg.Any<CancellationToken>());
+        actorService.Received(1).SetFavoriteAsync(1, true, Arg.Any<CancellationToken>());
         Assert.Contains("active", cut.Find(".actor-card-favorite").ClassList);
         Assert.Equal(initialUri, nav.Uri);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFavoriteBeingSaved_IgnoresFurtherClicks_AndOneThatFails_SaysWhy(bool table)
+    {
+        ServeCards([new(1, "Mikami Yua", 5, true, IsFavorite: true), new(2, "Hatano Yui", 5, true)]);
+        var saving = new TaskCompletionSource<OperationResult>();
+        actorService.SetFavoriteAsync(1, false, Arg.Any<CancellationToken>()).Returns(saving.Task);
+        var cut = Render<Actors>();
+        if (table) cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").Click();
+        var heart = table ? ".actor-row-favorite" : ".actor-card-favorite";
+        AngleSharp.Dom.IElement Heart(string name) => cut.FindAll(heart).Single(button => button.GetAttribute("aria-label")!.Contains(name));
+
+        var first = Heart("Mikami Yua").ClickAsync();
+        cut.WaitForAssertion(() => Assert.True(Heart("Mikami Yua").HasAttribute("disabled")));
+        Assert.False(Heart("Hatano Yui").HasAttribute("disabled"));
+        await Heart("Mikami Yua").ClickAsync();
+        saving.SetResult(OperationResult.Fail("Actor not found."));
+        await first;
+
+        await actorService.ReceivedWithAnyArgs(1).SetFavoriteAsync(default, default);
+        Assert.Contains("Actor not found.", cut.Markup);
+        Assert.Contains("active", Heart("Mikami Yua").ClassList);
+        Assert.False(Heart("Mikami Yua").HasAttribute("disabled"));
     }
 
     [Fact]

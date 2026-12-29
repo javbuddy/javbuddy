@@ -18,6 +18,7 @@ public interface IActorImportService
 public sealed class ActorImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
+    ActorEditLock actorLock,
     TimeProvider timeProvider,
     ILogger<ActorImportService> logger) : IActorImportService
 {
@@ -103,6 +104,7 @@ public sealed class ActorImportService(
         Func<AppDbContext, int, CancellationToken, Task<string?>>? importPhotos,
         CancellationToken ct)
     {
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         Actor? actor = null;
@@ -150,6 +152,8 @@ public sealed class ActorImportService(
         }
 
         await db.SaveChangesAsync(ct);
+        // Before the photo is downloaded; saving it takes the lock itself.
+        held.Dispose();
 
         var photoWarning = importPhotos is null ? null : await importPhotos(db, actor.Id, ct);
 
@@ -191,7 +195,8 @@ public sealed class ActorImportService(
 
         try
         {
-            await imageCacheService.SaveCustomImageAsync(actorId, download.Bytes, cropRect: null, ct);
+            var (thumbPath, _) = await imageCacheService.SaveCustomImageAsync(actorId, download.Bytes, cropRect: null, ct);
+            if (thumbPath is null) return "The image from minnano-av.com wasn't saved: this actor was deleted or merged into another one in the meantime.";
         }
         catch (Exception ex)
         {

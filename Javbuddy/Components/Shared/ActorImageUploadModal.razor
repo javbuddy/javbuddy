@@ -312,7 +312,12 @@
                         return;
                     }
                 }
-                await ActorImageCacheService.SaveCustomImageAsync(actorId, bytes, cropRect);
+                var (thumbPath, _) = await ActorImageCacheService.SaveCustomImageAsync(actorId, bytes, cropRect);
+                if (thumbPath is null)
+                {
+                    if (IsCurrent()) errorMessage = "The photo wasn't saved: this actor was deleted or merged into another one in the meantime.";
+                    return;
+                }
                 if (actorId == ActorId) await OnPhotoChanged.InvokeAsync();
                 if (IsCurrent()) await CloseAsync();
             }

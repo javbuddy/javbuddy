@@ -6,6 +6,7 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -147,7 +148,7 @@ public class ActorEditTests : InteractiveBunitContext
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
             .Returns(actor);
-        actorService.UpdateAsync(Arg.Any<ActorUpdateModel>(), Arg.Any<CancellationToken>())
+        actorService.UpdateAsync(Arg.Any<int>(), Arg.Any<Func<Actor, ActorUpdateModel>>(), Arg.Any<CancellationToken>())
             .Returns(ActorOperationResult.Fail("An actor named \"Mikami Yua\" already exists."));
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -170,7 +171,7 @@ public class ActorEditTests : InteractiveBunitContext
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
             .Returns(actor);
-        actorService.UpdateAsync(Arg.Any<ActorUpdateModel>(), Arg.Any<CancellationToken>())
+        actorService.UpdateAsync(Arg.Any<int>(), Arg.Any<Func<Actor, ActorUpdateModel>>(), Arg.Any<CancellationToken>())
             .Returns(ActorOperationResult.Ok(updatedActor));
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -296,7 +297,7 @@ public class ActorEditTests : InteractiveBunitContext
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        actorService.UpdateAsync(Arg.Any<ActorUpdateModel>(), Arg.Any<CancellationToken>())
+        actorService.UpdateAsync(Arg.Any<int>(), Arg.Any<Func<Actor, ActorUpdateModel>>(), Arg.Any<CancellationToken>())
             .Returns(ActorOperationResult.Ok(actor));
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -314,7 +315,8 @@ public class ActorEditTests : InteractiveBunitContext
         cut.Find("form").Submit();
 
         actorService.Received(1).UpdateAsync(
-            Arg.Is<ActorUpdateModel>(m =>
+            actor.Id,
+            Arg.Is<Func<Actor, ActorUpdateModel>>(edit => Matches(edit(actor), m =>
                 m.Id == 42
                 && m.BirthDate == new DateTime(1993, 8, 16)
                 && m.IsRetired == true
@@ -322,7 +324,7 @@ public class ActorEditTests : InteractiveBunitContext
                 && m.CupSize == "D"
                 && m.Bust == 88
                 && m.Waist == 60
-                && m.Hips == 90),
+                && m.Hips == 90)),
             Arg.Any<CancellationToken>());
     }
 
@@ -351,7 +353,7 @@ public class ActorEditTests : InteractiveBunitContext
 
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(actor);
-        actorService.UpdateAsync(Arg.Any<ActorUpdateModel>(), Arg.Any<CancellationToken>())
+        actorService.UpdateAsync(Arg.Any<int>(), Arg.Any<Func<Actor, ActorUpdateModel>>(), Arg.Any<CancellationToken>())
             .Returns(ActorOperationResult.Ok(actor));
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -366,8 +368,191 @@ public class ActorEditTests : InteractiveBunitContext
         cut.Find("form").Submit();
 
         actorService.Received(1).UpdateAsync(
-            Arg.Is<ActorUpdateModel>(m => string.IsNullOrEmpty(m.CupSize)),
+            actor.Id,
+            Arg.Is<Func<Actor, ActorUpdateModel>>(edit => Matches(edit(actor), m => string.IsNullOrEmpty(m.CupSize))),
             Arg.Any<CancellationToken>());
+    }
+
+    private static bool Matches(ActorUpdateModel saved, Func<ActorUpdateModel, bool> expected) => expected(saved);
+
+    [Fact]
+    public async Task AResumedCircuit_SavesOnlyTheInputItBringsBack_OverWhatIsSavedByThen()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Aika", Bust = 83, Waist = 57 });
+        var actors = TestServices.ActorService(factory);
+        Services.AddSingleton<IActorService>(actors);
+        Services.AddSingleton(Substitute.For<IActorImageCacheService>());
+        // Kept by a build that didn't compare with the actor as they are when saving; the format is the same.
+        CircuitSnapshot.Of(("actor-edit", new { heightCm = 160, waist = (int?)null })).Start(this);
+
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Aika"));
+        Assert.Equal("160", cut.Find("#actor-height").GetAttribute("value"));
+        await actors.UpdateAsync(actor.Id, now =>
+        {
+            var changed = ActorUpdateModel.From(now);
+            (changed.Bust, changed.Hips, changed.Waist) = (90, 88, 61);
+            return changed;
+        });
+        await cut.Find("form").SubmitAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        var saved = await db.Actors.SingleAsync();
+        Assert.Equal((160, 90, null, 88), (saved.HeightCm, saved.Bust, saved.Waist, saved.Hips));
+    }
+
+    [Theory]
+    [InlineData("saved", true)]
+    [InlineData("saved", false)]
+    [InlineData("refused", true)]
+    [InlineData("failed", true)]
+    public async Task AnotherActorsAddressWhileASaveWaits_SavesTheFirstOnesEdits_AndLeavesTheSecondOnesFormAlone(string outcome, bool secondLoaded)
+    {
+        var first = new Actor { Id = 1, FirstName = "Aika" };
+        var second = new Actor { Id = 2, FirstName = "Rin", Bust = 90 };
+        var actorService = Substitute.For<IActorService>();
+        var loading = new TaskCompletionSource<Actor?>();
+        if (secondLoaded) loading.SetResult(second);
+        actorService.GetByRouteNameAsync("Aika", Arg.Any<CancellationToken>()).Returns(first);
+        actorService.GetByRouteNameAsync("Rin", Arg.Any<CancellationToken>()).Returns(loading.Task);
+        Func<Actor, ActorUpdateModel>? edit = null;
+        var saving = new TaskCompletionSource<ActorOperationResult>();
+        actorService.UpdateAsync(1, Arg.Do<Func<Actor, ActorUpdateModel>>(value => edit = value), Arg.Any<CancellationToken>()).Returns(saving.Task);
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(Substitute.For<IActorImageCacheService>());
+        var nav = Services.GetRequiredService<NavigationManager>();
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Aika"));
+        cut.Find("#actor-bust").Change("80");
+        var submitted = cut.Find("form").SubmitAsync();
+        nav.NavigateTo("/actors/Rin/edit");
+
+        cut.Render(parameters => parameters.Add(p => p.RouteName, "Rin"));
+
+        Assert.Equal((1, 80), (edit!(first).Id, edit(first).Bust));
+        if (outcome == "failed") saving.SetException(new InvalidOperationException("Broken."));
+        else saving.SetResult(outcome == "saved" ? ActorOperationResult.Ok(first) : ActorOperationResult.Fail("Refused."));
+        await submitted;
+        if (!secondLoaded) await cut.InvokeAsync(() => loading.SetResult(second));
+        cut.WaitForAssertion(() => Assert.Equal("90", cut.Find("#actor-bust:not([disabled])").GetAttribute("value")));
+        Assert.EndsWith("/actors/Rin/edit", nav.Uri);
+        Assert.Empty(cut.FindAll("div.alert-warning"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AResumedCircuit_KeepsDatedCupSizesChangedMeanwhile_NextToTheEditedOnes(int pauses)
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var actor = new Actor { FirstName = "Aika" };
+        foreach (var (year, cup) in new[] { (2018, "A"), (2019, "B"), (2020, "C") }) actor.CupSizePeriods.Add(Period(year, cup));
+        await factory.AddAsync(actor);
+        var actors = TestServices.ActorService(factory);
+        var snapshot = new CircuitSnapshot();
+        await using (var circuit = new Circuit(actors, snapshot, resumed: false))
+        {
+            var form = circuit.Open("Aika");
+            form.FindAll(".actor-cup-period select")[2].Change("E");
+            form.FindAll("button").Single(button => button.TextContent == "+ Add dated cup size").Click();
+            form.FindAll(".actor-cup-period input")[3].Change("2022-01-01");
+            form.FindAll(".actor-cup-period select")[3].Change("F");
+            form.FindAll("button[aria-label='Remove dated cup size']")[1].Click();
+            snapshot = await circuit.PauseAsync();
+        }
+        await ChangeAsync(factory, saved =>
+        {
+            saved.CupSizePeriods.Single(period => period.EffectiveFrom.Year == 2018).CupSize = "B";
+            saved.CupSizePeriods.Add(Period(2023, "G"));
+        });
+        if (pauses == 2)
+        {
+            await using (var circuit = new Circuit(actors, snapshot))
+            {
+                circuit.Open("Aika");
+                snapshot = await circuit.PauseAsync();
+            }
+            await ChangeAsync(factory, saved => saved.CupSizePeriods.Add(Period(2024, "H")));
+        }
+
+        await using (var circuit = new Circuit(actors, snapshot)) await circuit.Open("Aika").Find("form").SubmitAsync();
+
+        Assert.Equal(["2018 B", "2020 E", "2022 F", "2023 G", .. pauses == 2 ? new[] { "2024 H" } : []], await CupSizesAsync(factory));
+    }
+
+    [Fact]
+    public async Task AResumedCircuit_WithDatedCupSizesOfAnOlderBuild_SavesThoseItBringsBack()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var actor = new Actor { FirstName = "Aika" };
+        actor.CupSizePeriods.Add(Period(2018, "A"));
+        await factory.AddAsync(actor);
+        var snapshot = CircuitSnapshot.Of(("actor-edit", new { cupSizePeriods = new[] { new { effectiveFrom = new DateTime(2020, 1, 1), cupSize = "D" } } }));
+
+        await using (var circuit = new Circuit(TestServices.ActorService(factory), snapshot)) await circuit.Open("Aika").Find("form").SubmitAsync();
+
+        Assert.Equal(["2020 D"], await CupSizesAsync(factory));
+    }
+
+    [Fact]
+    public async Task AResumedCircuit_DoesntClearAFieldThatWasTypedInAndEmptiedAgain_ButOneThatHadAValue()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        await factory.AddAsync(new Actor { FirstName = "Aika", JapaneseNameKana = "かな" });
+        var actors = TestServices.ActorService(factory);
+        CircuitSnapshot snapshot;
+        await using (var circuit = new Circuit(actors, new CircuitSnapshot(), resumed: false))
+        {
+            var form = circuit.Open("Aika");
+            form.Find("#actor-japanese-kanji").Change("字");
+            form.Find("#actor-japanese-kanji").Change("");
+            form.Find("#actor-japanese-kana").Change("");
+            snapshot = await circuit.PauseAsync();
+        }
+        await ChangeAsync(factory, saved => saved.JapaneseNameKanji = "漢字");
+
+        await using (var circuit = new Circuit(actors, snapshot)) await circuit.Open("Aika").Find("form").SubmitAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        var after = await db.Actors.SingleAsync();
+        Assert.Equal(("漢字", null), (after.JapaneseNameKanji, after.JapaneseNameKana));
+    }
+
+    private static ActorCupSizePeriod Period(int year, string cup) => new() { EffectiveFrom = new DateTime(year, 1, 1), CupSize = cup };
+
+    private static async Task ChangeAsync(TestDbContextFactory factory, Action<Actor> change)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        change(await db.Actors.Include(actor => actor.CupSizePeriods).SingleAsync());
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<List<string>> CupSizesAsync(TestDbContextFactory factory)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var actor = await db.Actors.Include(a => a.CupSizePeriods).SingleAsync();
+        return [.. actor.CupSizePeriods.OrderBy(period => period.EffectiveFrom).Select(period => $"{period.EffectiveFrom.Year} {period.CupSize}")];
+    }
+
+    /// <summary>One circuit with the page on it.</summary>
+    private sealed class Circuit : InteractiveBunitContext
+    {
+        public Func<Task<CircuitSnapshot>> PauseAsync { get; }
+
+        public Circuit(IActorService actors, CircuitSnapshot from, bool resumed = true)
+        {
+            Services.AddSingleton(ImageUploadSettings.Default);
+            Services.AddSingleton(TimeProvider.System);
+            Services.AddSingleton(actors);
+            Services.AddSingleton(Substitute.For<IActorImageCacheService>());
+            PauseAsync = from.Start(this, resumed);
+        }
+
+        public IRenderedComponent<ActorEdit> Open(string routeName)
+        {
+            var page = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, routeName));
+            page.WaitForElement("#actor-bust:not([disabled])");
+            return page;
+        }
     }
 
     [Fact]
