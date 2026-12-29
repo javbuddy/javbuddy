@@ -62,10 +62,11 @@ public sealed partial class LibraryStatisticsService
             .Where(r => r.Movie.LocalFileSizeBytes != null)
             .Select(r => new { r.Movie.Code, r.Movie.MediaDurationSeconds, Removal = r })
             .ToListAsync(ct);
-        var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
+        var since = MonthStat.Since(LocalNow);
         var sceneRemovals = SceneRemovalSavings.Compute(
             removals.GroupBy(r => r.Removal.MovieId).Select(g => new TrimmedMovie(g.First().Code, g.First().MediaDurationSeconds, [.. g.Select(r => r.Removal)])),
             since,
+            timeProvider.LocalTimeZone,
             TopCount);
 
         return new StorageStatistics(
@@ -75,18 +76,18 @@ public sealed partial class LibraryStatisticsService
             await ComputeDeletionsAsync(db, since, ct),
             await ComputeSpaceHogsAsync(db, ct),
             await ComputeFileAveragesAsync(db, ct),
-            await ComputeGrabbedPerMonthAsync(db, ct),
+            await ComputeGrabbedPerMonthAsync(db, since, ct),
             await ComputeGrabsPerIndexerAsync(db, ct));
     }
 
-    private static async Task<DeletionSavings> ComputeDeletionsAsync(AppDbContext db, DateTime since, CancellationToken ct)
+    private async Task<DeletionSavings> ComputeDeletionsAsync(AppDbContext db, DateTime since, CancellationToken ct)
     {
         var deletions = await db.MovieFileDeletions.AsNoTracking().ToListAsync(ct);
         var codesWithFile = deletions.Count == 0 ? [] : await db.Movies.AsNoTracking()
             .Where(m => m.LocalFileSizeBytes != null)
             .Select(m => m.Code)
             .ToListAsync(ct);
-        return DeletionSavings.Compute(deletions, codesWithFile, since, TopCount);
+        return DeletionSavings.Compute(deletions, codesWithFile, since, timeProvider.LocalTimeZone, TopCount);
     }
 
     private static async Task<SpaceHogs> ComputeSpaceHogsAsync(AppDbContext db, CancellationToken ct)
@@ -138,15 +139,11 @@ public sealed partial class LibraryStatisticsService
     private static IQueryable<TorrentDownload> Grabs(AppDbContext db) =>
         db.TorrentDownloads.AsNoTracking().Where(d => !d.AddedOutsideJavbuddy && !(d.Hash == null && d.RemovedFromClientAt != null));
 
-    private async Task<IReadOnlyList<MonthStat>> ComputeGrabbedPerMonthAsync(AppDbContext db, CancellationToken ct)
+    private async Task<IReadOnlyList<MonthStat>> ComputeGrabbedPerMonthAsync(AppDbContext db, DateTime since, CancellationToken ct)
     {
-        var since = MonthStat.Since(timeProvider.GetUtcNow().UtcDateTime);
-        var months = await Grabs(db)
-            .Where(d => d.GrabbedAt >= since)
-            .GroupBy(d => new { d.GrabbedAt.Year, d.GrabbedAt.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count(), Bytes = g.Sum(d => d.Size) ?? 0 })
-            .ToListAsync(ct);
-        return MonthStat.FillGaps(since, months.Select(r => new MonthStat(new DateTime(r.Year, r.Month, 1), r.Count, r.Bytes)));
+        var from = Utc(since);
+        var grabs = await Grabs(db).Where(d => d.GrabbedAt >= from).Select(d => new { d.GrabbedAt, d.Size }).ToListAsync(ct);
+        return MonthStat.FillGaps(since, MonthStat.PerMonth(grabs, d => d.GrabbedAt, d => d.Size ?? 0, timeProvider.LocalTimeZone));
     }
 
     // Spelled exactly, on both providers. Prowlarr's answer can lack the indexer.

@@ -43,7 +43,7 @@ public sealed partial class LibraryStatisticsService
     public async Task<WatchedMonthDetails> GetWatchedMonthAsync(DateTime month, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        month = MonthOf(month);
+        month = MonthStat.MonthOf(month);
         var (from, to) = (Utc(month), Utc(month.AddMonths(1)));
         var playbacks = db.MoviePlaybacks.AsNoTracking().Where(p => p.StartedAt >= from && p.StartedAt < to);
 
@@ -77,7 +77,7 @@ public sealed partial class LibraryStatisticsService
         return new WatchedMonthDetails(
             month,
             await db.MoviePlaybacks.AnyAsync(p => p.StartedAt < from, ct),
-            month < MonthOf(Local(timeProvider.GetUtcNow().UtcDateTime)),
+            month < MonthStat.MonthOf(LocalNow),
             rows.Sum(r => r.SecondsPlayed),
             plays.Count,
             clipPlays.Count,

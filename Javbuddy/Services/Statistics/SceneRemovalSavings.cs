@@ -19,7 +19,8 @@ public sealed record SceneRemovalSavings(
 
     /// <param name="movies">The movies that have a video file, each with its removals.</param>
     /// <param name="since">The first month in <see cref="PerMonth"/> (<see cref="MonthStat.Since"/>).</param>
-    public static SceneRemovalSavings Compute(IEnumerable<TrimmedMovie> movies, DateTime since, int topCount)
+    /// <param name="zone">Whose months those are.</param>
+    public static SceneRemovalSavings Compute(IEnumerable<TrimmedMovie> movies, DateTime since, TimeZoneInfo zone, int topCount)
     {
         var counted = movies
             .Select(m => (m.Code, Removals: StillInPlace(m.Removals, m.DurationSeconds)))
@@ -37,10 +38,7 @@ public sealed record SceneRemovalSavings(
                 .Select(m => new StatRow(m.Code, m.Removals.Count, m.Removals.Sum(Saved)))
                 .OrderByDescending(r => r.Bytes).ThenBy(r => r.Label, StringComparer.Ordinal)
                 .Take(topCount)],
-            MonthStat.FillGaps(since, removals
-                .Where(r => r.RemovedAt >= since)
-                .GroupBy(r => new DateTime(r.RemovedAt.Year, r.RemovedAt.Month, 1))
-                .Select(g => new MonthStat(g.Key, g.Count(), g.Sum(Saved)))));
+            MonthStat.FillGaps(since, MonthStat.PerMonth(removals, r => r.RemovedAt, Saved, zone)));
     }
 
     /// <summary>Whether the movie's video is one that scenes were removed from. <paramref name="removals"/> are the movie's own;

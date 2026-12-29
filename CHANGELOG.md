@@ -155,6 +155,7 @@ Conventions:
 - **A path mapping can use `/` as a prefix.** It was saved as an empty prefix and ignored. If you have such a mapping under **Settings > Connections**, its field is empty: enter `/` again and save. (#686)
 - **A new or deleted r18.dev dump takes effect at once.** For a short time after an import, or after deleting the dump and importing it again, Javbuddy could still show releases from the old one. (#683)
 - **The page of an actor with hundreds of movies loads much faster on PostgreSQL.** Loading the whole filmography took over half a second for an actor with about 500 movies, and longer the more movies there were. SQLite was not affected. (#670)
+- **Every monthly chart on the Statistics page goes by your time zone.** Library growth, movies added, space freed and torrents grabbed were counted by UTC months, and only the time watched by the server's own. Around midnight at a month's end, the same evening could be in two different months. All of them now use the time zone set with `TZ`. Without it, that is usually UTC, and nothing changes. (#683)
 
 ### Security
 
