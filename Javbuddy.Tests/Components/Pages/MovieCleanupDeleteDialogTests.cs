@@ -48,13 +48,13 @@ public class MovieCleanupDeleteDialogTests : BunitContext
     }
 
     [Fact]
-    public void NoFolderOnDisk_SaysOnlyTheEntryGoes()
+    public void NoFolderOnDisk_SaysNoFilesAreDeleted()
     {
         SetPreview(new MovieFolderDeletePreview(null, [], 0));
 
         var cut = RenderDialog();
 
-        Assert.Contains("only its entry in Javbuddy is removed", cut.Find(".cleanup-delete-no-folder").TextContent);
+        Assert.Contains("so no files are deleted", cut.Find(".cleanup-delete-no-folder").TextContent);
         Assert.Empty(cut.FindAll(".movie-delete-files-warning"));
     }
 
@@ -73,6 +73,14 @@ public class MovieCleanupDeleteDialogTests : BunitContext
             .Returns(Task.FromException<MovieFolderDeletePreview>(new InvalidOperationException("database is locked")));
 
         Assert.Contains("database is locked", RenderDialog().Find(".movie-delete-files-error").TextContent);
+    }
+
+    [Fact]
+    public void AMovieWithDownloads_WarnsThatTheyAreDeletedToo()
+    {
+        movieService.CountDownloadsAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieDownloadCount(1, 1));
+
+        Assert.Contains("record of its download is deleted too", RenderDialog().Find(".movie-delete-downloads-warning").TextContent);
     }
 
     [Fact]

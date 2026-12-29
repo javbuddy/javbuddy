@@ -21,7 +21,7 @@ public sealed class McpLibraryWriteTools(IActorService actors, ITagService tags)
 
     [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo file is written. A name another actor has is refused. Returns the actor afterwards.")]
+    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo file is written. A name another actor has, as their name or an alias, is refused. Returns the actor afterwards.")]
     public async Task<CallToolResult> UpdateActor(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The given name (can't be cleared). Javbuddy shows the name family name first.")] string? firstName = null,

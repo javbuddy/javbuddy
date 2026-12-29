@@ -6,12 +6,19 @@ namespace Javbuddy.Services.Javinizer;
 /// <summary>Applies a javinizer-go scrape result onto a Movie's Meta* fields.</summary>
 public static class MovieMetadataMapper
 {
-    public static void Apply(Movie movie, MovieViewDto meta, DateTime now)
+    /// <param name="fillRuntime">False for a movie whose video is shorter than the release: its runtime stays as it is.</param>
+    public static void Apply(Movie movie, MovieViewDto meta, DateTime now, bool fillRuntime = true)
     {
         movie.MetaTitle = ResolveTitle(meta);
         movie.MetaOriginalTitle = meta.OriginalTitle;
         movie.MetaDescription = meta.Description;
         movie.MetaReleaseDate = meta.ReleaseDate;
+        // Only when empty: removing scenes stores the shortened length here, which the scraped one must not replace.
+        // javinizer-go sends whole minutes, and 0 when it doesn't know.
+        if (fillRuntime && movie.MetaRuntimeMinutes is null or <= 0 && meta.Runtime is > 0)
+        {
+            movie.MetaRuntimeMinutes = meta.Runtime;
+        }
         movie.MetaDirector = meta.Director;
         movie.MetaStudio = meta.Maker;
         movie.MetaLabel = meta.Label;

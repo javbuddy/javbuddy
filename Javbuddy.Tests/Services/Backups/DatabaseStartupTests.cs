@@ -103,6 +103,83 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
+    /// <summary>Versions before 0.22.0 gave every uncensored release of a day the same key.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sqlite_KeysOfAnOlderVersion_AreCorrected_WithoutLosingARecord(bool olderSchema)
+    {
+        using var env = new BackupTestEnvironment(migrateTo: olderSchema ? SqliteMigrations[^2] : null);
+        await AddDeletedWithOldKeysAsync(env.Factory);
+
+        await AssertKeysAreCorrectedAsync(env.Factory, env.Location, env.Time);
+    }
+
+    [Fact]
+    public async Task Sqlite_RestoredBackupWithOldKeys_GetsThemCorrected()
+    {
+        using var env = new BackupTestEnvironment();
+        await AddDeletedWithOldKeysAsync(env.Factory);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        await using (var db = env.Factory.CreateDbContext()) await db.DeletedMovies.ExecuteDeleteAsync();
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+
+        await AssertKeysAreCorrectedAsync(env.Factory, env.Location, env.Time);
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Postgres_KeysOfAnOlderVersion_AreCorrected_WithoutLosingARecord(bool olderSchema)
+    {
+        var previous = MigrationsOf(TestPostgres.Open(TestPostgres.ServerConnectionString!))[^2];
+        var (location, _, factory) = await CreatePostgresAtAsync(olderSchema ? previous : null);
+        await AddDeletedWithOldKeysAsync(factory);
+
+        await AssertKeysAreCorrectedAsync(factory, location, time);
+    }
+
+    /// <summary>A restore into Postgres is applied after the migrations, so the keys must be corrected after both.</summary>
+    [PostgresFact]
+    public async Task Postgres_RestoredBackupWithOldKeys_GetsThemCorrected()
+    {
+        var (location, service, factory) = await CreatePostgresAtAsync(migration: null);
+        await AddDeletedWithOldKeysAsync(factory);
+        var backup = await service.CreateAsync(BackupKind.Manual);
+        await using (var db = factory.CreateDbContext()) await db.DeletedMovies.ExecuteDeleteAsync();
+        Assert.True((await service.StageRestoreAsync(backup.FileName)).Success);
+
+        await AssertKeysAreCorrectedAsync(factory, location, time);
+    }
+
+    private static async Task AddDeletedWithOldKeysAsync(IDbContextFactory<AppDbContext> factory)
+    {
+        await using var db = factory.CreateDbContext();
+        db.DeletedMovies.AddRange(
+            new DeletedMovie { Code = "1pondo-010120_001", NormalizedCode = "1PONDO010120_001", CanonicalKey = "PONDO-10120", Title = "First" },
+            new DeletedMovie { Code = "1pondo-010120_002", NormalizedCode = "1PONDO010120_002", CanonicalKey = "PONDO-10120", Title = "Second" },
+            new DeletedMovie { Code = "ABC-00123", NormalizedCode = "ABC00123", CanonicalKey = "ABC-123", Title = "Third" });
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Starts twice: the second start finds nothing to do.</summary>
+    private static async Task AssertKeysAreCorrectedAsync(IDbContextFactory<AppDbContext> factory, BackupLocation location, TimeProvider time)
+    {
+        for (var start = 0; start < 2; start++)
+        {
+            Assert.True(await DatabaseStartup.PrepareAsync(factory, location, time, NullLogger.Instance));
+
+            await using var db = factory.CreateDbContext();
+            Assert.Equal(
+                [
+                    ("1pondo-010120_001", "1PONDO010120_001", "1PONDO-010120-001", "First"),
+                    ("1pondo-010120_002", "1PONDO010120_002", "1PONDO-010120-002", "Second"),
+                    ("ABC-00123", "ABC00123", "ABC-123", "Third"),
+                ],
+                (await db.DeletedMovies.OrderBy(m => m.Id).ToListAsync()).Select(m => (m.Code, m.NormalizedCode, m.CanonicalKey, m.Title)));
+        }
+    }
+
     [Fact]
     public async Task Sqlite_BackupFails_RefusesToStartWithoutMigrating()
     {

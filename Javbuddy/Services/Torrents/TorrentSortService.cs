@@ -60,10 +60,12 @@ public interface ITorrentSortService
     /// <summary>Organize preview of unsaved edits: the metadata editor's live rename preview.</summary>
     Task<JavinizerOrganizePreviewResult> PreviewWithEditsAsync(int torrentDownloadId, string resultId, string destination, MovieViewDto movie, CancellationToken ct = default);
 
-    /// <summary>Has javinizer-go organize the movies the sort queue has for the torrent (without any, its whole job), waits for
-    /// it and marks them as sorted. The torrent is sorted too unless movies are left, which get a new job. For a job that is
-    /// already being organized, or already was, it only does the rest.</summary>
-    Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, CancellationToken ct = default);
+    /// <summary>Has javinizer-go organize the movies the sort queue has for the torrent (with no movies recorded at all, its
+    /// whole job), waits for it and marks them as sorted. The torrent is sorted too unless movies are left, which get a new
+    /// job. For a job that is already being organized, or already was, it only does the rest.</summary>
+    /// <param name="expectedJobId">The job the user reviewed. When the download has another one by now, nothing is done and the
+    /// result is a conflict (<see cref="OperationResult.IsConflict"/>).</param>
+    Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, string expectedJobId, CancellationToken ct = default);
 
     /// <summary>Marks every torrent in the queue as sorted whose javinizer-go job was organized without Javbuddy
     /// noticing (a restart, javinizer-go out of reach, or a wait that timed out).</summary>
@@ -157,6 +159,8 @@ public sealed class TorrentSortService(
     TimeProvider timeProvider) : ITorrentSortService
 {
     private const string NoActiveJobMessage = "This torrent has no active sorting job.";
+
+    internal const string LookedUpAgainMessage = "The movie was looked up again after this sort was queued. Check the result and add it to the queue again.";
 
     private static readonly TimeSpan OrganizePollInterval = TimeSpan.FromSeconds(2);
 
@@ -383,16 +387,24 @@ public sealed class TorrentSortService(
         Movie = movie
     };
 
-    public async Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, CancellationToken ct = default)
+    public async Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, string expectedJobId, CancellationToken ct = default)
     {
         // Refused before javinizer-go moves the files, and held until the torrent is marked as sorted.
         using var access = maintenanceGate.EnterSharedOrThrow();
-        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
-        if (jobId is null)
+        // Before the job id: marking a part as sorted changes both at once, so with the job unchanged these are its files.
+        var files = await GetWaitingFilesAsync(torrentDownloadId, ct);
+        TorrentDownload? download;
+        List<string> sortedFiles;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            return new OperationResult(false, NoActiveJobMessage);
+            download = await db.TorrentDownloads.AsNoTracking().FirstOrDefaultAsync(d => d.Id == torrentDownloadId, ct);
+            var sortedMovies = await db.TorrentDownloadMovies.AsNoTracking().Where(m => m.TorrentDownloadId == torrentDownloadId && m.SortedAt != null).Select(m => m.Files).ToListAsync(ct);
+            sortedFiles = [.. sortedMovies.SelectMany(f => f)];
         }
 
+        if (download is null || download.JavinizerBatchJobId != expectedJobId) return OperationResult.ChangedElsewhere(LookedUpAgainMessage);
+
+        var jobId = expectedJobId;
         var batchJob = await javinizerClient.GetBatchJobAsync(jobId, includeData: true, ct);
         if (!batchJob.Success || batchJob.Data is null)
         {
@@ -400,9 +412,11 @@ public sealed class TorrentSortService(
         }
 
         // An earlier attempt may have lost contact while javinizer-go went on: it refuses to organize such a job again.
-        var files = await GetWaitingFilesAsync(torrentDownloadId, ct);
         if (batchJob.Data.Status is not (JavinizerJobStatus.Running or JavinizerJobStatus.Organized))
         {
+            // No files means all of the job's, but here it means that the movies of this sort are done.
+            if (files.Count == 0 && sortedFiles.Count > 0) return await ConfirmSortedAsync(download, batchJob.Data, sortedFiles, ct);
+
             var started = await StartOrganizeAsync(torrentDownloadId, jobId, batchJob.Data, destination, files, ct);
             if (!started.Success) return started;
         }
@@ -410,6 +424,29 @@ public sealed class TorrentSortService(
         var result = await WaitUntilOrganizedAsync(torrentDownloadId, jobId, files, ct);
         if (result.Success) await RemoveCopiedMergesAsync(torrentDownloadId, ct);
         return result;
+    }
+
+    /// <summary>For a sort whose movies are all marked as sorted already, e.g. because Javbuddy stopped just before it finished the
+    /// sort. Moves nothing, and is only a success when the files are still where they were moved to.</summary>
+    private async Task<OperationResult> ConfirmSortedAsync(TorrentDownload download, BatchJobResponseDto job, List<string> sortedFiles, CancellationToken ct)
+    {
+        if (download.SortedAt is null) return OperationResult.Fail(ChangedMeanwhileMessage);
+
+        // An earlier job's movies aren't in this one's operations.
+        var inJob = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>()).Select(r => r.FilePath).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        inJob.IntersectWith(sortedFiles);
+        if (inJob.Count == 0) return OperationResult.Fail(ChangedMeanwhileMessage);
+
+        switch (await IsStillOrganizedAsync(download.JavinizerBatchJobId!, job, inJob, ct))
+        {
+            case null:
+                return OperationResult.Fail("Could not check in javinizer-go which files are already organized.");
+            case false:
+                return OperationResult.Fail(MovedBackMessage);
+            default:
+                await RemoveCopiedMergesAsync(download.Id, ct);
+                return OperationResult.Ok();
+        }
     }
 
     /// <summary>Whether the files have to stay in the download, so that the library gets copies. Not when all of them are merged
@@ -503,7 +540,8 @@ public sealed class TorrentSortService(
         }
     }
 
-    /// <summary>The files of the movies the sort queue has for the download. Empty means all of its job's.</summary>
+    /// <summary>The files of the movies the sort queue has for the download. Empty means all of its job's, unless
+    /// movies are recorded as sorted already.</summary>
     private async Task<IReadOnlySet<string>> GetWaitingFilesAsync(int torrentDownloadId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -515,6 +553,8 @@ public sealed class TorrentSortService(
         db.TorrentDownloadMovies.Where(m => m.TorrentDownloadId == torrentDownloadId && !m.LeftOut && m.SortedAt == null).OrderBy(m => m.Id);
 
     private const string ChangedMeanwhileMessage = "A movie of this sort was left out or changed in javinizer-go after you added it to the queue, so nothing was moved. Check the result and sort it again.";
+
+    private const string MovedBackMessage = "Files of this sorting job were moved back in javinizer-go or never moved, so the download isn't marked as sorted.";
 
     /// <summary>Saves the poster settings organizing needs, then starts it.</summary>
     private async Task<OperationResult> StartOrganizeAsync(int torrentDownloadId, string jobId, BatchJobResponseDto job, string destination, IReadOnlySet<string> files, CancellationToken ct)
@@ -641,7 +681,7 @@ public sealed class TorrentSortService(
                 failedChecks = 0;
                 if (organized == false)
                 {
-                    return new OperationResult(false, "Files of this sorting job were moved back in javinizer-go or never moved, so the download isn't marked as sorted.");
+                    return new OperationResult(false, MovedBackMessage);
                 }
 
                 if (organized == true)

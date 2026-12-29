@@ -52,6 +52,81 @@ public class CodeNormalizationTests
         Assert.Equal(CodeNormalization.GetCanonicalKey("DSTH-7014"), CodeNormalization.GetCanonicalKey("DSTH7014"));
     }
 
+    [Theory]
+    [InlineData("carib-010120-001", "carib-010120-002")]
+    [InlineData("caribbeancom-010120-001", "caribbeancom-010120-002")]
+    [InlineData("caribpr-010120_001", "caribpr-010120_002")]
+    [InlineData("1pondo-010120_001", "1pondo-010120_002")]
+    [InlineData("paco-010120_001", "paco-010120_002")]
+    [InlineData("pacopacomama-010120_001", "pacopacomama-010120_002")]
+    [InlineData("10musume-010120_01", "10musume-010120_02")]
+    [InlineData("10mu-010120-01", "10mu-010120-02")]
+    [InlineData("muramura-010120_001", "muramura-010120_002")]
+    [InlineData("heydouga-4017-123", "heydouga-4017-456")]
+    [InlineData("heydouga-4017-123", "heydouga-4018-123")]
+    [InlineData("tokyo-hot-n1234", "tokyo-hot-k1234")]
+    // A retailer's suffix doesn't bring the short key back.
+    [InlineData("carib-010120-001-HD", "carib-010120-002-HD")]
+    // A name the extraction doesn't know, and the studio at the end.
+    [InlineData("caribbeancompr-010120_001", "caribbeancompr-010120_002")]
+    [InlineData("010120-001-CARIB", "010120-002-CARIB")]
+    [InlineData("010120-001-CARIB", "010220-001-CARIB")]
+    [InlineData("010120_001-1PON", "010120_001-10MU")]
+    // Without a studio, the separator names it.
+    [InlineData("010120-001", "010120_001")]
+    [InlineData("010120-001", "010120-002")]
+    [InlineData("H4610-ORI1234", "H0930-ORI1234")]
+    [InlineData("C0930-KI200101", "H0930-KI200101")]
+    [InlineData("H4610-ORI1234", "H4610-TK1234")]
+    [InlineData("H4610ori1234", "H0930ori1234")]
+    [InlineData("heydouga-4017-ppv123", "heydouga-4017-456")]
+    [InlineData("carib-010120-001-FHD", "carib-010120-002-FHD")]
+    [InlineData("010120-001-CARIB-FHD", "010220-001-CARIB-FHD")]
+    [InlineData("010120-001-2", "010120_001-2")]
+    [InlineData("mesubuta-200101_123_01", "mesubuta-200101_124_01")]
+    [InlineData("1000giri-130101-abc", "1000giri-130101-xyz")]
+    [InlineData("1000giri-130101-re", "1000giri-130101-ex")]
+    [InlineData("th101-000-123456", "th101-000-123457")]
+    public void GetCanonicalKey_DifferentUncensoredMovies_HaveDifferentKeys(string a, string b)
+    {
+        Assert.NotEqual(CodeNormalization.GetCanonicalKey(a), CodeNormalization.GetCanonicalKey(b));
+    }
+
+    [Theory]
+    [InlineData("1pondo-010120_001", "1PONDO-010120-001")]
+    [InlineData(" Carib-010120-001 ", "CARIB-010120-001")]
+    [InlineData("carib-010120-001-4K", "CARIB-010120-001")]
+    [InlineData("heydouga_4017_123", "HEYDOUGA-4017-123")]
+    [InlineData("heydouga-4017-ppv123", "HEYDOUGA-4017-123")]
+    [InlineData("heydouga-4017-PPV-123", "HEYDOUGA-4017-123")]
+    [InlineData("carib-010120-001-FHD", "CARIB-010120-001")]
+    [InlineData("carib-010120-001-1080p", "CARIB-010120-001")]
+    [InlineData("carib-010120-001-CD1", "CARIB-010120-001")]
+    [InlineData("carib-010120-001-2", "CARIB-010120-001")]
+    [InlineData("tokyo-hot-n1234-1080p", "TOKYO-HOT-N1234")]
+    [InlineData("caribbeancompr-010120_001-FHD", "CARIBBEANCOMPR-010120-001")]
+    [InlineData("010120_001-1080p", "010120_001")]
+    [InlineData("010120-001-CARIB-FHD", "010120-001-CARIB")]
+    [InlineData("mesubuta-200101_123_01", "MESUBUTA-200101-123-01")]
+    [InlineData("1000giri-130101_abc", "1000GIRI-130101-ABC")]
+    [InlineData("th101-000-123456", "TH101-000-123456")]
+    [InlineData("H4610ori1234", "H4610-ORI1234")]
+    [InlineData("tokyo_hot_n1234", "TOKYO-HOT-N1234")]
+    [InlineData("caribbeancompr-010120_001", "CARIBBEANCOMPR-010120-001")]
+    [InlineData("010120_001-1pon", "010120-001-1PON")]
+    [InlineData("010120_001", "010120_001")]
+    [InlineData("h4610_ori1234", "H4610-ORI1234")]
+    [InlineData("H4610-ORI-1234", "H4610-ORI1234")]
+    // Not one of them: still a distributor's prefix, and padding.
+    [InlineData("h_1711ABCD-041", "ABCD-41")]
+    [InlineData("ABCD-000123", "ABCD-123")]
+    [InlineData("ABCD-010120-01", "ABCD-10120")]
+    [InlineData("FC2-PPV-1234567", "FC2-1234567")]
+    public void GetCanonicalKey_UncensoredCode_KeepsAllItsParts(string code, string key)
+    {
+        Assert.Equal(key, CodeNormalization.GetCanonicalKey(code));
+    }
+
     [Fact]
     public void GetCanonicalKey_BlankInput_ReturnsEmpty()
     {

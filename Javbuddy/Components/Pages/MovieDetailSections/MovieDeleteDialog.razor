@@ -15,6 +15,7 @@
                              ? "Its metadata, cast and tag links, images, scenes, highlights and apexes are removed from Javbuddy, and its folder is deleted from disk."
                              : "Its metadata, cast and tag links, images, scenes, highlights and apexes are removed from Javbuddy. Video files on disk are left alone.")"
                          OnConfirm="DeleteMovie" OnCancel="OnClose">
+        <MovieDeleteDownloadsWarning MovieId="@Movie.Id" />
         <MovieDeleteFilesOption @ref="filesOption" MovieId="@Movie.Id" @bind-Checked="deleteFiles" Disabled="deleting" />
         @if (deleteError is not null)
         {

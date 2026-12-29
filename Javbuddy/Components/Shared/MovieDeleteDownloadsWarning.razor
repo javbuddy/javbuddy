@@ -1,0 +1,38 @@
+@* Says which download records are deleted along with a movie, running ones included; nothing when it has none. Shared by Movie
+   Detail's and Cleanup's delete dialogs. Colours suit a dark dialog; a host on a light one sets --delete-files-alert-fg. *@
+@inject IMovieService MovieService
+@inject ILogger<MovieDeleteDownloadsWarning> Logger
+
+@if (error is not null)
+{
+    <p class="movie-delete-downloads-warning" role="alert">@error</p>
+}
+else if (downloads.Total > 0)
+{
+    <p class="movie-delete-downloads-warning" role="alert">
+        Javbuddy's @(downloads.Total == 1 ? "record of its download is" : $"records of its {downloads.Total} downloads are") deleted too, from Activity &gt; Queue or History, also for the other movies of a pack.
+        @if (downloads.InClient > 0)
+        {
+            @(downloads.InClient == 1
+                ? "One torrent stays in qBittorrent, but Javbuddy no longer tracks, sorts or deletes it."
+                : $"{downloads.InClient} torrents stay in qBittorrent, but Javbuddy no longer tracks, sorts or deletes them.")
+        }
+        @if (downloads.SortRunning)
+        {
+            <text> One download is being sorted right now: its files may still be moved into the library.</text>
+        }
+    </p>
+}
+
+@code {
+    [Parameter, EditorRequired] public int MovieId { get; set; }
+
+    private MovieDownloadCount downloads;
+    private string? error;
+
+    protected override Task OnInitializedAsync() => UiGuard.RunAsync(
+        async () => downloads = await MovieService.CountDownloadsAsync(MovieId),
+        Logger,
+        e => error = e,
+        "Could not check whether the movie has downloads, whose records are deleted with it");
+}

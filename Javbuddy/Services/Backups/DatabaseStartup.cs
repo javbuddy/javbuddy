@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Backups;
@@ -7,7 +8,8 @@ namespace Javbuddy.Services.Backups;
 /// Backups, keeps a <c>pre-upgrade</c> backup when this build is about to migrate an existing database (even with
 /// automatic backups off), then migrates. One snapshot per start at most: after a SQLite restore the database is a
 /// backup already in the list (and the replaced one is the pre-restore backup), and on Postgres a pre-upgrade backup
-/// stands in for the pre-restore one, since both would hold the same data.</summary>
+/// stands in for the pre-restore one, since both would hold the same data. Last, it brings the code keys stored in the
+/// delete history up to date, whether the database was upgraded or restored.</summary>
 public static class DatabaseStartup
 {
     /// <summary>False when the app must not start: the database was migrated by a newer build, an upgrade or the
@@ -60,6 +62,15 @@ public static class DatabaseStartup
         {
             // Postgres restores into the migrated schema, row by row, before anything else reads the database.
             await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, logger, keptBeforeUpgrade, ct: ct);
+        }
+
+        await using (var db = await factory.CreateDbContextAsync(ct))
+        {
+            var updated = await DeletedMovieHistory.UpdateCanonicalKeysAsync(db, ct);
+            if (updated > 0)
+            {
+                logger.LogInformation("Updated the code key of {Count} deleted movies to how this version matches codes.", updated);
+            }
         }
         return true;
     }

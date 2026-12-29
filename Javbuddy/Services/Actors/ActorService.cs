@@ -208,14 +208,24 @@ public sealed class ActorService(
         // ToUpper() also folds "ū" to "Ū", so a name like "Ichiiyūka" could never match.
         // NOCASE still ignores ASCII case and compares every other character exactly. The name columns
         // are NOCASE already; a concatenation loses the column's collation, so it needs it explicitly.
+        // An actor's own name comes before another's alias: older data can have both, and each actor's page is
+        // only reached by name.
         return await db.ReadSnapshotAsync(() => db.Actors
             .AsNoTracking()
             .Include(a => a.Aliases)
             .Include(a => a.CupSizePeriods)
-            .FirstOrDefaultAsync(a => (a.LastName == null && a.FirstName == route)
-                || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
-                || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
-                || a.Aliases.Any(al => al.Name == route), ct), ct);
+            .Select(a => new
+            {
+                Actor = a,
+                IsOwnName = (a.LastName == null && a.FirstName == route)
+                    || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
+                    || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
+            })
+            .Where(x => x.IsOwnName || x.Actor.Aliases.Any(al => al.Name == route))
+            .OrderBy(x => x.IsOwnName ? 0 : 1)
+            .ThenBy(x => x.Actor.Id)
+            .Select(x => x.Actor)
+            .FirstOrDefaultAsync(ct), ct);
     }
 
     public async Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
@@ -289,6 +299,19 @@ public sealed class ActorService(
         if (duplicateId is { } existingId)
         {
             return ActorOperationResult.Duplicate(existingId, $"An actor named \"{proposedDisplayName}\" already exists.");
+        }
+
+        // Only names this edit adds are checked, so an actor who already shares one can still be edited. A placeholder's
+        // label is never matched against cast text.
+        if (!actor.IsPlaceholder)
+        {
+            var newNames = ActorAliasClashes.OwnNames(firstName, lastName)
+                .Except(ActorAliasClashes.OwnNames(actor.FirstName, actor.LastName), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (await ActorAliasClashes.FindForOwnNamesAsync(db, actor.Id, newNames, ct) is { } clash)
+            {
+                return ActorOperationResult.Duplicate(clash.ActorId, ActorAliasClashes.RefuseOwnName(clash));
+            }
         }
 
         // Only standard sizes can be picked, but a non-standard value already stored is kept as-is.
@@ -497,6 +520,11 @@ public sealed class ActorService(
         if (existingId is { } duplicateId)
         {
             return ActorOperationResult.Duplicate(duplicateId, $"An actor named \"{actor.DisplayName}\" already exists.");
+        }
+
+        if (await ActorAliasClashes.FindForOwnNamesAsync(db, null, ActorAliasClashes.OwnNames(first, last), ct) is { } clash)
+        {
+            return ActorOperationResult.Duplicate(clash.ActorId, ActorAliasClashes.RefuseOwnName(clash));
         }
 
         db.Actors.Add(actor);

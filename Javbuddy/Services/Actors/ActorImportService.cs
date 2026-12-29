@@ -136,6 +136,10 @@ public sealed class ActorImportService(
         else
         {
             var (firstName, lastName) = deriveNewActorNames();
+            if (await ActorAliasClashes.FindForOwnNamesAsync(db, null, ActorAliasClashes.OwnNames(firstName, lastName), ct) is { } nameClash)
+            {
+                return ActorOperationResult.Duplicate(nameClash.ActorId, ActorAliasClashes.RefuseOwnName(nameClash));
+            }
             actor = ActorImportApplier.CreateNew(firstName, lastName, data, selection, takenAliases, timeProvider.GetUtcNow().UtcDateTime);
             db.Actors.Add(actor);
         }

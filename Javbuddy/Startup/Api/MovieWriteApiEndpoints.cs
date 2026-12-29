@@ -37,7 +37,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapDelete("/{id:int}", DeleteAsync)
             .WithSummary("Remove the movie from the library; with deleteFiles=true, also delete its library folder")
-            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
+            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. The downloads grabbed for it leave /queue and /history too, running ones included and also for the other movies of a pack; their torrents stay in qBittorrent, but Javbuddy no longer tracks, sorts or deletes them, and a sort already running may still move its files into the library. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
             .Produces(StatusCodes.Status204NoContent)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

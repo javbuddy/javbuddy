@@ -60,7 +60,9 @@ public class JellyfinMetadataMapperTests
     [InlineData("ABP-012", "/media/ABP-0123.mkv", true)]
     [InlineData("ABP-123", "/media/siteABP-1234.mkv", true)]
     [InlineData("FC2-PPV-123456", "/media/FC2-PPV-1234567.mp4", true)]
+    [InlineData("1pondo-010120_001", "/media/1pondo-010120_0012.mkv", true)]
     // The right movie, in this spelling or another.
+    [InlineData("1pondo-010120_001", "/media/1pondo-010120-001.mkv", false)]
     [InlineData("ABP-123", "/media/ABP-123.mkv", false)]
     [InlineData("ABP-123", "/media/118abp00123.mp4", false)]
     [InlineData("ABP-123", "/media/h_068abp00123.mp4", false)]
@@ -78,7 +80,6 @@ public class JellyfinMetadataMapperTests
     [InlineData("ABP-123", "/media/siteABP-123.mkv", false)] // a site's name, or another series
     [InlineData("ABP-123", "/media/ABP-1234K.mkv", false)] // ABP-123 in 4K, or ABP-1234
     [InlineData("ABP-123", "/media/ABP-1234 collection/ABP-123.mkv", false)]
-    [InlineData("1pondo-010120_001", "/media/1pondo-010120_0012.mkv", false)] // one canonical key for the whole day
     // Nothing to go by.
     [InlineData("ABP-123", "/media/Some title (2023-05-01) [1080p].mkv", false)]
     [InlineData("ABP-123", "/media/XYZ-009.mkv", false)]

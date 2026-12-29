@@ -626,6 +626,73 @@ public class MovieRescanServiceTests
         Assert.Equal("Mikami Yua", updated.MetaActresses);
     }
 
+    [Theory]
+    [InlineData(null, 120)]
+    [InlineData(95, 95)] // e.g. the shortened length a scene removal stored
+    public async Task RescanAsync_JavinizerRuntime_FillsOnlyAnEmptyRuntime(int? stored, int expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie { Code = "ABC-123", MetaTitle = "Old Title", MetaRuntimeMinutes = stored, MetaSourceName = "javinizer-go" })).Id;
+
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
+            .Returns("http://javinizer:8080");
+        javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", Runtime = 120, SourceName = "javinizer-go" }, null));
+
+        var result = await CreateService(factory, javinizerClient: javinizerClient).RescanAsync(movieId);
+
+        Assert.True(result.ExternalMetadataApplied);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).MetaRuntimeMinutes);
+    }
+
+    [Theory]
+    [InlineData(true, 5700.0, null)]
+    [InlineData(true, null, null)] // length unknown: may well be the shortened file
+    [InlineData(true, 7200.0, 120)] // downloaded again, at full length
+    [InlineData(false, 5700.0, 120)] // the shortened file is gone
+    public async Task RescanAsync_JavinizerRuntime_IsNotFilledInWhileTheFileIsTheShortenedOne(bool hasFile, double? durationSeconds, int? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = (await factory.AddAsync(new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Got,
+            MetaTitle = "Old Title",
+            MetaSourceName = "javinizer-go",
+            LocalFileSizeBytes = 1000,
+            MediaVideoFileName = "ABC-123.mp4",
+            MediaDurationSeconds = durationSeconds,
+        })).Id;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.CompletedSceneRemovals.Add(new CompletedSceneRemoval { MovieId = movieId, OriginalDurationSeconds = 7200, NewDurationSeconds = 5700, RemovedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        ITestLocalLibrary? localLibraryClient = null;
+        if (hasFile)
+        {
+            localLibraryClient = Substitute.For<ITestLocalLibrary>();
+            localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
+                .Returns(new LocalLookupResult(true, null, null, null));
+            localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
+                .Returns(new OperationResult(true, null));
+        }
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>())
+            .Returns("http://javinizer:8080");
+        javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new JavinizerScrapeResult(true, new MovieViewDto { Title = "Scraped Title", Runtime = 120, SourceName = "javinizer-go" }, null));
+
+        var result = await CreateService(factory, localLibraryClient, javinizerClient).RescanAsync(movieId);
+
+        Assert.True(result.ExternalMetadataApplied);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).MetaRuntimeMinutes);
+    }
+
     [Fact]
     public async Task RescanAsync_JavinizerGenreNameContainsAComma_ResolvesToOneTag()
     {
