@@ -239,7 +239,7 @@ else
                                 <div class="discover-candidate-title" title="@candidate.Title">@candidate.Title</div>
                                 <div class="discover-candidate-meta">
                                     <span>@candidate.Studio</span>
-                                    <span>@(candidate.ReleaseDate is { } d ? d.ToString("MMM d, yyyy") : "Date to be announced")</span>
+                                    <span>@(candidate.ReleaseDate is { } d ? DateTimeText.Date(d) : "Date to be announced")</span>
                                 </div>
                                 <div class="discover-candidate-actresses">
                                     @for (var i = 0; i < view.Actresses.Count; i++)

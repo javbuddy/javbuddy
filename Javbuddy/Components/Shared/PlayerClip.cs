@@ -1,5 +1,5 @@
-using System.Globalization;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
 
@@ -54,9 +54,9 @@ public sealed record PlayerClip(
 
     public static string EditUrlFor(PlayerClipKind kind, int id, string code, double startSeconds) => kind switch
     {
-        PlayerClipKind.Apex => $"/movies/{Uri.EscapeDataString(code)}?t={startSeconds.ToString("0.###", CultureInfo.InvariantCulture)}",
-        PlayerClipKind.Highlight => $"/movies/{Uri.EscapeDataString(code)}?highlight={id}",
-        _ => $"/movies/{Uri.EscapeDataString(code)}?scene={id}",
+        PlayerClipKind.Apex => MovieLinks.At(code, startSeconds),
+        PlayerClipKind.Highlight => MovieLinks.Highlight(code, id),
+        _ => MovieLinks.Scene(code, id),
     };
 
     /// <summary>What playing it is recorded as.</summary>

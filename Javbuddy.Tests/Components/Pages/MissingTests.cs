@@ -27,6 +27,7 @@ public class MissingTests : InteractiveBunitContext
         var prowlarr = Substitute.For<IProwlarrClient>();
         prowlarr.SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [], null));
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
         JSInterop.Mode = JSRuntimeMode.Loose;

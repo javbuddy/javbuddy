@@ -88,6 +88,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
             .Returns(new R18DevFilmographyResult(true, filmography));
         Services.AddSingleton(dumpStore);
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<IMovieAddService>());
         Services.AddSingleton(TestServices.R18DevLibrarySnapshotCache(factory, TimeProvider.System));

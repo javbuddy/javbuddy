@@ -1,6 +1,6 @@
-using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Playback;
@@ -43,13 +43,13 @@ public static class MovieDetailText
 
     /// <summary>"Last watched on Dec 12 2026".</summary>
     public static string WatchedTooltip(MovieWatched watched) =>
-        $"Last watched on {watched.LastPlayedAt.ToLocalTime().ToString("MMM d yyyy", CultureInfo.InvariantCulture)}";
+        $"Last watched on {DateTimeText.LocalDate(watched.LastPlayedAt)}";
 
     public static string ActorThumbUrl(int? actorId, long? imageVersion) =>
         $"/actor-image/{actorId}/thumb{(imageVersion is { } v ? $"?v={v}" : "")}";
 
     public static string? MetaFetchedTooltip(Movie movie) => movie.MetaFetchedAt is not null
-        ? $"{movie.MetaSourceName ?? "unknown"} · fetched {movie.MetaFetchedAt.Value.ToLocalTime():yyyy-MM-dd HH:mm}"
+        ? $"{movie.MetaSourceName ?? "unknown"} · fetched {DateTimeText.LocalDateAndTime(movie.MetaFetchedAt.Value)}"
         : null;
 
     // Direction first, then the per-field detail lines (each already direction-prefixed).
@@ -71,7 +71,7 @@ public static class MovieDetailText
         var text = "Linked to a Jellyfin item";
         if (movie.JellyfinCheckedAt is not null)
         {
-            text += $" (checked {movie.JellyfinCheckedAt.Value.ToLocalTime():yyyy-MM-dd HH:mm})";
+            text += $" (checked {DateTimeText.LocalDateAndTime(movie.JellyfinCheckedAt.Value)})";
         }
         return text;
     }

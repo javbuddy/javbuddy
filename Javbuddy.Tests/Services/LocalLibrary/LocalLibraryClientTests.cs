@@ -1962,7 +1962,7 @@ public class LocalLibraryClientTests
         var client = CreateClientFor(factory, root);
 
         // ResolveMovieFolderPathAsync should find nested directory
-        var resolvedDir = await client.ResolveLiveLocalFilePathAsync("BBB-002", "poster.jpg");
+        Assert.Equal(movieDir, await client.ResolveMovieFolderPathAsync("BBB-002"));
         // Also ListMovieFoldersAsync should discover BBB-002
         var folders = await client.ListMovieFoldersAsync();
         Assert.Equal([new LibraryMovieFolder("BBB-002", null)], folders);

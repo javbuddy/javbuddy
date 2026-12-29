@@ -30,9 +30,6 @@ public interface IChallengeSolverClient
     /// browser (and its clearance cookies) alive across calls for the same key.</summary>
     Task<SolverResult> GetAsync(Uri url, string? sessionKey, CancellationToken ct = default);
 
-    /// <summary>POSTs <paramref name="form"/> (form-urlencoded) to <paramref name="url"/> through the solver.</summary>
-    Task<SolverResult> PostFormAsync(Uri url, IReadOnlyList<KeyValuePair<string, string>> form, string? sessionKey, CancellationToken ct = default);
-
     Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>The solver's address, for linking to it from System &gt; Status.</summary>
@@ -73,14 +70,6 @@ public sealed class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDb
 
     public Task<SolverResult> GetAsync(Uri url, string? sessionKey, CancellationToken ct = default) =>
         SolveAsync(new SolverRequest { Cmd = "request.get", Url = url.ToString() }, sessionKey, ct);
-
-    public Task<SolverResult> PostFormAsync(Uri url, IReadOnlyList<KeyValuePair<string, string>> form, string? sessionKey, CancellationToken ct = default) =>
-        SolveAsync(new SolverRequest
-        {
-            Cmd = "request.post",
-            Url = url.ToString(),
-            PostData = string.Join('&', form.Select(f => $"{Uri.EscapeDataString(f.Key)}={Uri.EscapeDataString(f.Value)}"))
-        }, sessionKey, ct);
 
     private async Task<SolverResult> SolveAsync(SolverRequest request, string? sessionKey, CancellationToken ct)
     {
@@ -171,7 +160,6 @@ public sealed class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDb
     {
         [JsonPropertyName("cmd")] public string Cmd { get; set; } = "";
         [JsonPropertyName("url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Url { get; set; }
-        [JsonPropertyName("postData"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PostData { get; set; }
         [JsonPropertyName("session"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Session { get; set; }
         [JsonPropertyName("maxTimeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? MaxTimeout { get; set; }
     }

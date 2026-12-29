@@ -1,7 +1,7 @@
 namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>Whether a path lies inside a folder. Both sides are normalized with
-/// <see cref="Path.GetFullPath(string)"/> and the folder gets a trailing separator, so ".." segments
+/// <see cref="Path.GetFullPath(string)"/> and the folder ends in exactly one separator, so ".." segments
 /// and a sibling sharing the folder's name prefix ("/lib2" against "/lib") don't pass. The check is
 /// lexical: symlinks are not resolved (see <see cref="ResolveLinks"/>). Comparison is case-insensitive on Windows only.</summary>
 public static class PathContainment
@@ -10,8 +10,11 @@ public static class PathContainment
     /// same path written with a trailing separator does (unchanged behavior of the two helpers this replaced).</summary>
     public static bool IsInside(string folder, string path)
     {
-        var fullFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
-        return Path.GetFullPath(path).StartsWith(fullFolder, Comparison);
+        var fullFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        var fullPath = Path.GetFullPath(path);
+        // A filesystem root ("/", "C:\") keeps its separator.
+        var prefix = Path.EndsInDirectorySeparator(fullFolder) ? fullFolder : fullFolder + Path.DirectorySeparatorChar;
+        return fullPath.StartsWith(prefix, Comparison) && !string.Equals(fullPath, fullFolder, Comparison);
     }
 
     /// <summary>Whether path resolves to somewhere inside any of folders; blank entries are skipped.</summary>

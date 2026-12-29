@@ -37,8 +37,8 @@ public static class ReleaseApiEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    public static Task<IResult> SearchAsync(int id, IMovieDetailQueryService details, IProwlarrClient prowlarr, ApiHandoffCache handoffs, CancellationToken ct) =>
-        ApiDownloadOperations.SearchReleasesAsync(id, details, prowlarr, handoffs, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SearchAsync(int id, IMovieDetailQueryService details, IReleaseSearchService search, ApiHandoffCache handoffs, CancellationToken ct) =>
+        ApiDownloadOperations.SearchReleasesAsync(id, details, search, handoffs, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GrabAsync(int id, ReleaseGrabRequest? request, IMovieDetailQueryService details, IQBittorrentClient qBittorrent, ITorrentGrabService grabs, ApiHandoffCache handoffs, CancellationToken ct) =>
         ApiDownloadOperations.GrabAsync(id, request?.ReleaseId, details, qBittorrent, grabs, handoffs, ct).ToResultAsync(TypedResults.Ok);

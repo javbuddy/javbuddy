@@ -16,18 +16,11 @@ public interface ILocalLibraryClient
     Task<LocalLookupResult> TryGetMetadataAsync(string code, CancellationToken ct = default, bool includeMediaInfo = true);
 
     /// <summary>Resolves the absolute path to a movie's local poster/folder/fanart image from the
-    /// real library folder. Null if not found. fileName must be one of poster/folder/fanart
-    /// combined with a supported extension (.jpg, .jpeg, .png, .webp) — anything else returns
-    /// null without touching the filesystem.</summary>
-    Task<string?> ResolveLiveLocalFilePathAsync(string code, string fileName, CancellationToken ct = default);
-
-    /// <summary>ResolveLiveLocalFilePathAsync for a whole preference-ordered candidate list,
-    /// resolving the movie's folder once for the lot instead of once per name. Callers that try
-    /// several file names for the same image (poster.jpg, then poster.png, then folder.jpg, …)
-    /// must use this: the per-name form repeats the folder lookup — including, when nothing
-    /// matches by exact name, a directory enumeration of every configured root — for every
-    /// candidate, which over a network share is the difference between one round-trip and eight
-    /// per image request.</summary>
+    /// real library folder: the first of a preference-ordered list of file names that exists, or
+    /// null. A name must be one of poster/folder/fanart combined with a supported extension
+    /// (.jpg, .jpeg, .png, .webp); any other is skipped without touching the filesystem. Pass all
+    /// the names for an image in one call: each call looks up the movie's folder, which can
+    /// enumerate every configured root.</summary>
     Task<string?> ResolveFirstExistingLocalFilePathAsync(string code, IReadOnlyList<string> fileNames, CancellationToken ct = default);
 
     /// <summary>Lists image file names in the movie's local "extrafanart" subfolder, naturally
@@ -142,9 +135,6 @@ public sealed class LocalLibraryClient(
 
         return new LocalLookupResult(true, folder, metadata, null);
     }
-
-    public Task<string?> ResolveLiveLocalFilePathAsync(string code, string fileName, CancellationToken ct = default) =>
-        ResolveFirstExistingLocalFilePathAsync(code, new[] { fileName }, ct);
 
     public async Task<string?> ResolveFirstExistingLocalFilePathAsync(string code, IReadOnlyList<string> fileNames, CancellationToken ct = default)
     {
@@ -391,7 +381,9 @@ public sealed class LocalLibraryClient(
 
 
     /// <summary>Sorts digit runs by numeric value instead of ASCII order, so "fanart2" sorts
-    /// before "fanart10" (the filesystem/ASCII order is fanart1, fanart10, fanart11, ..., fanart2).</summary>
+    /// before "fanart10" (the filesystem/ASCII order is fanart1, fanart10, fanart11, ..., fanart2). Don't swap it for
+    /// PhotoFileNameOrder or VrPartDetector's order, which treat extensions, case and full-width digits differently: a
+    /// cached extrafanart image is found by its position in this order.</summary>
     private static int NaturalCompare(string a, string b)
     {
         int ai = 0, bi = 0;

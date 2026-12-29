@@ -99,7 +99,7 @@ await using (var db = CreateContext())
 
 int movieCount, maxMovieId;
 string sampleCode, sampleActorRoute;
-int sampleActorId, sampleTagId, clipMovieId, busyActorId, photoActorId, twinActorId, aliasActorId, topTagId;
+int sampleActorId, clipMovieId, busyActorId, photoActorId, twinActorId, aliasActorId, topTagId;
 string topTagName, topStudio;
 List<int> pageOfMovies;
 List<int> batchOfMovies;
@@ -111,7 +111,6 @@ await using (var db = CreateContext())
     var actor = await db.Actors.OrderBy(a => a.Id).Skip(100).FirstAsync();
     sampleActorId = actor.Id;
     sampleActorRoute = $"{actor.LastName} {actor.FirstName}";
-    sampleTagId = await db.Tags.Where(t => t.ParentTagId != null).OrderBy(t => t.Id).Skip(10).Select(t => t.Id).FirstAsync();
     // The movie with the most highlights, the actor with the most movies, and a scene wall page's worth of movies with clips.
     clipMovieId = await db.MovieHighlights.GroupBy(h => h.MovieId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     busyActorId = await db.MovieActors.GroupBy(ma => ma.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
@@ -206,7 +205,6 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Actor Photos page: the largest gallery", () => photos.GetGlobalPhotosAsync(new GlobalPhotoFilter(ActorId: photoActorId))),
     ("Tags list (with usage)", () => tags.GetTagsAsync()),
     ("Tag tree (API)", () => tags.GetTagTreeAsync()),
-    ("Tag subtree ids", () => tags.GetTagSubtreeIdsAsync(sampleTagId)),
     ("Scene wall first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
     ("Highlight wall first page", () => scenes.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
     ("Apex wall first page", () => scenes.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),

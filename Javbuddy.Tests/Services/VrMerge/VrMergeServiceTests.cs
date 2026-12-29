@@ -77,31 +77,7 @@ public class VrMergeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DetectAsync_FolderDoesNotExist_ReturnsNull()
-    {
-        var ffmpegClient = Substitute.For<IFfmpegClient>();
-        var service = TestServices.VrMergeService(ffmpegClient);
-
-        var result = await service.DetectAsync(Path.Combine(tempFolder, "does-not-exist"));
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task DetectAsync_FewerThanTwoParts_ReturnsNull()
-    {
-        WritePart("lone-file.mp4");
-
-        var ffmpegClient = Substitute.For<IFfmpegClient>();
-        var service = TestServices.VrMergeService(ffmpegClient);
-
-        var result = await service.DetectAsync(tempFolder);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task DetectAsync_TwoParts_ProbesEachAndFlagsCodecMismatch()
+    public async Task ProbeAsync_TwoParts_ProbesEachAndFlagsCodecMismatch()
     {
         var p1 = WritePart("release_1.mp4", 1_000_000);
         var p2 = WritePart("release_2.mp4", 1_000_000);
@@ -113,11 +89,11 @@ public class VrMergeServiceTests : IDisposable
             .Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoCodec = "h264", Width = 1920, Height = 1080 });
 
         var service = TestServices.VrMergeService(ffmpegClient);
-        var result = await service.DetectAsync(tempFolder);
+        var result = await service.ProbeAsync(tempFolder, "TEST-001",
+            [new VrFileEntry(p1, "release_1.mp4", 1_000_000), new VrFileEntry(p2, "release_2.mp4", 1_000_000)]);
 
-        Assert.NotNull(result);
         Assert.Equal(2, result.Parts.Count);
-        Assert.Equal("X-A", VrPartDetector.ChapterTitle("X", 0));
+        Assert.Equal(["TEST-001-A", "TEST-001-B"], result.Parts.Select(p => p.ChapterTitle));
         Assert.Contains(result.Warnings, w => w.Contains("different video codec"));
     }
 

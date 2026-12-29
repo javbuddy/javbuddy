@@ -621,7 +621,7 @@ public sealed class ActorService(
             // Another one added at the same time takes the number: the next try picks the one after it.
             return await MovieConcurrency.RetryAsync(() => CreatePlaceholderCoreAsync(movieId, label, ct));
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             // Taken by a real actor whose name happens to match: the unique name index refuses it.
             return ActorOperationResult.Fail("That name is already in use. Try a different label.");

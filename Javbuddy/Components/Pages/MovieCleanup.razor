@@ -225,7 +225,7 @@
                         <div class="cleanup-meta-props">
                             @if (currentMovie.FileAddedAt is { } addedAt)
                             {
-                                <span>Added @addedAt.ToString("MMM d, yyyy")</span>
+                                <span>Added @DateTimeText.Date(addedAt)</span>
                             }
                             @if (currentMovie.LocalFileSizeDisplay is { } size)
                             {

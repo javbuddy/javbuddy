@@ -1,4 +1,3 @@
-using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
@@ -144,9 +143,9 @@ public static partial class ApiMappers
     /// apex (which has no link of its own) by its clip's start time.</summary>
     public static string ClipWebUrl(ClipType kind, string code, int id, double startSeconds) => kind switch
     {
-        ClipType.Apex => $"{MovieWebUrl(code)}?t={startSeconds.ToString("0.###", CultureInfo.InvariantCulture)}",
-        ClipType.Highlight => $"{MovieWebUrl(code)}?highlight={id}",
-        _ => $"{MovieWebUrl(code)}?scene={id}",
+        ClipType.Apex => MovieLinks.At(code, startSeconds),
+        ClipType.Highlight => MovieLinks.Highlight(code, id),
+        _ => MovieLinks.Scene(code, id),
     };
 
     public static string MovieStreamUrl(int movieId) => MovieStreamService.StreamUrl(movieId);

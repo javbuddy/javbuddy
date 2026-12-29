@@ -1,3 +1,4 @@
+@using Javbuddy.Data
 @using System.Globalization
 @using Javbuddy.Models
 @using Javbuddy.Services.Javinizer
@@ -181,7 +182,7 @@
         {
             await PathMappingService.AddAsync(newDraft.QBittorrentPrefix, newDraft.JavinizerPrefix, newDraft.AppPrefix);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             newDraft.Error = $"A mapping for \"{newDraft.QBittorrentPrefix}\" already exists.";
             return;
@@ -201,7 +202,7 @@
         {
             await PathMappingService.UpdateAsync(draft.Original.Id, draft.QBittorrentPrefix, draft.JavinizerPrefix, draft.AppPrefix);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             draft.Error = $"A mapping for \"{draft.QBittorrentPrefix}\" already exists.";
             return;

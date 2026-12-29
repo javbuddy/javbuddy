@@ -69,7 +69,7 @@
                     <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")">@movie.Code</a>
                     <span class="text-break">@(movie.MetaTitle ?? movie.Title ?? "—")</span>
                     <span data-label="Previous status">@movie.PreviousStatus.ToDisplayName()</span>
-                    <span data-label="Deleted">@movie.DeletedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
+                    <span data-label="Deleted">@DateTimeText.LocalDateAndTime(movie.DeletedAt)</span>
                     <span>
                         <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Purge history for @movie.Code" disabled="@busy" @onclick="() => RequestPurge(movie)">Purge</button>
                     </span>
@@ -141,14 +141,14 @@ else
                 <span data-label="Indexer">@row.Indexer</span>
                 <span data-label="Size">@(row.Size is long size ? ByteSizeFormatter.Format(size) : "—")</span>
                 <span><span class="activity-badge activity-badge-@(row.Status.ToString().ToLowerInvariant())">@row.Status</span></span>
-                <span data-label="Grabbed">@row.GrabbedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
-                <span data-label="Ended">@(EndedAt(row) is { } ended ? ended.ToLocalTime().ToString("MMM d yyyy, HH:mm") : "—")</span>
+                <span data-label="Grabbed">@DateTimeText.LocalDateAndTime(row.GrabbedAt)</span>
+                <span data-label="Ended">@(EndedAt(row) is { } ended ? DateTimeText.LocalDateAndTime(ended) : "—")</span>
                 <span>
                     @if (row.Status is TorrentDownloadStatus.Completed or TorrentDownloadStatus.Seeding)
                     {
                         @if (row.SortedAt is { } sortedAt)
                         {
-                            <a class="activity-badge activity-badge-completed activity-sorted-badge" href="@($"/activity/sort/{row.Id}")" title="@($"Sorted {sortedAt.ToLocalTime():MMM d yyyy, HH:mm}")">Sorted</a>
+                            <a class="activity-badge activity-badge-completed activity-sorted-badge" href="@($"/activity/sort/{row.Id}")" title="@($"Sorted {DateTimeText.LocalDateAndTime(sortedAt)}")">Sorted</a>
                         }
                         else
                         {

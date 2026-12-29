@@ -54,6 +54,7 @@ Conventions:
 - **The daily Image Cache and Trickplay Backfill tasks ask the database far less.** Images that are cached and up to date are now looked up for 200 movies, or 500 actor photos, at a time instead of one by one, and highlights for 500 movies at a time. You notice it most with a large library on a PostgreSQL server on another machine. On SQLite, purging the image cache now lets other changes through between batches of entries. (#671)
 - **Activity > Torrents opens faster with many torrents in qBittorrent.** The page shows the first 100 and a **Show more** button for the next 100. The filters and the sort order still cover all of them, and changing one starts at the first 100 again. (#673)
 - **The API's Discover list answers faster in a large library.** `GET /api/v1/discover` and MCP's list of discovered releases now read only the page you ask for. The tag tree is faster too when most of your tags have no parent tag. (#673)
+- **A date with a time looks the same on more pages.** It is now written like `Dec 9 2026, 08:05`, with a 24-hour clock, on Library Import, on Movie Detail and in the settings, as Activity already did. Some of these used a 12-hour clock or a format that depended on the server's language. **System > Backups** uses it with seconds, and the .nfo history keeps its own format. The birth date on an actor's page, and the dates you compare when adding, sorting or refreshing a movie, are written as before. The size limit of the image cache on **System > Status**, and the free space the MCP tool `get_disk_space` names in its text, now pick the unit that fits, for example TB instead of thousands of GB. The time zone and the API's fields stay as they were. (#689)
 
 ### Fixed
 
@@ -160,6 +161,8 @@ Conventions:
 - **An actor without a portrait can take up to a minute to show one after a new name, alias or movie.** Javbuddy no longer searches for it again on every page. A portrait you upload or download still shows at once. (#672)
 - **Deleting an extrafanart image no longer deletes another one whose name differs only in case.** With both `fanart1.jpg` and `Fanart1.jpg` in a movie's folder, which Linux allows, deleting one could remove the other. (#679)
 - **Writing an `.nfo` file no longer ends in an error when its movie is deleted at that moment.** This only happened on PostgreSQL. The file was written all the same. (#679)
+- **Movies play when the library folder is a whole drive.** With a library folder like `/` or `D:\`, no video played and no scene preview or trickplay could be made from one, because Javbuddy took every file for one outside the library. Docker setups with a mounted folder were not affected. (#689)
+- **A database error is no longer reported as a duplicate.** When saving a path mapping under **Settings > Connections**, or adding an unidentified performer to a movie, any failure said that the entry already exists. It now says so only when it does. Any other failure is shown as one, with the details in the log. (#689)
 
 ### Security
 

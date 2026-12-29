@@ -51,7 +51,7 @@ public class TrickplaySectionTests : BunitContext
         var checkbox = (IHtmlInputElement)cut.Find("#trickplay-keyframe-only");
         Assert.True(checkbox.IsChecked);
         Assert.True(checkbox.HasAttribute("disabled"));
-        Assert.Contains("Trickplay__KeyframeOnly", cut.Find(".trickplay-env-note").TextContent);
+        Assert.Contains("Trickplay__KeyframeOnly", cut.Find(".settings-env-note").TextContent);
         // The other fields can still be saved.
         Assert.False(cut.Find("#trickplay-generate-new").HasAttribute("disabled"));
         Assert.False(cut.Find("button[type=submit]").HasAttribute("disabled"));
@@ -68,7 +68,7 @@ public class TrickplaySectionTests : BunitContext
 
         var cut = Render<TrickplaySection>();
 
-        Assert.Equal(2, cut.FindAll(".trickplay-env-note").Count);
+        Assert.Equal(2, cut.FindAll(".settings-env-note").Count);
         Assert.True(cut.Find("button[type=submit]").HasAttribute("disabled"));
     }
 

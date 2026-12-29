@@ -2164,6 +2164,7 @@ public class MoviesTests : BunitContext
         Services.AddSingleton(browse);
         Services.AddSingleton(Substitute.For<IMovieAddService>());
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());
         return browse;
     }

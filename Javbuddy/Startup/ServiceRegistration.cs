@@ -203,6 +203,7 @@ public static class ServiceRegistration
         services.AddScoped<IJavinizerDestinationAccessService, JavinizerDestinationAccessService>();
         services.AddScoped<IJavinizerLayoutProfileService, JavinizerLayoutProfileService>();
         services.AddScoped<IProwlarrClient, ProwlarrClient>();
+        services.AddScoped<IReleaseSearchService, ReleaseSearchService>();
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();
         services.AddScoped<IMediaServerClient>(sp => sp.GetRequiredService<IJellyfinClient>());

@@ -169,6 +169,25 @@ public class SystemBackupsTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void TwoBackupsOfTheSameMinute_AreToldApart_InTheListTheFilterAndTheRestoreDialog()
+    {
+        var first = Entry("a.zip", BackupKind.Manual, 1);
+        var second = first with { FileName = "b.zip", Manifest = first.Manifest with { CreatedUtc = first.Manifest.CreatedUtc.AddSeconds(35) } };
+        backups.ListAsync(Arg.Any<CancellationToken>()).Returns([second, first]);
+        var cut = Render<SystemBackups>();
+        var shown = DateTimeText.LocalDateAndTimeWithSeconds(second.Manifest.CreatedUtc);
+        Assert.EndsWith(":35", shown);
+        Assert.Equal([shown, DateTimeText.LocalDateAndTimeWithSeconds(first.Manifest.CreatedUtc)], cut.FindAll(".backups-row-title").Select(r => r.TextContent));
+
+        cut.Find(".backups-filter").Input(shown);
+        cut.Find(".backups-row input[type=checkbox]").Change(true);
+        cut.Find("#backup-restore").Click();
+
+        Assert.Single(cut.FindAll(".backups-row"));
+        Assert.Contains($"from the backup made {shown}", cut.Markup);
+    }
+
+    [Fact]
     public void AFieldSetByEnvironmentIsReadOnlyAndShowsTheEffectiveValue()
     {
         settings.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays)).Returns(true);

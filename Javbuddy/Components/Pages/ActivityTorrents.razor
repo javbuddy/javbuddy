@@ -441,7 +441,7 @@ else
     }
 
     private static string FormatDate(long unixSeconds) =>
-        unixSeconds > 0 ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds).LocalDateTime.ToString("MMM d yyyy, HH:mm") : "—";
+        unixSeconds > 0 ? DateTimeText.LocalDateAndTime(DateTimeOffset.FromUnixTimeSeconds(unixSeconds).UtcDateTime) : "—";
 
     private int loadVersion;
 

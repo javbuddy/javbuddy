@@ -115,7 +115,7 @@
                                 }
                                 @if (selectedDetail.BirthDate.HasValue)
                                 {
-                                    <span class="badge bg-secondary">Born: @selectedDetail.BirthDate.Value.ToString("MMM d, yyyy")</span>
+                                    <span class="badge bg-secondary">Born: @DateTimeText.Date(selectedDetail.BirthDate.Value)</span>
                                 }
                                 @if (selectedDetail.IsRetired.HasValue)
                                 {

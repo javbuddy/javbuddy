@@ -173,11 +173,7 @@ public interface ILocalImageCache
 
     string GetStoragePath(CachedImage row) => GetStoragePath(row.StorageId, row.Variant);
 
-    bool IsCachedFile(string path)
-    {
-        var relativePath = Path.GetRelativePath(RootPath, path);
-        return relativePath != ".." && !relativePath.StartsWith(".." + Path.DirectorySeparatorChar);
-    }
+    bool IsCachedFile(string path) => PathContainment.IsInside(RootPath, path);
 
     /// <summary>How stale a file's last-access time gets before <see cref="MarkServed"/> sets it again.</summary>
     static readonly TimeSpan ServedTimeResolution = TimeSpan.FromHours(1);

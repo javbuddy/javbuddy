@@ -72,7 +72,7 @@
                     <span class="missing-code missing-cell" title="@movie.Code">@movie.Code</span>
                     <a class="data-table-link missing-title-link missing-cell" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")" title="@movie.DisplayName">@movie.DisplayName</a>
                     <span class="missing-cell" data-label="Studio" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
-                    <span class="missing-cell" data-label="Release Date">@(movie.MetaReleaseDate is { } d ? d.ToString("MMM d yyyy") : "—")</span>
+                    <span class="missing-cell" data-label="Release Date">@(movie.MetaReleaseDate is { } d ? DateTimeText.Date(d) : "—")</span>
                     <span class="missing-status">
                         @if (movie.MetaFetchedAt is null)
                         {

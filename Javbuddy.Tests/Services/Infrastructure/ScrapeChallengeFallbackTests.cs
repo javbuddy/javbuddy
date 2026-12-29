@@ -262,7 +262,7 @@ public class ScrapeChallengeFallbackTests
             configuration: TestConfig.Of(("MinnanoAv:UseChallengeSolver", "false")));
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
-        await solver.DidNotReceiveWithAnyArgs().PostFormAsync(default!, default!, default, default);
+        await solver.DidNotReceiveWithAnyArgs().GetAsync(default!, default, default);
     }
 
     [Fact]

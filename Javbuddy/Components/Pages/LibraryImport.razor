@@ -39,7 +39,7 @@ else
             <span>Result</span>
         </div>
         <div class="data-table-row data-table-stack import-stats-row">
-            <span>@lastCompletedRun.EndedAt!.Value.ToLocalTime().ToString("g")</span>
+            <span>@DateTimeText.LocalDateAndTime(lastCompletedRun.EndedAt!.Value)</span>
             <span class="@(lastCompletedRun.Success ? "import-stats-highlight" : "import-stats-error")">
                 @(lastCompletedRun.Success ? MoviesScannedText(lastCompletedRun) : lastCompletedRun.ErrorMessage)
             </span>

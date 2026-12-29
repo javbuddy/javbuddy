@@ -22,6 +22,7 @@ public class MoviePreviewSectionTests : BunitContext
         // The related releases shelf's own Prowlarr search dialog.
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Torrents.ITorrentGrabService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Prowlarr.IProwlarrClient>());
+        Services.AddSingleton<Javbuddy.Services.Prowlarr.IReleaseSearchService, Javbuddy.Services.Prowlarr.ReleaseSearchService>();
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 

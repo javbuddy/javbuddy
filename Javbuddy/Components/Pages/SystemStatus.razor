@@ -435,7 +435,7 @@ else
         : "Unlimited";
 
     private static string FormatCacheLimit(long? maxSizeBytes) => maxSizeBytes is { } value
-        ? $"{value / 1024d / 1024d:N0} MB"
+        ? ByteSizeFormatter.Format(value)
         : "Unlimited";
 
     private async Task LoadSubServiceHealthAsync(ConfiguredIntegrations flags, CancellationToken ct = default) =>

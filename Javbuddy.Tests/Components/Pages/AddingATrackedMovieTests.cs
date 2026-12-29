@@ -33,6 +33,7 @@ public sealed class AddingATrackedMovieTests : BunitContext
         Services.AddSingleton<IMovieAddService>(MovieAddServiceTests.CreateService(factory));
         Services.AddSingleton(grab);
         Services.AddSingleton(prowlarr);
+        Services.AddSingleton<IReleaseSearchService, ReleaseSearchService>();
         Services.AddSingleton(catalog);
         Services.AddSingleton(TestServices.MovieFilterNavigationState());
         grab.GrabAsync(default!, default!, default).ReturnsForAnyArgs(new OperationResult(true, null));

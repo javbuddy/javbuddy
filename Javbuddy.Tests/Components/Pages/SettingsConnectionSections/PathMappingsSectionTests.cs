@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages.SettingsConnectionSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,7 +80,7 @@ public class PathMappingsSectionTests : BunitContext
     {
         Register([new PathMapping { Id = 7, QBittorrentPrefix = "/downloads", JavinizerPrefix = "/scratch" }]);
         pathMappingService.UpdateAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new DbUpdateException());
+            .ThrowsAsync(Duplicate());
         var cut = Render<PathMappingsSection>();
 
         cut.Find("#pm-7-qbittorrent").Input("/other");
@@ -87,6 +88,48 @@ public class PathMappingsSectionTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("A mapping for \"/other\" already exists.", cut.FindAll(".path-mapping-card")[0].TextContent));
     }
+
+    [Fact]
+    public void AddingADuplicateQBittorrentPrefix_SaysThatItExists()
+    {
+        Register([]);
+        pathMappingService.AddAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(Duplicate());
+        var cut = Render<PathMappingsSection>();
+
+        AddMapping(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains("A mapping for \"/downloads\" already exists.", cut.Find(".path-mapping-card-new").TextContent));
+    }
+
+    [Fact]
+    public void AnotherDatabaseError_IsNotReportedAsADuplicate()
+    {
+        Register([new PathMapping { Id = 7, QBittorrentPrefix = "/downloads", JavinizerPrefix = "/scratch" }]);
+        var full = new DbUpdateException("The save failed.", new SqliteException("database or disk is full", 13));
+        pathMappingService.AddAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(full);
+        pathMappingService.UpdateAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).ThrowsAsync(full);
+        var cut = Render<PathMappingsSection>();
+
+        cut.Find("#pm-7-qbittorrent").Input("/other");
+        cut.FindAll(".path-mapping-card")[0].QuerySelector("button.btn-primary")!.Click();
+        AddMapping(cut);
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("Could not save the mapping: The save failed.", cut.FindAll(".path-mapping-card")[0].TextContent);
+            Assert.Contains("Could not add the mapping: The save failed.", cut.Find(".path-mapping-card-new").TextContent);
+        });
+        Assert.DoesNotContain("already exists", cut.Markup);
+    }
+
+    private static void AddMapping(IRenderedComponent<PathMappingsSection> cut)
+    {
+        cut.Find("#pm-new-qbittorrent").Input("/downloads");
+        cut.Find("#pm-new-javinizer").Input("/scratch");
+        cut.Find(".path-mapping-card-new button.btn-primary").Click();
+    }
+
+    private static DbUpdateException Duplicate() => new("The save failed.", new SqliteException("UNIQUE constraint failed", 19, 2067));
 
     [Fact]
     public void AddingAMapping_CallsAddAsyncWithAllThreePrefixes()

@@ -8,10 +8,6 @@ namespace Javbuddy.Services.VrMerge;
 
 public interface IVrMergeService
 {
-    /// <summary>Scans a folder for VR release parts (see VrPartDetector.DetectParts) and probes each
-    /// survivor for duration/stream shape. Returns null if fewer than 2 parts are detected.</summary>
-    Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default);
-
     /// <summary>Probes these files, in the given order, as the parts of one video.</summary>
     Task<VrMergeCandidate> ProbeAsync(string folderPath, string codeBase, IReadOnlyList<VrFileEntry> files, CancellationToken ct = default);
 
@@ -34,20 +30,6 @@ public sealed class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJou
     /// <summary>The next part's first packets can start slightly before the boundary (rounding, B-frames, audio priming), so
     /// packets this close to a part's end don't show that the part itself is complete.</summary>
     private const double BoundarySeconds = 0.25;
-
-    public async Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default)
-    {
-        if (!Directory.Exists(folderPath)) return null;
-
-        var files = Directory.GetFiles(folderPath)
-            .Select(p => new VrFileEntry(p, Path.GetFileName(p), new FileInfo(p).Length))
-            .ToList();
-
-        var detected = VrPartDetector.DetectParts(files);
-        if (detected.Count < 2) return null;
-
-        return await ProbeAsync(folderPath, Path.GetFileName(folderPath.TrimEnd('/', '\\')).ToUpperInvariant(), detected, ct);
-    }
 
     public async Task<VrMergeCandidate> ProbeAsync(string folderPath, string codeBase, IReadOnlyList<VrFileEntry> files, CancellationToken ct = default)
     {
