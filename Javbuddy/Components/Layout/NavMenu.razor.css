@@ -102,6 +102,11 @@
         font-weight: 500;
     }
 
+/* A section's icon in the collapsed sidebar: it leads to the section's next page. */
+.nav-item ::deep .nav-link.nav-cycle-link {
+    display: none;
+}
+
 .nav-item ::deep .nav-link.active {
     background-color: #2b2f3d;
     color: #ffffff;
@@ -179,8 +184,13 @@
 @media (min-width: 641px) {
     :root[data-sidebar-collapsed="true"] .nav-label,
     :root[data-sidebar-collapsed="true"] .nav-badge,
-    :root[data-sidebar-collapsed="true"] .nav-subitems {
+    :root[data-sidebar-collapsed="true"] .nav-subitems,
+    :root[data-sidebar-collapsed="true"] .nav-item ::deep .nav-link:not(.nav-cycle-link) {
         display: none;
+    }
+
+    :root[data-sidebar-collapsed="true"] .nav-item ::deep .nav-link.nav-cycle-link {
+        display: flex;
     }
 
     :root[data-sidebar-collapsed="true"] .nav-item ::deep .nav-link {

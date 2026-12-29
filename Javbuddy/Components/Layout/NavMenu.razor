@@ -7,100 +7,35 @@
    stopping the event's propagation would keep it from Blazor too. *@
 <div class="nav-scrollable" onclick="if (!event.target.closest('.active-tasks-toggle, .active-task-cancel')) document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
-        <div class="nav-item">
-            <a class="nav-link @(MoviesSectionActive ? "active" : null)" href="" aria-current="@(MoviesSectionActive ? "page" : null)">
-                <span class="nav-icon nav-icon-movies" aria-hidden="true"></span> <span class="nav-label">Movies</span>
-            </a>
-            @if (MoviesSectionActive)
-            {
-                <div class="nav-subitems">
-                    <NavLink class="nav-sublink" href="add/new">Add New</NavLink>
-                    <NavLink class="nav-sublink" href="add/import">Library Import</NavLink>
-                    @if (discoveryEnabled)
+        @foreach (var menu in Sections)
+        {
+            var active = menu.Paths.Any(InSection);
+            var pages = menu.Pages.Where(page => discoveryEnabled || page.Href != DiscoverHref).ToList();
+            var next = NextPage(menu, pages);
+            var nextLabel = next.Label == menu.Label || !active ? menu.Label : $"{menu.Label}, next: {next.Label}";
+            <div class="nav-item" @key="menu">
+                <a class="nav-link @(active ? "active" : null)" href="@menu.Href" aria-current="@(active ? "page" : null)">
+                    <span class="nav-icon @menu.IconClass" aria-hidden="true"></span> <span class="nav-label">@menu.Label</span>
+                    @if (menu.Href == QueueHref && activeTorrentCount > 0)
                     {
-                        <NavLink class="nav-sublink" href="movies/discover">Discover</NavLink>
+                        <span class="nav-badge">@activeTorrentCount</span>
                     }
-                    <NavLink class="nav-sublink" href="movies/tags">Tags</NavLink>
-                    <NavLink class="nav-sublink" href="movies/scenes">Scenes</NavLink>
-                    <NavLink class="nav-sublink" href="movies/review">Review</NavLink>
-                </div>
-            }
-        </div>
-
-        <div class="nav-item">
-            <a class="nav-link @(ActorsSectionActive ? "active" : null)" href="actors" aria-current="@(ActorsSectionActive ? "page" : null)">
-                <span class="nav-icon nav-icon-actors" aria-hidden="true"></span> <span class="nav-label">Actors</span>
-            </a>
-            @if (ActorsSectionActive)
-            {
-                <div class="nav-subitems">
-                    <NavLink class="nav-sublink" href="actors/photos">Photos</NavLink>
-                    <NavLink class="nav-sublink" href="actors/add/new">Add New</NavLink>
-                    <NavLink class="nav-sublink" href="actors/add/import">Import</NavLink>
-                </div>
-            }
-        </div>
-
-        <div class="nav-item">
-            <a class="nav-link @(MissingSectionActive ? "active" : null)" href="missing" aria-current="@(MissingSectionActive ? "page" : null)">
-                <span class="nav-icon nav-icon-missing" aria-hidden="true"></span> <span class="nav-label">Missing</span>
-            </a>
-            @if (MissingSectionActive)
-            {
-                <div class="nav-subitems">
-                    <NavLink class="nav-sublink" href="missing">Missing</NavLink>
-                </div>
-            }
-        </div>
-
-        <div class="nav-item">
-            <a class="nav-link @(ActivitySectionActive ? "active" : null)" href="activity/queue" aria-current="@(ActivitySectionActive ? "page" : null)">
-                <span class="nav-icon nav-icon-activity" aria-hidden="true"></span> <span class="nav-label">Activity</span>
-                @if (activeTorrentCount > 0)
+                </a>
+                @* Shown instead of the link above while the sidebar is collapsed, which only the browser knows (CSS). *@
+                <a class="nav-link nav-cycle-link @(active ? "active" : null)" href="@next.Href" title="@nextLabel" aria-label="@nextLabel" aria-current="@(active ? "true" : null)">
+                    <span class="nav-icon @menu.IconClass" aria-hidden="true"></span>
+                </a>
+                @if (active)
                 {
-                    <span class="nav-badge">@activeTorrentCount</span>
+                    <div class="nav-subitems">
+                        @foreach (var item in pages)
+                        {
+                            <NavLink @key="item" class="nav-sublink" href="@item.Href">@item.Label</NavLink>
+                        }
+                    </div>
                 }
-            </a>
-            @if (ActivitySectionActive)
-            {
-                <div class="nav-subitems">
-                    <NavLink class="nav-sublink" href="activity/queue">Queue</NavLink>
-                    <NavLink class="nav-sublink" href="activity/history">History</NavLink>
-                    <NavLink class="nav-sublink" href="activity/torrents">Torrents</NavLink>
-                </div>
-            }
-        </div>
-
-        <div class="nav-item">
-            <a class="nav-link @(SettingsSectionActive ? "active" : null)" href="settings" aria-current="@(SettingsSectionActive ? "page" : null)">
-                <span class="nav-icon nav-icon-settings" aria-hidden="true"></span> <span class="nav-label">Settings</span>
-            </a>
-            @if (SettingsSectionActive)
-            {
-                <div class="nav-subitems">
-                    <NavLink class="nav-sublink" href="settings/connections">Connections</NavLink>
-                    <NavLink class="nav-sublink" href="settings/metadata">Metadata</NavLink>
-                    <NavLink class="nav-sublink" href="settings/automatic-sorting">Automatic sorting</NavLink>
-                    <NavLink class="nav-sublink" href="settings/deovr">DeoVR</NavLink>
-                    <NavLink class="nav-sublink" href="settings/ui">UI</NavLink>
-                </div>
-            }
-        </div>
-
-        <div class="nav-item">
-            <a class="nav-link @(SystemSectionActive ? "active" : null)" href="system/status" aria-current="@(SystemSectionActive ? "page" : null)">
-                <span class="nav-icon nav-icon-system" aria-hidden="true"></span> <span class="nav-label">System</span>
-            </a>
-            @if (SystemSectionActive)
-            {
-                <div class="nav-subitems">
-                    <NavLink class="nav-sublink" href="system/status">Status</NavLink>
-                    <NavLink class="nav-sublink" href="system/tasks">Tasks</NavLink>
-                    <NavLink class="nav-sublink" href="system/backups">Backups</NavLink>
-                    <NavLink class="nav-sublink" href="system/statistics">Statistics</NavLink>
-                </div>
-            }
-        </div>
+            </div>
+        }
     </nav>
 
     <div class="sidebar-bottom">
@@ -118,6 +53,57 @@
     [Inject] private TorrentChangeNotifier TorrentChangeNotifier { get; set; } = default!;
     [Inject] private Javbuddy.Services.MovieDiscovery.IDiscoverySettingsService DiscoverySettings { get; set; } = default!;
     [Inject] private ILogger<NavMenu> Logger { get; set; } = default!;
+
+    private const string DiscoverHref = "movies/discover";
+    private const string QueueHref = "activity/queue";
+
+    private sealed record NavPage(string Label, string Href);
+
+    /// <param name="Href">The section's main page.</param>
+    /// <param name="Paths">What the addresses of the section's pages start with.</param>
+    /// <param name="Pages">The submenu, which lists the main page only where that has a name of its own.</param>
+    private sealed record NavSection(string Label, string Href, string IconClass, string[] Paths, NavPage[] Pages);
+
+    private static readonly NavSection[] Sections =
+    [
+        new("Movies", "", "nav-icon-movies", ["", "movies", "add"],
+        [
+            new("Add New", "add/new"),
+            new("Library Import", "add/import"),
+            new("Discover", DiscoverHref),
+            new("Tags", "movies/tags"),
+            new("Scenes", "movies/scenes"),
+            new("Review", "movies/review"),
+        ]),
+        new("Actors", "actors", "nav-icon-actors", ["actors"],
+        [
+            new("Photos", "actors/photos"),
+            new("Add New", "actors/add/new"),
+            new("Import", "actors/add/import"),
+        ]),
+        new("Missing", "missing", "nav-icon-missing", ["missing"], [new("Missing", "missing")]),
+        new("Activity", QueueHref, "nav-icon-activity", ["activity"],
+        [
+            new("Queue", QueueHref),
+            new("History", "activity/history"),
+            new("Torrents", "activity/torrents"),
+        ]),
+        new("Settings", "settings", "nav-icon-settings", ["settings"],
+        [
+            new("Connections", "settings/connections"),
+            new("Metadata", "settings/metadata"),
+            new("Automatic sorting", "settings/automatic-sorting"),
+            new("DeoVR", "settings/deovr"),
+            new("UI", "settings/ui"),
+        ]),
+        new("System", "system/status", "nav-icon-system", ["system"],
+        [
+            new("Status", "system/status"),
+            new("Tasks", "system/tasks"),
+            new("Backups", "system/backups"),
+            new("Statistics", "system/statistics"),
+        ]),
+    ];
 
     private bool discoveryEnabled;
     private int activeTorrentCount;
@@ -171,19 +157,17 @@
     // The address's path without its query, so a section matches whole segments only ("actors", not "actorsx").
     private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
 
-    private bool InSection(string section) =>
-        CurrentPath.Equals(section, StringComparison.OrdinalIgnoreCase)
-        || CurrentPath.StartsWith(section + "/", StringComparison.OrdinalIgnoreCase);
+    // The empty path is the Movies page alone, not the start of every address.
+    private bool InSection(string path) =>
+        CurrentPath.Equals(path, StringComparison.OrdinalIgnoreCase)
+        || (path.Length > 0 && CurrentPath.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase));
 
-    private bool MoviesSectionActive => CurrentPath.Length == 0 || InSection("movies") || InSection("add");
-
-    private bool MissingSectionActive => InSection("missing");
-
-    private bool ActivitySectionActive => InSection("activity");
-
-    private bool ActorsSectionActive => InSection("actors");
-
-    private bool SystemSectionActive => InSection("system");
-
-    private bool SettingsSectionActive => InSection("settings");
+    /// <summary>Where the section's icon leads in the collapsed sidebar: from one of the section's pages to the next one, after
+    /// the last and from any other page to the main page.</summary>
+    private NavPage NextPage(NavSection section, List<NavPage> submenu)
+    {
+        List<NavPage> pages = submenu.Exists(page => page.Href == section.Href) ? submenu : [new(section.Label, section.Href), .. submenu];
+        var current = pages.FindIndex(page => page.Href.Equals(CurrentPath, StringComparison.OrdinalIgnoreCase));
+        return current < 0 ? pages[0] : pages[(current + 1) % pages.Count];
+    }
 }

@@ -15,6 +15,7 @@ Conventions:
 
 - **A staged restore can be cancelled.** After **Restore** on **System > Backups**, the notice about the staged restore has a **Cancel restore** button. The next start then keeps the current database. Until now a backup restored by mistake replaced the database at the next start, and nothing in the app could stop that. (#639)
 - **MCP: an assistant can look up your actor tags.** The new tool `list_actor_tags` lists the tags you give one actor within a movie or clip, like blonde or brunette, with how many movies have each. `list_movies` and `find_clips` could already filter by such a tag, but an assistant had no way to find its id. (#626)
+- **The icons of the collapsed sidebar reach every page.** Clicking the icon of the section you are in opens the section's next page, in the order of its submenu, and after the last one its main page again. The icon's tooltip names the page a click opens. (#737)
 
 ### Changed
 
