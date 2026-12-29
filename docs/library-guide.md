@@ -135,3 +135,12 @@ A torrent sorted from another qBittorrent category (Activity > Torrents) sits ne
 With environment variables you can set a single mapping (`PathMapping__QBittorrentPrefix`, `PathMapping__JavinizerPrefix`, `PathMapping__AppPrefix`). When set, it overrides the ones in the UI.
 
 If Torrent sort finds no files, the path is the first thing to check: edit it to the folder as javinizer-go sees it, then add a mapping so future downloads pre-fill correctly.
+
+## When a video doesn't play
+
+Javbuddy streams your files as they are and doesn't convert them, so the browser has to support the format. MP4 with H.264 video and AAC audio plays everywhere. Many browsers can't play `.wmv` or `.avi` files, and some can't play `.mkv` files or HEVC (H.265) video.
+
+- **"This browser can't play this video"**: the browser doesn't support the format, or couldn't read the file. Try another browser, pick another version in the player's version list, or use **Open in Jellyfin** if you set Jellyfin up, which can convert a video while it plays.
+- **"This browser plays this video's sound but can't show its picture"**: the browser supports the file's sound but not its video format, for example HEVC on a computer that can't decode it. The same ways on apply.
+- **"The connection to the video file was lost"**: the server or the network went away while the video played. Close the player and open the video again.
+- **"Video file not available locally."**: the file was moved or deleted, or its drive is offline. In Play all, **Next** goes on to the next one.

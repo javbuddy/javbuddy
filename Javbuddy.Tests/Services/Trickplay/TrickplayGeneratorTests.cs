@@ -64,7 +64,9 @@ public class TrickplayGeneratorTests : IDisposable
         movie.MovieFiles.Add(new MovieFile { FileName = fileName, IsPrimary = true, DurationSeconds = duration, Width = width, Height = height });
         db.Movies.Add(movie);
         await db.SaveChangesAsync();
-        streams.GetMainFilePathAsync(movie.Id, Arg.Any<CancellationToken>()).Returns($"/library/{code}/{fileName}");
+        var folder = Directory.CreateDirectory(Path.Combine(root, "library", code)).FullName;
+        File.WriteAllText(Path.Combine(folder, fileName), "");
+        streams.GetMainFilePathAsync(movie.Id, Arg.Any<CancellationToken>()).Returns(Path.Combine(folder, fileName));
         return movie.Id;
     }
 
@@ -263,4 +265,17 @@ public class TrickplayGeneratorTests : IDisposable
     [InlineData(720, 480, false, 214)]
     public void ThumbnailHeight_KeepsTheAspect_Even(int width, int height, bool leftEye, int expected) =>
         Assert.Equal(expected, TrickplayGenerator.ThumbnailHeight(width, height, leftEye));
+
+    [Fact]
+    public async Task ARunWhoseFileGoesAway_FoundNoFile()
+    {
+        var movieId = await AddMovieAsync("ABC-123.mp4", 60, 1920, 1080);
+        ffmpeg.GenerateTrickplayAsync(default!, default!, default!, default, default, default).ReturnsForAnyArgs(call =>
+        {
+            File.Delete(call.ArgAt<string>(0));
+            return FfmpegRunResult.Failed("Input/output error");
+        });
+
+        Assert.Equal(TrickplayGenerateResult.NoFile, await Generator().GenerateAsync(movieId));
+    }
 }

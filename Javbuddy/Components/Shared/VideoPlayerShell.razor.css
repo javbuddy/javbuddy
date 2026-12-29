@@ -127,6 +127,29 @@
         background-color: #1f2230;
     }
 
+/* Under the header, where it can't cover the title or push the buttons, and under the row of the video's own corner
+   controls (the VR projection picker, the CC button). */
+.video-player-version-error {
+    position: absolute;
+    top: calc(100% + 2.5rem);
+    right: 0.75rem;
+    max-width: min(32rem, calc(100% - 1.5rem));
+    box-sizing: border-box;
+    padding: 0.35rem 0.65rem;
+    border-radius: 4px;
+    background-color: rgba(20, 20, 20, 0.9);
+    font-size: 0.8rem;
+    color: #f87171;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+/* Over the video, not the scene editor beside it (300px and its margins). */
+.video-player-version-error-beside-panel {
+    right: calc(300px + 2.25rem);
+    max-width: min(32rem, calc(100% - 300px - 3rem));
+}
+
 .video-player-external-btn {
     display: inline-flex;
     align-items: center;
@@ -190,6 +213,11 @@
     font-size: 1rem;
     color: #f87171;
     margin: 0;
+}
+
+.video-player-error-playlist {
+    display: flex;
+    gap: 0.5rem;
 }
 
 /* Player column plus, when a MovieId is given, the scene editor side panel. */
@@ -263,6 +291,11 @@
         width: auto;
         max-height: 40%;
         margin: 0 0.75rem 0.75rem;
+    }
+
+    .video-player-version-error-beside-panel {
+        right: 0.75rem;
+        max-width: min(32rem, calc(100% - 1.5rem));
     }
 }
 

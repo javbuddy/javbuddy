@@ -34,6 +34,10 @@
                   SeekMinSeconds="Clip?.StartSeconds"
                   SeekMaxSeconds="Clip?.EndSeconds"
                   Shortcuts="@(OnNext.HasDelegate ? PlaylistShortcuts : SingleClipShortcuts)"
+                  OnNext="OnNext"
+                  OnPrevious="OnPrevious"
+                  CanPrevious="Position > 1"
+                  PlaylistInControls="true"
                   OnClose="OnClose">
     <Controls>
         @if (Clip is not null)
@@ -119,19 +123,41 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Clip == prevClip) return;
-        prevClip = Clip;
+        var clip = Clip;
+        if (clip == prevClip) return;
+        // Another clip of the same movie keeps its link, rather than have the button blink.
+        if (clip?.JellyfinItemId != prevClip?.JellyfinItemId || clip?.JellyfinServerId != prevClip?.JellyfinServerId) webUrl = null;
+        prevClip = clip;
         clipTrickplay = null;
-        clipGenerating = ClipTarget(Clip) is { } target ? TrickplayGeneration.Get(target) : null;
-        highlights = Clip is { Kind: PlayerClipKind.Scene }
-            ? await HighlightService.GetHighlightsAsync(Clip.MovieId)
-            : null;
-        apexes = Clip is null ? null : await ApexService.GetApexesAsync(Clip.MovieId);
-        countdownApexes = apexes is not null && Clip?.EndSeconds is { } clipEnd ? apexes.Where(a => a.Seconds < clipEnd).ToList() : apexes;
-        await LoadClipTrickplayAsync(Clip);
-        webUrl = Clip is { JellyfinItemId: { } itemId, JellyfinServerId: { } serverId }
+        clipGenerating = ClipTarget(clip) is { } target ? TrickplayGeneration.Get(target) : null;
+        highlights = null;
+        apexes = null;
+        countdownApexes = null;
+        if (clip is null) return;
+
+        // The clip plays without any of these, so a failure is only logged.
+        await UiGuard.RunAsync(() => LoadMarkersAsync(clip), Logger, _ => { }, "Loading the clip's markers failed");
+        await LoadClipTrickplayAsync(clip);
+        await UiGuard.RunAsync(() => LoadWebUrlAsync(clip), Logger, _ => { }, "Loading the clip's Jellyfin link failed");
+    }
+
+    // Like the other loads: another clip may have opened meanwhile, whose own load brings its markers.
+    private async Task LoadMarkersAsync(PlayerClip clip)
+    {
+        var loadedHighlights = clip.Kind == PlayerClipKind.Scene ? await HighlightService.GetHighlightsAsync(clip.MovieId) : null;
+        var loadedApexes = await ApexService.GetApexesAsync(clip.MovieId);
+        if (Clip != clip) return;
+        highlights = loadedHighlights;
+        apexes = loadedApexes;
+        countdownApexes = clip.EndSeconds is { } clipEnd ? loadedApexes.Where(a => a.Seconds < clipEnd).ToList() : loadedApexes;
+    }
+
+    private async Task LoadWebUrlAsync(PlayerClip clip)
+    {
+        var loaded = clip is { JellyfinItemId: { } itemId, JellyfinServerId: { } serverId }
             ? await JellyfinClient.GetWebUrlAsync(itemId, serverId)
             : null;
+        if (Clip == clip) webUrl = loaded;
     }
 
     private async Task LoadClipTrickplayAsync(PlayerClip? clip)

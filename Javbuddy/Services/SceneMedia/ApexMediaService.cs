@@ -116,7 +116,7 @@ public sealed class ApexMediaService(
 
     protected override void Enqueue(ClipWindow clip) => queue.EnqueueApex(clip.ClipId, clip.MovieId, clip.Window);
 
-    protected override void MarkFailed(int apexId, SceneMediaWindow window) => queue.MarkApexFailed(apexId, window);
+    protected override void MarkFailed(int apexId, SceneMediaWindow window, bool fileNotFound) => queue.MarkApexFailed(apexId, window, fileNotFound);
 
     public Task DeleteForApexAsync(int apexId, CancellationToken ct = default) => DeleteAsync(apexId, ct);
 }

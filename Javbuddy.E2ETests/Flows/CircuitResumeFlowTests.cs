@@ -1,7 +1,9 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
+using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 
 namespace Javbuddy.E2ETests.Flows;
@@ -71,6 +73,88 @@ public sealed class CircuitResumeFlowTests
         await Assertions.Expect(page.Locator("video.video-player-video")).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Button, new() { Name = "Edit metadata" }).ClickAsync(new() { Timeout = 10000 });
         await Assertions.Expect(page.Locator("#metadata-meta-title")).ToBeVisibleAsync();
+    }
+
+    // The old player's scripts kept listening on the window: Space, F and M were claimed for a video and a page that were gone.
+    [Fact]
+    public async Task APageResumedWithThePlayerOpen_LeavesTheKeysToTheNextPlayer()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-RESUME-KEYS", MovieStatus.Got);
+        await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
+        await SetDurationAsync(movie.Id);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await OpenEditorAsync(page);
+
+        Assert.True(await page.EvaluateAsync<bool>("async () => await Blazor.pauseCircuit()"));
+        await ResumeAsync(page);
+        await Assertions.Expect(page.Locator(Video)).ToHaveCountAsync(0);
+        await page.Locator("button.movie-scenes-edit-btn").WaitForInteractiveAsync();
+        await OpenEditorAsync(page);
+
+        await page.Keyboard.PressAsync("Space");
+        await page.WaitForFunctionAsync($"() => !document.querySelector('{Video}').paused");
+        await page.Keyboard.PressAsync("Space");
+        await page.WaitForFunctionAsync($"() => document.querySelector('{Video}').paused");
+        await page.Keyboard.PressAsync("f");
+        await page.WaitForFunctionAsync("() => document.fullscreenElement?.classList.contains('video-player-column')");
+        await page.Keyboard.PressAsync("f");
+        await page.WaitForFunctionAsync("() => !document.fullscreenElement");
+        await page.Keyboard.PressAsync("m");
+        await Assertions.Expect(page.Locator(".scene-editor-item")).ToHaveCountAsync(1);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    // The arrow keys stayed inside the clip that played when the connection went, in every later player.
+    [Fact]
+    public async Task APageResumedWithAClipOpen_SeeksPastThatClipsEnd()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-RESUME-CLIP", MovieStatus.Got);
+        await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
+        await SetDurationAsync(movie.Id);
+        using (var scope = fixture.App.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, 0.2, 1, "Short");
+        }
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        // Loop on, so the clip doesn't close the player before the circuit is paused.
+        await page.EvaluateAsync("() => localStorage.setItem('javbuddy-clip-loop', '1')");
+        await page.Locator("button.movie-scenes-timeline-pin").ClickAsync();
+        await PauseVideoAsync(page);
+        await Assertions.Expect(page.Locator(".clip-controls-time")).Not.ToBeEmptyAsync();
+
+        Assert.True(await page.EvaluateAsync<bool>("async () => await Blazor.pauseCircuit()"));
+        await ResumeAsync(page);
+        await Assertions.Expect(page.Locator(Video)).ToHaveCountAsync(0);
+        await page.Locator("button.movie-scenes-edit-btn").WaitForInteractiveAsync();
+        await OpenEditorAsync(page);
+
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').currentTime = 0.5");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.WaitForFunctionAsync($"() => document.querySelector('{Video}').currentTime > 2", null, new() { Timeout = 10000 });
+    }
+
+    private const string Video = "video.video-player-video";
+
+    private static async Task OpenEditorAsync(IPage page)
+    {
+        await page.Locator("button.movie-scenes-edit-btn").ClickAsync();
+        await PauseVideoAsync(page);
+        await Assertions.Expect(page.Locator(".scrub-bar-clock")).Not.ToBeEmptyAsync();
+        await page.WaitForSelectorAsync(".video-player-modal-backdrop[data-keys-bound]", new() { State = WaitForSelectorState.Attached });
+    }
+
+    private static async Task PauseVideoAsync(IPage page)
+    {
+        await page.WaitForFunctionAsync($"() => document.querySelector('{Video}')?.readyState >= 2");
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').pause()");
+    }
+
+    private async Task SetDurationAsync(int movieId)
+    {
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        await db.Movies.Where(m => m.Id == movieId).ExecuteUpdateAsync(m => m.SetProperty(x => x.MediaDurationSeconds, 3));
     }
 
     [Fact]

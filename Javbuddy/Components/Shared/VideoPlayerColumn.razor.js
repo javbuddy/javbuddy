@@ -1,4 +1,4 @@
-// VideoPlayerColumn's own script: the video's length, its subtitle tracks, their menu's Escape and remembered look, and the
+// VideoPlayerColumn's own script: the video's length, why it doesn't play, its subtitle tracks, their menu's Escape and remembered look, and the
 // release of removed videos.
 //
 // Lets go of a player's <video> once it leaves the page: when another movie or version gets a fresh
@@ -57,6 +57,34 @@ function release(video) {
 export function duration(selector) {
     const video = document.querySelector(selector);
     return video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
+}
+
+const PICTURE_WAIT_MS = 1000;
+
+// Why the video doesn't play ("network": the connection to the file was lost, "unsupported"), or that it plays its sound
+// only ("noPicture"); null when nothing is wrong. A browser that can't decode the picture but can the sound (HEVC without a
+// decoder) reports no error, only a video without a size. Some browsers know the size a little later than the first data,
+// so a missing one is waited for.
+export async function videoFailure(selector) {
+    const video = document.querySelector(selector);
+    if (!video) return null;
+    if (!video.error && video.videoWidth === 0) await sizeOrTimeout(video);
+    if (!video.isConnected) return null;
+    if (video.error) return video.error.code === MediaError.MEDIA_ERR_NETWORK ? 'network' : 'unsupported';
+    return video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth === 0 ? 'noPicture' : null;
+}
+
+function sizeOrTimeout(video) {
+    return new Promise((resolve) => {
+        const events = ['resize', 'error', 'emptied'];
+        const done = () => {
+            clearTimeout(timer);
+            events.forEach((name) => video.removeEventListener(name, done));
+            resolve();
+        };
+        const timer = setTimeout(done, PICTURE_WAIT_MS);
+        events.forEach((name) => video.addEventListener(name, done));
+    });
 }
 
 // Shows the video's index-th subtitle track and hides the rest; null hides them all, clearing any

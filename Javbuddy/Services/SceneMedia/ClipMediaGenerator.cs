@@ -10,11 +10,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.SceneMedia;
 
 /// <summary>What a generation run did: a range with any failed variant is remembered as
-/// failed even when a sibling variant was written, and any write still reports the movie.</summary>
-public readonly record struct ClipGenerateOutcome(bool WroteAny, bool FailedAny)
+/// failed even when a sibling variant was written, and any write still reports the movie. FileNotFound says that it failed
+/// because the video isn't there, or no longer is, rather than because of the video itself.</summary>
+public readonly record struct ClipGenerateOutcome(bool WroteAny, bool FailedAny, bool FileNotFound = false)
 {
     public static readonly ClipGenerateOutcome NothingToDo = new(false, false);
     public static readonly ClipGenerateOutcome Failed = new(false, true);
+    public static readonly ClipGenerateOutcome NotFound = new(false, true, FileNotFound: true);
 }
 
 /// <summary>The kind-agnostic half of scene/highlight media: find and probe the
@@ -57,8 +59,12 @@ public sealed class ClipMediaGenerator(
         var file = window.Source.FileId is { } fileId
             ? await MovieVideoFiles.FindAsync(dbFactory, folderResolver, movieId, fileId, ct)
             : await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct);
-        var probe = file is null ? null : await ffmpegClient.ProbeAsync(file.Path, ct);
-        if (file is null || probe is null) return ClipGenerateOutcome.Failed;
+        if (file is null) return ClipGenerateOutcome.NotFound;
+        // Checked after a failure too: the drive can go offline in between.
+        if (await ffmpegClient.ProbeAsync(file.Path, ct) is not { } probe)
+        {
+            return File.Exists(file.Path) ? ClipGenerateOutcome.Failed : ClipGenerateOutcome.NotFound;
+        }
 
         var effectiveEnd = endSeconds ?? (probe.DurationSeconds > 0 ? probe.DurationSeconds : null);
         var (stillAt, previewAt, previewSeconds) = SceneMediaService.SampleWindow(startSeconds, effectiveEnd);
@@ -102,7 +108,7 @@ public sealed class ClipMediaGenerator(
         {
             cacheMaintenance.ReportWritten(addedBytes);
         }
-        return new ClipGenerateOutcome(wroteAny, failedAny);
+        return new ClipGenerateOutcome(wroteAny, failedAny, FileNotFound: failedAny && !File.Exists(file.Path));
     }
 
     public async Task DeleteAsync(string role, int index, CancellationToken ct)

@@ -1,3 +1,4 @@
+import { whileAttached } from '../../js/attached-listener.js';
 import { isShortcutBlocked } from './ScrubBar.razor.js';
 
 // Arrow-key seeking: ←/→ skip 5 s, Shift+←/→ skip 60 s; ,/. step one frame. Clamped to the video's
@@ -41,9 +42,12 @@ function jumpTarget(targets, at, forward) {
     return targets.findLast(t => t < at - PREVIOUS_GRACE_SECONDS);
 }
 
-export function init(key, selector, min, max, highlights, apexes) {
+// `owner`: the player's element; the keys work while it's in the page.
+export function init(key, selector, min, max, highlights, apexes, owner) {
     dispose(key);
-    const onKeyDown = (event) => {
+    if (!owner) return;
+    const unbind = () => dispose(key);
+    const onKeyDown = whileAttached(owner, (event) => {
         const isFrameStep = event.key === ',' || event.key === '.';
         const letter = event.key.length === 1 ? event.key.toLowerCase() : null;
         const isJump = letter === 'h' || letter === 'a';
@@ -76,11 +80,11 @@ export function init(key, selector, min, max, highlights, apexes) {
         }
         const step = (event.shiftKey ? SHIFT_STEP_SECONDS : STEP_SECONDS) * (event.key === 'ArrowLeft' ? -1 : 1);
         video.currentTime = Math.min(Math.max(video.currentTime + step, min ?? 0), end);
-    };
+    }, unbind);
     // Media events don't bubble, so the capture phase is the only way to see the video start playing.
-    const onPlaying = (event) => {
+    const onPlaying = whileAttached(owner, (event) => {
         if (event.target instanceof HTMLVideoElement && event.target.matches(selector)) sampleFrameDuration(event.target);
-    };
+    }, unbind);
     // Capture phase, so the page sees the key before a focused element's own handling.
     window.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('playing', onPlaying, true);

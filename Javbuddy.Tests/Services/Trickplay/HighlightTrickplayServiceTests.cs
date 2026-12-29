@@ -1,10 +1,12 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Trickplay;
@@ -200,5 +202,23 @@ public class HighlightTrickplayServiceTests : IDisposable
         selects.Reset();
         Assert.Equal(count - 1, await Service().EnsureQueuedAsync(movieId));
         Assert.Equal(3, selects.Count);
+    }
+
+    [Theory]
+    [InlineData(TrickplayGenerateResult.NoFile, 1)]
+    [InlineData(TrickplayGenerateResult.Failed, 0)]
+    public async Task Generate_AFileNotFound_IsTriedAgainAfterTheExpiry_AFailedRunIsNot(TrickplayGenerateResult result, int queuedAgain)
+    {
+        var clock = new FakeTimeProvider();
+        using var timedQueue = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance, clock);
+        var service = new HighlightTrickplayService(dbFactory, new TrickplayStore(dbFactory, stores, TimeProvider.System), generator, timedQueue);
+        var (movieId, highlightId) = await AddHighlightAsync(100, 130);
+        generator.GenerateClipAsync(movieId, 100, 130, Arg.Any<CancellationToken>()).Returns(result);
+        await service.GenerateAsync(highlightId);
+
+        Assert.Equal(0, await service.EnsureQueuedAsync(movieId));
+        clock.Advance(FailureMemory<int>.NotFoundExpiry);
+
+        Assert.Equal(queuedAgain, await service.EnsureQueuedAsync(movieId));
     }
 }

@@ -289,7 +289,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await player.SyncShortcutsAsync(EnableShortcuts);
+        await player.SyncShortcutsAsync(EnableShortcuts, editorRef);
         if (firstRender) await player.WatchAsync(topBlock, editorRef);
     }
 

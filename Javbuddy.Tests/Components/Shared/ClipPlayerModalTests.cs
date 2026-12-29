@@ -356,4 +356,88 @@ public class ClipPlayerModalTests : BunitContext
 
         Assert.Equal(Highlight, edited);
     }
+
+    private const string KeysModulePath = "./Components/Shared/VideoPlayerShell.razor.js";
+
+    [Fact]
+    public async Task InAPlaylist_AMissingClip_OffersNext_WhichOpensTheNextOne()
+    {
+        var keys = JSInterop.SetupModule(KeysModulePath);
+        keys.Mode = JSRuntimeMode.Loose;
+        var next = 0;
+        var cut = Render<ClipPlayerModal>(p => p
+            .Add(x => x.Clip, Highlight with { MovieId = 8 })
+            .Add(x => x.Position, 2)
+            .Add(x => x.Count, 3)
+            .Add(x => x.OnNext, () => next++));
+        var shell = cut.FindComponent<VideoPlayerShell>().Instance;
+        VideoPlayerShell.KeyOptions Sent() => (VideoPlayerShell.KeyOptions)keys.Invocations.Last(i => i.Identifier is "init" or "update").Arguments.OfType<VideoPlayerShell.KeyOptions>().Single();
+
+        Assert.True(Sent().Playlist);
+        await cut.InvokeAsync(shell.NextFromKeyAsync);
+        cut.Find(".video-player-error-playlist button:last-child").Click();
+        Assert.Equal(2, next);
+
+        // The clip's own controls are back, and have N and P themselves: the player mustn't move on as well.
+        cut.Render(p => p.Add(x => x.Clip, Highlight).Add(x => x.Position, 3));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<ClipControls>()));
+        Assert.False(Sent().Playlist);
+        await cut.InvokeAsync(shell.NextFromKeyAsync);
+        Assert.Equal(2, next);
+    }
+
+    [Fact]
+    public void ASingleMissingClip_OffersNoNext()
+    {
+        var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight with { MovieId = 8 }));
+
+        Assert.Single(cut.FindAll(".video-player-error"));
+        Assert.Empty(cut.FindAll(".video-player-error-playlist"));
+    }
+
+    [Fact]
+    public async Task NextPressedQuickly_TheEarlierClipsMarkersAndLink_ComeTooLate()
+    {
+        streamService.GetMainFilePathAsync(8).Returns("/library/DEF-456/DEF-456.mp4");
+        var slowApexes = new TaskCompletionSource<IReadOnlyList<ApexItem>>();
+        apexService.GetApexesAsync(7, Arg.Any<CancellationToken>()).Returns(slowApexes.Task);
+        apexService.GetApexesAsync(8, Arg.Any<CancellationToken>()).Returns([new ApexItem(2, 1, 95, [])]);
+        var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight));
+
+        cut.Render(p => p.Add(x => x.Clip, Highlight with { Id = 5, MovieId = 8, JellyfinItemId = null, JellyfinServerId = null }));
+        cut.WaitForAssertion(() => Assert.Equal([95d], cut.FindComponent<ClipControls>().Instance.Apexes!.Select(a => a.Seconds)));
+        await cut.InvokeAsync(() => slowApexes.SetResult([new ApexItem(1, 1, 92, [])]));
+        cut.Render();
+
+        Assert.Equal([95d], cut.FindComponent<ClipControls>().Instance.Apexes!.Select(a => a.Seconds));
+        Assert.Equal([95d], cut.FindComponent<ApexCountdown>().Instance.Apexes!.Select(a => a.Seconds));
+        Assert.Empty(cut.FindAll("a.video-player-external-btn"));
+    }
+
+    [Fact]
+    public void WhileTheNextClipsMarkersLoad_TheLastClipsAreGone()
+    {
+        apexService.GetApexesAsync(7, Arg.Any<CancellationToken>()).Returns([new ApexItem(1, 1, 92, [])]);
+        streamService.GetMainFilePathAsync(8).Returns("/library/DEF-456/DEF-456.mp4");
+        apexService.GetApexesAsync(8, Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<IReadOnlyList<ApexItem>>().Task);
+        var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight));
+        Assert.Single(cut.FindComponent<ClipControls>().Instance.Apexes!);
+        Assert.Single(cut.FindAll("a.video-player-external-btn"));
+
+        cut.Render(p => p.Add(x => x.Clip, Highlight with { Id = 5, MovieId = 8, JellyfinItemId = "item-8" }));
+
+        Assert.Null(cut.FindComponent<ClipControls>().Instance.Apexes);
+        Assert.Empty(cut.FindAll("a.video-player-external-btn"));
+    }
+
+    [Fact]
+    public void MarkersThatCantBeLoaded_LeaveTheClipPlaying_WithItsLink()
+    {
+        apexService.GetApexesAsync(7, Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<ApexItem>>(new InvalidOperationException("database is locked")));
+
+        var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight));
+
+        Assert.Single(cut.FindAll("video.video-player-video"));
+        Assert.Single(cut.FindAll("a.video-player-external-btn"));
+    }
 }

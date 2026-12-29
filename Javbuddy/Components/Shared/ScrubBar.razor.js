@@ -7,6 +7,8 @@
 // placeholder, and startSeconds (where the first thumbnail is: a highlight's own set, else 0). A movie
 // without trickplay passes just { durationSeconds } and the preview shows only the time.
 
+import { whileAttached } from '../../js/attached-listener.js';
+
 const PREVIEW_WIDTH_PX = 200;
 const CONTROLS_STRIP_PX = 48;
 
@@ -77,11 +79,11 @@ export function init(root, config, videoSelector, key) {
 
     // `timeupdate` doesn't bubble, so listen in the capture phase on the document and filter to
     // our video — that also keeps working if the <video> element is replaced between cards.
-    const onTimeUpdate = (event) => {
+    const onTimeUpdate = whileAttached(root, (event) => {
         if (!(event.target instanceof Element) || !event.target.matches(videoSelector)) return;
         const duration = event.target.duration > 0 ? event.target.duration : config.durationSeconds;
         progress.style.width = `${Math.min((event.target.currentTime / duration) * 100, 100)}%`;
-    };
+    }, () => dispose(key));
 
     // Play/pause, the time readout and mute + volume for a player without native controls
     // (bindTransport, shared with ClipControls.razor.js). Space is claimed in the capture phase even
@@ -104,6 +106,7 @@ export function init(root, config, videoSelector, key) {
                 clock.textContent = `${formatTime(video.currentTime)} / ${formatTime(duration)}`;
             },
             claimSpaceFromButtons: true,
+            dispose: () => dispose(key),
         });
         transport.render();
         return transport;
@@ -126,7 +129,7 @@ export function init(root, config, videoSelector, key) {
     const video = document.querySelector(videoSelector);
     const container = root.closest('.cleanup-player-column, .video-player-column') || root.parentElement;
     // Without native controls there's no strip at the video's bottom that a double-click must skip.
-    const unbindFullscreen = bindFullscreen(root, container, video, fullscreenBtn, 'scrub-bar-is-fullscreen', transport ? 0 : CONTROLS_STRIP_PX);
+    const unbindFullscreen = bindFullscreen(root, container, video, fullscreenBtn, 'scrub-bar-is-fullscreen', transport ? 0 : CONTROLS_STRIP_PX, () => dispose(key));
 
     instances.set(key, () => {
         scrubBar.removeEventListener('pointerenter', preloadSheets);
@@ -450,15 +453,16 @@ export function bindTouchScrub(track, { onMove, onSeek, onEnd }) {
 // range, progress), so that part is theirs: `renderExtra` runs inside `render`.
 //
 // `options`: { root, video, classPrefix, playBtn, muteBtn, volume, renderEvents, renderExtra,
-// claimSpaceFromButtons, extraKeys }.
+// claimSpaceFromButtons, extraKeys, dispose }.
 //  - root gets `${classPrefix}-playing` / `${classPrefix}-muted`, which the host's CSS uses to swap icons.
 //  - renderEvents: the video events that re-render. A host with its own handler for an event (the clip
 //    player's play and timeupdate) leaves it out and calls the returned `render` from there.
 //  - claimSpaceFromButtons: Space is handled in the capture phase and also while a button has focus
 //    (ScrubBar); otherwise in the bubble phase, and a focused button keeps its own Space (ClipControls).
 //  - extraKeys: more bare-letter shortcuts under the same guard, { n: handler } (lower case).
+//  - dispose: the host's own dispose, called when `root` is found to have left the page without it.
 // Returns { render, unbind }; unbind removes every listener it added.
-export function bindTransport({ root, video, classPrefix, playBtn, muteBtn, volume, renderEvents, renderExtra, claimSpaceFromButtons = false, extraKeys = {} }) {
+export function bindTransport({ root, video, classPrefix, playBtn, muteBtn, volume, renderEvents, renderExtra, claimSpaceFromButtons = false, extraKeys = {}, dispose }) {
     const render = () => {
         renderExtra?.();
         root.classList.toggle(`${classPrefix}-playing`, !video.paused);
@@ -483,13 +487,13 @@ export function bindTransport({ root, video, classPrefix, playBtn, muteBtn, volu
     const isButton = (element) => element instanceof Element && element.closest('button') !== null;
 
     const keys = { ' ': togglePlay, ...extraKeys };
-    const onKeyDown = (event) => {
+    const onKeyDown = whileAttached(root, (event) => {
         const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
         if (!action || isShortcutBlocked(event)) return;
         if (!claimSpaceFromButtons && (isButton(event.target) || isButton(document.activeElement))) return;
         event.preventDefault();
         action();
-    };
+    }, dispose);
     // A mouse click leaves focus where it was, so Space keeps playing/pausing instead of pressing the
     // last clicked button again (e.g. flipping Loop). Keyboard focus still reaches the buttons.
     const keepFocus = (event) => {
@@ -520,8 +524,9 @@ export function bindTransport({ root, video, classPrefix, playBtn, muteBtn, volu
 // toggle `container`, so the controls under the video stay visible. `root` gets `fullscreenClass`
 // while it's fullscreen. Focus moves into `container` for that time, and leaving it hands focus back
 // to whatever had it — the player's Esc-to-close handler (VideoPlayerShell.razor.js) listens on the backdrop
-//. Returns the teardown. Also used by ClipControls.razor.js.
-export function bindFullscreen(root, container, video, button, fullscreenClass, controlsStripPx) {
+//. `dispose` is the host's own, called when `root` is found to have left the page without it. Returns the teardown. Also
+// used by ClipControls.razor.js.
+export function bindFullscreen(root, container, video, button, fullscreenClass, controlsStripPx, dispose) {
     const isFullscreen = () => document.fullscreenElement === container;
     let wasFullscreen = false;
     let addedTabindex = false;
@@ -594,13 +599,13 @@ export function bindFullscreen(root, container, video, button, fullscreenClass, 
     };
     video?.addEventListener('dblclick', onDblClick);
 
-    const onKeyDown = (event) => {
+    const onKeyDown = whileAttached(root, (event) => {
         if (event.key === 'f' || event.key === 'F') {
             if (isShortcutBlocked(event)) return;
             event.preventDefault();
             toggleFullscreen();
         }
-    };
+    }, dispose);
     window.addEventListener('keydown', onKeyDown);
 
     const onFullscreenChange = () => {

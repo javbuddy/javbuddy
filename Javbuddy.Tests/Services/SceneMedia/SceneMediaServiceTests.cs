@@ -8,6 +8,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.SceneMedia;
@@ -525,5 +526,34 @@ public sealed class SceneMediaServiceTests : IDisposable
         Assert.Equal(2, selects.Count);
         await using var verifyDb = await counted.CreateDbContextAsync();
         Assert.All(await verifyDb.CachedImages.ToListAsync(), row => Assert.Equal(1_200_000, row.SceneEndMs));
+    }
+
+    // A short outage left every clip viewed during it without pictures until a restart.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Generate_AFileNotFound_IsTriedAgainAfterTheExpiry_AnUnreadableOneIsNot(bool fileNotFound)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var media = Substitute.For<ISceneMediaService>();
+        var drain = new QueueDrain();
+        var services = new ServiceCollection().AddSingleton(media).AddSingleton(drain.HighlightService).BuildServiceProvider();
+        using var timedQueue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance, clock);
+        await timedQueue.StartAsync(CancellationToken.None);
+        var service = new SceneMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, timedQueue, clock);
+        var (movieId, sceneId) = await SeedAsync();
+        if (fileNotFound) File.Delete(videoPath);
+        else ffmpeg.ProbeAsync(videoPath, Arg.Any<CancellationToken>()).Returns((FfprobeMediaInfo?)null);
+        await service.GenerateAsync(sceneId);
+
+        await service.EnsureQueuedAsync(movieId);
+        await drain.DrainAsync(timedQueue);
+        await media.DidNotReceive().GenerateAsync(sceneId, Arg.Any<CancellationToken>());
+
+        clock.Advance(FailureMemory<int>.NotFoundExpiry);
+        await service.EnsureQueuedAsync(movieId);
+        await drain.DrainAsync(timedQueue);
+        await media.Received(fileNotFound ? 1 : 0).GenerateAsync(sceneId, Arg.Any<CancellationToken>());
+        await timedQueue.StopAsync(CancellationToken.None);
     }
 }

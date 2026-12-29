@@ -201,11 +201,8 @@ export function init(root, videoSelector, key) {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
-    const onVideoError = () => {
-        stop();
-        showError('The video failed to load in VR 2D mode. Switch VR 2D off to keep watching normally.');
-    };
-    video.addEventListener('error', onVideoError);
+    // A video that fails is the VideoPlayerColumn's to report: it hears every error, while this script often isn't
+    // loaded yet when the video fails. Drawing goes on, for when the same video loads after all.
 
     // Dragging on the video pans the view. It is listened for on the <video> itself, not the
     // canvas, so hovering still reveals the native controls and a plain click still toggles
@@ -318,7 +315,6 @@ export function init(root, videoSelector, key) {
     instances.set(key, () => {
         stop();
         resizeObserver.disconnect();
-        video.removeEventListener('error', onVideoError);
         video.removeEventListener('click', onClickCapture, true);
         video.removeEventListener('pointerdown', onPointerDown);
         video.removeEventListener('pointermove', onPointerMove);

@@ -215,6 +215,7 @@ export function init(root, dotnet, options, newClip, key) {
         renderEvents: ['pause', 'volumechange', 'loadedmetadata', 'durationchange', 'seeked'],
         renderExtra: renderClip,
         extraKeys: options.playlist ? { n: next, p: previous } : {},
+        dispose: () => dispose(key),
     });
     const render = transport.render;
 
@@ -238,7 +239,7 @@ export function init(root, dotnet, options, newClip, key) {
     const unbindTouchScrub = bindTouchScrub(trackWrap, { onMove: showPreview, onSeek: seekOnly, onEnd: hidePreview });
 
     const container = root.closest('.video-player-column') || root.parentElement;
-    const unbindFullscreen = bindFullscreen(root, container, video, fullscreenBtn, 'clip-controls-is-fullscreen', 0);
+    const unbindFullscreen = bindFullscreen(root, container, video, fullscreenBtn, 'clip-controls-is-fullscreen', 0, () => dispose(key));
 
     // Starts a new clip. A clip of the same movie keeps the <video>, and its src changes only in the #t=
     // fragment, or not at all when both clips start at the same point, so it neither reliably seeks nor

@@ -1,3 +1,4 @@
+import { whileAttached } from '../../js/attached-listener.js';
 import { isShortcutBlocked } from './ScrubBar.razor.js';
 
 // Player access for ClipEditor and the scene timeline: reading the video's
@@ -71,11 +72,13 @@ export function playClip(selector, start, end) {
 // its own `bindings`, mapping a key ("m", or "shift+m" with Shift) to its [JSInvokable] method that
 // takes the current time — m / Shift+M for scenes, h / Shift+H for highlights, a for apexes. Guarded
 // like MovieCleanup.razor.js's Review shortcuts: ignored while typing or with a modal/lightbox open.
+// `owner`: the editor's element; the keys work while it's in the page.
 const shortcutHandlers = new Map();
 
-export function initShortcuts(key, dotNetRef, selector, bindings) {
+export function initShortcuts(key, dotNetRef, selector, bindings, owner) {
     disposeShortcuts(key);
-    const onKeyDown = (event) => {
+    if (!owner) return;
+    const onKeyDown = whileAttached(owner, (event) => {
         const method = event.key.length === 1 ? bindings[(event.shiftKey ? 'shift+' : '') + event.key.toLowerCase()] : undefined;
         if (!method) return;
         if (isShortcutBlocked(event)) return;
@@ -86,7 +89,7 @@ export function initShortcuts(key, dotNetRef, selector, bindings) {
         event.preventDefault();
         if (event.repeat) return;
         dotNetRef.invokeMethodAsync(method, time).catch(() => { });
-    };
+    }, () => disposeShortcuts(key));
     window.addEventListener('keydown', onKeyDown, true);
     shortcutHandlers.set(key, onKeyDown);
 }

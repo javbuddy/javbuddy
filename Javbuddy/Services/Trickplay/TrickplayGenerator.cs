@@ -135,7 +135,8 @@ public sealed class TrickplayGenerator(
             if (!run.Success || sheets.Count == 0)
             {
                 logger.LogWarning("Generating trickplay for {Code} failed: {Error}", main.Code, run.ErrorMessage ?? "no tile sheets written");
-                return TrickplayGenerateResult.Failed;
+                // The drive can go offline during the hours a video takes.
+                return File.Exists(path) ? TrickplayGenerateResult.Failed : TrickplayGenerateResult.NoFile;
             }
 
             var set = new TrickplaySet

@@ -19,7 +19,7 @@ public class VideoSeekKeysTests : BunitContext
     {
         var module = SetUpModule();
 
-        var cut = Render<VideoSeekKeys>(p => p.Add(x => x.VideoSelector, "video.cleanup-video"));
+        var cut = Render<VideoSeekKeys>(p => p.Add(x => x.Owner, () => default).Add(x => x.VideoSelector, "video.cleanup-video"));
 
         var init = Assert.Single(module.Invocations, i => i.Identifier == "init");
         Assert.Equal("video.cleanup-video", init.Arguments[1]);
@@ -34,7 +34,7 @@ public class VideoSeekKeysTests : BunitContext
         var module = SetUpModule();
 
         Render<VideoSeekKeys>(p => p
-            .Add(x => x.VideoSelector, "video.video-player-video")
+            .Add(x => x.Owner, () => default).Add(x => x.VideoSelector, "video.video-player-video")
             .Add(x => x.MinSeconds, 90d)
             .Add(x => x.MaxSeconds, 100.5));
 
@@ -48,7 +48,7 @@ public class VideoSeekKeysTests : BunitContext
     {
         var module = SetUpModule();
         var cut = Render<VideoSeekKeys>(p => p
-            .Add(x => x.VideoSelector, "video.video-player-video")
+            .Add(x => x.Owner, () => default).Add(x => x.VideoSelector, "video.video-player-video")
             .Add(x => x.HighlightTargets, [10d, 40d])
             .Add(x => x.ApexTargets, [95d]));
 
@@ -72,7 +72,7 @@ public class VideoSeekKeysTests : BunitContext
     {
         var module = SetUpModule();
         var cut = Render<VideoSeekKeys>(p => p
-            .Add(x => x.VideoSelector, "video.video-player-video")
+            .Add(x => x.Owner, () => default).Add(x => x.VideoSelector, "video.video-player-video")
             .Add(x => x.MinSeconds, 90d)
             .Add(x => x.MaxSeconds, 100.5));
 
@@ -86,7 +86,7 @@ public class VideoSeekKeysTests : BunitContext
     public async Task Dispose_RemovesTheListenerRegisteredUnderTheSameKey()
     {
         var module = SetUpModule();
-        var cut = Render<VideoSeekKeys>(p => p.Add(x => x.VideoSelector, "video.video-player-video"));
+        var cut = Render<VideoSeekKeys>(p => p.Add(x => x.Owner, () => default).Add(x => x.VideoSelector, "video.video-player-video"));
 
         await cut.Instance.DisposeAsync();
 

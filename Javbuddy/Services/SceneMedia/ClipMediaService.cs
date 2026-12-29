@@ -40,7 +40,7 @@ public abstract class ClipMediaService(
 
     protected abstract void Enqueue(ClipWindow clip);
 
-    protected abstract void MarkFailed(int clipId, SceneMediaWindow window);
+    protected abstract void MarkFailed(int clipId, SceneMediaWindow window, bool fileNotFound);
 
     public bool ServesVariant(string variant) => EnabledVariants.Contains(variant);
 
@@ -102,7 +102,7 @@ public abstract class ClipMediaService(
         }
 
         var outcome = await generator.GenerateAsync(role, clipId, clip.MovieId, clip.StartSeconds, clip.EndSeconds, clip.Window, rows, ct);
-        if (outcome.FailedAny) MarkFailed(clipId, clip.Window);
+        if (outcome.FailedAny) MarkFailed(clipId, clip.Window, outcome.FileNotFound);
         return outcome.WroteAny ? clip.MovieId : null;
     }
 

@@ -304,4 +304,77 @@ public class VideoPlayerColumnTests : BunitContext
         cut.Render(p => p.Add(x => x.Src, "/stream/movies/2"));
         Assert.Empty(cut.FindAll(".scrub-bar"));
     }
+
+    // What the browser says is wrong with the video.
+    private JSRuntimeInvocationHandler<string?>? videoFailure;
+
+    private void SetUpVideoFailure(string? failure)
+    {
+        videoFailure ??= JSInterop.SetupModule("./Components/Shared/VideoPlayerColumn.razor.js").Setup<string?>("videoFailure", _ => true);
+        videoFailure.SetResult(failure);
+    }
+
+    private IRenderedComponent<VideoPlayerColumn> RenderFailed(string? failure, string onEvent = "onerror", bool vrMode = false)
+    {
+        SetUpVideoFailure(failure);
+        var cut = Render<VideoPlayerColumn>(p => p
+            .Add(x => x.VideoClass, "test-video")
+            .Add(x => x.Src, "/stream/movies/1")
+            .Add(x => x.VrMode, vrMode));
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+        EventArgs args = onEvent == "onerror" ? new Microsoft.AspNetCore.Components.Web.ErrorEventArgs() : EventArgs.Empty;
+        cut.Find("video.test-video").TriggerEvent(onEvent, args);
+        return cut;
+    }
+
+    [Theory]
+    [InlineData("unsupported", "onerror", "can't play this video")]
+    [InlineData("network", "onerror", "connection to the video file was lost")]
+    [InlineData("noPicture", "onloadeddata", "can't show its picture")]
+    public void AVideoThatDoesntPlay_SaysWhy_UntilAnotherStream(string failure, string onEvent, string message)
+    {
+        var cut = RenderFailed(failure, onEvent);
+
+        Assert.Contains(message, cut.Find(".video-player-failed[role=alert]").TextContent);
+        cut.Render(p => p.Add(x => x.Src, "/stream/movies/1#t=10,20"));
+        Assert.Single(cut.FindAll(".video-player-failed"));
+        cut.Render(p => p.Add(x => x.Src, "/stream/movies/2"));
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+    }
+
+    [Fact]
+    public void AVideoWithAPicture_ShowsNoMessage()
+    {
+        var cut = RenderFailed(null, "onloadeddata");
+
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+    }
+
+    [Fact]
+    public void AVideoThatLoadsAfterAll_TakesTheMessageAway()
+    {
+        var cut = RenderFailed("unsupported");
+
+        cut.Find("video.test-video").TriggerEvent("ondurationchange", EventArgs.Empty);
+
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+    }
+
+    [Fact]
+    public void APictureThatComesLate_TakesTheMessageAway()
+    {
+        var cut = RenderFailed("noPicture", "onloadeddata");
+        // A length says nothing about the picture.
+        cut.Find("video.test-video").TriggerEvent("ondurationchange", EventArgs.Empty);
+        Assert.Single(cut.FindAll(".video-player-failed"));
+        SetUpVideoFailure(null);
+
+        cut.Find("video.test-video").TriggerEvent("onplaying", EventArgs.Empty);
+
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+    }
+
+    [Fact]
+    public void InVrMode_TheMessageIsShownToo() =>
+        Assert.Single(RenderFailed("unsupported", vrMode: true).FindAll(".video-player-failed"));
 }

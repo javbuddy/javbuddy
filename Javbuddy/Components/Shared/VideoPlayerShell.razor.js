@@ -47,6 +47,14 @@ export function update(backdrop, options) {
     if (state) state.options = options;
 }
 
+// Takes the focus back when it was lost with the element that had it, so the keys above are still heard. A button that was
+// just disabled still counts as focused until the browser's next frame, but sends no keys.
+export function keepFocus(backdrop) {
+    if (!backdrop || backdrop.closest('[inert]')) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.matches(':disabled')) backdrop.focus({ preventScroll: true });
+}
+
 export function dispose(backdrop) {
     const state = backdrop && instances.get(backdrop);
     if (state) {
