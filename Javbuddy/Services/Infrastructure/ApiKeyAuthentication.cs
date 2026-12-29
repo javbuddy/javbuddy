@@ -24,6 +24,8 @@ public sealed class ApiKeyAuthenticationHandler(
     ILoggerFactory logger,
     UrlEncoder encoder) : AuthenticationHandler<ApiKeyAuthenticationOptions>(options, logger, encoder)
 {
+    private const int MaxLoggedPathLength = 200;
+
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var presented = ApiKeyAuthentication.ReadPresentedKey(Request);
@@ -34,8 +36,10 @@ public sealed class ApiKeyAuthenticationHandler(
 
         if (string.IsNullOrWhiteSpace(Options.Key) || !ApiKeyAuthentication.KeysMatch(presented, Options.Key))
         {
+            // The caller picks the path. Escaped, a line break in it can't forge a log line; cut, it can't fill the log.
+            var path = Request.Path.ToUriComponent();
             Logger.LogWarning("Rejected an API request to {Path} from {RemoteIp}: the API key is not valid.",
-                Request.Path.Value, Context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+                path.Length > MaxLoggedPathLength ? path[..MaxLoggedPathLength] + "…" : path, Context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
             return Task.FromResult(AuthenticateResult.Fail("The API key is not valid."));
         }
 

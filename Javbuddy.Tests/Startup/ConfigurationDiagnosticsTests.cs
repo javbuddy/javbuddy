@@ -109,11 +109,11 @@ public class ConfigurationDiagnosticsTests
     {
         var logger = new ListLogger<ConfigurationDiagnosticsTests>();
 
-        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "shared-secret"), ("Mcp:Key", "shared-secret")), logger);
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "shared-long-secret"), ("Mcp:Key", "shared-long-secret")), logger);
 
         var warning = Assert.Single(logger.Entries).Message;
         Assert.Contains("Mcp__Key is the same as Api__Key", warning, StringComparison.Ordinal);
-        Assert.DoesNotContain("shared-secret", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("shared-long-secret", warning, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public class ConfigurationDiagnosticsTests
     {
         var logger = new ListLogger<ConfigurationDiagnosticsTests>();
 
-        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "api-secret"), ("Mcp:Key", "mcp-secret")), logger);
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "a-long-api-secret"), ("Mcp:Key", "a-long-mcp-secret")), logger);
 
         Assert.Empty(logger.Entries);
     }

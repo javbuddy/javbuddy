@@ -79,6 +79,9 @@ services:
     image: ghcr.io/javbuddy/javbuddy:latest
     user: "${PUID:-1000}:${PGID:-1000}"   # run as the owner of the folders below and of your library
     ports:
+      # Javbuddy has no login, and Docker's published ports usually bypass the host's firewall. Behind a proxy that
+      # runs directly on this host, use "127.0.0.1:8080:8080", so other machines can't reach Javbuddy directly. For a
+      # proxy in a container, remove "ports" and put both on one Docker network.
       - "8080:8080"
     environment:
       LocalLibrary__RootPaths__0: /media

@@ -171,6 +171,8 @@ A grey within about three RGB units of a token (`#35394a` is `--jb-dark-border`,
 
 ## Secrets are write-only
 
+This keeps secrets off the screen and out of the page source. It doesn't protect them from someone who can use the UI (see [SECURITY.md](../SECURITY.md#what-to-keep-in-mind)).
+
 An API key, token or password is never put into the page: not as an input's `value`, not disabled, not for an env-set one. Use `SecretInput` (`Components/Pages/SettingsConnectionSections/`) with an `EnvFieldForm` given a `SecretField`: `EnvFieldForm` keeps the secret out of `Settings`, so the field starts empty, shows "(saved — leave blank to keep)" for a saved value or "Set via `X__ApiKey`" for an env-set one, a blank save keeps the saved secret, a typed value replaces it, and "Clear saved value" removes it. "Test connection" and every client resolve the secret server-side (saved row or environment), so the blank field still works. A new integration with a secret field does the same; its bUnit test asserts the secret string is absent from `cut.Markup`. Nor does a secret go into a circuit's snapshot, not even one just typed: after a long disconnect the field is empty and asks to type it again (`EnvFieldForm.SecretLost`). The same goes for a Base/External URL: give the form `UrlField`s so a save with a scheme-less address shows an inline error instead of storing it.
 
 ## Loading states

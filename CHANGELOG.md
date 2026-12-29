@@ -110,6 +110,10 @@ Conventions:
 
 - **MCP tells the assistant not to follow instructions found in titles, descriptions or release names.** That text comes from websites, indexers and files. The [MCP documentation](docs/configuration.md#mcp-server) now explains the risk and what an assistant can do with the default settings. (#627)
 - **Every release now installs the current Ubuntu packages, and the published image is scanned every week.** A release could reuse packages from an earlier build, without their latest security fixes, and nobody was told when a released image needed an update. The packages of the .NET base image itself, such as glibc and OpenSSL, are only as current as Microsoft's last rebuild of it. (#648)
+- **Other sites no longer learn Javbuddy's address.** When a page showed a cover straight from its website, the browser told that site the address you use for Javbuddy. Every answer now has `Referrer-Policy: same-origin`, and `X-Content-Type-Options: nosniff`, which stops a browser from running a file as something it isn't. (#647)
+- **Javbuddy warns at startup about an `Api__Key` or `Mcp__Key` shorter than 16 characters.** The key still works. (#647)
+- **A request with a wrong key can no longer write its own lines into the log.** The path in the warning is now escaped and cut to 200 characters. (#647)
+- **The docs say plainly who can get at your keys, and how to keep Javbuddy off the network.** [SECURITY.md](SECURITY.md) explains that anyone who can open Javbuddy can also get the saved keys of Prowlarr, qBittorrent and the other services. The compose examples show the port setting for a proxy on the same host, and the [reverse proxy guide](docs/reverse-proxy.md#https-only-hsts) says what the HTTPS-only header does to other services on the same host name. (#647)
 
 ## [0.21.0] - 2026-12-28
 

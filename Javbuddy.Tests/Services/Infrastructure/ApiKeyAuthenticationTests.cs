@@ -1,5 +1,11 @@
+using System.Text.Encodings.Web;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 
@@ -60,5 +66,40 @@ public class ApiKeyAuthenticationTests
     public void KeysMatch_ComparesExactly(string presented, string expected, bool matches)
     {
         Assert.Equal(matches, ApiKeyAuthentication.KeysMatch(presented, expected));
+    }
+
+    private static async Task<string> LogOfAWrongKeyAsync(string path)
+    {
+        var logger = new ListLogger<ApiKeyAuthenticationHandler>();
+        var loggers = Substitute.For<ILoggerFactory>();
+        loggers.CreateLogger(Arg.Any<string>()).Returns(logger);
+        var options = Substitute.For<IOptionsMonitor<ApiKeyAuthenticationOptions>>();
+        options.Get(Arg.Any<string>()).Returns(new ApiKeyAuthenticationOptions { Key = "the-configured-key" });
+        var request = Request(apiKeyHeader: "a-wrong-key");
+        request.Path = path;
+
+        var handler = new ApiKeyAuthenticationHandler(options, loggers, UrlEncoder.Default);
+        await handler.InitializeAsync(new AuthenticationScheme("Api", null, typeof(ApiKeyAuthenticationHandler)), request.HttpContext);
+        Assert.False((await handler.AuthenticateAsync()).Succeeded);
+
+        return Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning).Message;
+    }
+
+    /// <summary>The caller picks the path, and it arrives decoded: a %0A in it must not start a new log line.</summary>
+    [Fact]
+    public async Task AWrongKey_LogsThePathEscaped()
+    {
+        var message = await LogOfAWrongKeyAsync("/api/v1/x\r\nwarn: forged\u001b[2J");
+
+        Assert.DoesNotContain(message, char.IsControl);
+        Assert.Contains("/api/v1/x%0D%0Awarn:%20forged%1B", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AWrongKey_LogsOnlyTheStartOfALongPath()
+    {
+        var message = await LogOfAWrongKeyAsync("/api/v1/" + new string('x', 5000));
+
+        Assert.InRange(message.Length, 200, 400);
     }
 }

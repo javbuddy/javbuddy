@@ -32,15 +32,26 @@ public static class McpEnvConfig
     public static bool AllowDestructive(IConfiguration configuration) =>
         EnvConfig.GetBool(configuration, "Mcp:AllowDestructive") ?? false;
 
-    /// <summary>Startup warnings about the MCP key: one when <c>Mcp:Key</c> is the same as <c>Api:Key</c>, since
+    /// <summary>Startup warnings about the API and MCP keys: one for each key shorter than
+    /// <see cref="ApiEnvConfig.MinKeyLength"/>, and one when <c>Mcp:Key</c> is the same as <c>Api:Key</c>, since
     /// then the MCP client's key also opens the whole JSON API and the separate key protects nothing. Never contains
     /// either key.</summary>
     public static IReadOnlyList<string> FindKeyProblems(IConfiguration configuration)
     {
         var mcpKey = GetKey(configuration);
         var apiKey = ApiEnvConfig.GetKey(configuration);
-        return mcpKey is not null && apiKey is not null && ApiKeyAuthentication.KeysMatch(mcpKey, apiKey)
-            ? ["Mcp__Key is the same as Api__Key, so the MCP client's key also opens the whole JSON API (including deleting a movie's folder), and Mcp__AllowDestructive=false doesn't stop it. Set Mcp__Key to a different value."]
-            : [];
+        List<string> problems = [];
+        foreach (var (name, key) in new[] { ("Api__Key", apiKey), ("Mcp__Key", mcpKey) })
+        {
+            if (key?.Length < ApiEnvConfig.MinKeyLength)
+            {
+                problems.Add($"{name} is shorter than {ApiEnvConfig.MinKeyLength} characters, so it could be guessed. It still works; better use a long random one, for example the output of: openssl rand -hex 32");
+            }
+        }
+        if (mcpKey is not null && apiKey is not null && ApiKeyAuthentication.KeysMatch(mcpKey, apiKey))
+        {
+            problems.Add("Mcp__Key is the same as Api__Key, so the MCP client's key also opens the whole JSON API (including deleting a movie's folder), and Mcp__AllowDestructive=false doesn't stop it. Set Mcp__Key to a different value.");
+        }
+        return problems;
     }
 }

@@ -23,6 +23,14 @@ Only the nearest proxy's values are used (one hop). `ASPNETCORE_FORWARDEDHEADERS
 
 One thing to know about Docker: when you publish a port (`ports: "8080:8080"`), connections from outside the host often arrive from the Docker bridge's address, which is a private one, so a client that reaches Javbuddy's port directly can also be believed. The only effect is the scheme and host in the links Javbuddy builds for that request, which is the same trust you already give anyone who can reach it (Javbuddy has no login). To be strict, don't publish the port, keep Javbuddy on a Docker network shared with the proxy, and set `ForwardedHeaders__KnownNetworks` to that network's range.
 
+## HTTPS only (HSTS)
+
+On every HTTPS request, so also behind a proxy whose `X-Forwarded-Proto: https` it believes, Javbuddy sends `Strict-Transport-Security: max-age=2592000`, except for `localhost`. A browser that got it opens that host name over HTTPS only, until 30 days after the last visit, and doesn't let you click past a certificate warning.
+
+This applies to the whole host name, **on every port**, but not to its subdomains. If Javbuddy is at `https://nas.example.com` and another service at `http://nas.example.com:8096`, the browser can't open that other service any more. Give Javbuddy its own host name, or have the proxy remove the header: `proxy_hide_header Strict-Transport-Security;` in nginx, `header_down -Strict-Transport-Security` inside Caddy's `reverse_proxy` block, or in Traefik a `headers` middleware with an empty `Strict-Transport-Security` under `customResponseHeaders`. The proxy can also send a value of its own instead.
+
+Removing the header doesn't make a browser forget it. To open plain HTTP on that name before the 30 days are over, have the proxy send `Strict-Transport-Security: max-age=0` in its place and open the page once over HTTPS, or delete the name in the browser (`chrome://net-internals/#hsts` in Chrome). Browsers ignore the header for a plain IP address and over plain HTTP.
+
 ## nginx
 
 ```nginx

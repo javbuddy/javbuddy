@@ -79,6 +79,9 @@ services:
     image: ghcr.io/javbuddy/javbuddy:latest
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
+      # Javbuddy has no login, and Docker's published ports usually bypass the host's firewall. Behind a proxy that
+      # runs directly on this host, use "127.0.0.1:8080:8080", so other machines can't reach Javbuddy directly. For a
+      # proxy in a container, remove "ports" and put both on one Docker network.
       - "8080:8080"
     environment:
       Database__Provider: Postgres
@@ -330,13 +333,13 @@ A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI documen
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header or as `Authorization: Bearer <key>`; a key in the query string (`?apikey=`) isn't accepted, so it can't end up in proxy and browser logs. A missing or wrong key gets a 401, and each wrong key is logged at Warning with the caller's address (never the key). |
+| `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header or as `Authorization: Bearer <key>`; a key in the query string (`?apikey=`) isn't accepted, so it can't end up in proxy and browser logs. A missing or wrong key gets a 401, and each wrong key is logged at Warning with the caller's address (never the key). Javbuddy warns at startup when the key is shorter than 16 characters; it still works. |
 
 - The key allows everything the API does: besides reading, that's adding, editing, merging and deleting movies, actors and tags, managing an actor's photos, albums and portrait, running tasks, writing `.nfo` files, grabbing releases to qBittorrent and removing downloads from it (the downloaded files stay). The only media-library files it deletes are a movie's folder, and only when a delete asks for it with `deleteFiles=true`. That one call is enough, by design: the flag is the confirmation, there's no second step, and only a folder directly inside a library root can go. `GET /movies/{id}/delete-preview` lists what would be deleted, except symbolic links in the folder: of those only the link is removed, never what it points at. Deleting an actor also removes the pictures Javbuddy stored for them, as Delete on their page does. Treat it like a password.
 - Only `/api` and `/mcp` need a key (`/mcp` takes its own `Mcp__Key` instead when that's set, see [MCP server](#mcp-server)). The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/trickplay`, `/scene-image`, `/highlight-image`, `/apex-image`, `/actor-image`, `/actor-photo`, `/deovr`), plus `/metrics` and `/healthz/*` (see [Endpoints](#endpoints)), are as open as before.
 - The two docs pages load without the key, since they describe the API rather than your library. Every call made from them still needs it: enter it under the reference's authentication settings.
 - The key is read only from the environment (or `appsettings.json`). It isn't saved in the database or in backups, and there's no Settings page for it.
-- **Rotating the key:** change `Api__Key` and restart Javbuddy. The old key stops working at once. Use a long random value, for example the output of `openssl rand -hex 32`.
+- **Rotating the key:** change `Api__Key` and restart Javbuddy. The old key stops working at once. Use a long random value, for example the output of `openssl rand -hex 32`: Javbuddy doesn't slow down or block someone who keeps trying keys.
 
 ### MCP server
 
@@ -353,7 +356,7 @@ An [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI assistant s
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `Mcp:Key` | `Mcp__Key` | *(none)* | A key for `/mcp` only. Set, it's the only key `/mcp` accepts, and the JSON API refuses it, so an assistant given it can't reach the REST routes. The server runs on it alone too, with `Api__Key` unset (the JSON API is then off). Unset, `/mcp` takes `Api__Key`. Environment (or `appsettings.json`) only, like `Api__Key`; Javbuddy warns at startup when it's the same as `Api__Key`, which would make it pointless. Use a long random value, e.g. `openssl rand -hex 32`, and rotate it by changing it and restarting. |
+| `Mcp:Key` | `Mcp__Key` | *(none)* | A key for `/mcp` only. Set, it's the only key `/mcp` accepts, and the JSON API refuses it, so an assistant given it can't reach the REST routes. The server runs on it alone too, with `Api__Key` unset (the JSON API is then off). Unset, `/mcp` takes `Api__Key`. Environment (or `appsettings.json`) only, like `Api__Key`; Javbuddy warns at startup when it's the same as `Api__Key`, which would make it pointless, or shorter than 16 characters. Use a long random value, e.g. `openssl rand -hex 32`, and rotate it by changing it and restarting. |
 | `Mcp:Enabled` | `Mcp__Enabled` | `true` | Serves the MCP server at `/mcp` (needs `Mcp__Key` or `Api__Key`). `false` turns it off and leaves the JSON API on. |
 | `Mcp:AllowDestructive` | `Mcp__AllowDestructive` | `false` | `true` adds the tools that act on qBittorrent and the ones that delete records in Javbuddy: `grab_release` (sends a release found by `search_releases` to qBittorrent, starting a real download), `remove_download` (takes downloads out of the queue and their torrents out of qBittorrent, keeping the downloaded files), `delete_movie`, `delete_actor` and `delete_tag`, `ignore_tags` (which deletes the tags from every movie and scene and keeps metadata from adding them again), `merge_actors` and `merge_tags` (which delete the merged ones), and `delete_actor_photo`, `delete_actor_album` (which deletes the photos in the album too) and `reset_actor_portrait` (which removes the uploaded portrait). None deletes a file in the media library or writes an `.nfo` file: `delete_movie` keeps the movie's folder (but the downloads grabbed for the movie leave the queue and the history with it, and their torrents stay in qBittorrent untracked), and `merge_actors` leaves the `.nfo` files alone. Deleting an actor, or a movie with unidentified performers, removes the pictures Javbuddy stored for them, as in the web UI. |
 
