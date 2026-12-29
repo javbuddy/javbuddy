@@ -110,7 +110,8 @@ public sealed record JavinizerFetch(string FetchId, DateTime ExpiresAt, IReadOnl
 
 /// <summary>One field's current and scraped value as text (a date as "2024-05-01", the runtime in minutes).
 /// <c>incoming</c> is null when the scrape has none, so applying the field changes nothing; <c>changed</c> says the
-/// scrape has a different value (the fields the app's own picker pre-selects).</summary>
+/// scrape has a different value (the fields the app's own picker pre-selects). It is false for the runtime of a movie with
+/// removed scenes, because the scraped one is that of the whole release; it can still be applied.</summary>
 public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, string? Incoming, bool Changed);
 
 /// <summary>POST /movies/{id}/metadata/javinizer/apply: the <c>fetchId</c> a fetch returned and the fields to take

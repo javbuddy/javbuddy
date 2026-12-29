@@ -9,6 +9,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents.SortQueue;
 using Microsoft.EntityFrameworkCore;
@@ -73,8 +74,9 @@ public sealed record MovieFileEdit(bool SetPrimary = false, bool SetVrType = fal
 /// caller for review until the user confirms which fields to apply via
 /// ApplyJavinizerMetadataAsync. <see cref="Actresses"/> is the scraped cast as applying it would
 /// store it (tracked actors' aliases resolved to their main name), so the preview compares like with like.
-/// <see cref="Failure"/> says why a fetch that isn't a <see cref="Success"/> gave nothing.</summary>
-public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed);
+/// <see cref="Failure"/> says why a fetch that isn't a <see cref="Success"/> gave nothing.
+/// <see cref="IsShortened"/>: scenes were removed from the movie's video, so the scraped runtime isn't its own.</summary>
+public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed, bool IsShortened = false);
 
 /// <summary>The rules a movie's status and favorite flag follow however they're set (a toggle, a setter, a bulk
 /// edit). Each returns whether anything changed.</summary>
@@ -698,7 +700,8 @@ public sealed class MovieService(
 
         var actresses = await MovieActorAssociation.NormalizeCastAsync(
             db, MovieMetadataMapper.FormatActresses(scrapeResult.Movie.Actresses), ct);
-        return new MovieMetadataFetchResult(true, null, scrapeResult.Movie, actresses);
+        var removals = await db.CompletedSceneRemovals.AsNoTracking().Where(r => r.MovieId == movieId).ToListAsync(ct);
+        return new MovieMetadataFetchResult(true, null, scrapeResult.Movie, actresses, IsShortened: SceneRemovalSavings.IsShortened(movie, removals));
     }
 
     public Task<OperationResult> ApplyJavinizerMetadataAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct = default) =>
@@ -724,7 +727,7 @@ public sealed class MovieService(
         if (options.ImportLabel && !string.IsNullOrWhiteSpace(scraped.Label)) movie.MetaLabel = scraped.Label;
         if (options.ImportSeries && !string.IsNullOrWhiteSpace(scraped.Series)) movie.MetaSeries = scraped.Series;
         if (options.ImportDirector && !string.IsNullOrWhiteSpace(scraped.Director)) movie.MetaDirector = scraped.Director;
-        if (options.ImportRuntime && scraped.Runtime.HasValue) movie.MetaRuntimeMinutes = scraped.Runtime;
+        if (options.ImportRuntime && MovieMetadataMapper.ResolveRuntime(scraped) is { } runtime) movie.MetaRuntimeMinutes = runtime;
         if (options.ImportDescription && !string.IsNullOrWhiteSpace(scraped.Description)) movie.MetaDescription = scraped.Description;
 
         var castOrGenresChanged = false;

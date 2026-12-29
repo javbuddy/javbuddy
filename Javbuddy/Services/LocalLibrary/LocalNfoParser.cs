@@ -186,7 +186,8 @@ public static class LocalNfoParser
 
         var fanartUrl = root.Element("fanart")?.Elements("thumb").FirstOrDefault()?.Value?.Trim();
 
-        int? runtimeMinutes = int.TryParse(El("runtime"), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedRuntime)
+        // Some tools write 0 for a runtime they don't know.
+        int? runtimeMinutes = int.TryParse(El("runtime"), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedRuntime) && parsedRuntime > 0
             ? parsedRuntime
             : null;
 

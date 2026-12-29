@@ -212,6 +212,91 @@ public class LocalLibraryClientTests
         Assert.Empty(await CreateClientFor(factory, root).GetUnreachableFoldersAsync([new MovieLocation("ABC-123", root.Path, null)]));
     }
 
+    /// <summary>Emptied, or deleted, or not readable: the movie last found in it is gone either way. The drive its folder is on
+    /// still counts.</summary>
+    [Theory]
+    [InlineData("#recycle", "#recycle", null)]
+    [InlineData("vr/#Recycle/Old", "vr/#Recycle", null)]
+    [InlineData("vr/#recycle", "vr", "vr")]
+    public async Task AMovieRecordedInASystemFolder_IsNotHiddenByThatFolder(string recorded, string onDisk, string? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        root.AddMovieFolder("other/ABC-999");
+        root.AddMovieFolder(onDisk);
+        if (onDisk != "vr" && onDisk.StartsWith("vr/", StringComparison.Ordinal)) root.AddMovieFolder("vr/ABC-100");
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = recorded });
+
+        List<string> unreachable = expected is null ? [] : [Path.Combine(root.Path, expected)];
+        Assert.Equal(unreachable, await CreateClientFor(factory, root).GetUnreachableFoldersAsync());
+    }
+
+    /// <summary>Earlier versions searched the recycle bin first, so the movie can have another copy on the drive that isn't
+    /// mounted, in the same root or in another one.</summary>
+    [Theory]
+    [InlineData("#recycle", false)]
+    [InlineData("other/#recycle", false)]
+    [InlineData("#recycle", true)]
+    public async Task AMovieRecordedInASystemFolder_CouldBeInAnyUnreachableGroupFolder(string recorded, bool inOtherRoot)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        using var otherRoot = new TempDirectory();
+        root.AddMovieFolder("other/ABC-999");
+        root.AddMovieFolder($"{recorded}/ABC-123");
+        otherRoot.AddMovieFolder("other/ABC-998");
+        var drive = (inOtherRoot ? otherRoot : root).AddMovieFolder("vr");
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = recorded });
+        var client = TestLocalLibrary.Over(factory, [root.Path, otherRoot.Path]);
+
+        var unreachable = await client.GetUnreachableFoldersAsync();
+        Assert.Equal([drive], unreachable);
+        Assert.Equal([drive], await client.GetUnreachableFoldersAsync([new MovieLocation(movie.Code, movie.LocalRootPath, movie.LocalGroupFolder)]));
+        Assert.True(new UnreachableFolders(unreachable).MayHide(movie.LocalRootPath, movie.LocalGroupFolder));
+        Assert.False(new UnreachableFolders([]).MayHide(movie.LocalRootPath, movie.LocalGroupFolder));
+    }
+
+    /// <summary>A drive that isn't mounted, whose mount folder a file system or NAS left something in.</summary>
+    [Theory]
+    [InlineData("lost+found")]
+    [InlineData("@eaDir")]
+    [InlineData("RECYCLER")]
+    public async Task ARootOrGroupFolderHoldingOnlySystemFolders_IsUnreachableWhileAGotMovieIsRecordedInIt(string folder)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        root.AddMovieFolder(folder);
+        var client = CreateClientFor(factory, root);
+        Assert.Empty(await client.GetUnreachableFoldersAsync());
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = "vr" });
+
+        Assert.Equal([root.Path], await client.GetUnreachableFoldersAsync());
+        Assert.False(await client.AnyRootReachableAsync());
+
+        root.AddMovieFolder("other/ABC-999");
+        root.AddMovieFolder($"vr/{folder}");
+
+        Assert.Equal([Path.Combine(root.Path, "vr")], await client.GetUnreachableFoldersAsync([new MovieLocation("ABC-123", root.Path, "vr")]));
+        Assert.True(await client.AnyRootReachableAsync());
+    }
+
+    /// <summary>Only the folders below a root are judged by their names, not the root's own path.</summary>
+    [Fact]
+    public async Task ARootThatIsOrIsInASystemFolder_KeepsItsMovies()
+    {
+        using var factory = new TestDbContextFactory();
+        using var temp = new TempDirectory();
+        temp.AddMovieFolder("@Recycle/#recycle/Studio/ABC-123");
+        var root = Path.Combine(temp.Path, "@Recycle", "#recycle");
+        await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root, LocalGroupFolder = "Studio" });
+        var client = TestLocalLibrary.Over(factory, root);
+
+        Assert.Equal(["ABC-123"], (await client.ListMovieFoldersAsync()).Select(f => f.Name));
+        Assert.Equal((root, Path.Combine(root, "Studio", "ABC-123")), await client.ResolveMovieFolderWithRootAsync("ABC-123"));
+        Assert.Empty(await client.GetUnreachableFoldersAsync());
+        Assert.True(await client.AnyRootReachableAsync());
+    }
+
     // An emptied studio folder left behind isn't reported for movies that are found elsewhere, before the first rescan either.
     [Theory]
     [InlineData("ABC-123")]

@@ -839,8 +839,11 @@ public class NfoSyncServiceTests
         }
     }
 
-    [Fact]
-    public async Task ImportMovieNfoAsync_WithNoRuntimeInNfo_FillsItFromTheProbedDuration()
+    [Theory]
+    [InlineData("")]
+    [InlineData("<runtime>0</runtime>")]
+    [InlineData("<runtime>-1</runtime>")]
+    public async Task ImportMovieNfoAsync_WithNoRuntimeInNfo_FillsItFromTheProbedDuration(string runtime)
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
@@ -848,7 +851,7 @@ public class NfoSyncServiceTests
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
 
         var folder = root.AddMovieFolder("SNIS-133");
-        var nfo = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>SNIS-133</title></movie>";
+        var nfo = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>SNIS-133</title>" + runtime + "</movie>";
         await File.WriteAllTextAsync(Path.Combine(folder, "SNIS-133.nfo"), nfo);
 
         var movieId = (await factory.AddAsync(new Movie { Code = "SNIS-133", Status = MovieStatus.Got, MediaDurationSeconds = 5400 })).Id;
@@ -856,7 +859,9 @@ public class NfoSyncServiceTests
         Assert.True((await service.ImportMovieNfoAsync(movieId, nfo)).Success);
 
         using var check = factory.CreateDbContext();
-        Assert.Equal(90, (await check.Movies.SingleAsync(m => m.Id == movieId)).MetaRuntimeMinutes);
+        var movie = await check.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal(90, movie.MetaRuntimeMinutes);
+        if (runtime != "") Assert.Null(movie.NfoConflictDetails);
     }
 
     [Fact]
@@ -1770,6 +1775,7 @@ public class NfoSyncServiceTests
     [Theory]
     [InlineData("<movie><runtime>120</runtime></movie>", "<runtime>80</runtime>")]
     [InlineData("<movie><title>T</title></movie>", null)]
+    [InlineData("<movie><runtime>0</runtime></movie>", null)]
     public async Task SyncRuntimeToNfoAsync_MovieWithoutARuntime_ReplacesOnlyOneTheFileHas(string before, string? expected)
     {
         using var factory = new TestDbContextFactory();

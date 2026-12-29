@@ -12,7 +12,7 @@ Configured via `LocalLibrary:RootPaths`, one path per folder to scan, e.g.:
 The order can decide which folder is used when two roots hold one for the same movie (see [Two folders for one movie](#two-folders-for-one-movie)). A root that is missing, or that is empty although Javbuddy has Got movies recorded under it, counts as offline, and its movies are left as they are. The same goes for a [group folder](#where-movie-folders-can-be) that a drive is mounted on, such as `/media/vr` in the root `/media`: while it is empty or can't be read, the movies last found in it, or in a group folder inside it, are left as they are. Two limits:
 
 - If unmounting removes the mount folder itself while other folders are left beside it, that looks the same as deleting it, and its movies go back to Wanted at the next rescan. Make such a folder a root of its own instead of the one above it.
-- Which group folder a movie is in is recorded when a rescan finds it. A movie not found since the update that added this could be in any group folder of its root, so it's left as it is while one of them is empty (system folders such as `lost+found` don't count).
+- Which group folder a movie is in is recorded when a rescan finds it. A movie not found since the update that added this could be in any group folder of its root, so it's left as it is while one of them is empty (the ignored system folders [below](#where-movie-folders-can-be), such as `lost+found`, don't count). A movie last found in such a system folder could also be in another root, so an empty group folder in any root does that.
 
 Don't put one root inside another.
 
@@ -58,15 +58,14 @@ A movie's folder sits directly in a root, or inside one or two group folders, fo
 - **Any other folder is a group folder.** Its own name isn't used, and the movies are looked for inside it. Keep `.nfo` files and videos out of it (images are fine), and don't give it a name that looks like a code: `Example2020` and `2024-01` do, `Example Studio`, `Example (2020)` and `2024` don't. Otherwise it can be taken for one movie, and the movies in it aren't found.
 - **Nothing is looked for inside a movie's folder** except `extrafanart/` and `.actors/`. Videos in `ABCD-123/ABCD-123/` or `ABCD-123/CD1/` aren't found.
 - **A file directly in a root** isn't picked up.
-- **Ignored**, with everything in them: folders whose name starts with a dot, and those named `extrafanart`, `extrathumbs`, `sample`, `samples`, `proof`, `subs`, `subtitles`, `featurettes`, `actors` or `actor`, in any case. More names may be added in a minor release.
+- **Ignored**, with everything in them: folders whose name starts with a dot, and those named `extrafanart`, `extrathumbs`, `sample`, `samples`, `proof`, `subs`, `subtitles`, `featurettes`, `actors` or `actor`, in any case. So are recycle bins and other system folders: `#recycle`, `@Recycle`, `$RECYCLE.BIN`, `RECYCLER`, `Network Trash Folder`, `#snapshot`, `@Recently-Snapshot`, `@eaDir`, `System Volume Information`, `lost+found` and `Temporary Items`. Only folders below a root count: the root itself, and the folders it is in, can have any name. More names may be added in a minor release.
 - **Symbolic links** to a folder or a video are followed, as if it were there itself. A video that is itself a link is never rewritten, though: repairing it, writing chapters into it and removing scenes from it are refused.
 
 Not guaranteed:
 
 - what happens to folders nested deeper than that;
 - whether a folder without a video is added as a movie;
-- whether a group folder is recognized when its name looks like a code or it holds an `.nfo`;
-- what happens to system folders that don't start with a dot, such as a NAS's `#recycle` or `@eaDir`. Keep recycle bins outside the roots: a movie in one can be taken for part of your library.
+- whether a group folder is recognized when its name looks like a code or it holds an `.nfo`.
 
 Javbuddy currently deletes a movie's files only when its folder sits directly in a root and isn't a symbolic link. Delete the others by hand.
 

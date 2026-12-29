@@ -66,21 +66,9 @@
         StateHasChanged();
     }
 
-    /// <summary>Called by a <see cref="ToolbarMenuItem"/> picked with the keyboard: the item goes away with the menu.</summary>
-    internal async Task FocusButtonAsync()
-    {
-        try
-        {
-            await buttonRef.FocusAsync(preventScroll: true);
-        }
-        catch (JSException)
-        {
-            // The page was left meanwhile.
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
+    /// <summary>Called when the menu closes from the keyboard (Escape, or a <see cref="ToolbarMenuItem"/> picked with it): the
+    /// entry that has the focus goes away with the menu.</summary>
+    internal Task FocusButtonAsync() => MenuFocus.ToButtonAsync(buttonRef);
 
     // Bound on the first opening rather than the first render, so a page whose menus are never opened
     // makes no call for them. The wrapper outlives the menu, so once is enough.
@@ -100,10 +88,14 @@
 
     /// <summary>Called from app-shell.js (javbuddyKeys) for Escape pressed on the button or in the menu.</summary>
     [JSInvokable]
-    public void HandleBoundKey(string key)
+    public async Task HandleBoundKey(string key)
     {
-        if (key == "Escape")
-            Close();
+        if (key != "Escape" || !open)
+            return;
+        // Asked for before the render that removes the menu.
+        var focusing = FocusButtonAsync();
+        Close();
+        await focusing;
     }
 
     public void Dispose() => selfRef?.Dispose();

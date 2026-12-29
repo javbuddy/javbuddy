@@ -25,7 +25,7 @@ public class MovieCleanupTests : BunitContext
 
     /// <summary>Registers the movies for the page's on-demand card load and returns their IDs, as
     /// BuildQueueAsync / a session's Queue would hold them.</summary>
-    private List<int> Queued(IEnumerable<Movie> movies)
+    internal List<int> Queued(IEnumerable<Movie> movies)
     {
         var ids = new List<int>();
         foreach (var movie in movies)
@@ -36,7 +36,7 @@ public class MovieCleanupTests : BunitContext
         return ids;
     }
 
-    private TestDbContextFactory SetUpServices(
+    internal TestDbContextFactory SetUpServices(
         IMovieCleanupService? cleanupService = null,
         Javbuddy.Services.VideoRepair.IVideoRepairService? repairService = null,
         MovieChangeNotifier? movieChangeNotifier = null,

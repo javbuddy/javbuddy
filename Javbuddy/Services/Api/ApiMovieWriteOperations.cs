@@ -327,7 +327,7 @@ public static class ApiMovieWriteOperations
         }
 
         var handoff = handoffs.Add(id, fetched);
-        return ApiOutcome.Ok(ApiMappers.ToJavinizerFetch(handoff, MovieMetadataFetchDiff.Build(movie, scraped, fetched.Actresses)));
+        return ApiOutcome.Ok(ApiMappers.ToJavinizerFetch(handoff, MovieMetadataFetchDiff.Build(movie, scraped, fetched.Actresses, fetched.IsShortened)));
     }
 
     /// <summary>The error for a fetch id that's unknown, expired or another movie's.</summary>

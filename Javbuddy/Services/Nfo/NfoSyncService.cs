@@ -645,7 +645,7 @@ public sealed class NfoSyncService(
     public Task<bool> SyncRuntimeToNfoAsync(int movieId, int minutes, CancellationToken ct = default) =>
         WriteToNfoAsync(
             movieId,
-            (movie, root) => (movie.MetaRuntimeMinutes ?? NfoDriftDetector.ReadNfo(root).RuntimeMinutes) is not null
+            (movie, root) => (movie.MetaRuntimeMinutes ?? NfoDriftDetector.ReadNfo(root).RuntimeMinutes) is > 0
                 && NfoFieldSync.ApplyRuntime(root, minutes),
             ct);
 

@@ -138,6 +138,8 @@ public class SortLayoutCheckTests : IDisposable
     [InlineData("ZZQA-101", "ZZQA-101", "ZZQA-101", false)]
     [InlineData("ZZQA-101", "Invented Studio/2024/Jane Example", "ZZQA-101", false)]
     [InlineData("ZZQA-101", "Samples", "ZZQA-101", false)]
+    [InlineData("ZZQA-101", "#recycle", "ZZQA-101", false)]
+    [InlineData("ZZQA-101", "Invented Studio/@EADIR", "ZZQA-101", false)]
     [InlineData("ZZQA-101", "ZZQA-101", DefaultFolder, false)]
     [InlineData("oddname", "oddname", "oddname", false)]
     public async Task NestingVerdict_MatchesTheLibraryReader(string code, string? subfolder, string folder, bool readable)

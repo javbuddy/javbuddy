@@ -47,6 +47,14 @@ public class MovieLookupServiceTests
     }
 
     [Fact]
+    public async Task LookupAsync_ARuntimeJavinizerDoesNotKnow_IsNull()
+    {
+        javinizer.ScrapeAsync("ABP-123", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, new MovieViewDto { Id = "ABP-123", Runtime = 0 }, null));
+
+        Assert.Null((await Service().LookupAsync("ABP-123")).Result!.RuntimeMinutes);
+    }
+
+    [Fact]
     public async Task LookupAsync_FallsBackToJavinizer_WhenR18DevDoesNotKnowIt()
     {
         javinizer.ScrapeAsync("ABP-123", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, new MovieViewDto

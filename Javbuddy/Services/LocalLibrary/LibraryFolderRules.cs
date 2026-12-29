@@ -5,7 +5,8 @@ namespace Javbuddy.Services.LocalLibrary;
 /// <summary>What the library scan makes of one folder below a root.</summary>
 public enum LibraryFolderKind
 {
-    /// <summary>Never a movie, and not searched either (hidden, or a sidecar folder such as <c>extrafanart</c>).</summary>
+    /// <summary>Never a movie, and not searched either (hidden, a sidecar folder such as <c>extrafanart</c>, or a system
+    /// folder such as a recycle bin).</summary>
     Ignored,
 
     /// <summary>A movie's folder. Movies aren't searched for inside it.</summary>
@@ -30,23 +31,26 @@ public static class LibraryFolderRules
         MovieFolderFiles.ExtraFanartFolderName, "extrathumbs", "sample", "samples", "proof", "subs", "subtitles", "featurettes", ".actors", "actors", ".actor", "actor"
     };
 
-    // Made by the file system, Windows, a Mac or a NAS, often empty or unreadable, and never where a drive is mounted.
+    // Made by the file system, Windows, a Mac or a NAS. What they hold is deleted, an old copy or no movie at all.
     private static readonly HashSet<string> SystemFolderNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "lost+found", "$RECYCLE.BIN", "System Volume Information", "#recycle", "#snapshot", "@eaDir",
+        "lost+found", "$RECYCLE.BIN", "RECYCLER", "System Volume Information", "#recycle", "#snapshot", "@eaDir",
         "@Recycle", "@Recently-Snapshot", "Network Trash Folder", "Temporary Items"
     };
 
+    /// <summary>Whether a folder below a root has the name of a system folder. The root's own path isn't judged by this.</summary>
+    public static bool IsSystemFolder(string name) => SystemFolderNames.Contains(name);
+
     /// <summary>Whether a group folder (as <see cref="Models.Movie.LocalGroupFolder"/> stores it) is a system folder or in
-    /// one, so that finding it empty doesn't suggest a drive that isn't mounted, nor finding it unreadable that movies
-    /// may be hidden in it.</summary>
-    public static bool IsInSystemFolder(string groupFolder) => groupFolder.Split('/').Any(SystemFolderNames.Contains);
+    /// one, as earlier versions recorded for movies they found there. They searched those first, so the movie can have another
+    /// copy in any folder of any root: such a location counts as not recorded.</summary>
+    public static bool IsInSystemFolder(string groupFolder) => groupFolder.Split('/').Any(IsSystemFolder);
 
     /// <summary>Classifies one folder. <paramref name="depth"/> is 0 directly below the root;
     /// <paramref name="holdsMovieFiles"/> is only asked when the name doesn't settle it.</summary>
     public static LibraryFolderKind Classify(string name, int depth, Func<bool> holdsMovieFiles)
     {
-        if (name.StartsWith('.') || IgnoredDirectoryNames.Contains(name)) return LibraryFolderKind.Ignored;
+        if (name.StartsWith('.') || IgnoredDirectoryNames.Contains(name) || IsSystemFolder(name)) return LibraryFolderKind.Ignored;
         if (IsMovieCode(name) || holdsMovieFiles()) return LibraryFolderKind.Movie;
         return depth < MaxGroupFolders ? LibraryFolderKind.Group : LibraryFolderKind.DepthLimit;
     }

@@ -131,6 +131,53 @@ public class MovieMetadataRefreshModalTests : BunitContext
         Assert.Equal("Mikami Yua", cut.Find("#field-actresses").Closest(".import-field-item")!.QuerySelector(".field-new-value")!.TextContent);
     }
 
+    // javinizer-go sends 0 when it doesn't know the runtime.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Modal_ARuntimeJavinizerDoesNotKnow_CannotBeApplied(int runtime)
+    {
+        var movieService = Substitute.For<IMovieService>();
+        var scraped = CreateScrapedMovie();
+        scraped.Runtime = runtime;
+        movieService.FetchJavinizerMetadataAsync(1, Arg.Any<CancellationToken>()).Returns(new MovieMetadataFetchResult(true, null, scraped));
+        Services.AddSingleton(movieService);
+
+        var cut = Render<MovieMetadataRefreshModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-100", MetaRuntimeMinutes = 120 }));
+
+        var checkbox = cut.Find("#field-runtime");
+        Assert.False(checkbox.HasAttribute("checked"));
+        Assert.True(checkbox.HasAttribute("disabled"));
+        Assert.Equal("—", checkbox.Closest(".import-field-item")!.QuerySelector(".field-new-value")!.TextContent);
+    }
+
+    /// <summary>The scraped runtime is that of the whole release, the movie's own that of its shortened video.</summary>
+    [Fact]
+    public async Task Modal_AMovieWithRemovedScenes_OffersTheFullRuntimeWithoutSelectingIt()
+    {
+        var movieService = Substitute.For<IMovieService>();
+        var scraped = CreateScrapedMovie();
+        movieService.FetchJavinizerMetadataAsync(1, Arg.Any<CancellationToken>()).Returns(new MovieMetadataFetchResult(true, null, scraped, IsShortened: true));
+        movieService.ApplyJavinizerMetadataAsync(1, scraped, Arg.Any<MovieMetadataImportOptions>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        Services.AddSingleton(movieService);
+
+        var cut = Render<MovieMetadataRefreshModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-100", MetaRuntimeMinutes = 95 }));
+
+        Assert.False(cut.Find("#field-runtime").HasAttribute("checked"));
+        Assert.True(cut.Find("#field-title").HasAttribute("checked"));
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Select All Changes")).ClickAsync();
+        Assert.False(cut.Find("#field-runtime").HasAttribute("checked"));
+
+        cut.Find("#field-runtime").Change(true);
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Apply Selected")).ClickAsync();
+
+        await movieService.Received(1).ApplyJavinizerMetadataAsync(1, scraped, Arg.Is<MovieMetadataImportOptions>(o => o.ImportRuntime), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Modal_KeepAllCurrent_UnchecksEveryField()
     {

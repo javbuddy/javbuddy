@@ -40,7 +40,7 @@
                             var hasLabel = !string.IsNullOrWhiteSpace(scraped.Label);
                             var hasSeries = !string.IsNullOrWhiteSpace(scraped.Series);
                             var hasDirector = !string.IsNullOrWhiteSpace(scraped.Director);
-                            var hasRuntime = scraped.Runtime.HasValue;
+                            var newRuntime = MovieMetadataMapper.ResolveRuntime(scraped);
                             var hasDescription = !string.IsNullOrWhiteSpace(scraped.Description);
                             var hasActresses = !string.IsNullOrWhiteSpace(NewActresses);
                             var hasGenres = !string.IsNullOrWhiteSpace(NewGenres);
@@ -131,14 +131,14 @@
                             </div>
                         </div>
 
-                        <div class="import-field-item @(hasRuntime ? "" : "field-unavailable")">
+                        <div class="import-field-item @(newRuntime.HasValue ? "" : "field-unavailable")">
                             <div class="form-check m-0">
                                 <input class="form-check-input" type="checkbox" id="field-runtime"
-                                       @bind="importOptions.ImportRuntime" disabled="@(!hasRuntime || isApplying)" />
+                                       @bind="importOptions.ImportRuntime" disabled="@(!newRuntime.HasValue || isApplying)" />
                                 <label class="form-check-label fw-medium" for="field-runtime">Runtime</label>
                             </div>
                             <div class="field-values">
-                                <span class="field-new-value">@(hasRuntime ? $"{scraped.Runtime} min" : "—")</span>
+                                <span class="field-new-value">@(newRuntime.HasValue ? $"{newRuntime} min" : "—")</span>
                                 <span class="field-current-value">Current: @(Movie.MetaRuntimeMinutes.HasValue ? $"{Movie.MetaRuntimeMinutes} min" : "None")</span>
                             </div>
                         </div>
@@ -232,6 +232,8 @@
     private MovieViewDto? scraped;
     // The scraped cast as applying it would store it (see MovieMetadataFetchResult.Actresses).
     private string? scrapedActresses;
+    // Scenes were removed from the movie's video, so the scraped runtime isn't its own.
+    private bool isShortened;
     private int? lastMovieId;
     private MovieMetadataImportOptions importOptions = new();
 
@@ -268,6 +270,7 @@
             {
                 scraped = result.Scraped;
                 scrapedActresses = result.Actresses;
+                isShortened = result.IsShortened;
                 InitializeImportOptions();
             }
             else
@@ -279,7 +282,8 @@
     }
 
     /// <summary>Also used as the "Select All Changes" button handler — selects every field that
-    /// both has an incoming value and differs from the movie's current value.</summary>
+    /// both has an incoming value and differs from the movie's current value, except the full runtime of a movie with removed
+    /// scenes.</summary>
     private void InitializeImportOptions()
     {
         if (scraped is null || Movie is null) return;
@@ -293,7 +297,7 @@
             ImportLabel = Differs(Movie.MetaLabel, scraped.Label),
             ImportSeries = Differs(Movie.MetaSeries, scraped.Series),
             ImportDirector = Differs(Movie.MetaDirector, scraped.Director),
-            ImportRuntime = DiffersInt(Movie.MetaRuntimeMinutes, scraped.Runtime),
+            ImportRuntime = MovieMetadataFetchDiff.DiffersRuntime(Movie.MetaRuntimeMinutes, scraped, isShortened),
             ImportDescription = Differs(Movie.MetaDescription, scraped.Description),
             ImportActresses = Differs(Movie.MetaActresses, NewActresses),
             ImportGenres = Differs(Movie.MetaGenres, NewGenres),
@@ -307,8 +311,6 @@
     private static bool Differs(string? current, string? incoming) => MovieMetadataFetchDiff.Differs(current, incoming);
 
     private static bool DiffersDate(DateTime? current, DateTime? incoming) => MovieMetadataFetchDiff.DiffersDate(current, incoming);
-
-    private static bool DiffersInt(int? current, int? incoming) => MovieMetadataFetchDiff.DiffersInt(current, incoming);
 
     private async Task ApplySelected()
     {

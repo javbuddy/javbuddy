@@ -147,6 +147,21 @@ public class NfoFieldSyncTests
         Assert.Equal("2024-06-15", root.Element("releasedate")!.Value);
     }
 
+    /// <summary>Some tools write 0 for a runtime they don't know.</summary>
+    [Theory]
+    [InlineData(null, 5400.0, NfoDriftKind.None)]
+    [InlineData(0, 5400.0, NfoDriftKind.None)] // Stored by earlier versions.
+    [InlineData(90, 5400.0, NfoDriftKind.None)] // Taken from the video.
+    [InlineData(95, 5400.0, NfoDriftKind.ExternalEdit)]
+    [InlineData(90, null, NfoDriftKind.ExternalEdit)]
+    public void ARuntimeOf0InTheFile_IsNoDriftFromNoneOrTheVideosOwn(int? stored, double? videoSeconds, NfoDriftKind expected)
+    {
+        var root = Load("<movie><title>T</title><runtime>0</runtime></movie>");
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "T", MetaRuntimeMinutes = stored, MediaDurationSeconds = videoSeconds };
+
+        Assert.Equal(expected, NfoDriftDetector.Evaluate(movie, NfoDriftDetector.ReadNfo(root), baseline: null).Kind);
+    }
+
     [Fact]
     public void RuntimeWithAUnit_IsOverwritten()
     {

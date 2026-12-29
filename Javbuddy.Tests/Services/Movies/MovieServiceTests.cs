@@ -1556,6 +1556,39 @@ public class MovieServiceTests
         Assert.Equal("Mikami Yua", result.Actresses);
     }
 
+    [Theory]
+    [InlineData(5700.0, true)]
+    [InlineData(7200.0, false)] // downloaded again, at full length
+    public async Task FetchJavinizerMetadataAsync_SaysWhetherTheMoviesVideoIsAShortenedOne(double durationSeconds, bool expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-100", LocalFileSizeBytes = 1000, MediaDurationSeconds = durationSeconds });
+        await factory.AddAsync(new CompletedSceneRemoval { MovieId = movie.Id, OriginalDurationSeconds = 7200, NewDurationSeconds = 5700, RemovedAt = DateTime.UtcNow });
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, CreateScrapedMovie(), null));
+
+        var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movie.Id);
+
+        Assert.True(result.Success);
+        Assert.Equal(expected, result.IsShortened);
+    }
+
+    [Theory]
+    [InlineData(0, 120)] // javinizer-go doesn't know it
+    [InlineData(150, 150)]
+    public async Task ApplyJavinizerMetadataAsync_ImportRuntime_NeverStoresAnUnknownOne(int scrapedRuntime, int expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-100", MetaRuntimeMinutes = 120 });
+
+        var result = await TestServices.MovieService(factory).ApplyJavinizerMetadataAsync(
+            movie.Id, new MovieViewDto { Runtime = scrapedRuntime }, new MovieMetadataImportOptions { ImportRuntime = true });
+
+        Assert.True(result.Success);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await db.Movies.SingleAsync()).MetaRuntimeMinutes);
+    }
+
     [Fact]
     public async Task FetchJavinizerMetadataAsync_ScrapeFails_ReturnsError()
     {
