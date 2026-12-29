@@ -29,6 +29,9 @@ public static class ApiMovieOperations
     public const int MaxStatusCodes = 500;
     public const string DefaultSort = "added";
 
+    /// <summary>GET /movies/missing without <c>desc</c>: oldest first.</summary>
+    public const bool MissingDescendingByDefault = false;
+
     /// <summary>The Movies grid's sorts the API offers. Random isn't one: its order depends on a per-session seed.</summary>
     public static readonly IReadOnlySet<string> SortFields = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -228,7 +231,7 @@ public static class ApiMovieOperations
         {
             return ApiError.Invalid(errors);
         }
-        var page = await grid.GetMissingPageAsync(desc ?? false, resolvedSkip, resolvedTake, ct);
+        var page = await grid.GetMissingPageAsync(desc ?? MissingDescendingByDefault, resolvedSkip, resolvedTake, ct);
         return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 

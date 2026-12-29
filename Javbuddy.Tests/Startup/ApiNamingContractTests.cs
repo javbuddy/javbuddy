@@ -38,12 +38,13 @@ public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsT
         // Both surfaces were really read.
         Assert.Contains(values, v => v.Path.StartsWith("openapi", StringComparison.Ordinal) && v.Name == "javbuddyChanged");
         Assert.Contains(values, v => v.Path.StartsWith("list_tags input", StringComparison.Ordinal) && v.Name == "newest");
-        Assert.Empty(values.Where(v => !CamelCase().IsMatch(v.Name)).Select(v => $"{v.Path}: {v.Name}"));
+        // docs/compatibility.md names vrType as the exception.
+        Assert.Empty(values.Where(v => !v.Path.EndsWith("/vrType", StringComparison.Ordinal) && !CamelCase().IsMatch(v.Name)).Select(v => $"{v.Path}: {v.Name}"));
     }
 
-    /// <summary>The query parameters and route segments with a fixed set of values are plain strings in the OpenAPI
-    /// document, so their values are checked where they're defined: every public set, or dictionary by name, of an
-    /// <c>Api…Operations</c> class. Found by type, so a new one is checked too.</summary>
+    /// <summary>The same where the values of query parameters and route segments are defined, so one the OpenAPI document
+    /// doesn't list is checked too: every public set, or dictionary by name, of an <c>Api…Operations</c> class. Found by
+    /// type, so a new one is checked too.</summary>
     [Fact]
     public void EveryFixedParameterValue_IsCamelCase()
     {

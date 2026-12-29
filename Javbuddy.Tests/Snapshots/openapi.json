@@ -26,6 +26,7 @@
         "additionalProperties": false,
         "properties": {
           "name": {
+            "maxLength": 100,
             "type": "string"
           }
         },
@@ -54,6 +55,7 @@
         "additionalProperties": false,
         "properties": {
           "name": {
+            "maxLength": 200,
             "type": "string"
           }
         },
@@ -213,9 +215,11 @@
         "additionalProperties": false,
         "properties": {
           "firstName": {
+            "maxLength": 200,
             "type": "string"
           },
           "lastName": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
@@ -422,6 +426,7 @@
             ]
           },
           "updateNfoOnDisk": {
+            "default": false,
             "type": [
               "boolean",
               "null"
@@ -445,22 +450,28 @@
           },
           "bustCm": {
             "format": "int32",
+            "maximum": 300,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
             ]
           },
           "cupSize": {
+            "maxLength": 10,
             "type": [
               "null",
               "string"
             ]
           },
           "firstName": {
+            "maxLength": 200,
             "type": "string"
           },
           "heightCm": {
             "format": "int32",
+            "maximum": 300,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -468,6 +479,8 @@
           },
           "hipsCm": {
             "format": "int32",
+            "maximum": 300,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -480,18 +493,21 @@
             "type": "boolean"
           },
           "japaneseNameKana": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
             ]
           },
           "japaneseNameKanji": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
             ]
           },
           "lastName": {
+            "maxLength": 200,
             "type": [
               "null",
               "string"
@@ -499,6 +515,8 @@
           },
           "waistCm": {
             "format": "int32",
+            "maximum": 300,
+            "minimum": 1,
             "type": [
               "integer",
               "null"
@@ -1481,6 +1499,8 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": "array"
           }
         },
@@ -2248,6 +2268,7 @@
               ],
               "type": "string"
             },
+            "minItems": 1,
             "type": "array"
           }
         },
@@ -2415,6 +2436,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
+            "maxLength": 50,
             "type": "string"
           }
         },
@@ -2478,6 +2500,8 @@
                 "string"
               ]
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": "array"
           },
           "removeTagIds": {
@@ -2820,6 +2844,27 @@
             "type": "boolean"
           },
           "vrType": {
+            "enum": [
+              "3D FSBS",
+              "3D FTAB",
+              "3D HSBS",
+              "3D HTAB",
+              "3D MVC",
+              "3D SBS",
+              "3D TAB",
+              "3D",
+              "Fisheye SBS",
+              "Fisheye TB",
+              "Fisheye",
+              "VR",
+              "VR180 SBS",
+              "VR180 TB",
+              "VR180",
+              "VR360 SBS",
+              "VR360 TB",
+              "VR360",
+              null
+            ],
             "type": [
               "null",
               "string"
@@ -2989,6 +3034,7 @@
             ]
           },
           "manualTitle": {
+            "maxLength": 300,
             "type": [
               "null",
               "string"
@@ -3404,7 +3450,9 @@
             ]
           },
           "skip": {
+            "default": 0,
             "format": "int32",
+            "minimum": 0,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3413,13 +3461,32 @@
             ]
           },
           "sort": {
+            "default": "added",
+            "enum": [
+              "added",
+              "apexes",
+              "bitrate",
+              "cast",
+              "code",
+              "favorites",
+              "highlights",
+              "release",
+              "runtime",
+              "scenes",
+              "size",
+              "status",
+              null
+            ],
             "type": [
               "null",
               "string"
             ]
           },
           "take": {
+            "default": 50,
             "format": "int32",
+            "maximum": 500,
+            "minimum": 1,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -3927,6 +3994,8 @@
                 "string"
               ]
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": [
               "array",
               "null"
@@ -3998,6 +4067,7 @@
         "properties": {
           "max": {
             "format": "int32",
+            "minimum": 0,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -4007,6 +4077,7 @@
           },
           "min": {
             "format": "int32",
+            "minimum": 0,
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -4589,6 +4660,8 @@
                 "string"
               ]
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": "array"
           }
         },
@@ -5016,6 +5089,7 @@
             "$ref": "#/components/schemas/TagBulkAction"
           },
           "createReplacementRule": {
+            "default": false,
             "type": [
               "boolean",
               "null"
@@ -5030,6 +5104,8 @@
                 "string"
               ]
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": "array"
           },
           "targetTagId": {
@@ -5075,6 +5151,7 @@
         "additionalProperties": false,
         "properties": {
           "name": {
+            "maxLength": 200,
             "type": "string"
           },
           "parentTagId": {
@@ -5155,6 +5232,7 @@
         "additionalProperties": false,
         "properties": {
           "createReplacementRule": {
+            "default": false,
             "type": [
               "boolean",
               "null"
@@ -5178,6 +5256,7 @@
         "additionalProperties": false,
         "properties": {
           "name": {
+            "maxLength": 200,
             "type": "string"
           },
           "parentTagId": {
@@ -5461,6 +5540,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
+            "maxLength": 50,
             "type": "string"
           }
         },
@@ -5504,7 +5584,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -5516,7 +5598,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -6534,7 +6619,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -6546,7 +6633,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -6636,7 +6726,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -6648,6 +6740,21 @@
             "in": "query",
             "name": "sort",
             "schema": {
+              "default": "added",
+              "enum": [
+                "added",
+                "apexes",
+                "bitrate",
+                "cast",
+                "code",
+                "favorites",
+                "highlights",
+                "release",
+                "runtime",
+                "scenes",
+                "size",
+                "status"
+              ],
               "type": "string"
             }
           },
@@ -6655,7 +6762,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7333,6 +7443,12 @@
             "in": "query",
             "name": "compilation",
             "schema": {
+              "default": "any",
+              "enum": [
+                "any",
+                "exclude",
+                "only"
+              ],
               "type": "string"
             }
           },
@@ -7347,6 +7463,7 @@
             "in": "query",
             "name": "includeDeleted",
             "schema": {
+              "default": false,
               "type": "boolean"
             }
           },
@@ -7361,7 +7478,10 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "maximum": 5000,
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7373,6 +7493,13 @@
             "in": "query",
             "name": "status",
             "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "got",
+                "untracked",
+                "wanted"
+              ],
               "type": "string"
             }
           },
@@ -7387,7 +7514,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7399,6 +7529,12 @@
             "in": "query",
             "name": "vr",
             "schema": {
+              "default": "any",
+              "enum": [
+                "any",
+                "exclude",
+                "only"
+              ],
               "type": "string"
             }
           },
@@ -7407,6 +7543,7 @@
             "name": "yearFrom",
             "schema": {
               "format": "int32",
+              "maximum": 9999,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7419,6 +7556,7 @@
             "name": "yearTo",
             "schema": {
               "format": "int32",
+              "maximum": 9999,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7550,7 +7688,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 20,
               "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7631,7 +7772,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 10,
               "format": "int32",
+              "maximum": 50,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7715,6 +7859,11 @@
             "name": "kind",
             "required": true,
             "schema": {
+              "enum": [
+                "apex",
+                "highlight",
+                "scene"
+              ],
               "type": "string"
             }
           },
@@ -7734,7 +7883,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7746,6 +7897,11 @@
             "in": "query",
             "name": "sort",
             "schema": {
+              "default": "release",
+              "enum": [
+                "added",
+                "release"
+              ],
               "type": "string"
             }
           },
@@ -7765,7 +7921,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7830,6 +7989,11 @@
             "name": "kind",
             "required": true,
             "schema": {
+              "enum": [
+                "apex",
+                "highlight",
+                "scene"
+              ],
               "type": "string"
             }
           }
@@ -7889,7 +8053,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -7908,7 +8074,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8175,7 +8344,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8187,7 +8358,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8251,7 +8425,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8263,7 +8439,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8367,7 +8546,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8379,6 +8560,21 @@
             "in": "query",
             "name": "sort",
             "schema": {
+              "default": "added",
+              "enum": [
+                "added",
+                "apexes",
+                "bitrate",
+                "cast",
+                "code",
+                "favorites",
+                "highlights",
+                "release",
+                "runtime",
+                "scenes",
+                "size",
+                "status"
+              ],
               "type": "string"
             }
           },
@@ -8386,6 +8582,10 @@
             "in": "query",
             "name": "status",
             "schema": {
+              "enum": [
+                "got",
+                "wanted"
+              ],
               "type": "string"
             }
           },
@@ -8412,7 +8612,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8759,6 +8962,7 @@
             "in": "query",
             "name": "desc",
             "schema": {
+              "default": false,
               "type": "boolean"
             }
           },
@@ -8766,7 +8970,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -8778,7 +8984,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -9019,6 +9228,7 @@
             "in": "query",
             "name": "deleteFiles",
             "schema": {
+              "default": false,
               "type": "boolean"
             }
           }
@@ -11187,6 +11397,7 @@
             "in": "query",
             "name": "includeClips",
             "schema": {
+              "default": false,
               "type": "boolean"
             }
           }
@@ -11742,7 +11953,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 10,
               "format": "int32",
+              "maximum": 50,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -12065,7 +12279,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -12077,6 +12293,13 @@
             "in": "query",
             "name": "sort",
             "schema": {
+              "default": "name",
+              "enum": [
+                "leastUsed",
+                "mostUsed",
+                "name",
+                "newest"
+              ],
               "type": "string"
             }
           },
@@ -12084,7 +12307,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -12796,7 +13022,9 @@
             "in": "query",
             "name": "skip",
             "schema": {
+              "default": 0,
               "format": "int32",
+              "minimum": 0,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",
@@ -12808,6 +13036,14 @@
             "in": "query",
             "name": "status",
             "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "downloading",
+                "error",
+                "finished",
+                "paused"
+              ],
               "type": "string"
             }
           },
@@ -12815,7 +13051,10 @@
             "in": "query",
             "name": "take",
             "schema": {
+              "default": 50,
               "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": [
                 "integer",

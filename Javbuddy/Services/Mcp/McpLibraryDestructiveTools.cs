@@ -93,7 +93,7 @@ public sealed class McpLibraryDestructiveTools(
             return McpToolResults.Error(ApiError.Invalid("sourceTagIds", $"sourceTagIds must hold between 1 and {MaxMergeTags} ids."));
         }
         return McpToolResults.From(
-            await ApiTagOperations.MergeManyAsync(sourceTagIds, targetTagId, createReplacementRule == true, MaxMergeTags, tags, ct),
+            await ApiTagOperations.MergeManyAsync(sourceTagIds, targetTagId, createReplacementRule ?? ApiTagOperations.CreateReplacementRuleByDefault, MaxMergeTags, tags, ct),
             r => $"Merged {r.Updated} tags into tag {targetTagId}.");
     }
 }

@@ -58,6 +58,10 @@ public static class ApiEnum
     /// <summary>Every value's wire name, in declaration order.</summary>
     public static IReadOnlyList<string> Names<T>() where T : struct, Enum => [.. Cache<T>.Members.Select(m => m.Name)];
 
+    /// <summary><see cref="Names{T}()"/> for an enum type known only at run time.</summary>
+    public static IReadOnlyList<string> Names(Type enumType) =>
+        (IReadOnlyList<string>)typeof(ApiEnum).GetMethod(nameof(Names), 1, [])!.MakeGenericMethod(enumType).Invoke(null, null)!;
+
     /// <summary>Reads a wire name exactly, as a JSON body gives it.</summary>
     public static bool TryParseExact<T>(string? text, out T value) where T : struct, Enum =>
         TryFind(text, StringComparison.Ordinal, out value);

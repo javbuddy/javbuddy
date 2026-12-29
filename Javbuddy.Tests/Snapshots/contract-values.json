@@ -1,0 +1,36 @@
+{
+  "api": {
+    "descendingByDefault": {
+      "added": true,
+      "apexes": true,
+      "bitrate": true,
+      "cast": true,
+      "code": false,
+      "favorites": true,
+      "highlights": true,
+      "release": true,
+      "runtime": true,
+      "scenes": true,
+      "size": true,
+      "status": false
+    },
+    "limits": {
+      "bytes of a JSON body of POST /actors/{id}/photos": {
+        "maximum": 65536
+      },
+      "filter.ranges.releaseYear": {
+        "maximum": 9999,
+        "minimum": 1
+      },
+      "finished .nfo pushes kept": 20,
+      "minutes a releaseId or fetchId lasts": 30
+    }
+  },
+  "mcp": {
+    "limits": {
+      "search_releases: releases returned": {
+        "maximum": 50
+      }
+    }
+  }
+}

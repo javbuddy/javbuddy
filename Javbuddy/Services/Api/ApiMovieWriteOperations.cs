@@ -20,6 +20,13 @@ public static class ApiMovieWriteOperations
 {
     public const int MaxCodeLength = 50;
 
+    /// <summary>The most movies one REST request may name: a bulk edit or an .nfo push by id. The MCP tool takes
+    /// fewer.</summary>
+    public const int MaxBulkMovies = 500;
+
+    public const bool DeleteFilesByDefault = false;
+    public const bool IncludeClipsByDefault = false;
+
     /// <summary>The per-movie review actions, by the name the REST route and the MCP tool take.</summary>
     public static readonly IReadOnlyDictionary<string, Func<IMovieCleanupService, int, CancellationToken, Task<OperationResult>>> ReviewActions =
         new Dictionary<string, Func<IMovieCleanupService, int, CancellationToken, Task<OperationResult>>>(StringComparer.Ordinal)

@@ -28,6 +28,10 @@ public static class ApiCatalogOperations
     public const int MaxSuggestTake = 50;
     public const int DefaultRelatedTake = 20;
     public const int MaxRelatedTake = 100;
+    public const int MaxYear = 9999;
+    public const string DefaultStatus = "all";
+    public const string DefaultFlag = "any";
+    public const bool IncludeDeletedByDefault = false;
 
     public static readonly IReadOnlyDictionary<string, R18DevCatalogStatus> Statuses = new Dictionary<string, R18DevCatalogStatus>(StringComparer.Ordinal)
     {
@@ -61,21 +65,21 @@ public static class ApiCatalogOperations
         {
             errors["skip"] = [$"skip must be {R18DevReleaseBrowseService.MaxRangeSkip} or less: the catalog is read from its start. Narrow the filters instead."];
         }
-        var status = Resolve(query.Status, "status", Statuses, R18DevCatalogStatus.All, errors);
-        var vr = Resolve(query.Vr, "vr", Flags, R18DevCatalogFlag.Any, errors);
-        var compilation = Resolve(query.Compilation, "compilation", Flags, R18DevCatalogFlag.Any, errors);
+        var status = Resolve(query.Status, "status", Statuses, DefaultStatus, errors);
+        var vr = Resolve(query.Vr, "vr", Flags, DefaultFlag, errors);
+        var compilation = Resolve(query.Compilation, "compilation", Flags, DefaultFlag, errors);
         if (query.YearFrom is { } from && query.YearTo is { } to && from > to)
         {
             errors["yearTo"] = ["yearTo must not be before yearFrom."];
         }
         // The dates are compared as text, where a five-digit year sorts before every release.
-        if (query.YearFrom > 9999)
+        if (query.YearFrom > MaxYear)
         {
-            errors["yearFrom"] = ["yearFrom must not be above 9999."];
+            errors["yearFrom"] = [$"yearFrom must not be above {MaxYear}."];
         }
-        if (query.YearTo > 9999)
+        if (query.YearTo > MaxYear)
         {
-            errors["yearTo"] = ["yearTo must not be above 9999."];
+            errors["yearTo"] = [$"yearTo must not be above {MaxYear}."];
         }
         if (errors.Count > 0)
         {
@@ -97,7 +101,7 @@ public static class ApiCatalogOperations
             Status = status,
             Vr = vr,
             Compilation = compilation,
-            HidePreviouslyDeleted = query.IncludeDeleted != true,
+            HidePreviouslyDeleted = !(query.IncludeDeleted ?? IncludeDeletedByDefault),
         };
         var counts = await browse.CountAsync(filter, ct);
         var page = await browse.BrowseRangeAsync(filter, skip, take, ct);
@@ -214,11 +218,11 @@ public static class ApiCatalogOperations
 
     private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static T Resolve<T>(string? value, string name, IReadOnlyDictionary<string, T> allowed, T fallback, Dictionary<string, string[]> errors)
+    private static T Resolve<T>(string? value, string name, IReadOnlyDictionary<string, T> allowed, string fallback, Dictionary<string, string[]> errors)
     {
-        if (string.IsNullOrWhiteSpace(value)) return fallback;
+        if (string.IsNullOrWhiteSpace(value)) return allowed[fallback];
         if (allowed.TryGetValue(value.Trim().ToLowerInvariant(), out var resolved)) return resolved;
         errors[name] = [$"{name} must be one of {string.Join(", ", allowed.Keys)}."];
-        return fallback;
+        return allowed[fallback];
     }
 }

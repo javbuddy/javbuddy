@@ -36,10 +36,10 @@ Tests never read files from your machine: they build their own fixtures in a tem
 
 ### Contract snapshots
 
-`Javbuddy.Tests/Snapshots/` holds the public contract as files: `openapi.json` (the routes and schemas of `/api/v1`) and `mcp-tools.json` (every MCP tool with its arguments, result fields and hints, the ones behind `Mcp__AllowDestructive=true` listed apart). `ContractSnapshotTests` fails when the app no longer matches them and lists what differs, in two groups:
+`Javbuddy.Tests/Snapshots/` holds the public contract as files: `openapi.json` (the routes and schemas of `/api/v1`, with the values, limits and default of each parameter and field), `mcp-tools.json` (every MCP tool with its arguments, result fields and hints, the ones behind `Mcp__AllowDestructive=true` listed apart) and `contract-values.json` (what neither schema can say: which way each movie sort goes when `desc` is left out, and a few limits that belong to no parameter). `ContractSnapshotTests` fails when the app no longer matches them and lists what differs, in two groups:
 
-- **Added**: a new route, response field, optional parameter or tool. Fine to accept.
-- **Removed or changed**: breaks clients, and [Compatibility](docs/compatibility.md) rules it out within a major version, unless clients can't notice: a request may now hold more than before, a response field is never null any more, a new status code only answers requests that were refused before, or only an MCP tool's hint changed. Otherwise undo it, or keep the old form next to the new one.
+- **Added or loosened**: a new route, response field, optional parameter or tool, or a limit that was raised or dropped. Fine to accept.
+- **Removed or changed**: breaks clients, and [Compatibility](docs/compatibility.md) rules it out within a major version, unless clients can't notice: a request field is no longer required, a response field is never null any more, a new status code only answers requests that were refused before, a new limit belongs to a route that is new too, or only an MCP tool's hint changed. Otherwise undo it, or keep the old form next to the new one.
 
 If every difference is intended, rewrite the files and commit them with your change:
 
@@ -48,7 +48,11 @@ JAVBUDDY_UPDATE_SNAPSHOTS=1 dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --f
 git diff Javbuddy.Tests/Snapshots
 ```
 
-CI only compares; it refuses to rewrite them. Descriptions, summaries, tags and order are left out of the files, so rewording a description needs no update. A rule that only a description states (the values a query parameter such as `sort` takes, the largest `take`, a default, "one of these" arguments) isn't checked here either, so take care when you change one. Renaming a C# contract record renames its schema and shows as removed and added; that's fine when its fields stay the same.
+CI only compares; it refuses to rewrite them. Descriptions, summaries, tags and order are left out of the files, so rewording a description needs no update. Some of the contract isn't checked here either, so take care when you change it: a rule that only a description states ("one of these" arguments, say), a limit a route enforces without an `[ApiLimits]` attribute, the status codes the routes really answer (only the documented ones are compared), and authentication.
+
+A query parameter or request field that takes fixed values, or has a limit or a default, says so with `[ApiValues]`, `[ApiLimits]` or `[ApiDefault]` (`Services/Api/ApiInputAttributes.cs`), which put it in the OpenAPI document and so in the snapshot. Name the constant or set the operation itself reads, never a copy of it. `OpenApiInputLimitsTests` tries the values and limits the document gives against the running routes, and fails for a `sort`, `status`, `skip` or `take` without them. `ContractDefaultsTests` does the same for the defaults, the sort directions and the MCP tools' `take`. A limit of an MCP tool goes in `McpLimits` in `ContractSnapshotTests`, which puts it next to its argument in `mcp-tools.json`.
+
+Renaming a C# contract record renames its schema and shows as removed and added; that's fine when its fields stay the same.
 
 ### Package lock file
 

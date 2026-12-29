@@ -46,14 +46,14 @@ public static class ClipApiEndpoints
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(
-        [ApiNotNull] string? kind,
+        [ApiNotNull, ApiValues(typeof(ClipType))] string? kind,
         int? actorId,
         int? tagId,
         int? movieId,
         bool? favorite,
-        string? sort,
-        int? skip,
-        int? take,
+        [ApiValues(typeof(ApiClipOperations), nameof(ApiClipOperations.Sorts)), ApiDefault(ApiClipOperations.DefaultSort)] string? sort,
+        [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? skip,
+        [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? take,
         ISceneWallQueryService wall,
         IMovieDetailQueryService details,
         IActorService actors,
@@ -63,6 +63,6 @@ public static class ClipApiEndpoints
             .ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
-    public static Task<IResult> GetOptionsAsync([ApiNotNull] string? kind, ISceneWallQueryService wall, CancellationToken ct) =>
+    public static Task<IResult> GetOptionsAsync([ApiNotNull, ApiValues(typeof(ClipType))] string? kind, ISceneWallQueryService wall, CancellationToken ct) =>
         ApiClipOperations.GetOptionsAsync(kind, wall, ct).ToResultAsync(TypedResults.Ok);
 }

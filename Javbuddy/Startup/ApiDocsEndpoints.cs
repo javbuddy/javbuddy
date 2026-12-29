@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -35,6 +36,7 @@ public static class ApiDocsEndpoints
             options.AddDocumentTransformer<NotNullFieldsTransformer>();
             options.AddSchemaTransformer<ApiEnumSchemaTransformer>();
             options.AddSchemaTransformer<ProblemSchemaTransformer>();
+            options.AddSchemaTransformer<InputLimitsTransformer>();
             options.AddOperationTransformer<RequiredInputTransformer>();
         });
 
@@ -80,7 +82,9 @@ public static class ApiDocsEndpoints
         {
             document.Info.Title = "Javbuddy API";
             document.Info.Version = ApiSystemOperations.Version;
-            document.Info.Description = "A JSON body may hold only the fields its schema lists: any other field, at any depth, is a 400 naming it, and nothing is changed. The same goes for the text fields of a multipart/form-data upload. A response can gain fields in a later version, so ignore the ones you don't know.";
+            document.Info.Description = "A JSON body may hold only the fields its schema lists: any other field, at any depth, is a 400 naming it, and nothing is changed. The same goes for the text fields of a multipart/form-data upload. A response can gain fields in a later version, so ignore the ones you don't know.\n\n"
+                + "A parameter or field with a fixed set of values lists them, and one with a limit or a default says so. In the query string a listed value is taken in any casing; in a body, send it exactly as listed. A later version can add values and raise limits.\n\n"
+                + "An address in a response that starts with / (webUrl, streamUrl, thumbUrl, ...) is relative to the root of this server: put its scheme and host in front. The others are full addresses outside Javbuddy: jellyfinUrl, an integration's url, and the pictures and trailers of a lookup, of /catalog and actors' missing releases, and of /discover.";
 
             document.Components ??= new OpenApiComponents();
             document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -231,6 +235,56 @@ public static class ApiDocsEndpoints
         }
     }
 
+    /// <summary>Gives a query parameter or a request field the values, limits and default its
+    /// <see cref="ApiValuesAttribute"/>, <see cref="ApiLimitsAttribute"/> and <see cref="ApiDefaultAttribute"/>
+    /// name.</summary>
+    private sealed class InputLimitsTransformer : IOpenApiSchemaTransformer
+    {
+        public Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+        {
+            // A request record's attributes are on its constructor's parameters.
+            var input = context.JsonPropertyInfo is { } property
+                ? property.AssociatedParameter?.AttributeProvider as ParameterInfo
+                : (context.ParameterDescription?.ParameterDescriptor as IParameterInfoParameterDescriptor)?.ParameterInfo;
+            if (input is null)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (input.GetCustomAttribute<ApiValuesAttribute>() is { } values)
+            {
+                schema.Enum = [.. values.Values.Select(n => (JsonNode)JsonValue.Create(n))];
+                if (context.JsonPropertyInfo is not null && schema.Type?.HasFlag(JsonSchemaType.Null) == true)
+                {
+                    // An enum without it would rule out the null the type allows.
+                    schema.Enum.Add(JsonNullSentinel.JsonNull);
+                }
+            }
+            if (input.GetCustomAttribute<ApiLimitsAttribute>() is { } limits)
+            {
+                int? min = limits.Min == int.MinValue ? null : limits.Min;
+                int? max = limits.Max == int.MaxValue ? null : limits.Max;
+                if (schema.Type?.HasFlag(JsonSchemaType.Array) == true)
+                {
+                    (schema.MinItems, schema.MaxItems) = (min, max);
+                }
+                else if (schema.Type?.HasFlag(JsonSchemaType.Integer) == true)
+                {
+                    (schema.Minimum, schema.Maximum) = (min?.ToString(CultureInfo.InvariantCulture), max?.ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    schema.MaxLength = max;
+                }
+            }
+            if (input.GetCustomAttribute<ApiDefaultAttribute>() is { } fallback)
+            {
+                schema.Default = JsonSerializer.SerializeToNode(fallback.Value);
+            }
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>Marks the query parameters and bodies a route can't do without as required: those marked
     /// <see cref="ApiNotNullAttribute"/>, and a body with a required field. The handlers take them as nullable, so the
     /// generator shows them as optional, and the body as possibly null.</summary>
@@ -286,8 +340,6 @@ public static class ApiDocsEndpoints
     /// schema generator can't see the names, and leaves a nullable one or a list of them without a schema at all.</summary>
     private sealed class ApiEnumSchemaTransformer : IOpenApiSchemaTransformer
     {
-        private static readonly MethodInfo NamesMethod = typeof(ApiEnum).GetMethod(nameof(ApiEnum.Names))!;
-
         public Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
         {
             var info = context.JsonTypeInfo;
@@ -332,6 +384,6 @@ public static class ApiDocsEndpoints
         }
 
         private static List<JsonNode> EnumValues(Type enumType) =>
-            [.. ((IReadOnlyList<string>)NamesMethod.MakeGenericMethod(enumType).Invoke(null, null)!).Select(n => (JsonNode)JsonValue.Create(n))];
+            [.. ApiEnum.Names(enumType).Select(n => (JsonNode)JsonValue.Create(n))];
     }
 }

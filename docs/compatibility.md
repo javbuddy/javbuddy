@@ -12,7 +12,7 @@ A fix that makes Javbuddy do what its documentation already says (refusing a val
 
 ## What SemVer protects
 
-For contributors: the routes and schemas of `/api/v1` and the MCP tools are committed as snapshots, and a test fails when one changes; see [Contract snapshots](../CONTRIBUTING.md#contract-snapshots) for how to accept an addition.
+For contributors: the routes and schemas of `/api/v1` (with their values, defaults and limits) and the MCP tools are committed as snapshots, and a test fails when one changes; see [Contract snapshots](../CONTRIBUTING.md#contract-snapshots) for how to accept an addition.
 
 ### The JSON API (`/api/v1`)
 
@@ -22,6 +22,8 @@ The routes, parameters, request bodies, response shapes and status codes of `/ap
 - **Breaking, so not in `/api/v1`:** removing or renaming a route, field or parameter; making an optional parameter or field required; changing a field's type or meaning; changing a default (such as the direction a sort takes when `desc` is left out: ascending for the text sorts, descending for dates, sizes and counts, with an explicit `desc` always winning; `GET /movies/missing`, which has no `sort`, is the exception and goes oldest first); removing or renaming an enum value; lowering a limit; answering a status code the route didn't document for a request it used to accept. Such a change goes to a new `/api/v2`, and `/api/v1` keeps working alongside it for at least the rest of that major version.
 
 **Enum values in responses may grow.** A response field with a fixed set of values (a movie's `status`, a drift kind, a torrent state) can gain a new value in a minor release when Javbuddy gains the thing it describes. A client must tolerate a value it doesn't know (treat it as "other", or skip the item) rather than fail. An existing value is never renamed or removed within `/api/v1`. Enum values, and the fixed values a parameter such as `sort` takes, are always the camelCase names the reference lists (such as the drift `javbuddyChanged` or the tag sort `mostUsed`), never numbers. A query-string parameter takes them in any casing, but send them exactly in a request body, where a number or another casing is refused with a 400. The same goes for the few fixed values that aren't camelCase names: a version's `vrType` (`VR180 SBS`) and an actor's `cupSize` (`E`).
+
+**What the document says about requests can grow.** The OpenAPI document lists the values a parameter or request field takes (`enum`) and gives the limits (`minimum`, `maximum`, `maxItems`, `maxLength`) and defaults (`default`); a later minor release can add a value or raise a limit, so a client generated from an older document may refuse to send what a newer Javbuddy would take. Generate it again to use the addition. Such a client may also refuse a few spellings the server accepts in a query string: an empty `sort` or `status` (the same as leaving it out), another casing, or spaces around the value.
 
 **What a movie's `status` says depends on what the answer is about**, and the reference has a separate enum for each:
 

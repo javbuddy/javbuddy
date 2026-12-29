@@ -14,8 +14,6 @@ namespace Javbuddy.Startup.Api;
 /// movie write answers with the movie as it is afterwards, except a delete, which answers 204.</summary>
 public static class MovieWriteApiEndpoints
 {
-    public const int MaxBulkMovies = 500;
-
     public static void MapMovieWriteApiEndpoints(this RouteGroupBuilder api)
     {
         var movies = api.MapGroup("/movies").WithTags("Movies");
@@ -224,11 +222,11 @@ public static class MovieWriteApiEndpoints
     }
 
     public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, ITagService tags, CancellationToken ct) =>
-        ApiMovieWriteOperations.BulkEditAsync(request, MaxBulkMovies, bulk, tags, ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.BulkEditAsync(request, ApiMovieWriteOperations.MaxBulkMovies, bulk, tags, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="deleteFiles">Also delete the movie's library folder from disk (default false).</param>
-    public static Task<IResult> DeleteAsync(int id, bool? deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.DeleteAsync(id, deleteFiles == true, movies, details, ct).ToResultAsync(_ => TypedResults.NoContent());
+    public static Task<IResult> DeleteAsync(int id, [ApiDefault(ApiMovieWriteOperations.DeleteFilesByDefault)] bool? deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.DeleteAsync(id, deleteFiles ?? ApiMovieWriteOperations.DeleteFilesByDefault, movies, details, ct).ToResultAsync(_ => TypedResults.NoContent());
 
     public static Task<IResult> SetStatusAsync(int id, MovieStatusRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, ct).ToResultAsync(TypedResults.Ok);
@@ -291,8 +289,8 @@ public static class MovieWriteApiEndpoints
 
     /// <param name="includeClips">Also take it off the movie's scenes, highlights and apexes, so a tag the movie only
     /// has through them goes too (default false).</param>
-    public static Task<IResult> RemoveTagAsync(int id, int tagId, bool? includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips == true, tags, details, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RemoveTagAsync(int id, int tagId, [ApiDefault(ApiMovieWriteOperations.IncludeClipsByDefault)] bool? includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips ?? ApiMovieWriteOperations.IncludeClipsByDefault, tags, details, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.RescanAsync(id, rescan, details, ct).ToResultAsync(TypedResults.Ok);
@@ -311,7 +309,7 @@ public static class MovieWriteApiEndpoints
         ApiMovieWriteOperations.SyncNfoAsync(id, nfo, details, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> PushNfoAsync([ApiNotNull] NfoPushRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct) =>
-        ApiMovieWriteOperations.PushNfoAsync(request, MaxBulkMovies, grid, actors, tags, launcher, ct)
+        ApiMovieWriteOperations.PushNfoAsync(request, ApiMovieWriteOperations.MaxBulkMovies, grid, actors, tags, launcher, ct)
             .ToResultAsync(job => TypedResults.Accepted($"{ApiEndpoints.Root}/nfo/push/{job.Id}", job));
 
     /// <param name="id">The id POST /nfo/push answered.</param>

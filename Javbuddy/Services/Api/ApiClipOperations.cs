@@ -131,17 +131,11 @@ public static class ApiClipOperations
     /// <summary>scene, highlight or apex (any case), adding an error for anything else.</summary>
     public static ClipType? ResolveKind(string? kind, Dictionary<string, string[]> errors)
     {
-        ClipType? resolved = kind?.Trim().ToLowerInvariant() switch
+        if (ApiEnum.TryParse<ClipType>(kind, out var resolved))
         {
-            "scene" => ClipType.Scene,
-            "highlight" => ClipType.Highlight,
-            "apex" => ClipType.Apex,
-            _ => null,
-        };
-        if (resolved is null)
-        {
-            errors["kind"] = ["kind is required: scene, highlight or apex."];
+            return resolved;
         }
-        return resolved;
+        errors["kind"] = [$"kind is required: one of {string.Join(", ", ApiEnum.Names<ClipType>())}."];
+        return null;
     }
 }

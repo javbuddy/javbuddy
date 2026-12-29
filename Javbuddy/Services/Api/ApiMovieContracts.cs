@@ -52,7 +52,7 @@ public enum CodeLibraryStatus
 
 /// <summary>POST /movies/status: up to 500 codes, as found on a page (any case, with or without a hyphen, zero-padded or
 /// with a distributor prefix).</summary>
-public sealed record CodeStatusRequest([ApiNotNull] IReadOnlyList<string>? Codes);
+public sealed record CodeStatusRequest([ApiNotNull, ApiLimits(Min = 1, Max = ApiMovieOperations.MaxStatusCodes)] IReadOnlyList<string>? Codes);
 
 /// <summary>One entry per requested code, in request order.</summary>
 public sealed record CodeStatusResponse(IReadOnlyList<CodeStatus> Items);
@@ -324,10 +324,16 @@ public enum TransgenderChoice
 /// <summary>POST /movies/query. <c>sort</c> is one of added, code, size, bitrate, status, release, runtime,
 /// favorites, scenes, highlights, apexes, cast (default added). Left out, <c>desc</c> is false for code and
 /// status and true for every other sort, whether <c>sort</c> is sent or left out (so the default is newest first).</summary>
-public sealed record MovieQueryRequest(MovieQueryFilter? Filter = null, string? Sort = null, bool? Desc = null, int? Skip = null, int? Take = null);
+public sealed record MovieQueryRequest(
+    MovieQueryFilter? Filter = null,
+    [ApiValues(typeof(ApiMovieOperations), nameof(ApiMovieOperations.SortFields)), ApiDefault(ApiMovieOperations.DefaultSort)] string? Sort = null,
+    bool? Desc = null,
+    [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? Skip = null,
+    [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? Take = null);
 
 /// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,
-/// genres and actors include any one picked unless the matching <c>matchAll</c> is set; <c>excluded…</c> lists remove
+/// genres, actors and actor tags include a movie with any one picked, unless <c>matchAllGenres</c> or
+/// <c>matchAllActorTags</c> asks for all of them (studios and actors have no such flag); <c>excluded…</c> lists remove
 /// movies having any of them. A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent
 /// genre also matches its subtags. <c>q</c> matches code (hyphens and spaces ignored) or title, <c>codePrefix</c> the start of the code.</summary>
 public sealed record MovieQueryFilter(
@@ -357,7 +363,7 @@ public sealed record MovieQueryFilter(
 
 /// <summary>An inclusive range; either end may be left out. Neither may be negative, nor <c>min</c> above
 /// <c>max</c>.</summary>
-public sealed record NumberRange(int? Min = null, int? Max = null);
+public sealed record NumberRange([ApiLimits(Min = 0)] int? Min = null, [ApiLimits(Min = 0)] int? Max = null);
 
 /// <summary>How many scenes, highlights and apexes a movie has.</summary>
 public sealed record CountsFilter(NumberRange? Scenes = null, NumberRange? Highlights = null, NumberRange? Apexes = null);
