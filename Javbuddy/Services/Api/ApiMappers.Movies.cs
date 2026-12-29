@@ -125,7 +125,6 @@ public static partial class ApiMappers
         movie.IsFavorite,
         movie.IsVr,
         ToApiContentType(movie.ContentType),
-        movie.HasBrokenBFrames,
         ToMovieReviewState(movie),
         Utc(movie.FileAddedAt ?? movie.CreatedAt),
         [.. movie.MovieTags
@@ -331,7 +330,6 @@ public static partial class ApiMappers
         FeatureFilter.MultipleVersions => MovieFeatureFilterOption.MultipleVersions,
         FeatureFilter.UnmatchedActors => MovieFeatureFilterOption.UnmatchedActors,
         FeatureFilter.MissingCast => MovieFeatureFilterOption.MissingCast,
-        FeatureFilter.BrokenBFrames => MovieFeatureFilterOption.BrokenBFrames,
         FeatureFilter.Favorites => MovieFeatureFilterOption.Favorites,
         FeatureFilter.HasFavoriteScene => MovieFeatureFilterOption.HasFavoriteScene,
         FeatureFilter.Vr => MovieFeatureFilterOption.Vr,

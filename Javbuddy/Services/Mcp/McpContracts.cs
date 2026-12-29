@@ -28,7 +28,6 @@ public sealed record McpMovieState(
     string? Title,
     ApiMovieStatus Status,
     bool IsFavorite,
-    bool HasBrokenBFrames,
     IReadOnlyList<McpMovieTag> Tags,
     IReadOnlyList<McpCastName> Cast,
     MovieReviewState Review,

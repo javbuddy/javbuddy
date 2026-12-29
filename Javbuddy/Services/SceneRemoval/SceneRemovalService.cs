@@ -332,7 +332,7 @@ public sealed class SceneRemovalService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.AsNoTracking()
             .Where(m => m.Id == movieId)
-            .Select(m => new { m.HasBrokenBFrames, Versions = m.MovieFiles.Count })
+            .Select(m => new { Versions = m.MovieFiles.Count })
             .FirstOrDefaultAsync(ct);
         if (movie is null) return No("Movie not found.");
 
@@ -349,7 +349,6 @@ public sealed class SceneRemovalService(
             return No($"Scenes can only be removed from MP4, MOV, MKV and WebM files, not from {Path.GetFileName(file.Path)}.");
         }
         if (VideoFileReplacer.RefuseSymbolicLink(file.Path) is { } isLink) return No(isLink);
-        if (movie.HasBrokenBFrames) return No("This video is marked as having broken frame times, which a cut goes by. Use Repair Video first.");
 
         var info = await ffmpegClient.ProbeAsync(file.Path, ct);
         if (info is null || info.DurationSeconds <= 0) return No("The movie's video file couldn't be read. Removing scenes needs ffmpeg and ffprobe.");

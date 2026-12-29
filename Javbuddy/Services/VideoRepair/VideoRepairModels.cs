@@ -32,7 +32,6 @@ public sealed record VideoRepairCandidate
     public double DurationSeconds { get; init; }
     public string? ResolutionDisplay { get; init; }
     public bool IsPrimary { get; init; }
-    public bool HasBrokenBFrames { get; init; }
 }
 
 /// <summary>What a tracked job does to the movie's video file. Both kinds share one remux slot.</summary>

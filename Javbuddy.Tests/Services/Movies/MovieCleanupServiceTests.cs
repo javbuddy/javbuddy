@@ -606,60 +606,6 @@ public class MovieCleanupServiceTests
     }
 
     [Fact]
-    public async Task MarkBrokenBFrameAsync_SetsFlagOnMovie()
-    {
-        using var factory = new TestDbContextFactory();
-        var (service, root) = CreateService(factory);
-        using var _ = root;
-
-        var movieId = (await factory.AddAsync(new Movie { Code = "BFR-1", Status = MovieStatus.Got, HasBrokenBFrames = false })).Id;
-
-        var result = await service.MarkBrokenBFrameAsync(movieId);
-
-        Assert.True(result.Success);
-        await using var readDb = await factory.CreateDbContextAsync();
-        var updated = await readDb.Movies.FindAsync(movieId);
-        Assert.True(updated!.HasBrokenBFrames);
-    }
-
-    [Fact]
-    public async Task UnmarkBrokenBFrameAsync_ClearsFlagOnMovie()
-    {
-        using var factory = new TestDbContextFactory();
-        var (service, root) = CreateService(factory);
-        using var _ = root;
-
-        var movieId = (await factory.AddAsync(new Movie { Code = "BFR-CLEAR", Status = MovieStatus.Got, HasBrokenBFrames = true })).Id;
-
-        var result = await service.UnmarkBrokenBFrameAsync(movieId);
-
-        Assert.True(result.Success);
-        await using var readDb = await factory.CreateDbContextAsync();
-        var updated = await readDb.Movies.FindAsync(movieId);
-        Assert.False(updated!.HasBrokenBFrames);
-    }
-
-    [Fact]
-    public async Task GetBrokenBFrameCountAndIds_ReturnsOnlyGotMoviesWithFlag()
-    {
-        using var factory = new TestDbContextFactory();
-        var (service, root) = CreateService(factory);
-        using var _ = root;
-
-        await factory.AddRangeAsync(
-            new Movie { Id = 10, Code = "GOT-BFR", Status = MovieStatus.Got, HasBrokenBFrames = true },
-            new Movie { Id = 11, Code = "GOT-OK", Status = MovieStatus.Got, HasBrokenBFrames = false },
-            new Movie { Id = 12, Code = "MISSING-BFR", Status = MovieStatus.Missing, HasBrokenBFrames = true });
-
-        var count = await service.GetBrokenBFrameCountAsync();
-        var ids = await service.GetBrokenBFrameMovieIdsAsync();
-
-        Assert.Equal(1, count);
-        Assert.Single(ids);
-        Assert.Equal(10, ids[0]);
-    }
-
-    [Fact]
     public void StartSession_SetsActiveSessionWithCorrectProperties()
     {
         using var factory = new TestDbContextFactory();
@@ -977,8 +923,7 @@ public class MovieCleanupServiceTests
             Code = "SNAP-7",
             MetaTitle = "Snapshot Movie",
             MetaSourceName = "r18dev",
-            LocalFileSizeBytes = 5_000,
-            HasBrokenBFrames = true
+            LocalFileSizeBytes = 5_000
         };
         tracker.StartSession([movie.Id], CleanupOrder.Random);
         clock.Advance(TimeSpan.FromSeconds(30));
@@ -986,7 +931,7 @@ public class MovieCleanupServiceTests
         tracker.AdvanceSession(movie, CleanupOutcome.Deleted);
 
         var decision = Assert.Single(tracker.ActiveSession!.Decisions);
-        Assert.Equal(new CleanupDecision(7, "SNAP-7", "Snapshot Movie", true, 5_000, true, CleanupOutcome.Deleted, clock.GetUtcNow()), decision);
+        Assert.Equal(new CleanupDecision(7, "SNAP-7", "Snapshot Movie", true, 5_000, CleanupOutcome.Deleted, clock.GetUtcNow()), decision);
     }
 
     [Fact]

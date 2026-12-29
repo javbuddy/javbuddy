@@ -21,20 +21,6 @@
     cursor: help;
 }
 
-.movie-detail-badge-danger {
-    background-color: var(--jb-danger);
-    color: #ffffff !important;
-    border: none;
-    display: inline-flex;
-    align-items: center;
-    cursor: pointer;
-}
-
-    .movie-detail-badge-danger:hover {
-        background-color: #bb2d3b;
-        color: #ffffff !important;
-    }
-
 .movie-detail-badges {
     display: flex;
     flex-wrap: wrap;

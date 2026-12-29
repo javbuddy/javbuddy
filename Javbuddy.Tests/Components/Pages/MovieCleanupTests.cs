@@ -38,8 +38,6 @@ public class MovieCleanupTests : BunitContext
 
     internal TestDbContextFactory SetUpServices(
         IMovieCleanupService? cleanupService = null,
-        Javbuddy.Services.VideoRepair.IVideoRepairService? repairService = null,
-        MovieChangeNotifier? movieChangeNotifier = null,
         IMovieService? movieService = null,
         IActorService? actorService = null,
         ITagService? tagService = null,
@@ -72,8 +70,7 @@ public class MovieCleanupTests : BunitContext
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(trickplayService ?? Substitute.For<ITrickplayService>());
-        Services.AddSingleton(repairService ?? Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>());
-        Services.AddSingleton(movieChangeNotifier ?? TestServices.MovieChangeNotifier());
+        Services.AddSingleton(TestServices.MovieChangeNotifier());
         Services.AddSingleton(movieService ?? Substitute.For<IMovieService>());
         Services.AddSingleton(actorService ?? Substitute.For<IActorService>());
         Services.AddSingleton(tagService ?? Substitute.For<ITagService>());
@@ -497,7 +494,6 @@ public class MovieCleanupTests : BunitContext
     [Fact]
     public async Task ReloadingTheQueueUnderTheDialog_NeverMovesTheDeleteToTheNewCard()
     {
-        var counting = new TaskCompletionSource<int>();
         var cleanupService = Substitute.For<IMovieCleanupService>();
         var firstQueue = Queued([new Movie { Id = 1, Code = "DEL-1", Status = MovieStatus.Got }]);
         var actorQueue = Queued([new Movie { Id = 2, Code = "DEL-2", Status = MovieStatus.Got }]);
@@ -508,13 +504,10 @@ public class MovieCleanupTests : BunitContext
         cut.Find(".cleanup-delete-btn").Click();
         var confirm = cut.FindComponent<DeleteConfirmDialog>().Instance.OnConfirm;
 
-        // The new card is loaded, but the reload that closes the dialog is still running.
-        cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(counting.Task);
         _ = cut.InvokeAsync(() => Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/cleanup?actorId=6"));
         cut.WaitForAssertion(() => Assert.Contains("DEL-2", cut.Find(".cleanup-code").TextContent));
         Assert.Empty(cut.FindComponents<DeleteConfirmDialog>());
         await cut.InvokeAsync(() => confirm.InvokeAsync());
-        counting.SetResult(0);
 
         _ = cleanupService.DidNotReceive().DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
@@ -637,11 +630,10 @@ public class MovieCleanupTests : BunitContext
         };
         session.Decisions.AddRange(
         [
-            new CleanupDecision(1, "DEL-1", "Deleted Movie", true, 3L * 1024 * 1024 * 1024, false, CleanupOutcome.Deleted, start),
-            new CleanupDecision(2, "SNZ-2", "Snoozed Movie", true, null, false, CleanupOutcome.Snoozed, start),
-            new CleanupDecision(3, "BLK-3", "Blacklisted Movie", false, null, false, CleanupOutcome.Blacklisted, start),
-            new CleanupDecision(4, "FLG-4", "Flagged Movie", true, null, true, CleanupOutcome.Kept, start),
-            new CleanupDecision(5, "KPT-5", "Kept Movie", true, null, false, CleanupOutcome.Kept, start),
+            new CleanupDecision(1, "DEL-1", "Deleted Movie", true, 3L * 1024 * 1024 * 1024, CleanupOutcome.Deleted, start),
+            new CleanupDecision(2, "SNZ-2", "Snoozed Movie", true, null, CleanupOutcome.Snoozed, start),
+            new CleanupDecision(3, "BLK-3", "Blacklisted Movie", false, null, CleanupOutcome.Blacklisted, start),
+            new CleanupDecision(4, "KPT-4", "Kept Movie", true, null, CleanupOutcome.Kept, start),
         ]);
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.ResumeSessionAsync(Arg.Any<CancellationToken>()).Returns(session);
@@ -651,8 +643,8 @@ public class MovieCleanupTests : BunitContext
 
         Assert.Equal("3 GB", cut.Find(".cleanup-stat-freed .cleanup-stat-value").TextContent);
         Assert.Equal("1m 40s", cut.Find(".cleanup-stat-duration .cleanup-stat-value").TextContent);
-        Assert.Equal("20s", cut.Find(".cleanup-stat-average .cleanup-stat-value").TextContent);
-        Assert.Equal("5", cut.Find(".cleanup-stat-reviewed .cleanup-stat-value").TextContent);
+        Assert.Equal("25s", cut.Find(".cleanup-stat-average .cleanup-stat-value").TextContent);
+        Assert.Equal("4", cut.Find(".cleanup-stat-reviewed .cleanup-stat-value").TextContent);
 
         Assert.Contains("DEL-1", cut.Find(".cleanup-summary-deleted").TextContent);
         Assert.Contains("3 GB freed", cut.Find(".cleanup-summary-deleted").TextContent);
@@ -661,8 +653,7 @@ public class MovieCleanupTests : BunitContext
         Assert.Contains("SNZ-2", cut.Find(".cleanup-summary-snoozed").TextContent);
         Assert.Equal("/movies/SNZ-2", cut.Find(".cleanup-summary-snoozed a.cleanup-summary-code").GetAttribute("href"));
         Assert.Contains("BLK-3", cut.Find(".cleanup-summary-blacklisted .cleanup-summary-cover-placeholder").TextContent);
-        Assert.Contains("FLG-4", cut.Find(".cleanup-summary-flagged").TextContent);
-        Assert.Contains("KPT-5", cut.Find(".cleanup-summary-kept").TextContent);
+        Assert.Contains("KPT-4", cut.Find(".cleanup-summary-kept").TextContent);
         _ = cleanupService.DidNotReceive().BuildQueueAsync(Arg.Any<CleanupOrder>(), Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
@@ -671,7 +662,7 @@ public class MovieCleanupTests : BunitContext
     {
         var start = new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero);
         var session = new MovieCleanupSession { Order = CleanupOrder.Random, Queue = [], StartedAt = start, EndedAt = start.AddSeconds(10) };
-        session.Decisions.Add(new CleanupDecision(1, "EDT-1", "Edited Movie", true, null, false, CleanupOutcome.Kept, start));
+        session.Decisions.Add(new CleanupDecision(1, "EDT-1", "Edited Movie", true, null, CleanupOutcome.Kept, start));
         session.Edits.AddRange(
         [
             CleanupEdit.Tag(1, 5, "Drama", added: true),
@@ -705,7 +696,7 @@ public class MovieCleanupTests : BunitContext
     {
         var start = new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero);
         var session = new MovieCleanupSession { Order = CleanupOrder.Random, Queue = [], StartedAt = start, EndedAt = start.AddSeconds(10) };
-        session.Decisions.Add(new CleanupDecision(1, "ONLY-1", "Only Movie", true, null, false, CleanupOutcome.Kept, start));
+        session.Decisions.Add(new CleanupDecision(1, "ONLY-1", "Only Movie", true, null, CleanupOutcome.Kept, start));
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.ResumeSessionAsync(Arg.Any<CancellationToken>()).Returns(session);
         using var factory = SetUpServices(cleanupService);
@@ -1574,158 +1565,6 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
-    public void ClickingBrokenBFrame_MarksMovieDoesNotStartRepairAndStaysOnCurrentMovie()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
-        Queued([
-            new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got },
-            new Movie { Id = 2, Code = "BFR-2", Status = MovieStatus.Got },
-        ]));
-        cleanupService.MarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
-        var repairService = Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>();
-        using var factory = SetUpServices(cleanupService, repairService: repairService);
-
-        var cut = Render<MovieCleanup>();
-        var btn = cut.Find(".cleanup-bframe-btn");
-        Assert.Equal("Broken B-Frame", btn.TextContent.Trim());
-        btn.Click();
-
-        // Stays on BFR-1
-        Assert.Contains("BFR-1", cut.Find(".cleanup-code").TextContent);
-        // Toggles button text and shows badge
-        Assert.Equal("Unmark B-Frame", cut.Find(".cleanup-bframe-btn").TextContent.Trim());
-        Assert.Contains("Broken B-Frames", cut.Find(".cleanup-bframe-badge").TextContent);
-        _ = cleanupService.Received(1).MarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>());
-        _ = repairService.DidNotReceive().StartRepairJobAsync(Arg.Any<int>(), Arg.Any<int?>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void ClickingUnmarkBrokenBFrame_UnmarksMovieAndRemovesBadge()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
-        Queued([
-            new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got, HasBrokenBFrames = true },
-            new Movie { Id = 2, Code = "BFR-2", Status = MovieStatus.Got },
-        ]));
-        cleanupService.UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
-        var repairService = Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>();
-        using var factory = SetUpServices(cleanupService, repairService: repairService);
-
-        var cut = Render<MovieCleanup>();
-        var btn = cut.Find(".cleanup-bframe-btn");
-        Assert.Equal("Unmark B-Frame", btn.TextContent.Trim());
-        Assert.NotNull(cut.Find(".cleanup-bframe-badge"));
-
-        btn.Click();
-
-        // Stays on BFR-1
-        Assert.Contains("BFR-1", cut.Find(".cleanup-code").TextContent);
-        // Toggles button text and badge is removed
-        Assert.Equal("Broken B-Frame", cut.Find(".cleanup-bframe-btn").TextContent.Trim());
-        Assert.Empty(cut.FindAll(".cleanup-bframe-badge"));
-        _ = cleanupService.Received(1).UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void BatchRepair_AsksFirst_ThenSaysHowManyStarted()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
-        Queued([
-            new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got }
-        ]));
-        cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(3);
-        cleanupService.GetBrokenBFrameMovieIdsAsync(Arg.Any<CancellationToken>()).Returns([10, 20, 30]);
-        var repairService = Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>();
-        using var factory = SetUpServices(cleanupService, repairService: repairService);
-
-        var cut = Render<MovieCleanup>();
-        var batchBtn = cut.Find(".cleanup-batch-repair-btn");
-        Assert.Contains("Repair Broken B-Frames (3)", batchBtn.TextContent);
-
-        repairService.StartBatchRepairAsync(Arg.Any<IReadOnlyList<int>>(), Arg.Any<CancellationToken>()).Returns(2);
-
-        batchBtn.Click();
-        Assert.Contains("Repair the videos of 3 movies?", cut.Markup);
-        cut.Find(".delete-confirm-cancel-btn").Click();
-        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
-        _ = repairService.DidNotReceiveWithAnyArgs().StartBatchRepairAsync(default!, default);
-
-        cut.Find(".cleanup-batch-repair-btn").Click();
-        cut.Find(".delete-confirm-confirm-btn").Click();
-
-        _ = repairService.Received(1).StartBatchRepairAsync(Arg.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { 10, 20, 30 })), Arg.Any<CancellationToken>());
-        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
-        Assert.Contains("Started 2 of 3 repairs.", cut.Find(".cleanup-notice").TextContent);
-    }
-
-    [Fact]
-    public void MovieHasBrokenBFrames_ShowsBadge()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
-        Queued([
-            new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got, HasBrokenBFrames = true }
-        ]));
-        using var factory = SetUpServices(cleanupService);
-
-        var cut = Render<MovieCleanup>();
-        Assert.Contains("Broken B-Frames", cut.Find(".cleanup-bframe-badge").TextContent);
-    }
-
-    [Fact]
-    public void BatchRepairFinishing_RefreshesBrokenBFrameCount()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
-        Queued([
-            new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got }
-        ]));
-        cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(2, 0);
-        var notifier = TestServices.MovieChangeNotifier();
-        using var factory = SetUpServices(cleanupService, movieChangeNotifier: notifier);
-
-        var cut = Render<MovieCleanup>();
-        Assert.Contains("(2)", cut.Find(".cleanup-batch-repair-btn").TextContent);
-
-        // A repair job finishing raises the notifier after clearing the movie's flag.
-        notifier.NotifyChanged();
-
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".cleanup-batch-repair-btn")));
-    }
-
-    [Fact]
-    public async Task ABurstOfMovieChanges_RecountsBrokenBFramesTwiceAtMost()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
-            Queued([new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got }]));
-        var broken = 12;
-        cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(_ => broken);
-        var notifier = TestServices.MovieChangeNotifier();
-        using var factory = SetUpServices(cleanupService, movieChangeNotifier: notifier);
-        var cut = Render<MovieCleanup>();
-        Assert.Contains("(12)", cut.Find(".cleanup-batch-repair-btn").TextContent);
-        cleanupService.ClearReceivedCalls();
-
-        // On the page's own thread, so none of them can fall into a later second.
-        await cut.InvokeAsync(() =>
-        {
-            for (var i = 0; i < 10; i++)
-            {
-                broken--;
-                notifier.NotifyChanged();
-            }
-        });
-
-        // The last change still gets through.
-        await cut.WaitForAssertionAsync(() => Assert.Contains("(2)", cut.Find(".cleanup-batch-repair-btn").TextContent), TimeSpan.FromSeconds(10));
-        _ = cleanupService.Received(2).GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
     public void ActiveSessionExists_ResumesSessionWithoutRebuildingQueue()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
@@ -1998,7 +1837,6 @@ public class MovieCleanupTests : BunitContext
         Assert.Empty(cut.FindAll(".cleanup-blacklist-btn"));
         Assert.NotNull(cut.Find(".cleanup-next-btn"));
         Assert.NotNull(cut.Find(".cleanup-stop-btn"));
-        Assert.NotNull(cut.Find(".cleanup-bframe-btn"));
         Assert.NotNull(cut.Find(".cleanup-edit-cast-btn"));
         Assert.NotNull(cut.Find(".cleanup-edit-tags-btn"));
         Assert.NotNull(cut.Find(".cleanup-unreviewed-label"));
@@ -2116,7 +1954,7 @@ public class MovieCleanupTests : BunitContext
     {
         var start = new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero);
         var session = new MovieCleanupSession { Order = CleanupOrder.Random, Mode = CleanupMode.Review, Queue = [], StartedAt = start, EndedAt = start.AddSeconds(10) };
-        session.Decisions.Add(new CleanupDecision(1, "REV-1", "Some Movie", true, null, false, CleanupOutcome.Kept, start));
+        session.Decisions.Add(new CleanupDecision(1, "REV-1", "Some Movie", true, null, CleanupOutcome.Kept, start));
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.ResumeSessionAsync(Arg.Any<CancellationToken>()).Returns(session);
         using var factory = SetUpServices(cleanupService);

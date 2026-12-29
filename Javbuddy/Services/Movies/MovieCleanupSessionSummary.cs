@@ -10,7 +10,6 @@ public sealed record MovieCleanupSessionSummary(
     IReadOnlyList<CleanupDecision> Deleted,
     IReadOnlyList<CleanupDecision> Snoozed,
     IReadOnlyList<CleanupDecision> Blacklisted,
-    IReadOnlyList<CleanupDecision> Flagged,
     IReadOnlyList<CleanupDecision> Kept,
     long BytesFreed,
     TimeSpan Duration,
@@ -21,7 +20,7 @@ public sealed record MovieCleanupSessionSummary(
 {
     public static MovieCleanupSessionSummary Empty { get; } = From(null);
 
-    public int ReviewedCount => Deleted.Count + Snoozed.Count + Blacklisted.Count + Flagged.Count + Kept.Count;
+    public int ReviewedCount => Deleted.Count + Snoozed.Count + Blacklisted.Count + Kept.Count;
 
     /// <summary>Null when nothing was reviewed — there is no meaningful average then.</summary>
     public TimeSpan? AverageDecisionTime => ReviewedCount == 0 ? null : Duration / ReviewedCount;
@@ -32,14 +31,13 @@ public sealed record MovieCleanupSessionSummary(
     public int ActorsAddedCount => ActorsAdded.Sum(t => t.MovieCount);
     public int ActorsRemovedCount => ActorsRemoved.Sum(t => t.MovieCount);
 
-    /// <summary>Each reviewed movie lands in exactly one category, so the counts add up to
-    /// <see cref="ReviewedCount"/>. Category follows the outcome, except that a skipped movie
-    /// flagged for broken B-frames is listed as Flagged rather than Kept.</summary>
+    /// <summary>Each reviewed movie lands in exactly one category, its outcome, so the counts add up to
+    /// <see cref="ReviewedCount"/>.</summary>
     public static MovieCleanupSessionSummary From(MovieCleanupSession? session)
     {
         if (session is null)
         {
-            return new MovieCleanupSessionSummary([], [], [], [], [], 0, TimeSpan.Zero, [], [], [], []);
+            return new MovieCleanupSessionSummary([], [], [], [], 0, TimeSpan.Zero, [], [], [], []);
         }
 
         var decisions = session.Decisions;
@@ -50,8 +48,7 @@ public sealed record MovieCleanupSessionSummary(
             deleted,
             decisions.Where(d => d.Outcome == CleanupOutcome.Snoozed).ToList(),
             decisions.Where(d => d.Outcome == CleanupOutcome.Blacklisted).ToList(),
-            decisions.Where(d => d.Outcome == CleanupOutcome.Kept && d.FlaggedBrokenBFrames).ToList(),
-            decisions.Where(d => d.Outcome == CleanupOutcome.Kept && !d.FlaggedBrokenBFrames).ToList(),
+            decisions.Where(d => d.Outcome == CleanupOutcome.Kept).ToList(),
             deleted.Sum(d => d.FileSizeBytes ?? 0),
             end - session.StartedAt,
             Tally(session.Edits, CleanupEditTarget.Tag, added: true),

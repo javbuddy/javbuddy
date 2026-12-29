@@ -2,14 +2,11 @@
 @page "/movies/review"
 @using Javbuddy.Models
 @using Javbuddy.Services.Trickplay
-@using Javbuddy.Services.VideoRepair
 @using Javbuddy.Components.Pages.MovieCleanupSections
 @inject IMovieCleanupService CleanupService
 @inject IActorService ActorService
 @inject IMovieStreamService StreamService
 @inject ITrickplayService TrickplayService
-@inject IVideoRepairService RepairService
-@inject MovieChangeNotifier MovieChangeNotifier
 @inject IJSRuntime JS
 @inject ILogger<MovieCleanup> Logger
 @implements IAsyncDisposable
@@ -49,12 +46,6 @@
         @if (queue is not null && !sessionEnded)
         {
             <div class="cleanup-controls">
-                @if (brokenBFrameCount > 0)
-                {
-                    <button type="button" class="cleanup-btn cleanup-batch-repair-btn" @onclick="RequestBatchRepairAsync" disabled="@(acting || batchRepairing)" title="Repair all movies flagged with broken B-frames in background">
-                        @(batchRepairing ? "Repairing…" : $"Repair Broken B-Frames ({brokenBFrameCount})")
-                    </button>
-                }
                 <label class="cleanup-order-label" for="cleanup-order">
                     Queue order
                     <select id="cleanup-order" @bind="selectedOrder" @bind:after="OnOrderChangedAsync" disabled="@acting">
@@ -83,10 +74,6 @@
     @if (pageError is not null)
     {
         <p class="cleanup-action-error" role="alert">@pageError</p>
-    }
-    @if (batchRepairNotice is not null)
-    {
-        <p class="cleanup-notice" role="status">@batchRepairNotice</p>
     }
     @if (queue is null)
     {
@@ -231,10 +218,6 @@
                             {
                                 <span>@size</span>
                             }
-                            @if (currentMovie.HasBrokenBFrames)
-                            {
-                                <span class="cleanup-bframe-badge">Broken B-Frames</span>
-                            }
                         </div>
                     </div>
                     @if (actionError is not null)
@@ -243,13 +226,6 @@
                     }
                 </div>
                 <div class="cleanup-actions-group">
-                    <button type="button"
-                            class="cleanup-btn cleanup-bframe-btn @(currentMovie.HasBrokenBFrames ? "cleanup-bframe-btn-marked" : "cleanup-btn-outline")"
-                            @onclick="ToggleBrokenBFrameAsync"
-                            disabled="@acting"
-                            title="@(currentMovie.HasBrokenBFrames ? "Remove broken B-frame flag" : "Flag movie as having broken B-frames (repair later)")">
-                        @(currentMovie.HasBrokenBFrames ? "Unmark B-Frame" : "Broken B-Frame")
-                    </button>
                     <div class="cleanup-actions">
                         @if (reviewMode)
                         {
@@ -302,16 +278,6 @@
         }
     }
 
-    @if (moviesToRepair is not null)
-    {
-        <div class="cleanup-repair-theme">
-            <DeleteConfirmDialog Title="@($"Repair the videos of {MovieCount(moviesToRepair.Count)}?")"
-                                 ConfirmText="@($"Repair {MovieCount(moviesToRepair.Count)}")"
-                                 Themed="true"
-                                 Message="This rewrites the video files in your library, one movie after the other, which can take a while. The video isn't re-encoded. Each new file is checked before it replaces the original, which is then deleted."
-                                 OnConfirm="BatchRepairBrokenBFramesAsync" OnCancel="() => moviesToRepair = null" />
-        </div>
-    }
 </div>
 
 @code {
@@ -362,19 +328,12 @@
     private readonly JsModule jsModule = new("./Components/Pages/MovieCleanup.razor.js");
     private bool acting;
     private string? actionError;
-    // A failure outside the card (building the queue, starting a batch repair), shown above it.
+    // A failure outside the card (such as building the queue), shown above it.
     private string? pageError;
     private List<CleanupActorItem> currentActors = [];
     private List<CleanupTagItem> currentTags = [];
     // Bumped whenever a card comes up, so the cast/tags editor starts over (not editing, no error).
     private int editorGeneration;
-    private int brokenBFrameCount;
-    // The count reads the whole movie table, and an import or a bulk edit reports its changes in bursts.
-    private readonly RefreshCoalescer brokenBFrameRecount = new(TimeSpan.FromSeconds(1));
-    private bool batchRepairing;
-    // The movies the batch repair dialog names, null while it is closed. Confirming repairs these, not any flagged since.
-    private List<int>? moviesToRepair;
-    private string? batchRepairNotice;
     private bool sessionEnded;
     private MovieCleanupSessionSummary summary = MovieCleanupSessionSummary.Empty;
 
@@ -404,7 +363,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        MovieChangeNotifier.Changed += OnMoviesChanged;
         mode = ModeFromUrl() ?? CleanupMode.Cleanup;
         unreviewedOnly = (mode == CleanupMode.Review);
         Nav.LocationChanged += OnLocationChanged;
@@ -448,7 +406,6 @@
                 summary = MovieCleanupSessionSummary.From(resumed);
                 return;
             }
-            brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
             movieToDelete = null;
             showCoverLightbox = false;
             showPlayer = false;
@@ -514,15 +471,6 @@
         Nav.NavigateTo(ModeUrl(mode), replace: true);
     }
 
-    // Repair jobs clear HasBrokenBFrames (and notify) only when they finish, long after the
-    // batch button handler returned, so the flagged count has to be refreshed from here.
-    private void OnMoviesChanged() => UiGuard.Dispatch(InvokeAsync, () => brokenBFrameRecount.RunAsync(async () =>
-    {
-        if (disposed) return;
-        brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
-        StateHasChanged();
-    }), Logger, "Refreshing the broken B-frame count");
-
     // Review mode's keyboard shortcuts — see MovieCleanup.razor.js. Installed once for
     // the page; the handler itself ignores keys unless a Review card is showing.
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -535,8 +483,6 @@
     public async ValueTask DisposeAsync()
     {
         disposed = true;
-        brokenBFrameRecount.Dispose();
-        MovieChangeNotifier.Changed -= OnMoviesChanged;
         Nav.LocationChanged -= OnLocationChanged;
 
         await jsModule.DisposeAsync("disposeReviewShortcuts");
@@ -548,7 +494,6 @@
         queue = await CleanupService.BuildQueueAsync(selectedOrder, scopeActorId, mode, unreviewed);
         CleanupService.StartSession(queue, selectedOrder, scopeActorId, mode, unreviewed);
         await LoadCurrentMovieAsync();
-        brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
         sessionReviewedCount = 0;
         sessionEnded = false;
         summary = MovieCleanupSessionSummary.Empty;
@@ -673,59 +618,6 @@
         }, Logger, e => actionError = e, "Could not blacklist the movie");
         acting = false;
     }
-
-    private async Task ToggleBrokenBFrameAsync()
-    {
-        if (currentMovie is null) return;
-        acting = true;
-        await UiGuard.RunAsync(async () =>
-        {
-            var movieId = currentMovie.Id;
-            var isMarked = currentMovie.HasBrokenBFrames;
-            var result = isMarked
-                ? await CleanupService.UnmarkBrokenBFrameAsync(movieId)
-                : await CleanupService.MarkBrokenBFrameAsync(movieId);
-
-            if (!result.Success)
-            {
-                actionError = result.ErrorMessage;
-                return;
-            }
-
-            currentMovie.HasBrokenBFrames = !isMarked;
-            brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
-        }, Logger, e => actionError = e, "Could not update the broken B-frame flag");
-        acting = false;
-    }
-
-    private async Task RequestBatchRepairAsync()
-    {
-        batchRepairNotice = null;
-        await UiGuard.RunAsync(async () =>
-        {
-            var ids = await CleanupService.GetBrokenBFrameMovieIdsAsync();
-            brokenBFrameCount = ids.Count;
-            moviesToRepair = ids.Count > 0 ? ids : null;
-        }, Logger, e => pageError = e, "Could not look up the movies to repair");
-    }
-
-    private async Task BatchRepairBrokenBFramesAsync()
-    {
-        // A second click can arrive before the browser has removed the dialog.
-        if (moviesToRepair is not { } ids) return;
-        moviesToRepair = null;
-        batchRepairing = true;
-        await UiGuard.RunAsync(async () =>
-        {
-            var started = await RepairService.StartBatchRepairAsync(ids);
-            batchRepairNotice = started == ids.Count
-                ? $"Started {started} of {ids.Count} repairs. They run one after the other; the sidebar shows the one that is running, and any that fails."
-                : $"Started {started} of {ids.Count} repairs. The others already have a job running on their video, or couldn't be started; the log says why.";
-        }, Logger, e => pageError = e, "Could not start the batch repair");
-        batchRepairing = false;
-    }
-
-    private static string MovieCount(int count) => count == 1 ? "1 movie" : $"{count} movies";
 
     private async Task Skip(Movie movie)
     {

@@ -575,7 +575,6 @@ public sealed class SceneRemovalServiceTests : IDisposable
     [Theory]
     [InlineData("versions")]
     [InlineData("unscanned version")]
-    [InlineData("broken frames")]
     [InlineData("no scenes")]
     [InlineData("two video tracks")]
     public async Task Overview_SaysWhyScenesCantBeRemoved(string why)
@@ -583,7 +582,6 @@ public sealed class SceneRemovalServiceTests : IDisposable
         var movieId = await SeedAsync(m =>
         {
             if (why == "versions") m.MovieFiles.Add(new MovieFile { FileName = "ABC-123-4K.mp4", VersionTag = "4K" });
-            if (why == "broken frames") m.HasBrokenBFrames = true;
             if (why == "no scenes") m.Scenes.Clear();
         });
         if (why == "two video tracks") extraVideoTracks = 1;

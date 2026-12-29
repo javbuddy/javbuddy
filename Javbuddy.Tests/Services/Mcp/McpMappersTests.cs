@@ -18,7 +18,6 @@ public sealed class McpMappersTests
             MetaDescription = "A long description",
             Status = MovieStatus.Got,
             IsFavorite = true,
-            HasBrokenBFrames = true,
             CleanupBlacklisted = true,
             LastReviewedAt = new DateTime(2026, 12, 1, 8, 0, 0),
             NfoDriftKind = NfoDriftKind.JavbuddyChanged,
@@ -40,7 +39,6 @@ public sealed class McpMappersTests
         Assert.Equal("Title", state.Title);
         Assert.Equal(ApiMovieStatus.Got, state.Status);
         Assert.True(state.IsFavorite);
-        Assert.True(state.HasBrokenBFrames);
         Assert.Equal([new McpMovieTag(8, "Hair › Short")], state.Tags);
         Assert.Equal([new McpCastName("Actress", 5), new McpCastName("Unknown", null)], state.Cast);
         Assert.Equal(detail.Review, state.Review);

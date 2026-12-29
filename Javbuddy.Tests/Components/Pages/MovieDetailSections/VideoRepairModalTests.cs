@@ -1,14 +1,11 @@
 using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -17,7 +14,6 @@ public class VideoRepairModalTests : BunitContext
     private readonly IVideoRepairService repairService = Substitute.For<IVideoRepairService>();
     private readonly IVideoRepairJobTracker jobTracker = Substitute.For<IVideoRepairJobTracker>();
     private readonly IFfmpegBinaryResolver ffmpegResolver = Substitute.For<IFfmpegBinaryResolver>();
-    private readonly IMovieCleanupService cleanupService = Substitute.For<IMovieCleanupService>();
 
     public VideoRepairModalTests()
     {
@@ -26,7 +22,6 @@ public class VideoRepairModalTests : BunitContext
         Services.AddSingleton(repairService);
         Services.AddSingleton(jobTracker);
         Services.AddSingleton(ffmpegResolver);
-        Services.AddSingleton(cleanupService);
     }
 
     [Fact]
@@ -212,38 +207,6 @@ public class VideoRepairModalTests : BunitContext
     }
 
     [Fact]
-    public async Task WhenMovieHasBrokenBFrames_ShowsUnmarkButton_AndClickingUnmarksAndCloses()
-    {
-        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true };
-        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
-            .Returns([
-                new VideoRepairCandidate { MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }
-            ]);
-        cleanupService.UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>())
-            .Returns(OperationResult.Ok());
-
-        var repairedInvoked = 0;
-        var closeRequests = 0;
-        var cut = Render<VideoRepairModal>(p => p
-            .Add(x => x.Movie, movie)
-            .Add(x => x.OnRepaired, () => repairedInvoked++)
-            .Add(x => x.OnClose, () => closeRequests++));
-        cut.Render(p => p.Add(x => x.Show, true));
-
-        var unmarkBtn = cut.Find("button.btn-outline-warning");
-        Assert.Equal("Unmark Broken Flag", unmarkBtn.TextContent.Trim());
-
-        await cut.InvokeAsync(() => unmarkBtn.Click());
-
-        _ = cleanupService.Received(1).UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>());
-        Assert.False(movie.HasBrokenBFrames);
-        Assert.Equal(1, repairedInvoked);
-        Assert.Equal(1, closeRequests);
-        cut.Render(p => p.Add(x => x.Show, false));
-        Assert.Empty(cut.Markup.Trim());
-    }
-
-    [Fact]
     public void WhileTheCandidatesLoad_RendersNothing_ThenTheModalOnceTheyAreThere()
     {
         var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got };
@@ -274,57 +237,6 @@ public class VideoRepairModalTests : BunitContext
 
         Assert.Contains("ABC-123.mp4", cut.Find(".target-file-name").TextContent);
         _ = repairService.Received(2).GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task WhenMovieDoesNotHaveBrokenBFrames_DoesNotShowUnmarkButton()
-    {
-        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = false };
-        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
-            .Returns([
-                new VideoRepairCandidate { MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }
-            ]);
-
-        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie));
-        cut.Render(p => p.Add(x => x.Show, true));
-
-        Assert.Empty(cut.FindAll("button.btn-outline-warning"));
-    }
-
-    [Fact]
-    public async Task UnmarkingThatThrows_ShowsTheError_AndLeavesTheButtonUsable()
-    {
-        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true };
-        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
-            .Returns([new VideoRepairCandidate { MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
-        cleanupService.UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
-        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true));
-
-        await cut.Find("button.btn-outline-warning").ClickAsync();
-
-        Assert.Contains("Could not unmark the movie: database is locked", cut.Find(".alert-danger").TextContent);
-        Assert.False(cut.Find("button.btn-outline-warning").HasAttribute("disabled"));
-        Assert.True(movie.HasBrokenBFrames);
-    }
-
-    [Fact]
-    public async Task PageThatFailsToReloadAfterUnmarking_ShowsThatError_NotThatUnmarkingFailed()
-    {
-        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true };
-        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
-            .Returns([new VideoRepairCandidate { MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
-        cleanupService.UnmarkBrokenBFrameAsync(1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
-        var closeRequests = 0;
-        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true)
-            .Add(x => x.OnRepaired, () => throw new InvalidOperationException("database is locked"))
-            .Add(x => x.OnClose, () => closeRequests++));
-
-        await cut.Find("button.btn-outline-warning").ClickAsync();
-
-        Assert.Contains("The movie was unmarked, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
-        Assert.False(movie.HasBrokenBFrames);
-        Assert.Empty(cut.FindAll("button.btn-outline-warning"));
-        Assert.Equal(0, closeRequests);
     }
 
     [Fact]
