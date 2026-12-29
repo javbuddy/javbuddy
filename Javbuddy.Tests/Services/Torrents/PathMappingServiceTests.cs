@@ -78,6 +78,20 @@ public class PathMappingServiceTests
     }
 
     [Fact]
+    public async Task DeleteAsync_RemovesOnlyThatMapping_AndIgnoresOneThatIsGone()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
+        var deleted = await service.AddAsync("/downloads/a", "/scratch/a", appPrefix: null);
+        var kept = await service.AddAsync("/downloads/b", "/scratch/b", appPrefix: null);
+
+        await service.DeleteAsync(deleted.Id);
+        await service.DeleteAsync(deleted.Id);
+
+        Assert.Equal(kept.Id, Assert.Single(await service.GetAllAsync()).Id);
+    }
+
+    [Fact]
     public async Task TranslateFromJavinizerAsync_LeadsToJavbuddysPath_ElseToQBittorrents()
     {
         using var factory = new TestDbContextFactory();

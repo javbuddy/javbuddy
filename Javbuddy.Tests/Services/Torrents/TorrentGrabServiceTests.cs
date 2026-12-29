@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
@@ -8,6 +9,7 @@ using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -180,19 +182,120 @@ public class TorrentGrabServiceTests
         }
     }
 
-    private static async Task<OperationResult> GrabLinkAsync(string url, HttpMessageHandler handler, IQBittorrentClient? qBittorrentClient = null)
+    private static async Task<OperationResult> GrabLinkAsync(string url, HttpMessageHandler handler, IQBittorrentClient? qBittorrentClient = null) =>
+        (await GrabReleaseAsync(new ReleaseResourceDto { Title = "r", DownloadUrl = url }, new FakeHttpClientFactory(handler), qBittorrentClient)).Result;
+
+    /// <summary>Also returns the saved download, if there is one.</summary>
+    private static async Task<(OperationResult Result, TorrentDownload? Saved)> GrabReleaseAsync(ReleaseResourceDto release, IHttpClientFactory clients, IQBittorrentClient? qBittorrentClient = null)
     {
         using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-127" });
         var service = new TorrentGrabService(
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
-            new FakeHttpClientFactory(handler),
+            clients,
             factory,
             TestServices.TorrentChangeNotifier(),
             metrics,
             new DatabaseMaintenanceGate(),
             NullLogger<TorrentGrabService>.Instance);
-        return await service.GrabAsync(new Movie { Code = "ABC-127" }, new ReleaseResourceDto { Title = "r", DownloadUrl = url });
+        var result = await service.GrabAsync(movie, release);
+        await using var db = await factory.CreateDbContextAsync();
+        var saved = await db.TorrentDownloads.AsNoTracking().SingleOrDefaultAsync();
+        Assert.Equal(result.Success ? movie.Id : null, saved?.MovieId);
+        return (result, saved);
+    }
+
+    private static IQBittorrentClient AcceptingQBittorrent()
+    {
+        var client = Substitute.For<IQBittorrentClient>();
+        client.AddMagnetAsync(default!, default!, default).ReturnsForAnyArgs(OperationResult.Ok());
+        client.AddTorrentFileAsync(default!, default!, default!, default).ReturnsForAnyArgs(OperationResult.Ok());
+        return client;
+    }
+
+    private static HttpResponseMessage RedirectTo(string location)
+    {
+        var response = new HttpResponseMessage(System.Net.HttpStatusCode.MovedPermanently);
+        response.Headers.TryAddWithoutValidation("Location", location);
+        return response;
+    }
+
+    /// <summary>What Prowlarr does for an indexer without .torrent files: its own http link in both fields, which redirects to
+    /// the magnet.</summary>
+    [Fact]
+    public async Task GrabAsync_ALinkThatRedirectsToAMagnet_AddsThatMagnetUnchanged_AndTracksIt()
+    {
+        // The raw space shows a magnet that was escaped again.
+        const string magnet = "magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789ABCDEF01&dn=Demo Release&tr=udp%3A%2F%2Ftracker.test%3A80%2Fannounce";
+        const string link = "http://prowlarr.test/3/download?apikey=k&link=x";
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(RedirectTo(magnet)));
+        var qBittorrentClient = AcceptingQBittorrent();
+
+        var (result, saved) = await GrabReleaseAsync(
+            new ReleaseResourceDto { MagnetUrl = link, DownloadUrl = link, Title = "Demo Release", Indexer = "Idx", Size = 1234 }, new FakeHttpClientFactory(handler), qBittorrentClient);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(link, handler.LastRequest!.RequestUri!.AbsoluteUri);
+        await qBittorrentClient.Received(1).AddMagnetAsync("ABC-127", magnet, Arg.Any<CancellationToken>());
+        Assert.Single(qBittorrentClient.ReceivedCalls());
+        Assert.Equal(("ABC-127", "Demo Release", "Idx", 1234L, TorrentDownloadStatus.Queued, null),
+            (saved!.MovieCode, saved.ReleaseTitle, saved.Indexer, saved.Size, saved.Status, saved.Hash));
+    }
+
+    [Theory]
+    [InlineData("attachment; filename=\"from header.torrent\"", "from header.torrent")]
+    [InlineData("attachment; filename=plain.torrent; filename*=UTF-8''%E4%BE%8B.torrent", "\u4F8B.torrent")]
+    [InlineData(null, "Demo_Release.torrent")]
+    public async Task GrabAsync_ATorrentFile_IsUploadedWithItsName(string? contentDisposition, string expectedName)
+    {
+        byte[] file = [0x64, 0x00, 0xFF, 0x65];
+        var handler = new FakeHttpMessageHandler((_, _) =>
+        {
+            var content = new ByteArrayContent(file);
+            if (contentDisposition is not null) content.Headers.TryAddWithoutValidation("Content-Disposition", contentDisposition);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        });
+        var qBittorrentClient = AcceptingQBittorrent();
+
+        var (result, _) = await GrabReleaseAsync(
+            new ReleaseResourceDto { DownloadUrl = "http://indexer.test/1", Title = "Demo/Release" }, new FakeHttpClientFactory(handler), qBittorrentClient);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        await qBittorrentClient.Received(1).AddTorrentFileAsync("ABC-127", expectedName, Arg.Is<byte[]>(b => b.SequenceEqual(file)), Arg.Any<CancellationToken>());
+        Assert.Single(qBittorrentClient.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    public async Task GrabAsync_FollowsRelativeRedirects_ButNotEndlessly(int redirects, bool success)
+    {
+        var requested = new List<string>();
+        var handler = new FakeHttpMessageHandler((request, _) =>
+        {
+            requested.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(requested.Count <= redirects
+                ? RedirectTo($"/hop/{requested.Count}")
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1]) });
+        });
+        var qBittorrentClient = AcceptingQBittorrent();
+
+        var result = await GrabLinkAsync("http://indexer.test/dl/r.torrent", handler, qBittorrentClient);
+
+        Assert.Equal(["http://indexer.test/dl/r.torrent", .. Enumerable.Range(1, 4).Select(i => $"http://indexer.test/hop/{i}")], requested);
+        Assert.Equal(success ? OperationResult.Ok() : OperationResult.IntegrationFailure("Too many redirects while resolving the download URL."), result);
+        Assert.Equal(success ? 1 : 0, qBittorrentClient.ReceivedCalls().Count());
+    }
+
+    /// <summary>Only how a cancelled download is reported when the caller didn't cancel it. That the grab's own time limit
+    /// cancels it isn't tested: the limit runs on the real clock.</summary>
+    [Fact]
+    public async Task GrabAsync_DownloadCancelledButNotByTheCaller_CountsAsATimeout()
+    {
+        var result = await GrabLinkAsync("http://indexer.test/r.torrent", FakeHttpMessageHandler.Throwing(new TaskCanceledException()));
+
+        Assert.Equal(OperationResult.IntegrationFailure("Timed out downloading the .torrent file from the indexer."), result);
     }
 
     // TOR-10 (#625): each of these escaped as an exception. The real handler, since it is what refuses a scheme; none of

@@ -1620,6 +1620,28 @@ public class MovieServiceTests
     }
 
     [Fact]
+    public async Task ApplyJavinizerMetadataAsync_ImportGenres_ReplacesTheTags_AndKeepsAGenreWithACommaWhole()
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = new Movie { Code = "ABC-100", MetaGenres = "Old" };
+        var drama = new Tag { Name = "Drama" };
+        await factory.AddRangeAsync(drama, new MovieTag { Movie = movie, Tag = new Tag { Name = "Old" } });
+        var scraped = CreateScrapedMovie();
+        scraped.Genres = [new GenreViewDto { Name = "drama" }, new GenreViewDto { Name = "Big, Bold" }];
+
+        var result = await TestServices.MovieService(factory).ApplyJavinizerMetadataAsync(movie.Id, scraped, new MovieMetadataImportOptions { ImportGenres = true });
+
+        Assert.True(result.Success);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var reloaded = await verifyDb.Movies.SingleAsync();
+        Assert.Equal("Big, Bold, Drama", reloaded.MetaGenres);
+        Assert.Null(reloaded.MetaTitle);
+        var tags = await verifyDb.MovieTags.Where(mt => mt.MovieId == movie.Id).Select(mt => mt.Tag!).ToListAsync();
+        Assert.Equal([("Big, Bold", true), ("Drama", false)], tags.Select(t => (t.Name, t.NeedsReview)).OrderBy(t => t.Name, StringComparer.Ordinal));
+        Assert.Contains(tags, t => t.Id == drama.Id);
+    }
+
+    [Fact]
     public async Task ApplyJavinizerMetadataAsync_ActressesNotSelected_DoesNotSynchronize()
     {
         using var factory = new TestDbContextFactory();

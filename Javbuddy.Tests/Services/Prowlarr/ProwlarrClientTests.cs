@@ -154,6 +154,58 @@ public class ProwlarrClientTests
     }
 
     [Fact]
+    public async Task SearchAsync_SendsTheQueryAndKey_AndReadsTheReleases()
+    {
+        HttpRequestMessage? request = null;
+        var (client, factory) = await CreateClientAsync(req =>
+        {
+            request = req;
+            // The fields of Prowlarr's ReleaseResource; it leaves out a null one.
+            return Json("""
+                [{"guid":"https://indexer.test/1","age":3,"ageHours":72.5,"ageMinutes":4350.1,"size":5368709120,"grabs":7,"indexerId":2,"indexer":"Alpha","title":"ABCD-123 Demo",
+                "sortTitle":"abcd 123 demo","imdbId":0,"tmdbId":0,"tvdbId":0,"tvMazeId":0,"publishDate":"2026-01-02T03:04:05Z","downloadUrl":"http://localhost:9696/2/download?apikey=k&link=d",
+                "infoUrl":"https://indexer.test/1","indexerFlags":["freeleech"],"categories":[{"id":6000,"name":"XXX","subCategories":[]}],"magnetUrl":"http://localhost:9696/2/download?apikey=k&link=m",
+                "infoHash":"ABC","seeders":5,"leechers":1,"protocol":"torrent","fileName":"ABCD-123 Demo.torrent"}]
+                """);
+        });
+        using var _ = factory;
+
+        var result = await client.SearchAsync("ABCD-123 & more");
+
+        Assert.Equal((HttpMethod.Get, "http://localhost:9696/api/v1/search?query=ABCD-123%20%26%20more&type=search"), (request!.Method, request.RequestUri!.AbsoluteUri));
+        Assert.Equal("testkey", Assert.Single(request.Headers.GetValues("X-Api-Key")));
+        Assert.True(result.Success, result.ErrorMessage);
+        var release = Assert.Single(result.Releases!);
+        Assert.Equal(("ABCD-123 Demo", "Alpha", 2, 5368709120L, 5, 1, 7), (release.Title, release.Indexer, release.IndexerId, release.Size, release.Seeders, release.Leechers, release.Grabs));
+        Assert.Equal(("http://localhost:9696/2/download?apikey=k&link=d", "http://localhost:9696/2/download?apikey=k&link=m"), (release.DownloadUrl, release.MagnetUrl));
+        Assert.Equal(("https://indexer.test/1", "https://indexer.test/1", 3, new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc)), (release.Guid, release.InfoUrl, release.Age, release.PublishDate));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, """{"message":"Search failed due to all selected indexers being unavailable","description":"at Demo"}""", "Prowlarr returned 400: Search failed due to all selected indexers being unavailable")]
+    [InlineData(HttpStatusCode.Unauthorized, "", "Prowlarr returned 401: Unauthorized")]
+    [InlineData(HttpStatusCode.OK, "<html>login</html>", "Unexpected response from Prowlarr.")]
+    public async Task SearchAsync_Fails_SaysWhy(HttpStatusCode status, string body, string expected)
+    {
+        var (client, factory) = await CreateClientAsync(_ => new HttpResponseMessage(status) { Content = new StringContent(body) });
+        using var _ = factory;
+
+        Assert.Equal(new ProwlarrSearchResult(false, null, expected), await client.SearchAsync("ABCD-123"));
+    }
+
+    [Theory]
+    [InlineData(true, "Could not reach Prowlarr: Connection refused")]
+    [InlineData(false, "Prowlarr is not configured. Set a base URL and API key in Settings.")]
+    public async Task SearchAsync_UnreachableOrNotConfigured_SaysSo(bool configured, string expected)
+    {
+        using var factory = new TestDbContextFactory();
+        if (configured) await factory.AddAsync(new ProwlarrSettings { BaseUrl = "http://localhost:9696", ApiKey = "testkey" });
+        var client = new ProwlarrClient(new FakeHttpClientFactory(FakeHttpMessageHandler.Throwing(new HttpRequestException("Connection refused"))), factory, TestConfig.Empty, TimeProvider.System);
+
+        Assert.Equal(new ProwlarrSearchResult(false, null, expected), await client.SearchAsync("ABCD-123"));
+    }
+
+    [Fact]
     public async Task SearchAsync_WaitsLongerThanHttpClientsOwnLimit()
     {
         using var factory = new TestDbContextFactory();

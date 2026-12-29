@@ -1,5 +1,7 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Tests.TestSupport;
 
@@ -603,6 +605,153 @@ public class JavinizerClientTests
         var client = new JavinizerClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, TestConfig.Empty);
 
         Assert.Equal(JavinizerScrapeFailure.NotConfigured, (await client.ScrapeAsync("ABC-123")).Failure);
+    }
+
+    // The answers below have the fields of javinizer-go 1.8.7's internal/api/contracts.
+    private const string MovieJson = """
+        {"code":"abc00123","id":"ABC-123","display_title":"[ABC-123] Demo","title":"Demo","original_title":"","description":"","release_date":"2020-01-02T00:00:00Z",
+        "release_year":2020,"runtime":120,"director":"","maker":"Demo Studio","label":"","series":"","rating_score":0,"rating_votes":0,"poster_url":"","cover_url":"https://img.test/cover.jpg",
+        "cropped_poster_url":"","should_crop_poster":true,"original_poster_url":"","original_cropped_poster_url":"","original_should_crop_poster":null,"original_cover_url":"",
+        "trailer_url":"","original_filename":"","screenshot_urls":null,"actresses":[{"id":4,"dmm_id":99,"first_name":"Jane","last_name":"Demo","japanese_name":"","thumb_url":"",
+        "aliases":"","verified":true,"origin":"scrape","name_key":"","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}],"cast_version":"cv1",
+        "genres":[{"id":5,"name":"Drama"}],"translations":null,"source_name":"dmm","source_url":"","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}
+        """;
+
+    /// <summary>The call's result for one answer of javinizer-go, and the request as "METHOD path body". Without the body's
+    /// nulls: javinizer-go takes a null for a field that isn't there.</summary>
+    private static async Task<(T Result, string Request)> CallAsync<T>(Func<JavinizerClient, Task<T>> call, string answer)
+    {
+        using var factory = await SeededFactoryAsync();
+        var requests = new List<string>();
+        var handler = new FakeHttpMessageHandler(async (req, ct) =>
+        {
+            Assert.Equal("Bearer t", req.Headers.Authorization?.ToString());
+            Assert.Equal("http://localhost:8765", req.RequestUri!.GetLeftPart(UriPartial.Authority));
+            var body = req.Content is null ? null : JsonNode.Parse(await req.Content.ReadAsStringAsync(ct));
+            RemoveNulls(body);
+            requests.Add($"{req.Method} {req.RequestUri.PathAndQuery} {body?.ToJsonString()}".TrimEnd());
+            return Json(answer);
+        });
+        var result = await call(new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty));
+        return (result, Assert.Single(requests));
+    }
+
+    private static void RemoveNulls(JsonNode? node)
+    {
+        if (node is JsonArray items)
+        {
+            foreach (var item in items) RemoveNulls(item);
+        }
+
+        if (node is not JsonObject members) return;
+        foreach (var (name, value) in members.ToList())
+        {
+            if (value is null) members.Remove(name);
+            else RemoveNulls(value);
+        }
+    }
+
+    [Fact]
+    public async Task ScrapeAsync_SendsTheCode_AndReadsTheMovie()
+    {
+        var (result, request) = await CallAsync(c => c.ScrapeAsync("ABC-123"), $$"""{"cached":false,"movie":{{MovieJson}},"sources_used":2}""");
+
+        Assert.Equal("""POST /api/v1/scrape {"id":"ABC-123"}""", request);
+        Assert.True(result.Success, result.ErrorMessage);
+        var movie = result.Movie!;
+        Assert.Equal(("ABC-123", "Demo", "Demo Studio", 120, new DateTime(2020, 1, 2)), (movie.Id, movie.Title, movie.Maker, movie.Runtime, movie.ReleaseDate));
+        Assert.Equal(("https://img.test/cover.jpg", "Jane", "Drama"), (movie.CoverUrl, Assert.Single(movie.Actresses!).FirstName, Assert.Single(movie.Genres!).Name));
+    }
+
+    [Fact]
+    public async Task BatchScrapeAsync_SendsTheFiles_AndReadsTheJobId()
+    {
+        var (result, request) = await CallAsync(
+            c => c.BatchScrapeAsync(new BatchScrapeRequestDto
+            {
+                Files = ["/dl/a.mp4"],
+                Destination = "/media",
+                Update = true,
+                ManualInputs = new() { ["/dl/a.mp4"] = "ABC-123" },
+                ProfileId = "javbuddy"
+            }),
+            """{"job_id":"job-1"}""");
+
+        Assert.Equal("""POST /api/v1/batch/scrape {"files":["/dl/a.mp4"],"strict":false,"force":false,"destination":"/media","update":true,"manual_inputs":{"/dl/a.mp4":"ABC-123"},"profile_id":"javbuddy"}""", request);
+        Assert.Equal((true, "job-1"), (result.Success, result.Data?.JobId));
+    }
+
+    [Fact]
+    public async Task PreviewOrganizeAsync_SendsTheUnsavedMovie_AndReadsThePaths()
+    {
+        var (result, request) = await CallAsync(
+            c => c.PreviewOrganizeAsync("job 1", "r/1", new OrganizePreviewRequestDto { Destination = "/media", OperationMode = "organize", LinkMode = "none", Movie = new MovieViewDto { Id = "ABC-123", Title = "Edited" } }),
+            """
+            {"folder_name":"ABC-123","file_name":"ABC-123","subfolder_path":"Demo Studio","full_path":"/media/Demo Studio/ABC-123/ABC-123.mp4","video_files":["/media/Demo Studio/ABC-123/ABC-123.mp4"],
+            "nfo_path":"/media/Demo Studio/ABC-123/ABC-123.nfo","poster_path":"/media/Demo Studio/ABC-123/poster.jpg","fanart_path":"","extrafanart_path":"","trailer_path":"","operation_mode":"organize"}
+            """);
+
+        Assert.Equal("""POST /api/v1/batch/job%201/results/r%2F1/preview {"destination":"/media","copy_only":false,"link_mode":"none","operation_mode":"organize","skip_nfo":false,"skip_download":false,"movie":{"id":"ABC-123","title":"Edited"}}""", request);
+        Assert.True(result.Success, result.ErrorMessage);
+        var preview = result.Data!;
+        Assert.Equal(("ABC-123", "Demo Studio", "/media/Demo Studio/ABC-123/ABC-123.mp4"), (preview.FolderName, preview.SubfolderPath, preview.FullPath));
+        Assert.Equal(("/media/Demo Studio/ABC-123/ABC-123.nfo", "/media/Demo Studio/ABC-123/poster.jpg", preview.FullPath), (preview.NfoPath, preview.PosterPath, Assert.Single(preview.VideoFiles!)));
+    }
+
+    /// <summary>Moving, copying and linking differ only in this body.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OrganizeAsync_SaysWhetherToMoveOrCopy_AndWhichFiles(bool copy)
+    {
+        var (result, request) = await CallAsync(
+            c => c.OrganizeAsync("job-1", new OrganizePreviewRequestDto { Destination = "/media", OperationMode = "organize", LinkMode = "none", CopyOnly = copy, RetryFilePaths = ["/dl/a.mp4"] }),
+            """{"message":"Organization started","apply_generation":1}""");
+
+        Assert.Equal($$"""POST /api/v1/batch/job-1/organize {"destination":"/media","copy_only":{{(copy ? "true" : "false")}},"link_mode":"none","operation_mode":"organize","skip_nfo":false,"skip_download":false,"retry_file_paths":["/dl/a.mp4"]}""", request);
+        Assert.Equal(OperationResult.Ok(), result);
+    }
+
+    [Theory]
+    [InlineData("rescrape", """{"movie":null,"revision":2}""", """POST /api/v1/batch/job%201/results/r%2F1/rescrape {"force":true,"selected_scrapers":["dmm"],"manual_search_input":"ABC-123"}""")]
+    [InlineData("exclude", """{"message":"Movie excluded from organization"}""", "POST /api/v1/batch/job%201/results/r%2F1/exclude")]
+    [InlineData("poster", """{"cropped_poster_url":"/api/v1/temp/posters/job 1/ABC-123.jpg","poster_url":"https://img.test/p.jpg","revision":2}""", """POST /api/v1/batch/job%201/results/r%2F1/poster-from-url {"url":"https://img.test/p.jpg"}""")]
+    [InlineData("profile", """{"job_id":"job 1","profile_id":"id-1","profile_name":"Javbuddy","destination_dir":""}""", """PATCH /api/v1/batch/job%201/profile {"profile_id":"javbuddy"}""")]
+    public async Task ChangingAJob_SendsWhatJavinizerExpects(string change, string answer, string expectedRequest)
+    {
+        var (result, request) = await CallAsync(c => change switch
+        {
+            "rescrape" => c.RescrapeAsync("job 1", "r/1", new BatchRescrapeRequestDto { Force = true, SelectedScrapers = ["dmm"], ManualSearchInput = "ABC-123" }),
+            "exclude" => c.ExcludeResultAsync("job 1", "r/1"),
+            "poster" => c.SetPosterFromUrlAsync("job 1", "r/1", "https://img.test/p.jpg"),
+            _ => c.SetJobProfileAsync("job 1", "javbuddy"),
+        }, answer);
+
+        Assert.Equal(expectedRequest, request);
+        Assert.Equal(OperationResult.Ok(), result);
+    }
+
+    [Fact]
+    public async Task SearchActressesAsync_EscapesTheName_AndReadsTheList()
+    {
+        var (result, request) = await CallAsync(c => c.SearchActressesAsync("Demo & Jane"),
+            """[{"id":12,"dmm_id":99,"first_name":"Jane","last_name":"Demo","japanese_name":"","thumb_url":"","aliases":"","verified":true,"origin":"user","name_key":"","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]""");
+
+        Assert.Equal("GET /api/v1/actresses/search?q=Demo%20%26%20Jane", request);
+        var actress = Assert.Single(result.Actresses!);
+        Assert.Equal((12, 99, "Jane", "Demo"), (actress.Id, actress.DmmId, actress.FirstName, actress.LastName));
+    }
+
+    [Fact]
+    public async Task JobCalls_WithoutSettings_SayThatJavinizerIsNotConfigured()
+    {
+        using var factory = new TestDbContextFactory();
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
+
+        var result = await new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty).ExcludeResultAsync("job-1", "r1");
+
+        Assert.Equal(OperationResult.Fail("javinizer-go is not configured. Set a base URL and API token in Settings."), result);
+        Assert.Null(handler.LastRequest);
     }
 
     private static async Task<JavinizerScrapeResult> ScrapeAsync(FakeHttpMessageHandler handler)
