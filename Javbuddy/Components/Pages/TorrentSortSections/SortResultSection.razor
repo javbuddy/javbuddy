@@ -78,7 +78,7 @@
                         {
                             <label class="sort-merge-name small">
                                 Merge name
-                                <input class="form-control form-control-sm" value="@merge.ChapterName" @oninput="e => Result.SetChapterName(merge, e.Value?.ToString() ?? string.Empty)" />
+                                <input class="form-control form-control-sm" @bind:get="merge.ChapterName" @bind:set="name => Result.SetChapterName(merge, name ?? string.Empty)" @bind:event="oninput" />
                                 <span class="text-muted">Names the chapters</span>
                             </label>
                             <ol class="sort-merge-parts">

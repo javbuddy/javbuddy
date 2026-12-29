@@ -9,7 +9,7 @@
     @if (Searchable)
     {
         <div class="multiselect-search-row">
-            <input type="text" class="multiselect-search-input" placeholder="@($"Search {GroupLabel.ToLowerInvariant()}…")" aria-label="@($"Search {GroupLabel.ToLowerInvariant()}")" value="@searchTerm" @oninput="OnSearchInput" />
+            <input type="text" class="multiselect-search-input" placeholder="@($"Search {GroupLabel.ToLowerInvariant()}…")" aria-label="@($"Search {GroupLabel.ToLowerInvariant()}")" @bind:get="typedTerm" @bind:set="OnSearchInput" @bind:event="oninput" />
         </div>
         <div class="multiselect-actions-row">
             <button type="button" class="multiselect-action-link" @onclick="SelectAllVisible">Select All</button>
@@ -112,9 +112,9 @@
 
     // A short list filters on every keystroke; a long one waits for a pause in typing, so it isn't re-filtered
     // per key.
-    private async Task OnSearchInput(ChangeEventArgs e)
+    private async Task OnSearchInput(string? value)
     {
-        var term = e.Value?.ToString() ?? "";
+        var term = value ?? "";
         typedTerm = term;
         if (Options.Count <= MaxRenderedOptions)
         {

@@ -33,8 +33,9 @@
                            id="new-tag-parent"
                            class="form-control"
                            placeholder="Search root tag…"
-                           value="@parentSearchQuery"
-                           @oninput="OnParentSearchInput"
+                           @bind:get="parentSearchQuery"
+                           @bind:set="OnParentSearchInput"
+                           @bind:event="oninput"
                            disabled="@isCreating"
                            autocomplete="off" />
                     @if (selectedParent is not null || !string.IsNullOrEmpty(parentSearchQuery))
@@ -153,9 +154,9 @@
         wasShown = Show;
     }
 
-    private void OnParentSearchInput(ChangeEventArgs e)
+    private void OnParentSearchInput(string? value)
     {
-        parentSearchQuery = e.Value?.ToString() ?? "";
+        parentSearchQuery = value ?? "";
         var match = rootTags.FirstOrDefault(t => string.Equals(t.Name, parentSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
         selectedParent = match;
         selectedParentId = match?.Id;

@@ -52,7 +52,7 @@
 }
 
 .mediainfo-version-tab.active .version-badge-primary {
-    background-color: rgba(255, 255, 255, 0.25);
+    background-color: rgba(0, 0, 0, 0.25);
 }
 
 :root[data-theme="dark"] .mediainfo-version-tabs {
@@ -71,8 +71,8 @@
 }
 
 :root[data-theme="dark"] .mediainfo-version-tab.active {
-    background-color: var(--jb-accent);
-    border-color: var(--jb-accent);
+    background-color: #1b6ec2;
+    border-color: #1b6ec2;
     color: #ffffff;
 }
 

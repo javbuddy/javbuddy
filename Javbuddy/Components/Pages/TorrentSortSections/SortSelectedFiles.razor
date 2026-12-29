@@ -68,7 +68,7 @@
                         {
                             <label class="small text-muted d-block mt-1">
                                 Merge name
-                                <input class="form-control form-control-sm" value="@movie.ChapterName" @oninput="e => Files.Change(s => s.SetChapterName(movie.Code, e.Value?.ToString() ?? string.Empty))" />
+                                <input class="form-control form-control-sm" @bind:get="movie.ChapterName" @bind:set="name => Files.Change(s => s.SetChapterName(movie.Code, name ?? string.Empty))" @bind:event="oninput" />
                             </label>
                             <div class="text-muted small">
                                 @if (string.IsNullOrWhiteSpace(movie.ChapterName))

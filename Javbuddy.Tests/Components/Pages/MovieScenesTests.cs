@@ -346,6 +346,8 @@ public class MovieScenesTests : BunitContext
         var cut = Render<MovieScenes>();
 
         cut.Find(".scene-wall-search").Input("intro");
+        // Already before the search applies: the render in between must not empty the box (#725).
+        Assert.Equal("intro", cut.Find(".scene-wall-search").GetAttribute("value"));
 
         cut.WaitForAssertion(() => wall.Received().GetPageAsync(
             Arg.Is<SceneWallFilter>(f => f.Text == "intro"),

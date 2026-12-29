@@ -218,6 +218,21 @@ public class SettingsUiTests : BunitContext
         Assert.Equal("10", off.Find("#apex-countdown-seconds").GetAttribute("value"));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("1.5")]
+    public void ApexCountdown_ALengthThatIsNoNumber_KeepsTheOldOne_AndSavesNothing(string typed)
+    {
+        JSInterop.Setup<int>("lsApexCountdown.get").SetResult(10);
+        var cut = Render<SettingsUi>();
+        cut.WaitForAssertion(() => Assert.Equal("10", cut.Find("#apex-countdown-seconds").GetAttribute("value")));
+
+        cut.Find("#apex-countdown-seconds").Change(typed);
+
+        Assert.Equal("10", cut.Find("#apex-countdown-seconds").GetAttribute("value"));
+        Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "lsApexCountdown.set");
+    }
+
     [Fact]
     public void ApexCountdown_TogglingAndChangingTheLength_WritesTheCookieHelper()
     {

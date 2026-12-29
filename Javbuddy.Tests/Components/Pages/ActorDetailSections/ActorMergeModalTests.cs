@@ -248,11 +248,11 @@ public class ActorMergeModalTests : BunitContext
         Services.AddSingleton(mergeService);
 
         var cut = Render<ActorMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
-        var input = cut.Find("input[type=text]");
+        Task TypeAsync(string text) => cut.InvokeAsync(() => cut.Find("input[type=text]").InputAsync(text));
 
-        var typing = Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "m" }),
-            input.InputAsync(new ChangeEventArgs { Value = "mi" }),
-            input.InputAsync(new ChangeEventArgs { Value = "mik" }));
+        var typing = Task.WhenAll(TypeAsync("m"),
+            TypeAsync("mi"),
+            TypeAsync("mik"));
         await time.PauseTypingAsync(keystrokes: 3);
         await typing;
 

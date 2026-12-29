@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 
 namespace Javbuddy.Tests.TestSupport;
 
@@ -21,6 +22,14 @@ internal static class BunitDefaults
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
     }
+}
+
+internal static class TypingTestExtensions
+{
+    /// <summary>Finds a text field and types into it in one go: a render in between, from a search ending or a page still
+    /// loading, gives a bound field (<c>@bind:set</c>) another input handler, and the one found is then unknown.</summary>
+    internal static void TypeInto<TComponent>(this IRenderedComponent<TComponent> cut, string selector, string text) where TComponent : IComponent =>
+        cut.InvokeAsync(() => cut.Find(selector).Input(text)).GetAwaiter().GetResult();
 }
 
 internal static class BunitJSInteropExtensions

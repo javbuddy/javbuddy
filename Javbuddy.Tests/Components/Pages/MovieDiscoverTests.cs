@@ -719,4 +719,25 @@ public class MovieDiscoverTests : BunitContext
         Assert.Contains("SIVR-007", cards[0].TextContent);
         Assert.Equal("6", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
     }
+
+    // The box holds what was typed also before the filter applies, and loses it on Clear filters (#725).
+    [Fact]
+    public void TheSearchBox_KeepsWhatIsTyped_UntilTheFiltersAreCleared()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>())
+            .Returns([S1Section(View(Candidate(1, "SIVR-501")), View(Candidate(2, "SIVR-502")))]);
+        Services.AddSingleton(discoveryService);
+        var cut = Render<MovieDiscover>();
+
+        cut.Find(".discover-search").Input("501");
+
+        Assert.Equal("501", cut.Find(".discover-search").GetAttribute("value"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("article.discover-candidate-card")));
+
+        cut.Find(".discover-clear-filters").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("article.discover-candidate-card").Count));
+        Assert.Equal("", cut.Find(".discover-search").GetAttribute("value"));
+    }
 }

@@ -92,7 +92,7 @@ else
     var shown = query.Apply(list.Torrents);
     <div class="activity-filters">
         <input type="search" class="form-control form-control-sm activity-filter-search" placeholder="Search name, path or code…"
-               aria-label="Search torrents" value="@searchText" @oninput="OnSearchInput" />
+               aria-label="Search torrents" @bind:get="searchText" @bind:set="OnSearchInput" @bind:event="oninput" />
         <select class="form-select form-select-sm" aria-label="Status" value="@query.Status" @onchange="e => SetStatus(e.Value)">
             <option value="@ClientTorrentStatus.All">All statuses</option>
             <option value="@ClientTorrentStatus.Downloading">Downloading</option>
@@ -295,13 +295,7 @@ else
         {
             rowLimit = PageRows;
         }
-        // Only when the URL changed it from elsewhere (back button, Clear filters), so a URL update landing while the
-        // user keeps typing can't overwrite what they've typed since.
-        // Spaces-only text stays in the box, though the URL drops it.
-        if (!searchDebouncePending && !string.Equals(Search ?? "", searchText.Trim(), StringComparison.Ordinal))
-        {
-            searchText = Search ?? "";
-        }
+        FollowSearchInUrl();
 
         if (restoring && HasViewParameters)
         {
@@ -387,16 +381,43 @@ else
     };
 
     private bool searchDebouncePending;
+    // How many searches were put in the URL whose URL may not have come back from the browser yet.
+    private int searchesOnTheirWay;
 
-    private async Task OnSearchInput(ChangeEventArgs e)
+    // Only when the URL changed it from elsewhere (back button, Clear filters), so a URL update landing while the user keeps
+    // typing can't overwrite what they've typed since: not before the pause in typing, nor while a search's URL is still to
+    // come in, as an earlier one's would.
+    // Spaces-only text stays in the box, though the URL drops it.
+    private void FollowSearchInUrl()
     {
-        searchText = e.Value?.ToString() ?? "";
+        if (searchDebouncePending || searchesOnTheirWay > 0) return;
+        if (!string.Equals(Search ?? "", searchText.Trim(), StringComparison.Ordinal)) searchText = Search ?? "";
+    }
+
+    private async Task OnSearchInput(string? value)
+    {
+        searchText = value ?? "";
         searchDebouncePending = true;
-        await searchDebouncer.RunAsync(_ =>
+        await searchDebouncer.RunAsync(async _ =>
         {
             searchDebouncePending = false;
-            Navigate(query with { Search = string.IsNullOrWhiteSpace(searchText) ? null : searchText });
-            return Task.CompletedTask;
+            searchesOnTheirWay++;
+            try
+            {
+                Navigate(query with { Search = string.IsNullOrWhiteSpace(searchText) ? null : searchText });
+                // The browser answers in order, so once it answers this, it has reported the new URL if it ever will.
+                await JS.InvokeVoidAsync("Promise.resolve");
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+            {
+                // The connection went away or took too long; the next URL that comes in is followed again.
+                return;
+            }
+            finally
+            {
+                searchesOnTheirWay--;
+            }
+            FollowSearchInUrl();
         });
     }
 

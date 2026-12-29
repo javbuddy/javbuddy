@@ -573,18 +573,18 @@ public class ActorImageUploadModalTests : BunitContext
     }
 
     /// <summary>Picks a file whose upload from the browser only goes on after <paramref name="gate"/>.</summary>
-    private static Task StartReadingAFile(IRenderedComponent<ActorImageUploadModal> cut, Task gate)
+    private static Task StartReadingAFile(IRenderedComponent<ActorImageUploadModal> cut, Task gate, byte[]? bytes = null)
     {
         var file = Substitute.For<IBrowserFile>();
         file.Name.Returns("photo.png");
         file.ContentType.Returns("image/png");
         file.Size.Returns(4);
-        file.OpenReadStream(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new GatedStream(gate));
+        file.OpenReadStream(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new GatedStream(gate, bytes ?? [1, 2, 3, 4]));
         var input = cut.FindComponent<InputFile>().Instance;
         return cut.InvokeAsync(() => input.OnChange.InvokeAsync(new InputFileChangeEventArgs([file])));
     }
 
-    private sealed class GatedStream(Task gate) : MemoryStream([1, 2, 3, 4])
+    private sealed class GatedStream(Task gate, byte[] bytes) : MemoryStream(bytes)
     {
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
@@ -609,5 +609,46 @@ public class ActorImageUploadModalTests : BunitContext
         Assert.Equal("Could not check for a custom portrait: Busy.", cut.Find(".alert-danger").TextContent);
         Assert.NotNull(cut.Find(".upload-dropzone"));
         Assert.DoesNotContain("Custom Portrait Active", cut.Markup);
+    }
+
+    // The browser takes a moment to say what is cropped, and until it has the disabled button, another click gets through (#725).
+    [Fact]
+    public async Task ChoosingAnotherImageRightAfterSave_DoesNotChangeWhatIsSaved()
+    {
+        var cropRect = SetUpCropperModule().Setup<CropRectDto>("getCropRect");
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        Services.AddSingleton(cacheService);
+        var cut = RenderHosted(new ActorImageUploadModal.InitialImageSource([1, 2, 3, 4], "image/png"));
+        cut.WaitForAssertion(() => Assert.False(SavePhotoButton(cut).HasAttribute("disabled")));
+
+        SavePhotoButton(cut).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Choose Different Image")).Click();
+        if (cut.FindComponents<InputFile>().Count > 0) await StartReadingAFile(cut, Task.CompletedTask, [5, 6, 7, 8]);
+        await cut.InvokeAsync(() => cropRect.SetResult(new CropRectDto(0, 0, 1, 1)));
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".modal-shell-backdrop")));
+        await cacheService.Received(1).SaveCustomImageAsync(
+            1, Arg.Is<byte[]>(b => b.SequenceEqual(new byte[] { 1, 2, 3, 4 })), Arg.Any<NormalizedCropRect?>(), Arg.Any<CancellationToken>());
+        await cacheService.ReceivedWithAnyArgs(1).SaveCustomImageAsync(default, default!, default, default);
+    }
+
+    [Fact]
+    public async Task ASaveOvertakenByOpeningAnotherActor_SavesNothing_AndLeavesTheDialogOpen()
+    {
+        var cropRect = SetUpCropperModule().Setup<CropRectDto>("getCropRect");
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        Services.AddSingleton(cacheService);
+        var cut = RenderHosted(new ActorImageUploadModal.InitialImageSource([1, 2, 3, 4], "image/png"));
+        cut.WaitForAssertion(() => Assert.False(SavePhotoButton(cut).HasAttribute("disabled")));
+
+        SavePhotoButton(cut).Click();
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true).Add(x => x.ActorId, 2).Add(x => x.InitialImage, new ActorImageUploadModal.InitialImageSource([5, 6, 7, 8], "image/png")));
+        await cut.InvokeAsync(() => cropRect.SetResult(new CropRectDto(0, 0, 1, 1)));
+
+        cut.WaitForAssertion(() => Assert.False(SavePhotoButton(cut).HasAttribute("disabled")));
+        await cacheService.DidNotReceiveWithAnyArgs().SaveCustomImageAsync(default, default!, default, default);
+        Assert.NotEmpty(cut.FindAll(".modal-shell-backdrop"));
+        Assert.Empty(cut.FindAll(".alert-danger"));
     }
 }

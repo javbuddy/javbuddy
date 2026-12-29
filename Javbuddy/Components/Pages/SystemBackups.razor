@@ -1,4 +1,5 @@
 @page "/system/backups"
+@using System.Globalization
 @using System.Text.Json
 @using Javbuddy.Models
 @using Javbuddy.Services.Backups
@@ -75,9 +76,9 @@
         {
             <div class="input-group backups-card-control">
                 <input class="form-control" type="number" min="1" max="@BackupSettings.MaxDays" id="backup-retention" aria-label="Retention in days"
-                       value="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays)) ? effective.RetentionDays : form.RetentionDays)"
-                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays))"
-                       @onchange="e => form.RetentionDays = ParseDays(e.Value)" />
+                       @bind:get="DaysText(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays)) ? effective.RetentionDays : form.RetentionDays)"
+                       @bind:set="text => form.RetentionDays = ParseDays(text)"
+                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays))" />
                 <span class="input-group-text">days</span>
             </div>
         }
@@ -100,9 +101,9 @@
         {
             <div class="input-group backups-card-control">
                 <input class="form-control" type="number" min="1" max="@BackupSettings.MaxDays" id="backup-frequency" aria-label="Frequency in days"
-                       value="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays)) ? effective.FrequencyDays : form.FrequencyDays)"
-                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays))"
-                       @onchange="e => form.FrequencyDays = ParseDays(e.Value)" />
+                       @bind:get="DaysText(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays)) ? effective.FrequencyDays : form.FrequencyDays)"
+                       @bind:set="text => form.FrequencyDays = ParseDays(text)"
+                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays))" />
                 <span class="input-group-text">days</span>
             </div>
         }
@@ -313,7 +314,10 @@
         _ => "Manual",
     };
 
-    private static int ParseDays(object? value) => int.TryParse(value?.ToString(), out var days) ? days : 0;
+    // As text, so that an empty box counts as 0, which saving refuses, instead of getting the last number back.
+    private static string DaysText(int days) => days.ToString(CultureInfo.InvariantCulture);
+
+    private static int ParseDays(string? text) => int.TryParse(text, out var days) ? days : 0;
 
     private async Task SaveAsync() => await RunAsync(async () =>
     {

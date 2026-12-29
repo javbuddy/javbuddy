@@ -225,11 +225,11 @@ public class TagMergeModalTests : BunitContext
         Services.AddSingleton(tagService);
 
         var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Source" }));
-        var input = cut.Find("input[type=text]");
+        Task TypeAsync(string text) => cut.InvokeAsync(() => cut.Find("input[type=text]").InputAsync(text));
 
-        var typing = Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "t" }),
-            input.InputAsync(new ChangeEventArgs { Value = "ta" }),
-            input.InputAsync(new ChangeEventArgs { Value = "tar" }));
+        var typing = Task.WhenAll(TypeAsync("t"),
+            TypeAsync("ta"),
+            TypeAsync("tar"));
         await time.PauseTypingAsync(keystrokes: 3);
         await typing;
 

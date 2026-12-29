@@ -46,7 +46,7 @@
 }
 
 .url-input::placeholder {
-    color: var(--jb-muted);
+    color: var(--jb-dark-muted);
 }
 
 .fetch-btn {

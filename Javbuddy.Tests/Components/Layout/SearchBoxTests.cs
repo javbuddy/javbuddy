@@ -3,6 +3,7 @@ using Javbuddy.Components.Layout;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -37,9 +38,8 @@ public class SearchBoxTests : BunitContext
         return searchService;
     }
 
-    /// <summary>Found and typed into in one go: a search ending in between renders the box again, with another input handler.</summary>
     private static void Type(IRenderedComponent<SearchBox> cut, string text) =>
-        cut.InvokeAsync(() => cut.Find("input.search-input").Input(text)).GetAwaiter().GetResult();
+        cut.TypeInto("input.search-input", text);
 
     [Fact]
     public void MovieWithMetadata_ShowsItsCachedPosterViaTheImageCacheEndpoint()

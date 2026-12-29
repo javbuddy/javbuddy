@@ -50,3 +50,8 @@
     background-color: #2b3a4a;
     border-left: 3px solid var(--jb-accent);
 }
+
+/* The picked row is lighter, so its muted text is too. */
+.candidate-item.selected ::deep .text-muted {
+    color: var(--jb-dark-text-dim) !important;
+}

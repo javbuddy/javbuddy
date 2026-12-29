@@ -136,7 +136,7 @@ else
                     <div class="mb-3">
                         <label class="form-label" for="deovr-group-name">Name</label>
                         <input class="form-control deovr-name" id="deovr-group-name" maxlength="100"
-                               value="@editor.Name" @oninput="e => editor.Name = e.Value?.ToString() ?? string.Empty" />
+                               @bind="editor.Name" @bind:event="oninput" />
                     </div>
 
                     <MovieFilterToolbar State="editor.Filter"

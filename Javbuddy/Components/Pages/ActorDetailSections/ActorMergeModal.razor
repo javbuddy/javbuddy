@@ -126,8 +126,9 @@
                            id="actorMergeTargetFilter"
                            class="form-control bg-dark text-light border-secondary"
                            placeholder="Filter actors by name, kanji, kana..."
-                           value="@picker.Query"
-                           @oninput="OnSearchInput"
+                           @bind:get="picker.Query"
+                           @bind:set="OnSearchInput"
+                           @bind:event="oninput"
                            disabled="@isMerging" />
                 </div>
 
@@ -297,8 +298,8 @@
         }
     }
 
-    private Task OnSearchInput(ChangeEventArgs e) =>
-        picker.SearchAsync(e.Value?.ToString(), Logger, error => errorMessage = error, "Could not search the actors");
+    private Task OnSearchInput(string? value) =>
+        picker.SearchAsync(value, Logger, error => errorMessage = error, "Could not search the actors");
 
     public void Dispose() => picker.Dispose();
 

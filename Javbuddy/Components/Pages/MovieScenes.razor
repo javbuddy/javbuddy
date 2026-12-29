@@ -60,8 +60,9 @@
                    class="form-control form-control-sm w-auto scene-wall-search"
                    placeholder="@(CurrentView switch { WallView.Highlights => "Filter by highlight, code or title…", WallView.Apexes => "Filter by code or title…", _ => "Filter by scene, code or title…" })"
                    aria-label="@(CurrentView switch { WallView.Highlights => "Filter highlights", WallView.Apexes => "Filter apexes", _ => "Filter scenes" })"
-                   value="@textFilter"
-                   @oninput="HandleTextInput" />
+                   @bind:get="typedText"
+                   @bind:set="HandleTextInput"
+                   @bind:event="oninput" />
 
             @if (menus.AnyOpen)
             {
@@ -295,6 +296,8 @@
     private bool favoritesOnly;
     private bool showHidden;
     private string textFilter = "";
+    // What the search box holds; it becomes textFilter once typing pauses.
+    private string typedText = "";
     private SceneWallSort sort = SceneWallSort.ReleaseDate;
     private int randomSeed = Random.Shared.Next(1, int.MaxValue);
     private bool loading;
@@ -578,7 +581,7 @@
         watched = state.Watched ?? WatchedSelection.Empty;
         neverWatched = state.NeverWatched;
         favoritesOnly = state.FavoritesOnly;
-        textFilter = state.Text ?? "";
+        textFilter = typedText = state.Text ?? "";
         sort = Enum.IsDefined(state.Sort) ? state.Sort : SceneWallSort.ReleaseDate;
     }
 
@@ -746,7 +749,7 @@
         neverWatched = false;
         favoritesOnly = false;
         if (CurrentView == WallView.Scenes) showHidden = false;
-        textFilter = "";
+        textFilter = typedText = "";
         textDebouncer.Cancel();
         menus.Close();
         await FiltersChangedAsync(reloadOptions: hadHidden);
@@ -771,9 +774,9 @@
     }
 
     // Debounced like MovieFilterToolbar's search box, so typing doesn't reload per keystroke.
-    private async Task HandleTextInput(ChangeEventArgs e)
+    private async Task HandleTextInput(string? text)
     {
-        var value = e.Value?.ToString() ?? "";
+        var value = typedText = text ?? "";
         await textDebouncer.RunAsync(_ =>
         {
             textFilter = value;

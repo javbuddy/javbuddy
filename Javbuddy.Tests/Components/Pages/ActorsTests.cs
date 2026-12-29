@@ -87,6 +87,24 @@ public class ActorsTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void ALinkedFilter_LeavesNoRememberedTextInTheSearchBox()
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = "javbuddy-actors-view=" + Uri.EscapeDataString("""{"TextFilter":"Mana"}""");
+        var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
+        httpContextAccessor.HttpContext.Returns(httpContext);
+        Services.AddSingleton(httpContextAccessor);
+        ServeCards([new(1, "Aoi", 1, true, HeightCm: 152, CupSize: "H")]);
+        static string? SearchBoxText(IRenderedComponent<Actors> page) => page.Find("input[type='search']").GetAttribute("value");
+
+        Assert.Equal("Mana", SearchBoxText(Render<Actors>()));
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo(Actors.FilteredAddress(["H"], null, null));
+
+        Assert.True(string.IsNullOrEmpty(SearchBoxText(Render<Actors>())));
+    }
+
+    [Fact]
     public void EmptyLibrary_ShowsNoActorsMessage()
     {
         ServeCards(new List<ActorCardModel>());
@@ -354,13 +372,12 @@ public class ActorsTests : InteractiveBunitContext
         ServeCards(items);
 
         var cut = Render<Actors>();
-        var searchInput = cut.Find("input[type='search']");
 
         // The text filter is debounced, so the grid only updates once the debounce
         // delay elapses after each keystroke.
 
         // Filter by partial display name
-        searchInput.Input("rem");
+        cut.TypeInto("input[type='search']", "rem");
         cut.WaitForAssertion(() =>
         {
             var cards = cut.FindAll(".actor-card .actor-name");
@@ -369,7 +386,7 @@ public class ActorsTests : InteractiveBunitContext
         });
 
         // Filter by Japanese kanji
-        searchInput.Input("三上");
+        cut.TypeInto("input[type='search']", "三上");
         cut.WaitForAssertion(() =>
         {
             var cards = cut.FindAll(".actor-card .actor-name");
@@ -378,7 +395,7 @@ public class ActorsTests : InteractiveBunitContext
         });
 
         // Filter by alias
-        searchInput.Input("Momona");
+        cut.TypeInto("input[type='search']", "Momona");
         cut.WaitForAssertion(() =>
         {
             var cards = cut.FindAll(".actor-card .actor-name");
@@ -387,7 +404,7 @@ public class ActorsTests : InteractiveBunitContext
         });
 
         // No match
-        searchInput.Input("Nonexistent");
+        cut.TypeInto("input[type='search']", "Nonexistent");
         cut.WaitForAssertion(() =>
         {
             Assert.Empty(cut.FindAll(".actor-card"));
@@ -513,9 +530,10 @@ public class ActorsTests : InteractiveBunitContext
         ServeCards(items);
 
         var cut = Render<Actors>();
-        var searchInput = cut.Find("input[type='search']");
-        searchInput.Input("rem");
+        cut.TypeInto("input[type='search']", "rem");
 
+        // Already before the filter applies: the render in between must not empty the box (#725).
+        Assert.Equal("rem", cut.Find("input[type='search']").GetAttribute("value"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-card")));
         var clearBtn = cut.Find(".dropdown-clear-btn");
         Assert.Equal("×", clearBtn.TextContent.Trim());
@@ -527,6 +545,7 @@ public class ActorsTests : InteractiveBunitContext
             Assert.Equal(2, cut.FindAll(".actor-card").Count);
             Assert.Empty(cut.FindAll(".dropdown-clear-btn"));
         });
+        Assert.Equal("", cut.Find("input[type='search']").GetAttribute("value"));
     }
 
     [Fact]

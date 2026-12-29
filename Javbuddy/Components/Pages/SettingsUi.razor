@@ -82,8 +82,8 @@
         <div class="mb-2">
             <label class="form-label" for="apex-countdown-seconds">Countdown length (seconds)</label>
             <input class="form-control" style="max-width: 120px;" type="number" id="apex-countdown-seconds"
-                   min="1" max="@ApexRanges.MaxCountdownSeconds" value="@apexCountdownSeconds" disabled="@(!apexCountdownOn)"
-                   @onchange="OnApexCountdownSecondsChanged" />
+                   min="1" max="@ApexRanges.MaxCountdownSeconds" disabled="@(!apexCountdownOn)"
+                   @bind:get="(int?)apexCountdownSeconds" @bind:set="OnApexCountdownSecondsChanged" />
         </div>
         <p class="text-muted mb-0">
             Shows a number over the video in the last seconds before the next apex, counting down to it.
@@ -254,12 +254,11 @@
         await SaveApexCountdownAsync();
     }
 
-    private async Task OnApexCountdownSecondsChanged(ChangeEventArgs e)
+    // Null for an emptied box, which then shows the old number again.
+    private async Task OnApexCountdownSecondsChanged(int? seconds)
     {
-        if (int.TryParse(e.Value?.ToString(), out var seconds))
-        {
-            apexCountdownSeconds = Math.Clamp(seconds, 1, ApexRanges.MaxCountdownSeconds);
-        }
+        if (seconds is not { } length) return;
+        apexCountdownSeconds = Math.Clamp(length, 1, ApexRanges.MaxCountdownSeconds);
         await SaveApexCountdownAsync();
     }
 

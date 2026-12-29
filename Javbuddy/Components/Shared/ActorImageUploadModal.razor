@@ -69,7 +69,7 @@
         <FooterContent>
             @if (selectedImageBytes is not null)
             {
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ResetSelection" disabled="@saving">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ChooseAnother" disabled="@saving">
                     Choose Different Image
                 </button>
                 <div class="modal-shell-footer-group">
@@ -133,6 +133,9 @@
     private bool imageFailed;
     private bool fetchingUrl;
     private InitialImageSource? loadedInitialImage;
+    // Bumped whenever the image changes or goes, so a save can tell that the dialog has moved on meanwhile (#725).
+    private int imageRequest;
+    private bool disposed;
     // The actor whose custom-image flag is loaded for the current opening; 0 while closed.
     private int loadedActorId;
     // Bumped by every custom-image check and close. Closing only hides the dialog, so an older check may still answer (#659).
@@ -226,7 +229,16 @@
         new("2:3", 2.0 / 3.0, "Portrait crop (2:3)"),
     ];
 
-    private void OnImagePicked(ImageSourcePicker.PickedImage image) => LoadSelectedImage(image.Bytes, image.ContentType);
+    private void OnImagePicked(ImageSourcePicker.PickedImage image)
+    {
+        if (!saving) LoadSelectedImage(image.Bytes, image.ContentType);
+    }
+
+    // The browser takes a moment to disable the button, so this checks too: a save may still be asking for the crop box (#725).
+    private void ChooseAnother()
+    {
+        if (!saving) ResetSelection();
+    }
 
     private void SetError(string? message) => errorMessage = message;
 
@@ -234,6 +246,7 @@
 
     private void LoadSelectedImage(byte[] bytes, string contentType)
     {
+        imageRequest++;
         selectedImageBytes = bytes;
         selectedImageContentType = contentType;
         currentAspectRatio = 1.0;
@@ -254,6 +267,7 @@
 
     private void ResetSelection()
     {
+        imageRequest++;
         selectedImageContentType = null;
         selectedImageBytes = null;
         errorMessage = null;
@@ -270,42 +284,43 @@
         return new(result.Success ? result.Bytes : null, result.ContentType, result.ErrorMessage);
     }
 
-    private async Task SaveCroppedAsync()
+    private Task SaveCroppedAsync() => cropperReady ? SaveAsync(cropped: true) : Task.CompletedTask;
+
+    private Task SaveFullAsync() => SaveAsync(cropped: false);
+
+    private async Task SaveAsync(bool cropped)
     {
-        if (selectedImageBytes is null || !cropper.IsLoaded) return;
+        if (selectedImageBytes is not { } bytes || saving) return;
+        // The page can close the dialog, or open it for another actor or image, meanwhile. Then the crop box may be another
+        // picture's, so nothing is saved, and the dialog now open isn't closed.
+        var request = imageRequest;
+        var actorId = ActorId;
+        bool IsCurrent() => request == imageRequest && actorId == ActorId;
         saving = true;
         await UiGuard.RunAsync(async () =>
         {
             try
             {
-                var cropRect = await cropper.GetCropRectAsync();
-                if (cropRect is null)
+                NormalizedCropRect? cropRect = null;
+                if (cropped)
                 {
-                    errorMessage = "The image is still loading. Try again in a moment.";
-                    return;
+                    cropRect = await cropper.GetCropRectAsync();
+                    if (!IsCurrent()) return;
+                    if (cropRect is null)
+                    {
+                        errorMessage = "The image is still loading. Try again in a moment.";
+                        return;
+                    }
                 }
-                await ActorImageCacheService.SaveCustomImageAsync(ActorId, selectedImageBytes, cropRect);
-                await OnPhotoChanged.InvokeAsync();
-                await CloseAsync();
+                await ActorImageCacheService.SaveCustomImageAsync(actorId, bytes, cropRect);
+                if (actorId == ActorId) await OnPhotoChanged.InvokeAsync();
+                if (IsCurrent()) await CloseAsync();
             }
             catch (JSDisconnectedException)
             {
                 // The page was left; nothing went wrong.
             }
-        }, Logger, e => errorMessage = e, "Failed to save photo");
-        saving = false;
-    }
-
-    private async Task SaveFullAsync()
-    {
-        if (selectedImageBytes is null) return;
-        saving = true;
-        await UiGuard.RunAsync(async () =>
-        {
-            await ActorImageCacheService.SaveCustomImageAsync(ActorId, selectedImageBytes, cropRect: null);
-            await OnPhotoChanged.InvokeAsync();
-            await CloseAsync();
-        }, Logger, e => errorMessage = e, "Failed to save photo");
+        }, Logger, e => { if (IsCurrent()) errorMessage = e; }, "Failed to save photo");
         saving = false;
     }
 
@@ -324,10 +339,16 @@
 
     private async Task CloseAsync()
     {
+        // A save that ends after the host took the dialog away: the host may be showing another one by now (#725).
+        if (disposed) return;
         ResetSelection();
         await cropper.DestroyAsync();
         await OnClose.InvokeAsync();
     }
 
-    public ValueTask DisposeAsync() => cropper.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        disposed = true;
+        return cropper.DisposeAsync();
+    }
 }

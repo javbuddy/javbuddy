@@ -34,8 +34,9 @@ else
                style="min-width: 220px;"
                placeholder="Filter by name…"
                aria-label="Filter by name"
-               value="@filter.Text"
-               @oninput="OnTextFilterInput" />
+               @bind:get="typedText"
+               @bind:set="OnTextFilterInput"
+               @bind:event="oninput" />
 
         @if (menus.AnyOpen)
         {
@@ -380,6 +381,8 @@ else
     private ActorListFacets? facets;
     private bool jellyfinEnabled;
     private readonly ActorListFilter filter = new();
+    // What the search box holds; it becomes filter.Text once typing pauses.
+    private string typedText = "";
     private readonly Debouncer textFilterDebouncer = new();
     private readonly ToolbarMenus menus = new();
     private ActorViewMode viewMode = ActorViewMode.Grid;
@@ -461,6 +464,7 @@ else
         if (HasLinkedFilter)
         {
             filter.ShowOnly(LinkedCupSizes ?? [], LinkedHeightMin, LinkedHeightMax);
+            typedText = filter.Text;
             windowStart = 0;
         }
 
@@ -507,6 +511,7 @@ else
     private void ApplyViewState(ActorsViewState state)
     {
         filter.Apply(state);
+        typedText = filter.Text;
         viewMode = state.ViewMode;
         sizeStep = Math.Clamp(state.SizeStep, 0, ActorsViewState.MaxSizeStep);
         if (state.TableColumns is not null)
@@ -611,6 +616,7 @@ else
     {
         textFilterDebouncer.Cancel();
         filter.Clear();
+        typedText = "";
         menus.Close();
         await ResetWindow();
     }
@@ -620,9 +626,9 @@ else
     // would do that per keystroke. Delaying the field update itself — not just some downstream
     // fetch — means the browser's own native input echo shows what's typed in the meantime, and
     // only the settled value ever triggers a reload.
-    private async Task OnTextFilterInput(ChangeEventArgs e)
+    private async Task OnTextFilterInput(string? text)
     {
-        var value = e.Value?.ToString() ?? "";
+        var value = typedText = text ?? "";
 
         // A newer keystroke supersedes this filter update.
         await textFilterDebouncer.RunAsync(_ => ApplyFilterAsync(() => filter.Text = value));

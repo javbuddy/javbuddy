@@ -37,8 +37,9 @@
                        id="tagMergeTargetFilter"
                        class="form-control mb-2"
                        placeholder="Filter tags…"
-                       value="@picker.Query"
-                       @oninput="OnSearchInput"
+                       @bind:get="picker.Query"
+                       @bind:set="OnSearchInput"
+                       @bind:event="oninput"
                        disabled="@isMerging" />
 
                 <MergeCandidateList TCandidate="TagMergeCandidate" Picker="picker" MaxHeight="260" SlotCount="7"
@@ -157,8 +158,8 @@
         }
     }
 
-    private Task OnSearchInput(ChangeEventArgs e) =>
-        picker.SearchAsync(e.Value?.ToString(), Logger, error => errorMessage = error, "Could not search the tags");
+    private Task OnSearchInput(string? value) =>
+        picker.SearchAsync(value, Logger, error => errorMessage = error, "Could not search the tags");
 
     public void Dispose() => picker.Dispose();
 

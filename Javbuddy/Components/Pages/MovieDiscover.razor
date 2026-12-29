@@ -72,8 +72,9 @@
                class="form-control form-control-sm discover-search"
                placeholder="Code, title or actress…"
                aria-label="Filter by code, title or actress"
-               value="@filter.Text"
-               @oninput="OnTextInput" />
+               @bind:get="typedText"
+               @bind:set="OnTextInput"
+               @bind:event="oninput" />
         <StatusFilterButtonGroup Options="ReleaseOptions" />
         <button type="button" class="btn btn-sm @(filter.MyActorsOnly ? "btn-secondary" : "btn-outline-secondary")"
                 aria-pressed="@(filter.MyActorsOnly ? "true" : "false")" title="Only releases with an actress in your library"
@@ -307,6 +308,8 @@ else
     private readonly DiscoverFilter filter = new();
     private readonly ToolbarMenus menus = new();
     private readonly Debouncer textDebouncer = new();
+    // What the search box holds; it becomes filter.Text once typing pauses.
+    private string typedText = "";
     private PrerenderedViewState<DiscoverViewState>? viewState;
     private int? addingCandidateId;
     private int? dismissingCandidateId;
@@ -344,6 +347,7 @@ else
         loadedScan = Launcher.CompletedScans;
         viewState = new(ServiceProvider, DiscoverViewState.CookieName, "discover-view-state");
         viewState.Restore(filter.Restore, filter.ToViewState);
+        typedText = filter.Text;
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
         await LoadCandidatesAsync();
     }
@@ -391,9 +395,9 @@ else
         sectionWindows = new();
     }
 
-    private async Task OnTextInput(ChangeEventArgs e)
+    private async Task OnTextInput(string? value)
     {
-        var text = e.Value?.ToString() ?? "";
+        var text = typedText = value ?? "";
         await textDebouncer.RunAsync(_ => ApplyAsync(() => filter.Text = text));
     }
 
@@ -406,6 +410,7 @@ else
     private Task ClearFiltersAsync()
     {
         textDebouncer.Cancel();
+        typedText = "";
         return ApplyAsync(filter.Clear);
     }
 

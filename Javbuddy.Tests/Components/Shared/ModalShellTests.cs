@@ -179,6 +179,15 @@ public class ModalShellTests : BunitContext
         Assert.Contains("--modal-shell-height: 85vh", cut.Find(".modal-shell-panel").GetAttribute("style"));
     }
 
+    // app.css gives Bootstrap's muted text and outline buttons the dark theme's colours in there (#725).
+    [Fact]
+    public void ADialogThatIsAlwaysDark_IsMarkedAsSuch_AndAThemedOneIsNot()
+    {
+        Assert.Contains("modal-shell-dark", RenderShell().Find(".modal-shell-backdrop").ClassList);
+        var themed = Render<ModalShell>(p => p.Add(x => x.Title, "t").Add(x => x.Themed, true));
+        Assert.DoesNotContain("modal-shell-dark", themed.Find(".modal-shell-backdrop").ClassList);
+    }
+
     [Fact]
     public void ZIndexAndBackdropClass_AreAppliedToTheBackdrop_OnlyWhenGiven()
     {

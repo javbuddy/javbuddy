@@ -10,7 +10,7 @@
 @inject TimeProvider Time
 
 <div class="search-add @(Compact ? "search-add-compact" : null) @ClassPrefix" tabindex="-1" @ref="root">
-    <input type="text" class="search-add-input @(ClassPrefix)-input" placeholder="@Placeholder" aria-label="@Placeholder" value="@query" @oninput="OnInputAsync" @onkeydown="OnKeyDownAsync" @ref="input" />
+    <input type="text" class="search-add-input @(ClassPrefix)-input" placeholder="@Placeholder" aria-label="@Placeholder" @bind:get="query" @bind:set="OnInputAsync" @bind:event="oninput" @onkeydown="OnKeyDownAsync" @ref="input" />
     @if (error is not null)
     {
         <div class="search-add-error" role="alert">@error</div>
@@ -59,9 +59,9 @@
 
     protected override void OnInitialized() => debouncer = new Debouncer(Time);
 
-    private async Task OnInputAsync(ChangeEventArgs e)
+    private async Task OnInputAsync(string? value)
     {
-        query = e.Value?.ToString() ?? "";
+        query = value ?? "";
         if (string.IsNullOrWhiteSpace(query))
         {
             debouncer.Cancel();

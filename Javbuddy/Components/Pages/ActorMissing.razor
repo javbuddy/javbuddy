@@ -98,8 +98,9 @@ else
                        class="form-control form-control-sm w-auto"
                        style="min-width: 220px;"
                        placeholder="Filter by code or title…" aria-label="Filter movies"
-                       value="@textFilter"
-                       @oninput="OnTextFilterInput" />
+                       @bind:get="textFilter"
+                       @bind:set="OnTextFilterInput"
+                       @bind:event="oninput" />
 
                 @if (menus.AnyOpen)
                 {
@@ -623,9 +624,9 @@ else
     private readonly Debouncer textFilterDebouncer = new();
 
     // Debounced: filtering and re-sorting the whole filmography re-renders every card.
-    private async Task OnTextFilterInput(ChangeEventArgs e)
+    private async Task OnTextFilterInput(string? value)
     {
-        textFilter = e.Value?.ToString() ?? "";
+        textFilter = value ?? "";
         await textFilterDebouncer.RunAsync(_ =>
         {
             ApplyFiltersAndSort();

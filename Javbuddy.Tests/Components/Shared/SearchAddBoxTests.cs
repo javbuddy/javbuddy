@@ -42,7 +42,7 @@ public class SearchAddBoxTests : BunitContext
     {
         var cut = RenderBox((_, _) => Results("a", "b"));
 
-        cut.Find("input").Input("x");
+        cut.TypeInto("input", "x");
         cut.WaitForElements(".thing-search-candidate");
 
         Assert.Equal(["<a>", "<b>"], cut.FindAll(".thing-search-results .thing-search-candidate").Select(c => c.TextContent.Trim()));
@@ -55,11 +55,10 @@ public class SearchAddBoxTests : BunitContext
         Services.AddSingleton<TimeProvider>(time);
         var terms = new List<string>();
         var cut = RenderBox((term, _) => { terms.Add(term); return Results("a"); });
-        var input = cut.Find("input");
 
-        input.Input("s");
-        input.Input("so");
-        input.Input("sol");
+        cut.TypeInto("input", "s");
+        cut.TypeInto("input", "so");
+        cut.TypeInto("input", "sol");
         await time.PauseTypingAsync(keystrokes: 3);
         cut.WaitForElements(".thing-search-candidate");
 
@@ -71,10 +70,10 @@ public class SearchAddBoxTests : BunitContext
     {
         var searches = 0;
         var cut = RenderBox((_, _) => { searches++; return Results("a"); });
-        cut.Find("input").Input("x");
+        cut.TypeInto("input", "x");
         cut.WaitForElements(".thing-search-candidate");
 
-        cut.Find("input").Input("  ");
+        cut.TypeInto("input", "  ");
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".thing-search-candidate")));
         Assert.Equal(1, searches);
@@ -85,7 +84,7 @@ public class SearchAddBoxTests : BunitContext
     {
         var added = new List<string>();
         var cut = RenderBox((_, _) => Results("a", "b"), added.Add);
-        cut.Find("input").Input("x");
+        cut.TypeInto("input", "x");
         cut.WaitForElements(".thing-search-candidate");
 
         cut.FindAll(".thing-search-candidate")[1].Click();
@@ -103,7 +102,7 @@ public class SearchAddBoxTests : BunitContext
     {
         var typed = new List<string>();
         var cut = RenderBox((_, _) => Results(), onFreeText: typed.Add);
-        cut.Find("input").Input("  Brand New ");
+        cut.TypeInto("input", "  Brand New ");
 
         cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Enter" });
 
@@ -144,7 +143,7 @@ public class SearchAddBoxTests : BunitContext
     public void ResultsAreButtons_AndTheInputHasAName()
     {
         var cut = RenderBox((_, _) => Results("a", "b"));
-        cut.Find("input").Input("x");
+        cut.TypeInto("input", "x");
         cut.WaitForElements(".thing-search-candidate");
 
         Assert.Equal("Find…", cut.Find("input").GetAttribute("aria-label"));
@@ -162,7 +161,7 @@ public class SearchAddBoxTests : BunitContext
         var cut = RenderBox((_, _) => Results("a"), added.Add);
         // Read now: bUnit's markup drops the reference when it renders again.
         var expected = cut.Find(focused).GetAttribute("blazor:elementReference");
-        cut.Find("input").Input("x");
+        cut.TypeInto("input", "x");
         cut.WaitForElement(".thing-search-candidate").Click(new MouseEventArgs { Detail = detail });
 
         cut.WaitForAssertion(() => Assert.Equal(["a"], added));
