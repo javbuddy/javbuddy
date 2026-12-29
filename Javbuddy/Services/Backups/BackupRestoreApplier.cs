@@ -3,6 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 
 namespace Javbuddy.Services.Backups;
 
@@ -14,7 +15,8 @@ namespace Javbuddy.Services.Backups;
 public static class BackupRestoreApplier
 {
     /// <summary>True when a staged restore replaced the SQLite database. A restore that fails is kept staged (and logged),
-    /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed. Throws only when
+    /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed, and never applied
+    /// again even if its files can't be deleted (<see cref="StagedRestore"/>). Throws only when
     /// the current database was moved aside and can't be put back (<see cref="DatabaseSetAsideException"/>, already logged),
     /// and then the app must not start: it would create an empty one in its place.</summary>
     public static async Task<bool> ApplyPendingAsync(
@@ -23,48 +25,101 @@ public static class BackupRestoreApplier
     {
         // Before anything else, so a start after an interrupted restore finds the database where it belongs.
         var leftoversGone = RecoverInterruptedSwap(location.DatabasePath, logger);
-        if (!File.Exists(location.PendingDatabasePath))
+        if (!StagedRestore.IsPending(location))
         {
+            if (StagedRestore.IsConsumed(location))
+            {
+                logger.LogWarning("An earlier start already applied the restore in {Folder}, so it isn't applied again.", location.PendingFolder);
+                StagedRestore.RemoveFolder(location, logger);
+            }
             return false;
         }
 
-        // Staged next to the database so the final move is a same-volume rename, whatever Backup__Path says.
-        var swapPath = location.DatabasePath + ".restoring";
+        // Next to the database so the final move is a same-volume rename, whatever Backup__Path says.
+        var swapPath = location.SwapDatabasePath;
+        string? keptAt = null;
         try
         {
             if (!leftoversGone)
             {
                 throw new IOException($"The files an earlier restore set aside ({location.DatabasePath}{AsideSuffix}*) are in the way.");
             }
+            if (!File.Exists(location.PendingDatabasePath))
+            {
+                // Claimed by a start that was stopped before the swap. Before its copy next to the database is deleted: that
+                // copy tells it from one that was applied.
+                StagedRestore.Unclaim(location);
+            }
             // What a start killed partway through a restore left is as large as the database, and would count against the
             // room this attempt needs.
             BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger);
             TryDelete(swapPath, logger);
             ThrowIfNoRoomToApply(location, volumeOf);
+            StagedRestore.ThrowIfNotClaimable(location);
+            // The staged file rather than the copy of it, which is only made once the pre-restore backup's scratch files are
+            // gone: the disk needn't have room for both.
+            await ThrowIfNotUsableAsync(location.PendingDatabasePath, logger, ct);
             SqliteConnection.ClearAllPools();
             if (File.Exists(location.DatabasePath))
             {
-                await KeepPreRestoreBackupAsync(location, time, logger, ct);
+                keptAt = (await KeepPreRestoreBackupAsync(location, time, logger, ct)).Path;
             }
 
             File.Copy(location.PendingDatabasePath, swapPath, overwrite: true);
-            using (var staged = new FileStream(swapPath, FileMode.Open, FileAccess.ReadWrite))
-            {
-                // On the disk before the current database makes way for it.
-                staged.Flush(flushToDisk: true);
-            }
+            // On the disk before the current database makes way for it.
+            StagedRestore.FlushToDisk(swapPath);
+            StagedRestore.Claim(location);
             SwapIn(swapPath, location.DatabasePath, logger);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or DatabaseSetAsideException))
         {
-            logger.LogError(ex, "Applying the staged database restore failed; keeping the current database and the staged restore.");
-            TryDelete(swapPath, logger);
+            logger.LogError(ex, RestoreFailedMessage);
+            // While it stays claimed, the copy next to the database is what says it wasn't applied.
+            if (File.Exists(location.PendingDatabasePath) || TryUnclaim(location, logger))
+            {
+                TryDelete(swapPath, logger);
+            }
             return false;
         }
 
         logger.LogWarning("Restored the database from a staged backup; the previous database is kept as a pre-restore backup.");
-        RemovePendingFolder(location, logger);
+        StagedRestore.WriteLastRestore(
+            location, new RestoredBackup(StagedRestore.ReadSource(location), keptAt, time.GetUtcNow().UtcDateTime) { Build = RestoredBackup.ThisBuild }, logger);
+        StagedRestore.RemoveFolder(location, logger);
         return true;
+    }
+
+    private const string RestoreFailedMessage =
+        "Applying the staged database restore failed; keeping the current database and the staged restore. It is tried again at the next "
+        + "start, unless you cancel it on System > Backups.";
+
+    private static bool TryUnclaim(BackupLocation location, ILogger logger)
+    {
+        try
+        {
+            StagedRestore.Unclaim(location);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not rename {Claimed} back to {Pending}.", location.ClaimedDatabasePath, location.PendingDatabasePath);
+            return false;
+        }
+    }
+
+    /// <summary>Checks the database at <paramref name="path"/> again, as staging did: it may have been damaged since, or a
+    /// power cut may have left it empty, which SQLite would open as a database without any rows.</summary>
+    private static async Task ThrowIfNotUsableAsync(string path, ILogger logger, CancellationToken ct)
+    {
+        // Left by a start killed during this check. The database itself was staged without a log.
+        foreach (var suffix in SidecarSuffixes)
+        {
+            TryDelete(path + suffix, logger);
+        }
+        if (await BackupDatabase.ValidateAsync(path, ct) is { } error)
+        {
+            throw new InvalidDataException($"The staged database can't be used: {error}");
+        }
     }
 
     /// <summary>What the current database's files are renamed to while a restore replaces them.</summary>
@@ -147,16 +202,25 @@ public static class BackupRestoreApplier
     /// schema exists. As with SQLite, a failed restore stays staged and the data stays as it was; unlike SQLite, a current
     /// database that can't be snapshotted first blocks the restore, since there are no files to keep a copy of instead.
     /// <paramref name="keptBeforeUpgrade"/> says a pre-upgrade backup of the current data was written at this start (just
-    /// before the migrations): that one is the safety net then, so no second snapshot of the same data is taken.</summary>
+    /// before the migrations): that one is the safety net then, so no second snapshot of the same data is taken.
+    /// The restore is marked as applied just before the commit, so a start stopped in between doesn't apply it, and none
+    /// applies it twice (<see cref="StagedRestore"/>).</summary>
     public static async Task<bool> ApplyPendingToPostgresAsync(
         BackupLocation location, TimeProvider time, ILogger logger, bool keptBeforeUpgrade = false,
         Func<string, (string Root, long Available)>? volumeOf = null, CancellationToken ct = default)
     {
-        if (!File.Exists(location.PendingDatabasePath))
+        if (!StagedRestore.IsPending(location))
         {
+            if (StagedRestore.IsConsumed(location))
+            {
+                logger.LogWarning("An earlier start already applied the restore in {Folder}, or was stopped while the database saved it, so it isn't "
+                    + "applied again. If the library doesn't hold what the backup did, restore the backup again.", location.PendingFolder);
+                StagedRestore.RemoveFolder(location, logger);
+            }
             return false;
         }
 
+        var claimed = false;
         Directory.CreateDirectory(location.Folder);
         // What a start killed partway through a restore left would count against the room this attempt needs.
         BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger);
@@ -164,23 +228,43 @@ public static class BackupRestoreApplier
         try
         {
             ThrowIfNoRoomToApply(location, volumeOf);
+            StagedRestore.ThrowIfNotClaimable(location);
             // A working copy, since migrating the backup to the current schema writes to it.
             var copy = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
             File.Copy(location.PendingDatabasePath, copy);
             // Before the pre-restore backup, so a backup Postgres would refuse anyway doesn't leave another full snapshot
             // behind at every start while it stays staged.
+            await ThrowIfNotUsableAsync(copy, logger, ct);
             await BackupDatabase.CheckRestorableIntoPostgresAsync(copy, location.ConnectionString, ct);
             if (!keptBeforeUpgrade)
             {
                 await KeepPreRestoreBackupAsync(location, time, logger, ct);
             }
-            var rows = await BackupDatabase.RestoreIntoPostgresAsync(copy, location.ConnectionString, ct);
+            var rows = await BackupDatabase.RestoreIntoPostgresAsync(copy, location.ConnectionString, ct, beforeCommit: () =>
+            {
+                StagedRestore.Claim(location);
+                claimed = true;
+            });
             logger.LogWarning("Restored {Rows} rows from a staged backup; the previous database is kept as a {Kind} backup.",
                 rows, BackupArchive.KindName(keptBeforeUpgrade ? BackupKind.PreUpgrade : BackupKind.PreRestore));
         }
+        // Once claimed, only the commit can fail. An error the server answered with means nothing was saved; a lost connection
+        // says nothing about that, so then the restore isn't tried again.
+        catch (Exception ex) when (ex is not OperationCanceledException && claimed && ex is not PostgresException { InvariantSeverity: "ERROR" })
+        {
+            logger.LogError(ex, "The connection to PostgreSQL failed while it saved the staged database restore, so Javbuddy can't tell whether the "
+                + "restore was applied, and won't apply it again. The previous database is kept as a {Kind} backup. If the library doesn't hold "
+                + "what the backup did, restore the backup again.",
+                BackupArchive.KindName(keptBeforeUpgrade ? BackupKind.PreUpgrade : BackupKind.PreRestore));
+            return false;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Applying the staged database restore failed; keeping the current database and the staged restore.");
+            logger.LogError(ex, RestoreFailedMessage);
+            if (!File.Exists(location.PendingDatabasePath))
+            {
+                TryUnclaim(location, logger);
+            }
             return false;
         }
         finally
@@ -189,7 +273,7 @@ public static class BackupRestoreApplier
             work.Delete(recursive: true);
         }
 
-        RemovePendingFolder(location, logger);
+        StagedRestore.RemoveFolder(location, logger);
         return true;
     }
 
@@ -270,22 +354,10 @@ public static class BackupRestoreApplier
             .Where(file => file.Exists)
             .Sum(file => file.Length);
 
-    private static void RemovePendingFolder(BackupLocation location, ILogger logger)
-    {
-        try
-        {
-            Directory.Delete(location.PendingFolder, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger.LogWarning(ex, "Could not remove the staged restore folder {Folder}.", location.PendingFolder);
-        }
-    }
-
     /// <summary>Keeps what is about to be replaced: a pre-restore backup archive, or when SQLite can't read the
     /// database (the case where someone restores because it is damaged) a plain copy of its files in a
     /// <c>pre-restore-files-*</c> folder. Throws only when neither could be made (on Postgres, when the snapshot fails).</summary>
-    internal static Task KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct) =>
+    internal static Task<KeptBackup> KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct) =>
         KeepBackupAsync(BackupKind.PreRestore, location, time, logger, ct);
 
     /// <summary>Keeps the database as it is before this build migrates it: a <c>pre-upgrade</c> backup archive (on
@@ -445,7 +517,7 @@ public static class BackupRestoreApplier
         }
     }
 
-    private static bool TryDelete(string path, ILogger logger)
+    internal static bool TryDelete(string path, ILogger logger)
     {
         try
         {

@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **A staged restore can be cancelled.** After **Restore** on **System > Backups**, the notice about the staged restore has a **Cancel restore** button. The next start then keeps the current database. Until now a backup restored by mistake replaced the database at the next start, and nothing in the app could stop that. (#639)
+
 ### Changed
 
 - **Breaking (configuration): Javbuddy only answers to local names and addresses, unless you list your own name.** A web page could point its own name at Javbuddy's address and then use Javbuddy through your browser. Without any setting, these still work: IP addresses, `localhost`, names without a dot (`nas`, `javbuddy`), and names ending in `.local`, `.lan`, `.home`, `.internal`, `.home.arpa`, `.localhost` or `.localdomain`. **If you open Javbuddy under any other name** (`jav.example.com`, `nas.fritz.box`, a Tailscale `….ts.net` name), directly or through a reverse proxy, add this to its `environment:` in your compose file and restart: `AllowedHosts: "jav.example.com"`. Separate several names with semicolons; what works without the setting keeps working with it. In Kubernetes the short service names with a namespace (`javbuddy.media`, `javbuddy.media.svc`) need it too. A proxy that sends Javbuddy's own address as `Host`, as nginx does without `proxy_set_header Host`, needs nothing for an IP address or a name without a dot. A refused request gets a page that names the variable and the value. If you already set `AllowedHosts`, its names keep working and `*` still accepts every name, but the list now also accepts IP addresses and the local names above, so the container's own health check works with it. See [Host names](docs/configuration.md#host-names). (#645)
@@ -98,6 +102,9 @@ Conventions:
 - **A sort that javinizer-go has no record of says so.** If javinizer-go finished a sort but lists no file it moved, the error said that files were moved back or never moved. It now says that Javbuddy can't tell, and what to check. (#640)
 - **One broken javinizer-go job no longer keeps later downloads from being marked as sorted.** This is about sorts that finished while Javbuddy was restarting or had lost contact with javinizer-go. (#640)
 - **A torrent whose files qBittorrent is still moving can't be taken over yet.** On Activity > Torrents you could start sorting it while its files were on their way from the folder for incomplete downloads. Javbuddy now asks you to try again when the move is done. (#640)
+- **A restore is never applied twice.** If Javbuddy couldn't delete the staged backup after restoring it, for example because of wrong folder permissions, every start put the old backup back and undid what you had changed since. Now such a restore isn't applied, and the current database stays. The log names the folder. If this happened to you, don't just make it writable, or the old backup is applied once more: delete the folder, or make it writable and use **Cancel restore** before you restart. (#639)
+- **A staged backup is checked again just before it is restored.** If its file was damaged or emptied in the meantime, for example by a power cut, Javbuddy could restore an unusable or empty database. It now keeps the current one. (#639)
+- **When upgrading a restored older backup fails, the log names the right backups.** It pointed to a pre-upgrade backup from before the restore's upgrade, which doesn't exist. It now names the backup you restored and the pre-restore backup. (#639)
 
 ### Security
 

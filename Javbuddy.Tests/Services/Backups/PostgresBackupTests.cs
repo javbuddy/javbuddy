@@ -232,6 +232,118 @@ public sealed class PostgresBackupTests : IDisposable
         Assert.DoesNotContain(await service.ListAsync(), e => e.Kind == BackupKind.PreRestore);
     }
 
+    [PostgresTheory]
+    [InlineData("garbage")]
+    [InlineData("")] // SQLite opens an empty file as a database without tables, which would restore as an empty library
+    public async Task Restore_OfAnUnreadableStagedFile_LeavesTheData_AndCanBeCancelled(string content)
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Current", 2);
+        Directory.CreateDirectory(location.PendingFolder);
+        await File.WriteAllTextAsync(location.PendingDatabasePath, content);
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+
+        Assert.Equal(2, await CountTagsAsync(factory));
+        Assert.Empty(await service.ListAsync());
+        Assert.True(service.RestorePending);
+        Assert.True((await service.CancelRestoreAsync()).Success);
+        Assert.False(service.RestorePending);
+        Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+    }
+
+    [PostgresFact]
+    public async Task AStagedRestoreThatCannotBeCleared_IsNotApplied()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) return;
+
+        var (location, service, factory) = await StageOverAsync(tagsInBackup: 2, tagsNow: 5);
+        File.SetUnixFileMode(location.PendingFolder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            for (var start = 0; start < 2; start++)
+            {
+                Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+            }
+        }
+        finally
+        {
+            File.SetUnixFileMode(location.PendingFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Assert.Equal(5, await CountTagsAsync(factory));
+        Assert.Single(await service.ListAsync());
+        Assert.True(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+        Assert.Equal(2, await CountTagsAsync(factory));
+    }
+
+    [PostgresFact]
+    public async Task AnAppliedRestoreWhoseFilesStay_IsNotAppliedAgain()
+    {
+        var (location, service, factory) = await StageOverAsync(tagsInBackup: 2, tagsNow: 5);
+        var staged = await File.ReadAllBytesAsync(location.PendingDatabasePath);
+        Assert.True(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+        Directory.CreateDirectory(location.PendingFolder);
+        await File.WriteAllBytesAsync(location.ClaimedDatabasePath, staged);
+        await AddTagsAsync(factory, "Since", 1);
+
+        Assert.False(service.RestorePending);
+        Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+
+        Assert.Equal(3, await CountTagsAsync(factory));
+        Assert.False(Directory.Exists(location.PendingFolder));
+    }
+
+    /// <summary>The restore is marked as applied just before the commit. An error at the commit means nothing was saved, so it
+    /// is staged again; a lost connection could mean either, so it is never applied a second time.</summary>
+    [PostgresTheory]
+    [InlineData("RAISE EXCEPTION 'refused at the commit'", true)]
+    [InlineData("PERFORM pg_terminate_backend(pg_backend_pid())", false)]
+    public async Task ACommitThatFails_LeavesTheData_AndIsOnlyTriedAgainWhenNothingWasSaved(string atCommit, bool triedAgain)
+    {
+        var (location, service, factory) = await StageOverAsync(tagsInBackup: 2, tagsNow: 5);
+        await ExecuteAsync(location, $"""
+            CREATE FUNCTION fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN {atCommit}; RETURN NULL; END $$;
+            CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON "Tags" DEFERRABLE INITIALLY DEFERRED
+                FOR EACH ROW EXECUTE FUNCTION fail_commit();
+            """);
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+
+        Npgsql.NpgsqlConnection.ClearAllPools();
+        Assert.Equal(5, await CountTagsAsync(factory));
+        Assert.Equal(triedAgain, service.RestorePending);
+        await ExecuteAsync(location, "DROP TRIGGER fail_commit ON \"Tags\";");
+        Assert.Equal(triedAgain, await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+        Assert.Equal(triedAgain ? 2 : 5, await CountTagsAsync(factory));
+        Assert.False(Directory.Exists(location.PendingFolder));
+    }
+
+    private async Task<(BackupLocation Location, BackupService Service, IDbContextFactory<AppDbContext> Factory)> StageOverAsync(int tagsInBackup, int tagsNow)
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Kept", tagsInBackup);
+        var backup = await service.CreateAsync(BackupKind.Manual);
+        await AddTagsAsync(factory, "Later", tagsNow - tagsInBackup);
+        Assert.True((await service.StageRestoreAsync(backup.FileName)).Success);
+        return (location, service, factory);
+    }
+
+    private static async Task<int> CountTagsAsync(IDbContextFactory<AppDbContext> factory)
+    {
+        await using var db = factory.CreateDbContext();
+        return await db.Tags.CountAsync();
+    }
+
+    private static async Task ExecuteAsync(BackupLocation location, string sql)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(location.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+
     private (BackupLocation Location, BackupService Service, IDbContextFactory<AppDbContext> Factory) CreatePostgres()
     {
         var connectionString = TestPostgres.CreateMigratedDatabase();

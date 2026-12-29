@@ -23,7 +23,10 @@
 {
     <div class="alert alert-warning backups-banner" role="status">
         A restore is staged and applies when Javbuddy next starts. The current database is kept as a pre-restore backup (on PostgreSQL, as the pre-upgrade backup instead when a new version of Javbuddy starts then).
-        <button type="button" class="btn btn-warning btn-sm ms-2" @onclick="RestartAsync">Restart now</button>
+        <span class="d-inline-flex gap-2 ms-2">
+            <button type="button" class="btn btn-warning btn-sm" @onclick="RestartAsync">Restart now</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="backup-restore-cancel" @onclick="CancelRestoreAsync" disabled="@busy">Cancel restore</button>
+        </span>
         <div class="form-text">Restart now stops Javbuddy; it only comes back up if it runs under a restart policy (for example Docker's <code>restart: unless-stopped</code>).</div>
     </div>
 }
@@ -368,6 +371,20 @@
             }
         });
     }
+
+    private async Task CancelRestoreAsync() => await RunAsync(async () =>
+    {
+        var result = await Backups.CancelRestoreAsync();
+        restorePending = Backups.RestorePending;
+        if (result.Success)
+        {
+            notice = "Restore cancelled. The current database stays.";
+        }
+        else
+        {
+            error = result.ErrorMessage;
+        }
+    });
 
     private async Task DeleteAsync()
     {

@@ -127,8 +127,9 @@ public static class BackupDatabase
     /// SQLite allows) nothing changes. The backup file is first migrated to the current schema, which
     /// brings a backup made by an older version up to date. New rows continue after the highest key the backed-up database
     /// had given out, as they would have there, or after the highest key left in a table those migrations rebuilt. Returns the
-    /// number of rows restored.</summary>
-    public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
+    /// number of rows restored. <paramref name="beforeCommit"/> runs once every row is in; if it throws, nothing changes.</summary>
+    public static async Task<int> RestoreIntoPostgresAsync(
+        string backupPath, string postgresConnectionString, CancellationToken ct, Action? beforeCommit = null)
     {
         // A backup made while an interrupted upgrade had left its lock would make the migration wait forever.
         await SqliteMaintenance.ClearMigrationLockInCopyAsync(Standalone(backupPath), ct);
@@ -140,6 +141,7 @@ public static class BackupDatabase
         var rows = await DatabaseCopier.CopyAllAsync(source, target, ct);
         await PostgresMaintenance.ResetIdentitySequencesAsync(
             target.Database, target.Model, ct, await SqliteMaintenance.GetLastKeysAsync(source.Database, ct));
+        beforeCommit?.Invoke();
         await transaction.CommitAsync(ct);
         return rows;
     }

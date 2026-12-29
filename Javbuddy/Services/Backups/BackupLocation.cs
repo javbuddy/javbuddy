@@ -12,6 +12,12 @@ public sealed record BackupLocation(string Folder, string DatabasePath, string C
 
     public string PendingDatabasePath => Path.Combine(PendingFolder, BackupArchive.DatabaseEntryName);
 
+    /// <summary>What <see cref="PendingDatabasePath"/> is renamed to when a start applies it (<see cref="StagedRestore"/>).</summary>
+    public string ClaimedDatabasePath => PendingDatabasePath + ".applying";
+
+    /// <summary>SQLite: the copy of the staged database next to the current one, from where it is renamed into place.</summary>
+    public string SwapDatabasePath => DatabasePath + ".restoring";
+
     public static BackupLocation Resolve(IConfiguration configuration)
     {
         var provider = JavbuddyDatabase.GetProvider(configuration);

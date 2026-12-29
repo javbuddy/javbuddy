@@ -504,20 +504,209 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Empty(await env.Service.ListAsync());
     }
 
-    [Fact]
-    public async Task ApplyPendingAsync_WithAnUnreadableStagedFile_KeepsTheCurrentDatabase()
+    [Theory]
+    [InlineData("garbage")]
+    [InlineData("")] // SQLite opens an empty file as a database without tables
+    public async Task ApplyPendingAsync_WithAnUnreadableStagedFile_KeepsTheCurrentDatabase(string content)
     {
         await env.AddTagsAsync(3);
         Directory.CreateDirectory(env.Location.PendingFolder);
-        await File.WriteAllTextAsync(env.Location.PendingDatabasePath, "garbage");
+        await File.WriteAllTextAsync(env.Location.PendingDatabasePath, content);
 
-        // The garbage is copied over the database only after the pre-restore backup succeeded, so this checks the
-        // consumed staging folder and that the original was backed up first.
-        await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance);
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
 
+        Assert.Equal(3, await env.TagCountAsync());
+        Assert.False(File.Exists(env.Location.SwapDatabasePath));
+        // Tried again at every start until it is cancelled, so it mustn't leave a backup each time.
+        Assert.Empty(await env.Service.ListAsync());
+        Assert.True(env.Service.RestorePending);
+        Assert.True((await env.Service.CancelRestoreAsync()).Success);
+        Assert.False(env.Service.RestorePending);
+    }
+
+    private async Task<BackupEntry> StageAsync(int tagsInBackup, int tagsNow)
+    {
+        await env.AddTagsAsync(tagsInBackup);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        await env.AddTagsAsync(tagsNow - tagsInBackup);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        return backup;
+    }
+
+    [Fact]
+    public async Task CancelRestoreAsync_DropsTheStagedRestore_AndTheNextStartKeepsTheDatabase()
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+
+        Assert.True((await env.Service.CancelRestoreAsync()).Success);
+
+        Assert.False(env.Service.RestorePending);
         Assert.False(Directory.Exists(env.Location.PendingFolder));
-        var preRestore = Assert.Single(await env.Service.ListAsync());
-        Assert.Equal(3, preRestore.Manifest.Tags);
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(5, await env.TagCountAsync());
+        Assert.Single(await env.Service.ListAsync());
+        Assert.True((await env.Service.CancelRestoreAsync()).Success); // twice, as from a second tab
+    }
+
+    /// <summary>A start stopped between its claim and the swap left a copy as large as the database next to it.</summary>
+    [Fact]
+    public async Task CancelRestoreAsync_OfAnUnfinishedRestore_AlsoDeletesItsCopy()
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        File.Copy(env.Location.PendingDatabasePath, env.Location.SwapDatabasePath);
+        File.Move(env.Location.PendingDatabasePath, env.Location.ClaimedDatabasePath);
+        Assert.True(env.Service.RestorePending);
+
+        Assert.True((await env.Service.CancelRestoreAsync()).Success);
+
+        Assert.False(env.Service.RestorePending);
+        Assert.False(File.Exists(env.Location.SwapDatabasePath));
+        Assert.Equal(5, await env.TagCountAsync());
+    }
+
+    /// <summary>A stop halfway through staging another backup mustn't leave the first one under the other's name.</summary>
+    [Fact]
+    public async Task StageRestoreAsync_ThatStopsBeforeTheDatabaseIsMoved_LeavesNoName()
+    {
+        var backup = await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        var name = Path.Combine(env.Location.PendingFolder, "backup-name.txt");
+        Assert.Equal(backup.FileName, await File.ReadAllTextAsync(name));
+        // A folder in its place: the database can't be moved there.
+        File.Delete(env.Location.PendingDatabasePath);
+        Directory.CreateDirectory(env.Location.PendingDatabasePath);
+
+        var error = await Record.ExceptionAsync(() => env.Service.StageRestoreAsync(backup.FileName));
+
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        Assert.False(File.Exists(name));
+    }
+
+    /// <summary>A folder Javbuddy may read but not change.</summary>
+    private sealed class ReadOnlyFolder : IDisposable
+    {
+        private const UnixFileMode ReadOnly = UnixFileMode.UserRead | UnixFileMode.UserExecute;
+        private readonly string path;
+
+        public ReadOnlyFolder(string path)
+        {
+            this.path = path;
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, ReadOnly);
+        }
+
+        /// <summary>Not on Windows, nor as root, who may change it anyway.</summary>
+        public static bool Supported => !OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess;
+
+        public void Dispose()
+        {
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, ReadOnly | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public async Task AStagedRestoreThatCannotBeCleared_IsNotApplied_AndCancellingSaysSo()
+    {
+        if (!ReadOnlyFolder.Supported) return;
+
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        using (new ReadOnlyFolder(env.Location.PendingFolder))
+        {
+            for (var start = 0; start < 2; start++)
+            {
+                Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+                Assert.Equal(5 + start, await env.TagCountAsync());
+                await env.AddTagsAsync(1);
+            }
+            Assert.Single(await env.Service.ListAsync());
+
+            var cancelled = await env.Service.CancelRestoreAsync();
+            Assert.False(cancelled.Success);
+            Assert.Contains(env.Location.PendingFolder, cancelled.ErrorMessage);
+            Assert.True(env.Service.RestorePending);
+        }
+
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(2, await env.TagCountAsync());
+    }
+
+    /// <summary>The staged file is renamed before the swap and the rest of the folder can't be deleted after it.</summary>
+    [Fact]
+    public async Task AnAppliedRestoreWhoseFilesStay_IsNotAppliedAgain()
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        var staged = await File.ReadAllBytesAsync(env.Location.PendingDatabasePath);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Directory.CreateDirectory(env.Location.PendingFolder);
+        await File.WriteAllBytesAsync(env.Location.ClaimedDatabasePath, staged);
+        await env.AddTagsAsync(4);
+
+        Assert.False(env.Service.RestorePending);
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal(6, await env.TagCountAsync());
+        Assert.False(Directory.Exists(env.Location.PendingFolder));
+    }
+
+    [Theory]
+    [InlineData(false)] // stopped before the database moved aside
+    [InlineData(true)] // stopped after
+    public async Task ARestoreStoppedBetweenItsClaimAndTheSwap_IsAppliedAtTheNextStart(bool databaseMoved)
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        File.Copy(env.Location.PendingDatabasePath, env.Location.SwapDatabasePath);
+        File.Move(env.Location.PendingDatabasePath, env.Location.ClaimedDatabasePath);
+        if (databaseMoved)
+        {
+            foreach (var suffix in DatabaseFileSuffixes.Where(suffix => File.Exists(env.Location.DatabasePath + suffix)))
+            {
+                File.Move(env.Location.DatabasePath + suffix, env.Location.DatabasePath + ".replaced" + suffix);
+            }
+        }
+        Assert.True(env.Service.RestorePending);
+
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal(2, await env.TagCountAsync());
+        Assert.False(env.Service.RestorePending);
+        Assert.Equal(5, Assert.Single(await env.Service.ListAsync(), e => e.Kind == BackupKind.PreRestore).Manifest.Tags);
+        await env.AddTagsAsync(1);
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(3, await env.TagCountAsync());
+    }
+
+    /// <summary>Something in the way of moving the database aside, once the restore is claimed.</summary>
+    [Fact]
+    public async Task ApplyPendingAsync_WhenTheSwapFailsAfterTheClaim_StagesTheRestoreAgain()
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        var blocked = Directory.CreateDirectory(env.Location.DatabasePath + ".replaced").FullName;
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal(5, await env.TagCountAsync());
+        Assert.True(File.Exists(env.Location.PendingDatabasePath));
+        Assert.False(File.Exists(env.Location.ClaimedDatabasePath));
+        Assert.False(File.Exists(env.Location.SwapDatabasePath));
+
+        Directory.Delete(blocked);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(2, await env.TagCountAsync());
+    }
+
+    [Fact]
+    public async Task StageRestoreAsync_OverAnUnfinishedEarlierOne_AppliesTheNewOne_AndCancelDropsBoth()
+    {
+        var backup = await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        File.Move(env.Location.PendingDatabasePath, env.Location.ClaimedDatabasePath);
+        await File.WriteAllTextAsync(env.Location.SwapDatabasePath, "a copy");
+        Assert.True(env.Service.RestorePending);
+
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        Assert.False(File.Exists(env.Location.ClaimedDatabasePath));
+
+        await File.WriteAllTextAsync(env.Location.ClaimedDatabasePath, "unfinished");
+        Assert.True((await env.Service.CancelRestoreAsync()).Success);
+        Assert.False(env.Service.RestorePending);
     }
 
     /// <summary>Copies <paramref name="zipPath"/> with an extra, unknown migration recorded in its database.</summary>

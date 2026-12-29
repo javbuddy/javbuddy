@@ -293,4 +293,35 @@ public class SystemBackupsTests : InteractiveBunitContext
         Assert.Equal(expected, cut.Find(".alert-danger").TextContent);
         Assert.False(cut.Find("#backup-now").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public void CancelRestore_DropsTheStagedRestore_AndTheBanner()
+    {
+        backups.RestorePending.Returns(true);
+        backups.CancelRestoreAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            backups.RestorePending.Returns(false);
+            return OperationResult.Ok();
+        });
+        var cut = Render<SystemBackups>();
+
+        cut.Find("#backup-restore-cancel").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Restore cancelled", cut.Find(".alert-success").TextContent));
+        Assert.Empty(cut.FindAll(".alert-warning"));
+        lifetime.DidNotReceive().StopApplication();
+    }
+
+    [Fact]
+    public void CancelRestore_ThatFails_SaysSoAndKeepsTheBanner()
+    {
+        backups.RestorePending.Returns(true);
+        backups.CancelRestoreAsync(Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("Still staged."));
+        var cut = Render<SystemBackups>();
+
+        cut.Find("#backup-restore-cancel").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Still staged.", cut.Find(".alert-danger").TextContent));
+        Assert.Contains("A restore is staged", cut.Find(".alert-warning").TextContent);
+    }
 }
