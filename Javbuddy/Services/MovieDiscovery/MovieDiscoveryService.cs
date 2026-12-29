@@ -19,6 +19,11 @@ public interface IMovieDiscoveryService
     /// credited actress name(s) resolved against tracked Actors.</summary>
     Task<IReadOnlyList<DiscoveredMovieCandidateView>> GetCandidatesAsync(CancellationToken ct = default);
 
+    /// <summary>One page of <see cref="GetCandidatesAsync"/>'s list, in the same order, without reading the rest of it.
+    /// <paramref name="studio"/> keeps one studio's: its name as the releases give it or its source's name, case ignored
+    /// (<see cref="DbText.NoCase"/>); null or blank keeps them all.</summary>
+    Task<DiscoveredCandidatePage> GetCandidatePageAsync(string? studio, int skip, int take, CancellationToken ct = default);
+
     /// <summary>One candidate, whatever its status, with its actress name(s) resolved against tracked Actors; null when
     /// there's no such candidate.</summary>
     Task<DiscoveredMovieCandidateView?> GetCandidateViewAsync(int candidateId, CancellationToken ct = default);
@@ -81,19 +86,44 @@ public sealed class MovieDiscoveryService(
     public async Task<IReadOnlyList<DiscoveredMovieCandidateView>> GetCandidatesAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        // Most recent/soonest activity first: dated candidates newest-first, undated ones (a pre-order listing with no
-        // exact per-item date — see UpTimelyHtmlParser.ParseReserveListing) last since there's nothing to sort them by.
-        // One scan stamps the same FirstSeenAt on everything it finds, so the id breaks the remaining ties.
-        var candidates = await db.DiscoveredMovieCandidates
-            .Where(c => c.Status == DiscoveredMovieStatus.New)
+        var candidates = await NewestFirst(AwaitingDecision(db)).ToListAsync(ct);
+        return await ToViewsAsync(db, candidates, ct);
+    }
+
+    public async Task<DiscoveredCandidatePage> GetCandidatePageAsync(string? studio, int skip, int take, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var matching = AwaitingDecision(db);
+        if (!string.IsNullOrWhiteSpace(studio))
+        {
+            var name = studio.Trim();
+            matching = matching.Where(c => DbText.NoCase(c.Studio) == name || DbText.NoCase(c.SourceName) == name);
+        }
+
+        var total = await matching.CountAsync(ct);
+        var candidates = await NewestFirst(matching).Skip(skip).Take(take).ToListAsync(ct);
+        return new DiscoveredCandidatePage(await ToViewsAsync(db, candidates, ct), total);
+    }
+
+    private static IQueryable<DiscoveredMovieCandidate> AwaitingDecision(AppDbContext db) =>
+        db.DiscoveredMovieCandidates.AsNoTracking().Where(c => c.Status == DiscoveredMovieStatus.New);
+
+    /// <summary>Most recent/soonest activity first: dated candidates newest-first, undated ones (a pre-order listing with
+    /// no exact per-item date — see UpTimelyHtmlParser.ParseReserveListing) last since there's nothing to sort them by.
+    /// One scan stamps the same FirstSeenAt on everything it finds, so the id breaks the remaining ties.</summary>
+    private static IQueryable<DiscoveredMovieCandidate> NewestFirst(IQueryable<DiscoveredMovieCandidate> candidates) =>
+        candidates
             .OrderBy(c => c.ReleaseDate == null)
             .ThenByDescending(c => c.ReleaseDate)
             .ThenByDescending(c => c.FirstSeenAt)
-            .ThenBy(c => c.Id)
-            .AsNoTracking()
-            .ToListAsync(ct);
+            .ThenBy(c => c.Id);
 
-        var actors = new ActorMatching.ActorIndex(await ActorMatching.LoadActorLookupsAsync(db, ct));
+    private static async Task<IReadOnlyList<DiscoveredMovieCandidateView>> ToViewsAsync(
+        AppDbContext db, List<DiscoveredMovieCandidate> candidates, CancellationToken ct)
+    {
+        // Every actor is read to match the names, so not when there are none.
+        var lookups = candidates.Any(c => c.ActressNames.Count > 0) ? await ActorMatching.LoadActorLookupsAsync(db, ct) : [];
+        var actors = new ActorMatching.ActorIndex(lookups);
         return candidates.Select(candidate => ToView(candidate, actors)).ToList();
     }
 

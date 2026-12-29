@@ -227,6 +227,7 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Cleanup: build the queue", () => cleanup.BuildQueueAsync(CleanupOrder.OldestAdded)),
     ("Cleanup: broken B-frame count", () => cleanup.GetBrokenBFrameCountAsync()),
     ("Discover: every candidate", () => discovery.GetCandidatesAsync()),
+    ("Discover API: first page", () => discovery.GetCandidatePageAsync(null, 0, 50)),
     ("Discover: candidates by studio", () => discovery.GetCandidateSectionsAsync()),
     ("Activity: torrents in the client", () => torrents.GetActiveAsync()),
     ("Statistics: overview", () => Statistics().GetOverviewAsync()),

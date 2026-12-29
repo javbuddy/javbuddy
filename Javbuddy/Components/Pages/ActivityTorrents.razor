@@ -143,6 +143,8 @@ else
     }
     else
     {
+        @* The row whose code form is open stays, even when a refresh or another sort moves it further down. *@
+        var rows = shown.Where((item, index) => index < rowLimit || item.Torrent.Hash == pickingHash).ToList();
         <div class="activity-table">
             <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-torrents">
                 @SortHeader("Name", ClientTorrentSort.Name)
@@ -154,7 +156,7 @@ else
                 <span>Tags</span>
                 <span>Movie</span>
             </div>
-            @foreach (var item in shown)
+            @foreach (var item in rows)
             {
                 var torrent = item.Torrent;
                 <div class="data-table-row data-table-stack activity-row activity-row-torrents" @key="torrent.Hash">
@@ -207,12 +209,24 @@ else
                 </div>
             }
         </div>
+        @if (shown.Count > rows.Count)
+        {
+            <div class="activity-torrents-more">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => rowLimit += PageRows">
+                    Show more (@(shown.Count - rows.Count) more)
+                </button>
+            </div>
+        }
     }
 }
 
 @code {
     private ClientTorrentList? list;
     private const int LoadingRowCount = 6;
+    // The filters and sort work on the whole list; only this many of its rows are rendered, and Show more adds as many.
+    // Not a VirtualizedGrid: the rows wrap long names and open a form, and it needs them all equally high.
+    private const int PageRows = 100;
+    private int rowLimit = PageRows;
     private IReadOnlyList<string> categories = [];
     private IReadOnlyList<string> tags = [];
 
@@ -277,6 +291,10 @@ else
                 "desc" => true,
                 _ => ClientTorrentQuery.DefaultDescending(sort)
             });
+        if (query != previous)
+        {
+            rowLimit = PageRows;
+        }
         // Only when the URL changed it from elsewhere (back button, Clear filters), so a URL update landing while the
         // user keeps typing can't overwrite what they've typed since.
         // Spaces-only text stays in the box, though the URL drops it.

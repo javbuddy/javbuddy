@@ -30,6 +30,9 @@ public sealed record DiscoveredMovieActress(string Name, int? ActorId, string? A
 
 public sealed record DiscoveredMovieCandidateView(DiscoveredMovieCandidate Candidate, IReadOnlyList<DiscoveredMovieActress> Actresses);
 
+/// <summary>One page of the candidates awaiting a decision, and how many there are in all.</summary>
+public sealed record DiscoveredCandidatePage(IReadOnlyList<DiscoveredMovieCandidateView> Items, int Total);
+
 /// <summary>One studio's New candidates, grouped for Movies &gt; Discover's per-studio sections.
 /// Sections are ordered freshest-first (see <see cref="IMovieDiscoveryService.GetCandidateSectionsAsync"/>);
 /// <see cref="Candidates"/> within a section are newest-first, same as the flat list used to be.</summary>
