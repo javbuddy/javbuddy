@@ -151,8 +151,8 @@
                 <label class="form-label" for="pm-@draft.Key-app">App prefix (optional)</label>
                 <input id="pm-@draft.Key-app" class="form-control" @bind="draft.AppPrefix" @bind:event="oninput" placeholder="D:\scratch\torrent\javbuddy" disabled="@envConfigured" />
                 <div class="form-text">
-                    The same folder as Javbuddy's own process sees it — only needed to
-                    merge VR parts.
+                    The same folder as Javbuddy's own process sees it — needed to merge VR parts, and to check
+                    whether another torrent uses the same files before a download is deleted.
                 </div>
             </div>
         </div>;

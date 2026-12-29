@@ -134,7 +134,8 @@ public interface ITorrentSortService
 
     /// <summary>Whether deleting the torrent's files can be offered: the row must be sorted (<c>SortedAt</c>), the
     /// movie's library folder, re-resolved on disk, must hold a video file that isn't a symbolic link, and the torrent's
-    /// files must not be the library's own (see <see cref="TorrentLibraryOverlap"/>). Success means it can; otherwise
+    /// files must be neither the library's own (see <see cref="TorrentLibraryOverlap"/>) nor another torrent's too (see
+    /// <see cref="TorrentSharedFiles"/>). Success means it can; otherwise
     /// <see cref="OperationResult.ErrorMessage"/> says why not. It can still take an acknowledgement: files without a
     /// same-size video in the library (see <see cref="TorrentCleanupSafety"/>) are a warning in
     /// <see cref="PreviewCleanupAsync"/>.</summary>
@@ -543,6 +544,7 @@ public sealed class TorrentSortService(
 
         var seeded = waiting.Where(SeedGoals.IsReached).ToList();
         syncMemory.KeepPostponedDeletions(seeded.Select(d => d.Id).ToHashSet());
+        var sharedFiles = CreateSharedFilesCheck();
         foreach (var download in seeded)
         {
             if (syncMemory.GetPostponedDeletion(download.Id)?.NextAttempt > timeProvider.GetUtcNow().UtcDateTime) continue;
@@ -551,7 +553,7 @@ public sealed class TorrentSortService(
             TorrentCleanupResult result;
             try
             {
-                result = await CleanupSourceAsync(download.Id, ct: ct);
+                result = await CleanupSourceAsync(download.Id, acknowledgedWarning: null, sharedFiles, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -918,7 +920,7 @@ public sealed class TorrentSortService(
         // The safety check already asked qBittorrent for the torrent's file list, which is exactly what the delete
         // removes and needs no path mapping: the files may sit where Javbuddy can't see them (a torrent taken over
         // from another category).
-        var (allowed, files, savePath, warning) = await EvaluateCleanupAsync(torrentDownloadId, ct);
+        var (allowed, files, savePath, warning) = await EvaluateCleanupAsync(torrentDownloadId, CreateSharedFilesCheck(), ct);
         if (!allowed.Success || files is null)
         {
             return new TorrentCleanupPreviewResult(false, savePath, null, allowed.ErrorMessage);
@@ -933,7 +935,12 @@ public sealed class TorrentSortService(
         return new TorrentCleanupPreviewResult(true, savePath, entries, null, warning);
     }
 
-    public async Task<TorrentCleanupResult> CleanupSourceAsync(int torrentDownloadId, TorrentCleanupWarning? acknowledgedWarning = null, CancellationToken ct = default)
+    public Task<TorrentCleanupResult> CleanupSourceAsync(int torrentDownloadId, TorrentCleanupWarning? acknowledgedWarning = null, CancellationToken ct = default) =>
+        CleanupSourceAsync(torrentDownloadId, acknowledgedWarning, CreateSharedFilesCheck(), ct);
+
+    private TorrentSharedFiles CreateSharedFilesCheck() => new(qBittorrentClient, pathMappingService, syncMemory);
+
+    private async Task<TorrentCleanupResult> CleanupSourceAsync(int torrentDownloadId, TorrentCleanupWarning? acknowledgedWarning, TorrentSharedFiles sharedFiles, CancellationToken ct)
     {
         // Refused before qBittorrent deletes the files when that couldn't be recorded.
         using var access = maintenanceGate.EnterSharedOrThrow();
@@ -949,7 +956,7 @@ public sealed class TorrentSortService(
             return new TorrentCleanupResult(false, "qBittorrent doesn't know this torrent's hash.");
         }
 
-        var (allowed, _, _, warning) = await EvaluateCleanupAsync(torrentDownloadId, ct);
+        var (allowed, _, _, warning) = await EvaluateCleanupAsync(torrentDownloadId, sharedFiles, ct);
         if (!allowed.Success)
         {
             return allowed;
@@ -979,11 +986,11 @@ public sealed class TorrentSortService(
     }
 
     public async Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default) =>
-        (await EvaluateCleanupAsync(torrentDownloadId, ct)).Result;
+        (await EvaluateCleanupAsync(torrentDownloadId, CreateSharedFilesCheck(), ct)).Result;
 
     /// <summary><see cref="CheckCleanupAllowedAsync"/>, plus the qBittorrent file list it compared (when it got that
     /// far), the torrent's save path and what the user has to acknowledge before deleting.</summary>
-    private async Task<(TorrentCleanupResult Result, List<QBittorrentFileDto>? Files, string? SavePath, TorrentCleanupWarning? Warning)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
+    private async Task<(TorrentCleanupResult Result, List<QBittorrentFileDto>? Files, string? SavePath, TorrentCleanupWarning? Warning)> EvaluateCleanupAsync(int torrentDownloadId, TorrentSharedFiles sharedFiles, CancellationToken ct)
     {
         List<string> codes;
         List<string> leftOut;
@@ -1074,6 +1081,11 @@ public sealed class TorrentSortService(
         {
             (var problem, listings) = await FindLibraryOverlapAsync(torrentFolders, folder, ct);
             if (problem is not null) return (problem, null, savePath, null);
+        }
+
+        if (await sharedFiles.FindProblemAsync(torrent, torrentFiles.Files, ct) is { } shared)
+        {
+            return (shared, null, savePath, null);
         }
 
         // A video in the library isn't enough: it may be an older copy (javinizer-go then skips the new one as a duplicate

@@ -403,7 +403,7 @@ Used when services run in different Docker containers or across different networ
 |---|---|---|---|
 | `PathMapping:QBittorrentPrefix` | `PathMapping__QBittorrentPrefix` | *(none)* | Download path prefix as reported by qBittorrent (e.g. `/downloads/complete`). |
 | `PathMapping:JavinizerPrefix` | `PathMapping__JavinizerPrefix` | *(none)* | Corresponding path prefix as seen by `javinizer-go` (e.g. `/data/torrents`). Must be inside one of javinizer-go's `api.security.allowed_directories` (Javbuddy warns when it isn't). |
-| `PathMapping:AppPrefix` | `PathMapping__AppPrefix` | *(none)* | Corresponding path prefix as seen by Javbuddy (needed for VR part-merging). |
+| `PathMapping:AppPrefix` | `PathMapping__AppPrefix` | *(none)* | Corresponding path prefix as seen by Javbuddy (needed for VR part-merging, and to tell whether another torrent uses the same files before a download is deleted). |
 
 ### FFmpeg (Video Processing & VR Merge)
 

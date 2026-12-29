@@ -5,8 +5,8 @@ namespace Javbuddy.Services.Torrents;
 /// <summary>A download that has seeded long enough but couldn't be deleted yet, why, and when it is tried again.</summary>
 public sealed record PostponedDeletion(string Reason, int Attempts, DateTime NextAttempt);
 
-/// <summary>What the qBittorrent sync has to know from its earlier runs. In memory only: after a restart it starts over, which
-/// at worst tries a deletion again at once and keeps following a torrent that was moved meanwhile. Singleton.</summary>
+/// <summary>What the qBittorrent sync and the check before a delete have to know from earlier runs. In memory only: after a
+/// restart it starts over, which at worst tries a deletion again at once, asks for file sizes again and keeps following a torrent that was moved meanwhile. Singleton.</summary>
 public sealed class TorrentSyncMemory
 {
     private static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(1);
@@ -14,6 +14,7 @@ public sealed class TorrentSyncMemory
 
     private readonly ConcurrentDictionary<int, PostponedDeletion> postponed = [];
     private volatile IReadOnlyDictionary<string, string> categories = new Dictionary<string, string>();
+    private readonly ConcurrentDictionary<string, IReadOnlyList<long>> fileSizes = new(StringComparer.OrdinalIgnoreCase);
     private volatile int lastJobCheck;
 
     /// <summary>The download whose javinizer-go job was asked for last (see
@@ -40,6 +41,20 @@ public sealed class TorrentSyncMemory
         var delay = attempts > 6 ? LongestDelay : FirstDelay * Math.Pow(2, attempts - 1);
         postponed[torrentDownloadId] = new PostponedDeletion(reason, attempts, now + delay);
         return before?.Reason != reason;
+    }
+
+    /// <summary>The sizes of a torrent's files, or null when it wasn't asked for them yet. They never change: another file means
+    /// another hash.</summary>
+    public IReadOnlyList<long>? GetFileSizes(string? hash) => hash is null ? null : fileSizes.GetValueOrDefault(hash);
+
+    public void SetFileSizes(string hash, IReadOnlyList<long> sizes) => fileSizes[hash] = sizes;
+
+    /// <summary>Forgets the torrents that aren't in qBittorrent any more.</summary>
+    public void KeepFileSizes(IEnumerable<string> hashes)
+    {
+        if (fileSizes.IsEmpty) return;
+        var known = hashes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var hash in fileSizes.Keys.Where(h => !known.Contains(h))) fileSizes.TryRemove(hash, out _);
     }
 
     /// <summary>Forgets the downloads that aren't waiting to be deleted any more.</summary>
