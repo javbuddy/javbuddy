@@ -61,6 +61,26 @@ public static class SnapshotComparer
         }
     }
 
+    /// <summary>Whether two files are the same byte for byte, whatever they hold.</summary>
+    public static async Task<bool> AreIdenticalAsync(Stream first, Stream second, CancellationToken ct)
+    {
+        var firstPart = new byte[81920];
+        var secondPart = new byte[firstPart.Length];
+        while (true)
+        {
+            var read = await first.ReadAtLeastAsync(firstPart, firstPart.Length, throwOnEndOfStream: false, ct);
+            if (await second.ReadAtLeastAsync(secondPart, secondPart.Length, throwOnEndOfStream: false, ct) != read
+                || !firstPart.AsSpan(0, read).SequenceEqual(secondPart.AsSpan(0, read)))
+            {
+                return false;
+            }
+            if (read < firstPart.Length)
+            {
+                return true;
+            }
+        }
+    }
+
     /// <summary>The change counter, and the "version-valid-for" number and SQLite version that go with it.</summary>
     private static void ClearCounters(byte[] header)
     {

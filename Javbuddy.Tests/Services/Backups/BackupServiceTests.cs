@@ -795,6 +795,156 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Equal(2, await env.TagCountAsync());
     }
 
+    /// <summary>A folder where the copy next to the database goes: only found out after the pre-restore backup.</summary>
+    private string BlockTheSwap() => Directory.CreateDirectory(env.Location.SwapDatabasePath).FullName;
+
+    private async Task<List<string>> PreRestoreBackupsAsync() =>
+        [.. (await env.Service.ListAsync()).Where(e => e.Kind == BackupKind.PreRestore).Select(e => e.FileName)];
+
+    [Fact]
+    public async Task ARestoreThatKeepsFailingAtTheSwap_KeepsOnePreRestoreBackup()
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        var blocked = BlockTheSwap();
+        for (var start = 0; start < 3; start++)
+        {
+            Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+            env.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+        var kept = Assert.Single(await PreRestoreBackupsAsync());
+
+        Directory.Delete(blocked);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal(2, await env.TagCountAsync());
+        Assert.Equal(kept, Assert.Single(await PreRestoreBackupsAsync()));
+        Assert.Equal(5, BackupArchive.ReadManifest(Path.Combine(env.Location.Folder, kept))!.Tags);
+        // The note that names the backups to use if the restored database can't be upgraded.
+        Assert.Contains(kept, await File.ReadAllTextAsync(Path.Combine(env.Location.Folder, ".last-restore.json")), StringComparison.Ordinal);
+    }
+
+    /// <summary>Whatever makes the earlier backup not certainly this restore's copy of the data there is now.</summary>
+    [Theory]
+    [InlineData("database changed")]
+    [InlineData("backup deleted")]
+    [InlineData("backup damaged")]
+    [InlineData("staged again")]
+    [InlineData("note damaged")]
+    public async Task ARetriedRestore_MakesANewPreRestoreBackup_WhenTheEarlierOneMightNotDo(string reason)
+    {
+        var backup = await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        var blocked = BlockTheSwap();
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        var first = Assert.Single(await PreRestoreBackupsAsync());
+        var firstPath = Path.Combine(env.Location.Folder, first);
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        switch (reason)
+        {
+            case "database changed":
+                // The same number of rows, and the same size.
+                await using (var db = env.Factory.CreateDbContext())
+                {
+                    var tag = await db.Tags.OrderBy(t => t.Id).FirstAsync();
+                    tag.Name = "X" + tag.Name[1..];
+                    await db.SaveChangesAsync();
+                }
+                break;
+            case "backup deleted":
+                File.Delete(firstPath);
+                break;
+            case "backup damaged":
+                var bytes = await File.ReadAllBytesAsync(firstPath);
+                bytes.AsSpan(bytes.Length / 2, 16).Fill(0xFF);
+                await File.WriteAllBytesAsync(firstPath, bytes);
+                break;
+            case "staged again":
+                Assert.True((await env.Service.CancelRestoreAsync()).Success);
+                Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+                break;
+            case "note damaged":
+                await File.WriteAllTextAsync(Path.Combine(env.Location.PendingFolder, "kept-backup.txt"), "..");
+                break;
+        }
+
+        Directory.CreateDirectory(blocked);
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        var second = Assert.Single(await PreRestoreBackupsAsync(), name => name != first);
+        Assert.Equal(5, BackupArchive.ReadManifest(Path.Combine(env.Location.Folder, second))!.Tags);
+    }
+
+    /// <summary>Where SQLite can't snapshot the current database, the plain copy of its files is used again too.</summary>
+    [Fact]
+    public async Task ARestoreThatKeepsFailing_WithoutASnapshot_CopiesTheDatabaseAgainOnlyWhenItChanged()
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        BlockTheSwap();
+        var location = env.Location with { ConnectionString = $"Data Source={Path.Combine(env.Location.Folder, "missing", "x.db")}" };
+        async Task<int> CopiesAfterAStartAsync()
+        {
+            Assert.False(await BackupRestoreApplier.ApplyPendingAsync(location, env.Time, NullLogger.Instance));
+            env.Time.Advance(TimeSpan.FromMinutes(1));
+            return Directory.GetDirectories(env.Location.Folder, "pre-restore-files-*").Length;
+        }
+
+        Assert.Equal(1, await CopiesAfterAStartAsync());
+        Assert.Equal(1, await CopiesAfterAStartAsync());
+        await env.AddTagsAsync(1);
+        Assert.Equal(2, await CopiesAfterAStartAsync());
+    }
+
+    /// <summary>A database too damaged to be recognised as one is only the same when every byte of its files is.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)] // SQLite moves the log into the database when the snapshot's connection closes
+    [InlineData(true, true)] // SQLite can't open the database, so the log stays
+    public async Task ARestoreThatKeepsFailing_OverADamagedDatabase_CopiesItAgainOnlyWhenAByteChanged(bool withLog, bool logStays)
+    {
+        await StageAsync(tagsInBackup: 2, tagsNow: 5);
+        BlockTheSwap();
+        var database = env.Location.DatabasePath;
+        // Closing the last connection empties the log; while this one is open it holds the update, which leaves the first
+        // page out of it (SQLite would read that page from the log instead of the damaged one, and could make a snapshot).
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        await using (var open = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Pooling=False"))
+        {
+            await open.OpenAsync();
+            await using var update = open.CreateCommand();
+            update.CommandText = "UPDATE Tags SET Name = 'Gat 1' WHERE Name = 'Tag 1'";
+            Assert.Equal(1, await update.ExecuteNonQueryAsync());
+            File.Copy(database + "-wal", database + ".log");
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        File.Delete(database + "-wal");
+        File.Delete(database + "-shm");
+        if (withLog) File.Move(database + ".log", database + "-wal");
+        await ChangeAsync(database, 0, new byte[4096]);
+        var location = logStays
+            ? env.Location with { ConnectionString = $"Data Source={Path.Combine(env.Location.Folder, "missing", "x.db")}" }
+            : env.Location;
+        async Task<int> CopiesAfterAStartAsync()
+        {
+            Assert.False(await BackupRestoreApplier.ApplyPendingAsync(location, env.Time, NullLogger.Instance));
+            env.Time.Advance(TimeSpan.FromMinutes(1));
+            return Directory.GetDirectories(env.Location.Folder, "pre-restore-files-*").Length;
+        }
+
+        Assert.Equal(1, await CopiesAfterAStartAsync());
+        Assert.Equal(logStays, new FileInfo(database + "-wal") is { Exists: true, Length: > 0 });
+        Assert.Equal(1, await CopiesAfterAStartAsync());
+        Assert.Equal(1, await CopiesAfterAStartAsync());
+        var changed = logStays ? database + "-wal" : database;
+        await ChangeAsync(changed, new FileInfo(changed).Length - 1, [0xA5]);
+        Assert.Equal(2, await CopiesAfterAStartAsync());
+    }
+
+    private static async Task ChangeAsync(string path, long offset, byte[] bytes)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Write);
+        file.Position = offset;
+        await file.WriteAsync(bytes);
+    }
+
     [Fact]
     public async Task StageRestoreAsync_OverAnUnfinishedEarlierOne_AppliesTheNewOne_AndCancelDropsBoth()
     {

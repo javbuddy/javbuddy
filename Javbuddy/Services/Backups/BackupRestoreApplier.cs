@@ -356,9 +356,22 @@ public static class BackupRestoreApplier
 
     /// <summary>Keeps what is about to be replaced: a pre-restore backup archive, or when SQLite can't read the
     /// database (the case where someone restores because it is damaged) a plain copy of its files in a
-    /// <c>pre-restore-files-*</c> folder. Throws only when neither could be made (on Postgres, when the snapshot fails).</summary>
-    internal static Task<KeptBackup> KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct) =>
-        KeepBackupAsync(BackupKind.PreRestore, location, time, logger, ct);
+    /// <c>pre-restore-files-*</c> folder. If an earlier attempt at the same staged restore made one that holds exactly what
+    /// the new one would, that one is kept instead, so a restore that keeps failing doesn't add one at every start. Throws
+    /// only when neither could be made (on Postgres, when the snapshot fails).</summary>
+    private static async Task<KeptBackup> KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
+    {
+        var kept = await KeepBackupAsync(BackupKind.PreRestore, location, time, logger, ct);
+        if (kept.Reused)
+        {
+            logger.LogInformation("The database hasn't changed since the last attempt at this restore, so the backup made then is used: {Path}.", kept.Path);
+        }
+        else
+        {
+            StagedRestore.WriteKeptBackup(location, kept.Path, logger);
+        }
+        return kept;
+    }
 
     /// <summary>Keeps the database as it is before this build migrates it: a <c>pre-upgrade</c> backup archive (on
     /// SQLite, a plain copy of its files in a <c>pre-upgrade-files-*</c> folder if it can't be snapshotted). Written
@@ -389,14 +402,35 @@ public static class BackupRestoreApplier
         }
     }
 
-    /// <summary>The newest pre-upgrade backup whose database holds the same data as <paramref name="snapshot"/>, or null.
-    /// Each candidate is read to its end and compared page by page, so a damaged or incomplete archive never matches.</summary>
-    private static async Task<string?> FindSamePreUpgradeBackupAsync(string folder, string snapshot, ILogger logger, CancellationToken ct)
+    /// <summary>The backups that can stand in for a new one of <paramref name="kind"/> if they hold the same data, newest
+    /// first: every pre-upgrade backup, but only the pre-restore backup made for the restore that is staged now. To undo a
+    /// restore, people look for the backup made at that time.</summary>
+    private static IEnumerable<string> ReusableBackups(BackupKind kind, BackupLocation location)
     {
-        var candidates = Directory.EnumerateFiles(folder, "*.zip")
-            .Where(path => BackupArchive.ParseKind(Path.GetFileName(path)) == BackupKind.PreUpgrade)
+        var backups = Directory.EnumerateFiles(location.Folder, "*.zip")
+            .Where(path => BackupArchive.ParseKind(Path.GetFileName(path)) == kind)
             .OrderByDescending(Path.GetFileName, StringComparer.Ordinal);
-        foreach (var path in candidates)
+        return kind == BackupKind.PreRestore
+            ? backups.Where(path => Path.GetFileName(path) == StagedRestore.ReadKeptBackupName(location))
+            : backups;
+    }
+
+    /// <summary><see cref="ReusableBackups"/>, for the plain copies that stand in for a backup.</summary>
+    private static IEnumerable<string> ReusablePlainCopies(BackupKind kind, BackupLocation location)
+    {
+        var copies = Directory.EnumerateDirectories(location.Folder, $"{BackupArchive.KindName(kind)}-files-*")
+            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal);
+        return kind == BackupKind.PreRestore
+            ? copies.Where(path => Path.GetFileName(path) == StagedRestore.ReadKeptBackupName(location))
+            : copies;
+    }
+
+    /// <summary>The newest of the <see cref="ReusableBackups"/> whose database holds the same data as
+    /// <paramref name="snapshot"/>, or null. Each candidate is read to its end and compared page by page, so a damaged or
+    /// incomplete archive never matches.</summary>
+    private static async Task<string?> FindSameBackupAsync(BackupKind kind, BackupLocation location, string snapshot, ILogger logger, CancellationToken ct)
+    {
+        foreach (var path in ReusableBackups(kind, location))
         {
             try
             {
@@ -421,7 +455,7 @@ public static class BackupRestoreApplier
         {
             var snapshot = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
             await BackupDatabase.SnapshotAsync(location, snapshot, ct);
-            if (kind == BackupKind.PreUpgrade && await FindSamePreUpgradeBackupAsync(location.Folder, snapshot, logger, ct) is { } same)
+            if (await FindSameBackupAsync(kind, location, snapshot, logger, ct) is { } same)
             {
                 return new KeptBackup(same, Reused: true);
             }
@@ -440,7 +474,7 @@ public static class BackupRestoreApplier
             logger.LogWarning(ex, "Could not snapshot the current database; keeping a plain copy of its files as the {Kind} backup.", kindName);
             // Closes this process's connections, so the write-ahead log is in the main file where it can be.
             SqliteConnection.ClearAllPools();
-            if (kind == BackupKind.PreUpgrade && await FindSamePlainCopyAsync(location, logger, ct) is { } same)
+            if (await FindSamePlainCopyAsync(kind, location, logger, ct) is { } same)
             {
                 return new KeptBackup(same, Reused: true);
             }
@@ -470,26 +504,34 @@ public static class BackupRestoreApplier
         }
     }
 
-    /// <summary>The newest plain copy an earlier start kept that holds the same data as the database now, or null. Only
-    /// compares databases without a write-ahead log, whose file is all there is.</summary>
-    private static async Task<string?> FindSamePlainCopyAsync(BackupLocation location, ILogger logger, CancellationToken ct)
+    /// <summary>The newest of the <see cref="ReusablePlainCopies"/> that holds the same data as the database now, or null:
+    /// <see cref="SnapshotComparer"/> says so of two databases without a write-ahead log, whose file is all there is, or every
+    /// file is the same byte for byte, which also tells for a database too damaged to be recognised as one.</summary>
+    private static async Task<string?> FindSamePlainCopyAsync(BackupKind kind, BackupLocation location, ILogger logger, CancellationToken ct)
     {
         static bool HasLog(string path) => new FileInfo(path + "-wal") is { Exists: true, Length: > 0 };
 
-        if (!File.Exists(location.DatabasePath) || HasLog(location.DatabasePath))
+        if (!File.Exists(location.DatabasePath))
         {
             return null;
         }
-        foreach (var folder in Directory.EnumerateDirectories(location.Folder, $"{BackupArchive.KindName(BackupKind.PreUpgrade)}-files-*")
-            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal))
+        foreach (var folder in ReusablePlainCopies(kind, location))
         {
             var copy = Path.Combine(folder, Path.GetFileName(location.DatabasePath));
-            if (!File.Exists(copy) || HasLog(copy))
+            if (!File.Exists(copy))
             {
                 continue;
             }
             try
             {
+                if (await HoldsSameFilesAsync(folder, location.DatabasePath, ct))
+                {
+                    return folder;
+                }
+                if (HasLog(copy) || HasLog(location.DatabasePath))
+                {
+                    continue;
+                }
                 await using var first = File.OpenRead(copy);
                 await using var second = File.OpenRead(location.DatabasePath);
                 if (first.Length == second.Length && await SnapshotComparer.HoldSameDataAsync(first, second, ct))
@@ -503,6 +545,32 @@ public static class BackupRestoreApplier
             }
         }
         return null;
+    }
+
+    /// <summary>True when the plain copy in <paramref name="folder"/> holds the database's files as they are now: the same
+    /// ones, each the same byte for byte.</summary>
+    private static async Task<bool> HoldsSameFilesAsync(string folder, string databasePath, CancellationToken ct)
+    {
+        var current = ((string[])["", .. SidecarSuffixes]).Select(suffix => databasePath + suffix).Where(File.Exists).ToList();
+        if (!Directory.EnumerateFileSystemEntries(folder).Select(Path.GetFileName).ToHashSet().SetEquals(current.Select(Path.GetFileName)))
+        {
+            return false;
+        }
+        var pairs = current.Select(path => (Now: path, Copy: Path.Combine(folder, Path.GetFileName(path)))).ToList();
+        if (pairs.Any(pair => new FileInfo(pair.Now).Length != new FileInfo(pair.Copy).Length))
+        {
+            return false;
+        }
+        foreach (var (now, copy) in pairs)
+        {
+            await using var first = File.OpenRead(now);
+            await using var second = File.OpenRead(copy);
+            if (!await SnapshotComparer.AreIdenticalAsync(first, second, ct))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void TryDeleteFolder(string path, ILogger logger)

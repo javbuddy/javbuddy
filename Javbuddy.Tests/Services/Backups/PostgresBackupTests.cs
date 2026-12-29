@@ -232,6 +232,27 @@ public sealed class PostgresBackupTests : IDisposable
         Assert.DoesNotContain(await service.ListAsync(), e => e.Kind == BackupKind.PreRestore);
     }
 
+    [PostgresFact]
+    public async Task ARestoreThatKeepsFailing_MakesAnotherPreRestoreBackup_OnlyWhenTheDataChanged()
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Current", 2);
+        Assert.True((await service.StageRestoreAsync((await service.CreateAsync(BackupKind.Manual)).FileName)).Success);
+        // In the way of marking the restore as applied, which comes after the last row.
+        Directory.CreateDirectory(location.ClaimedDatabasePath);
+        async Task<int> BackupsAfterAStartAsync()
+        {
+            Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+            return (await service.ListAsync()).Count(e => e.Kind == BackupKind.PreRestore);
+        }
+
+        Assert.Equal(1, await BackupsAfterAStartAsync());
+        Assert.Equal(1, await BackupsAfterAStartAsync());
+        await AddTagsAsync(factory, "Added", 1);
+        Assert.Equal(2, await BackupsAfterAStartAsync());
+        Assert.Equal(3, await CountTagsAsync(factory));
+    }
+
     [PostgresTheory]
     [InlineData("garbage")]
     [InlineData("")] // SQLite opens an empty file as a database without tables, which would restore as an empty library
