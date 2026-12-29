@@ -571,12 +571,14 @@ public static class TestServices
         IDbContextFactory<AppDbContext> dbFactory,
         ISceneMediaService? sceneMedia = null,
         IClipTagSyncService? clipTags = null,
-        ClipActorRefreshSignal? clipActors = null) =>
+        ClipActorRefreshSignal? clipActors = null,
+        SceneEditLock? editLock = null) =>
         new(
             dbFactory,
             sceneMedia ?? StandIns.SceneMedia(),
             clipTags ?? Substitute.For<IClipTagSyncService>(),
             clipActors ?? new ClipActorRefreshSignal(),
+            editLock ?? new SceneEditLock(),
             TimeProvider.System);
 
     public static MovieService MovieService(

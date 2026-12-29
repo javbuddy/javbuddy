@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Scenes;
 
-/// <summary>The embedded chapters of a movie's main video file.</summary>
+/// <summary>The embedded chapters of a movie's main video file that an import turns into scenes.</summary>
 public sealed record FileChapters(string FileName, IReadOnlyList<FfprobeChapterInfo> Chapters);
 
 public sealed record SceneImportResult(bool Success, int ImportedCount = 0, string? ErrorMessage = null)
@@ -21,7 +21,7 @@ public sealed record ImportedSceneRange(double StartSeconds, double? EndSeconds,
 
 public interface ISceneChapterImportService
 {
-    /// <summary>The main video file's chapters, or null when the file can't be found or probed.</summary>
+    /// <summary>The main video file's chapters to import, or null when the file can't be found or probed.</summary>
     Task<FileChapters?> GetFileChaptersAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Imports the main video file's chapters as the movie's scenes. Only allowed while the
@@ -37,6 +37,7 @@ public sealed class SceneChapterImportService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
+    SceneEditLock editLock,
     TimeProvider timeProvider) : ISceneChapterImportService
 {
     // Chapter ends within this of the next chapter's start are treated as contiguous.
@@ -48,7 +49,7 @@ public sealed class SceneChapterImportService(
     public async Task<FileChapters?> GetFileChaptersAsync(int movieId, CancellationToken ct = default)
     {
         var probed = await ProbeMainFileAsync(movieId, ct);
-        return probed is null ? null : new FileChapters(probed.Value.FileName, probed.Value.Info.Chapters);
+        return probed is null ? null : new FileChapters(probed.Value.FileName, Importable(probed.Value.Info.Chapters));
     }
 
     public async Task<SceneImportResult> ImportFileChaptersAsync(int movieId, CancellationToken ct = default)
@@ -63,6 +64,7 @@ public sealed class SceneChapterImportService(
             return SceneImportResult.Fail("The video file has no chapters.");
         }
 
+        using var edits = await editLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieDuration = await db.Movies.Where(m => m.Id == movieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
         if (await db.Scenes.AnyAsync(s => s.MovieId == movieId, ct))
@@ -95,17 +97,25 @@ public sealed class SceneChapterImportService(
         return SceneImportResult.Ok(accepted.Count);
     }
 
-    /// <summary>Converts chapters to scene ranges: ordered by start, empty chapters dropped, titles
-    /// longer than a scene title allows truncated. An end that meets the next chapter's start — or,
-    /// for the last chapter, the movie's end — becomes null, so the scenes stay contiguous when one
-    /// is later split or moved; any other end is kept (and clamped to the duration).</summary>
-    public static IReadOnlyList<ImportedSceneRange> ToSceneRanges(IEnumerable<FfprobeChapterInfo> chapters, double? durationSeconds)
+    /// <summary>The chapters that become scenes, ordered by start: empty ones are dropped, and untitled ones too when others
+    /// have a title, since those are the gaps between scenes that <see cref="SceneChapterPlan"/> writes.</summary>
+    private static List<FfprobeChapterInfo> Importable(IEnumerable<FfprobeChapterInfo> chapters)
     {
         var ordered = chapters
             .Where(c => c.EndSeconds > c.StartSeconds)
             .OrderBy(c => c.StartSeconds)
             .ToList();
+        if (ordered.Any(c => c.Title is not null)) ordered.RemoveAll(c => c.Title is null);
+        return ordered;
+    }
 
+    /// <summary>Converts the <see cref="Importable"/> chapters to scene ranges: titles
+    /// longer than a scene title allows truncated. An end that meets the next chapter's start — or,
+    /// for the last chapter, the movie's end — becomes null, so the scenes stay contiguous when one
+    /// is later split or moved; any other end is kept (and clamped to the duration).</summary>
+    public static IReadOnlyList<ImportedSceneRange> ToSceneRanges(IEnumerable<FfprobeChapterInfo> chapters, double? durationSeconds)
+    {
+        var ordered = Importable(chapters);
         var ranges = new List<ImportedSceneRange>(ordered.Count);
         for (var i = 0; i < ordered.Count; i++)
         {

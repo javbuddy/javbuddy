@@ -100,7 +100,7 @@ public interface IMovieSceneService
 /// which media variants the scene list advertises.
 /// clipTags refreshes the movie's clip tags after a scene tag change or delete.
 /// clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors, TimeProvider timeProvider) : IMovieSceneService
+public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors, SceneEditLock editLock, TimeProvider timeProvider) : IMovieSceneService
 {
     private const int TitleMaxLength = 200;
 
@@ -169,6 +169,7 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
             return SceneOperationResult.Fail($"Title cannot exceed {TitleMaxLength} characters.");
         }
 
+        using var edits = await editLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new { m.MediaDurationSeconds }).FirstOrDefaultAsync(ct);
         if (movie is null)
@@ -205,6 +206,7 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
             return SceneOperationResult.Fail($"Title cannot exceed {TitleMaxLength} characters.");
         }
 
+        using var edits = await editLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var scene = await db.Scenes.Include(s => s.Movie).FirstOrDefaultAsync(s => s.Id == sceneId, ct);
         if (scene is null)
@@ -323,14 +325,18 @@ public sealed class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory,
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieId = await db.Scenes.Where(s => s.Id == sceneId).Select(s => (int?)s.MovieId).FirstOrDefaultAsync(ct);
-        var removed = await db.SceneTags.Where(st => st.SceneId == sceneId && st.TagId == tagId).ExecuteDeleteAsync(ct);
-        if (removed > 0 && movieId is not null)
+        if (movieId is null) return SceneOperationResult.Fail("Scene not found.");
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            // ExecuteDelete bypasses ClipActorStaleInterceptor: the tag may have passed down to the scene's clips.
+            // ExecuteDelete bypasses ClipActorStaleInterceptor: the tag may have passed down to the scene's clips. Before the
+            // delete, as in MovieApexService.DeleteApexAsync.
             await ClipActorStale.MarkAsync(db, movieId.Value, ct);
-            clipActors.Signal();
-            await clipTags.RefreshAsync(movieId.Value, ct);
+            var removed = await db.SceneTags.Where(st => st.SceneId == sceneId && st.TagId == tagId).ExecuteDeleteAsync(ct);
+            if (removed == 0) return SceneOperationResult.Ok(sceneId);
+            await transaction.CommitAsync(ct);
         }
+        clipActors.Signal();
+        await clipTags.RefreshAsync(movieId.Value, ct);
         return SceneOperationResult.Ok(sceneId);
     }
 

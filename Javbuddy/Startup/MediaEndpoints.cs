@@ -45,26 +45,14 @@ public static class MediaEndpoints
         // Jellyfin. With ?fileId= it streams one of the movie's other versions. Range requests (206) let the
         // browser seek without downloading the whole file. The path is only ever the one
         // IMovieStreamService resolves inside a library root, never one from the request.
-        // The URL stays the same when the file is rewritten in place (B-frame repair, chapter writing).
-        // "no-cache" makes the browser revalidate instead of replaying cached byte ranges of the old
-        // file (choppy or unplayable video); the file's ETag (also Last-Modified) lets it tell old from new.
-        // That doesn't reach the videos a page holds in memory, so the players add the file's version to the
-        // URL (MovieStreamService.PlayerUrl); it isn't read here.
+        // VideoFile's headers don't reach the videos a page holds in memory, so the players add the file's version
+        // to the URL (MovieStreamService.PlayerUrl); it isn't read here.
         app.MapGet("/stream/movies/{movieId:int}", async (HttpContext http, int movieId, int? fileId, IMovieStreamService streamService, CancellationToken ct) =>
         {
             var path = fileId is { } id
                 ? await streamService.GetFilePathAsync(movieId, id, ct)
                 : await streamService.GetMainFilePathAsync(movieId, ct);
-            var info = path is null ? null : new FileInfo(path);
-            if (info is not { Exists: true }) return Results.NotFound();
-
-            http.Response.Headers.CacheControl = "no-cache";
-            return Results.File(
-                path!,
-                MovieStreamService.ContentType(path!),
-                lastModified: info.LastWriteTimeUtc,
-                entityTag: new EntityTagHeaderValue($"\"{MovieStreamService.FileVersion(info)}\""),
-                enableRangeProcessing: true);
+            return VideoFile(http, path);
         });
 
         // A sidecar subtitle beside the movie's video file (or its ?fileId= version), as WebVTT for a
@@ -134,6 +122,23 @@ public static class MediaEndpoints
             var result = await actorPhotoService.GetImageAsync(photoId, variant, ct);
             return ServeImage(http, result, "private, max-age=300");
         });
+    }
+
+    /// <summary>A movie's video file, or a 404 when there is none. Its URL stays the same when the file is rewritten in place
+    /// (B-frame repair, chapter writing). "no-cache" makes the player revalidate instead of replaying cached byte ranges of
+    /// the old file (choppy or unplayable video); the file's ETag (also Last-Modified) lets it tell old from new.</summary>
+    internal static IResult VideoFile(HttpContext http, string? path)
+    {
+        var info = path is null ? null : MovieStreamService.FileOnDisk(path);
+        if (info is not { Exists: true }) return Results.NotFound();
+
+        http.Response.Headers.CacheControl = "no-cache";
+        return Results.File(
+            path!,
+            MovieStreamService.ContentType(path!),
+            lastModified: info.LastWriteTimeUtc,
+            entityTag: new EntityTagHeaderValue($"\"{MovieStreamService.FileVersion(info)}\""),
+            enableRangeProcessing: true);
     }
 
     // Every image endpoint above serves bytes straight out of the on-disk WebP cache, and those bytes

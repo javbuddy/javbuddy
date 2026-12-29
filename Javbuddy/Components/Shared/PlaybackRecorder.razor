@@ -74,7 +74,7 @@
                 var module = await jsModule.ImportAsync(JS);
                 await RecordAsync(key, await module.InvokeAsync<double>("stop", key));
             }
-            // The page is gone, and with it the few seconds since its last report.
+            // The page is gone. It sent what it had measured as it went, if that still got through.
             catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
             {
             }

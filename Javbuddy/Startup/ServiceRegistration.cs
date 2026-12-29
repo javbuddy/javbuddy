@@ -254,6 +254,7 @@ public static class ServiceRegistration
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();
         services.AddScoped<IDeletedMovieService, DeletedMovieService>();
+        services.AddSingleton<SceneEditLock>();
         services.AddScoped<IMovieSceneService, MovieSceneService>();
         services.AddScoped<IMovieHighlightService, MovieHighlightService>();
         services.AddScoped<IApexPlaybackSettingsService, ApexPlaybackSettingsService>();
@@ -291,6 +292,7 @@ public static class ServiceRegistration
         services.AddScoped<IMovieRescanService, MovieRescanService>();
         services.AddScoped<IMovieStreamService, MovieStreamService>();
         services.AddScoped<IMovieSubtitleService, MovieSubtitleService>();
+        services.AddSingleton<DeoVrEnabledCache>();
         services.AddScoped<IDeoVrSettingsService, DeoVrSettingsService>();
         services.AddScoped<IDeoVrGroupService, DeoVrGroupService>();
         services.AddScoped<IDeoVrService, DeoVrService>();

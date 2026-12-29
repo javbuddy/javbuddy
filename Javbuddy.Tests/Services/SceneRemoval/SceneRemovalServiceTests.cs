@@ -81,7 +81,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
 
     private SceneRemovalFinisher CreateFinisher() => new(
         factory, localLibrary, StandIns.DefaultApexWindow(), sceneMedia, StandIns.HighlightMedia(), Substitute.For<IApexMediaService>(),
-        Substitute.For<IClipTagSyncService>(), new ClipActorRefreshSignal(), localLibrary, nfoSync, TestServices.MovieChangeNotifier(),
+        Substitute.For<IClipTagSyncService>(), new ClipActorRefreshSignal(), new SceneEditLock(), localLibrary, nfoSync, TestServices.MovieChangeNotifier(),
         TimeProvider.System, NullLogger<SceneRemovalFinisher>.Instance);
 
     private SceneRemovalService CreateService() => new(

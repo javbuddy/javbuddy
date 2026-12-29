@@ -5,6 +5,11 @@
 // time the blazor.web.js tag at the end of <body> has run.
 
 (function () {
+    // The last moment a component can still call .NET when the page is closed or left: Blazor ends its circuit on
+    // 'pagehide' too. This one has to run before Blazor's, so it is both added first and capturing: browsers can go by
+    // either, and Chromium goes by the order added for this event (checked in version 161).
+    window.addEventListener('pagehide', function () { window.dispatchEvent(new Event('javbuddy:leave')); }, { capture: true });
+
     // Cookie helpers shared by every preference below. readCookie returns the decoded value, or null when unset.
     function readCookie(name) {
         var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));

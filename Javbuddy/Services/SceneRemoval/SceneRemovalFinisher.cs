@@ -71,6 +71,7 @@ public sealed class SceneRemovalFinisher(
     IApexMediaService apexMedia,
     IClipTagSyncService clipTags,
     ClipActorRefreshSignal clipActors,
+    SceneEditLock editLock,
     IMovieLocalRefreshService localRefresh,
     INfoSyncService nfoSync,
     MovieChangeNotifier movieChangeNotifier,
@@ -184,6 +185,7 @@ public sealed class SceneRemovalFinisher(
         var cuts = work.Cuts;
         List<int> removedScenes = [], removedHighlights = [], removedApexes = [];
         using (await ApexGroupMaintenance.LockAsync(CancellationToken.None))
+        using (await editLock.TakeAsync(CancellationToken.None))
         {
             var defaultWindow = await playbackSettings.GetEffectiveAsync(CancellationToken.None);
             await using var db = await dbFactory.CreateDbContextAsync();

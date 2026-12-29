@@ -13,7 +13,6 @@ public class DeoVrServiceTests : IDisposable
     private const string Base = "https://jb.example.com";
 
     private readonly TestDbContextFactory dbFactory = new();
-    private readonly IDeoVrSettingsService settings = Substitute.For<IDeoVrSettingsService>();
     private readonly IMovieSubtitleService subtitles = Substitute.For<IMovieSubtitleService>();
     private readonly InMemoryObjectStoreProvider stores = new();
     private int midePrimaryFileId;
@@ -22,7 +21,7 @@ public class DeoVrServiceTests : IDisposable
     public void Dispose() => dbFactory.Dispose();
 
     private DeoVrService Service() =>
-        new(dbFactory, settings, new DeoVrGroupService(dbFactory), TestServices.MovieGridQueryService(dbFactory), new TrickplayStore(dbFactory, stores, TimeProvider.System), subtitles);
+        new(dbFactory, new DeoVrGroupService(dbFactory), TestServices.MovieGridQueryService(dbFactory), new TrickplayStore(dbFactory, stores, TimeProvider.System), subtitles);
 
     private async Task<(Movie Mide, Movie Sivr, Movie Missing)> SeedAsync()
     {
@@ -137,6 +136,35 @@ public class DeoVrServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetVideoAsync_LeavesOutVersionsWithAnotherProjectionThanThePrimarys()
+    {
+        var (_, sivr, _) = await SeedAsync();
+        await dbFactory.AddAsync(new MovieFile { MovieId = sivr.Id, FileName = "SIVR-001-RIFE.mp4", VrType = VrFormat.Vr360Tb });
+        await dbFactory.AddAsync(new MovieFile { MovieId = sivr.Id, FileName = "SIVR-001-180.mp4", VrType = VrFormat.Vr180Sbs });
+        await dbFactory.AddAsync(new MovieFile { MovieId = sivr.Id, FileName = "SIVR-001-2D.mp4", Width = 1920, Height = 1080 });
+        await dbFactory.AddAsync(new MovieFile { MovieId = sivr.Id, FileName = "SIVR-001-None.mp4", VrTypePinned = true });
+
+        var video = (await Service().GetVideoAsync(sivr.Id, Base))!;
+
+        Assert.Equal(("sphere", "tb"), (video.ScreenType, video.StereoMode));
+        Assert.Equal(["SIVR-001.mp4", "SIVR-001-RIFE.mp4"], video.Encodings.Select(e => Path.GetFileName(Assert.Single(e.VideoSources).Url)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetVideoAsync_KeepsEveryVersion_WhileAFormatIsUnknown(bool primaryUnknown)
+    {
+        var (_, _, missing) = await SeedAsync();
+        // Neither probed nor named or set as anything, so it can be VR as well as flat.
+        var unknown = new MovieFile { MovieId = missing.Id, FileName = "ABC-123-a.mp4", IsPrimary = primaryUnknown };
+        var vr = new MovieFile { MovieId = missing.Id, FileName = "ABC-123-b.mp4", IsPrimary = !primaryUnknown, Width = 3840, Height = 1920, VrType = VrFormat.Vr180Sbs };
+        await dbFactory.AddRangeAsync(unknown, vr);
+
+        Assert.Equal(2, (await Service().GetVideoAsync(missing.Id, Base))!.Encodings.Count);
+    }
+
+    [Fact]
     public async Task Is3d_IsAlwaysTrueInTheJson_EvenForFlatVideo()
     {
         var (mide, _, _) = await SeedAsync();
@@ -192,15 +220,6 @@ public class DeoVrServiceTests : IDisposable
 
         Assert.Equal($"{Base}/deovr/timeline/{mide.Id}/{identity}/4096_timelinePreview341x195.jpg", video!.TimelinePreview);
         Assert.Contains("\"timelinePreview\"", JsonSerializer.Serialize(video), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task GetEnabledSettingsAsync_IsNullWhileOff()
-    {
-        settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new DeoVrSettings { Enabled = false }, new DeoVrSettings { Enabled = true });
-
-        Assert.Null(await Service().GetEnabledSettingsAsync());
-        Assert.NotNull(await Service().GetEnabledSettingsAsync());
     }
 
     [Fact]

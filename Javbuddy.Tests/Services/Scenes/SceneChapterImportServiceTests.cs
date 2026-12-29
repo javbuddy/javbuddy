@@ -32,7 +32,7 @@ public sealed class SceneChapterImportServiceTests : IDisposable
         }
     }
 
-    private SceneChapterImportService CreateService() => new(factory, localLibrary, ffmpeg, TimeProvider.System);
+    private SceneChapterImportService CreateService() => new(factory, localLibrary, ffmpeg, new SceneEditLock(), TimeProvider.System);
 
     private async Task<int> SeedMovieAsync(double? duration = 10, params (string Name, bool Primary)[] files)
     {
@@ -68,11 +68,11 @@ public sealed class SceneChapterImportServiceTests : IDisposable
     public void ToSceneRanges_ContiguousChaptersAndLastAtEnd_GetNullEnds()
     {
         var ranges = SceneChapterImportService.ToSceneRanges(
-            [new(4, 7.5, "B"), new(0, 4.02, "A"), new(7.5, 9.6, null)],
+            [new(4, 7.5, "B"), new(0, 4.02, "A"), new(7.5, 9.6, "C")],
             durationSeconds: 10);
 
         Assert.Equal(
-            [new ImportedSceneRange(0, null, "A"), new ImportedSceneRange(4, null, "B"), new ImportedSceneRange(7.5, null, null)],
+            [new ImportedSceneRange(0, null, "A"), new ImportedSceneRange(4, null, "B"), new ImportedSceneRange(7.5, null, "C")],
             ranges);
     }
 
@@ -210,5 +210,36 @@ public sealed class SceneChapterImportServiceTests : IDisposable
 
         ProbeReturns(CreateFile("DEVR-041.mp4"));
         Assert.Equal("The video file has no chapters.", (await service.ImportFileChaptersAsync(movieId)).ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(10d)]
+    public async Task ChaptersWrittenFromScenes_ImportAsTheSameScenes_WithoutTheGaps(double? duration)
+    {
+        var movieId = await SeedMovieAsync(duration, ("DEVR-041.mp4", true));
+        var scenes = SceneRanges.ResolveEffectiveRanges(
+            [new Scene { Id = 1, StartSeconds = 1, EndSeconds = 3, Title = "A" }, new Scene { Id = 2, StartSeconds = 5, EndSeconds = 7, Title = "B" }, new Scene { Id = 3, StartSeconds = 7, EndSeconds = 8, Title = "C" }], 10);
+        ProbeReturns(CreateFile("DEVR-041.mp4"), [.. SceneChapterPlan.Build(scenes, 10).Select(c => new FfprobeChapterInfo(c.StartSeconds, c.EndSeconds, c.Title))]);
+        var service = CreateService();
+
+        // What the editor offers to import.
+        Assert.Equal(["A", "B", "C"], (await service.GetFileChaptersAsync(movieId))!.Chapters.Select(c => c.Title));
+        var result = await service.ImportFileChaptersAsync(movieId);
+
+        Assert.Equal(new SceneImportResult(true, 3), result);
+        // B's end is C's start, which an open end stands for.
+        Assert.Equal([(1, 3, "A"), (5, null, "B"), (7, 8, "C")], (await StoredScenesAsync()).Select(s => (s.StartSeconds, s.EndSeconds, s.Title)));
+    }
+
+    [Fact]
+    public async Task Import_OfOnlyUntitledChapters_TakesThemAll()
+    {
+        var movieId = await SeedMovieAsync(10, ("DEVR-041.mp4", true));
+        ProbeReturns(CreateFile("DEVR-041.mp4"), new(0, 4, null), new(4, 10, null));
+        var service = CreateService();
+
+        Assert.Equal(2, (await service.GetFileChaptersAsync(movieId))!.Chapters.Count);
+        Assert.Equal(2, (await service.ImportFileChaptersAsync(movieId)).ImportedCount);
     }
 }

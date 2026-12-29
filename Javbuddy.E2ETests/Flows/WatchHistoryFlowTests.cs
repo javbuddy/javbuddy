@@ -71,6 +71,39 @@ public class WatchHistoryFlowTests
         }
     }
 
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(4000, false)]
+    public async Task AShortClip_IsRecorded_WhenTheTabIsClosed_AndSoonAfterItStarts(int playMilliseconds, bool closeTab)
+    {
+        var code = closeTab ? "E2E-WATCH-3" : "E2E-WATCH-4";
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);
+        await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        db.MovieFiles.Add(new MovieFile { MovieId = movie.Id, FileName = movie.Code + ".webm", IsPrimary = true });
+        db.MovieHighlights.Add(new MovieHighlight { MovieId = movie.Id, StartSeconds = 0.5, EndSeconds = 1.5, Title = "Short" });
+        await db.SaveChangesAsync();
+        var playbacks = db.MoviePlaybacks.AsNoTracking().Where(p => p.MovieId == movie.Id);
+
+        var page = await fixture.NewPageAsync();
+        try
+        {
+            await page.GotoInteractiveAsync("/movies/scenes?view=highlights");
+            await page.EvaluateAsync("() => localStorage.setItem('javbuddy-clip-loop', '1')");
+            await page.Locator(".scene-wall-card-highlight", new() { HasText = movie.Code }).ClickAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('video.video-player-video')?.currentTime > 0.6");
+            await page.WaitForTimeoutAsync(playMilliseconds);
+            if (closeTab) await page.CloseAsync();
+
+            for (var i = 0; i < 30 && !await playbacks.AnyAsync(); i++) await Task.Delay(100);
+            Assert.InRange((await playbacks.SingleAsync()).SecondsPlayed, 0.6, 8);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
     [Fact]
     public async Task ALoopingClip_CountsItsTimeButNotAsAPlayOfTheMovie_AndNothingWhileTheHistoryIsOff()
     {
