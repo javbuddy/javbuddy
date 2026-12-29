@@ -67,19 +67,8 @@ else
         }
         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => showOptionsModal = true">Options</button>
         @* Every Got movie with a file the filters match, one after another in the player. *@
-        <div class="movies-play" role="group" aria-label="Play">
-            <button type="button" class="btn btn-sm btn-outline-secondary movies-play-btn" disabled="@PlayDisabled" @onclick="() => PlayAllAsync(shuffle: false)"
-                    title="Play every movie shown that has a file, in this order">
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" class="me-1">
-                    <path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z" />
-                </svg>
-                Play all
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary movies-play-btn" disabled="@PlayDisabled" @onclick="() => PlayAllAsync(shuffle: true)"
-                    title="Play every movie shown that has a file, in random order">
-                <ShuffleIcon Class="me-1" />
-                Shuffle
-            </button>
+        <div class="movies-play">
+            <PlayAllButtons Disabled="@PlayDisabled" Which="movie shown that has a file" OnPlay="PlayAllAsync" />
         </div>
         </ChildContent>
     </MovieFilterToolbar>
@@ -116,7 +105,7 @@ else
     {
         @if (filters.HasActiveFilters)
         {
-            <p class="text-muted">No movies match the active filters. <button type="button" class="btn btn-link p-0 align-baseline" @onclick="ResetFiltersAsync">Reset filters</button></p>
+            <p class="text-muted">No movies match the active filters. <ResetFiltersLink OnReset="ResetFiltersAsync" /></p>
         }
         else
         {

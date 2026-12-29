@@ -18,7 +18,7 @@
 
     .multiselect-search-input:focus {
         outline: none;
-        border-color: #4fc3e0;
+        border-color: var(--jb-info-bright);
     }
 
 .multiselect-actions-row {
@@ -31,7 +31,7 @@
     background: none;
     border: none;
     padding: 0;
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
     font-size: 0.8rem;
     text-decoration: underline;
     cursor: pointer;

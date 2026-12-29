@@ -15,7 +15,7 @@
 }
 
     .status-tile:hover {
-        border-color: #6ea8fe;
+        border-color: var(--jb-link-bright);
         transform: translateY(-1px);
     }
 
@@ -104,7 +104,7 @@
 }
 
 :root[data-theme="dark"] .status-tile:hover {
-    border-color: #6ea8fe;
+    border-color: var(--jb-link-bright);
 }
 
 :root[data-theme="dark"] .status-tile-desc,
@@ -122,6 +122,6 @@
 }
 
 :root[data-theme="dark"] .status-tile-env {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
     background: rgba(110, 168, 254, 0.12);
 }

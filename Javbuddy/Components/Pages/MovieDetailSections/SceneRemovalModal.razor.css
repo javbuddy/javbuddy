@@ -369,7 +369,7 @@
 }
 
 :root[data-theme="dark"] .scene-removal-link {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
 }
 
 :root[data-theme="dark"] .scene-removal-keep-note,

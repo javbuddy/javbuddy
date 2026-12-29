@@ -30,15 +30,7 @@
 </div>
 @if (Launcher.IsRunning)
 {
-    <div class="progress discover-inline-progress" style="height: 4px; border-radius: 0;">
-        <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
-             role="progressbar"
-             style="width: @Launcher.ProgressPercentage%"
-             aria-valuenow="@Launcher.ProgressPercentage"
-             aria-valuemin="0"
-             aria-valuemax="100">
-        </div>
-    </div>
+    <InlineProgressBar Percentage="Launcher.ProgressPercentage" CssClass="mb-3" />
 }
 
 @if (!discoveryEnabled)
@@ -178,7 +170,7 @@ else if (sections.Count == 0)
 }
 else if (shown.Count == 0)
 {
-    <p class="text-muted">No releases match the selected filters.</p>
+    <p class="text-muted">No releases match the selected filters. <ResetFiltersLink OnReset="ClearFiltersAsync" /></p>
 }
 else
 {

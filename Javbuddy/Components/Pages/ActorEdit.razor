@@ -15,7 +15,7 @@
 
 @if (loaded && actor is null)
 {
-    <p>Actor not found. <a href="/actors">Back to actors</a></p>
+    <NotFoundMessage Title="Actor not found" Href="/actors" LinkText="Back to actors" />
 }
 else if (!loaded)
 {

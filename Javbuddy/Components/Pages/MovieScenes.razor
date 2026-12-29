@@ -3,6 +3,7 @@
 @page "/movies/scenes"
 @using Javbuddy.Services.Playback
 @using Javbuddy.Services.SceneMedia
+@using System.Text.Json
 @inject ISceneWallQueryService SceneWall
 @inject ISceneMediaService SceneMedia
 @inject IHighlightMediaService HighlightMedia
@@ -179,7 +180,11 @@
     else if (total == 0)
     {
         <p class="scene-wall-empty">
-            @EmptyText
+            @EmptyText@(" ")
+            @if (HasFilters)
+            {
+                <ResetFiltersLink OnReset="ResetFiltersAsync" />
+            }
         </p>
     }
 
@@ -327,7 +332,32 @@
         bool MatchAllApexTags = false,
         List<MovieContentType>? ContentTypes = null,
         bool NeverWatched = false,
-        WatchedSelection? Watched = null);
+        WatchedSelection? Watched = null)
+    {
+        /// <summary>This state, without its longest lists when it is too long for a cookie. The browser would refuse it and
+        /// keep the previous one, bringing back filters the user has changed since.</summary>
+        public ScenesViewState ToFit()
+        {
+            var state = this;
+            while (!JsonCookieState.Fits(state))
+            {
+                var longest = new (int Length, ScenesViewState Without)[]
+                {
+                    (LengthOf(state.TagIds), state with { TagIds = null }),
+                    (LengthOf(state.ActorIds), state with { ActorIds = null }),
+                    (LengthOf(state.Studios), state with { Studios = null }),
+                    (LengthOf(state.ApexTagIds), state with { ApexTagIds = null }),
+                    (LengthOf(state.ActorTagIds), state with { ActorTagIds = null }),
+                    (state.Text.Length, state with { Text = "" }),
+                }.MaxBy(part => part.Length);
+                if (longest.Length == 0) break;
+                state = longest.Without;
+            }
+            return state;
+        }
+
+        private static int LengthOf<T>(List<T>? list) => list is { Count: > 0 } ? JsonSerializer.Serialize(list).Length : 0;
+    }
 
     private enum WallView
     {
@@ -555,7 +585,7 @@
     private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, new ScenesViewState(
         [.. tagFilter], [.. actorFilter], [.. studioFilter], favoritesOnly, textFilter, sort, showHidden,
         actorAttributes, apexOnly, [.. apexTagFilter], [.. actorTagFilter], matchAllTags, matchAllActorTags, matchAllApexTags,
-        [.. contentTypeFilter], neverWatched, watched));
+        [.. contentTypeFilter], neverWatched, watched).ToFit());
 
     /// <param name="reloadOptions">Also reload what the filters offer: Show hidden scenes changed it.</param>
     private async Task FiltersChangedAsync(bool reloadOptions = false)

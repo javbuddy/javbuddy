@@ -185,6 +185,11 @@ Conventions:
 - **Crop Cover no longer saves another picture than the one you picked.** When a picture you picked failed to load, **Save Cropped Cover** still wrote a crop of the one before to the movie's poster. Clicking another one right after **Save Cropped Cover** could save that one, cropped where the first was. Now there is nothing to save until a picture has loaded, clicking the failed one again tries once more, and a running save keeps its picture. (#725)
 - **A short database error no longer ends the page while you change an actor's photo.** Opening the photo dialog or the actor's edit page could end in "An unhandled error has occurred", and unsaved edits were lost. The error is now shown, and the rest keeps working. (#725)
 - **The section headings under Settings > Metadata can be read in the dark theme.** They were almost the same color as the background. (#725)
+- **The address of a movie, actor or sort that doesn't exist answers 404.** The page said "not found" but answered 200, so a monitor or a script took it for a working page. It still shows its own text and link back. (#688)
+- **More lists offer Reset filters when nothing matches.** The link is now also on **Actors**, on an actor's **Missing** page, on **Scenes** and in **Discover**. **Actors** also no longer says "No favorite actors yet" when it is another filter that hides them. (#688)
+- **Scenes remembers your last change when many tags, actors or studios are picked.** With too many picked for the browser to store, the filters you had before came back the next time you opened the page. Now it leaves out the longest parts, a list of picks or the search text, until the rest fits. (#688)
+- **A damaged preference cookie no longer breaks the page.** The theme and other display settings stopped working until you deleted the cookie. (#688)
+- **The app icon isn't cut off any more when you install Javbuddy on a phone.** Android can now use an icon with space around the logo, and there are PNG icons for browsers that don't take WebP. (#688)
 
 ### Security
 

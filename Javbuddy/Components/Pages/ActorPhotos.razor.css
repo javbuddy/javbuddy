@@ -99,7 +99,7 @@
    styled by this component's scoped CSS. */
 .gallery-actor-link {
     /* The link blue for dark backgrounds; the global one is too dark here. */
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
     font-weight: 600;
     font-size: 1.05rem;
     text-decoration: none;
@@ -115,12 +115,12 @@
     border: 1px solid rgba(255, 255, 255, 0.3);
     padding: 0.15rem 0.5rem;
     border-radius: 3px;
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
     text-decoration: none;
 }
 
 .gallery-album-badge:hover {
-    border-color: #4fc3e0;
+    border-color: var(--jb-info-bright);
     text-decoration: underline;
 }
 

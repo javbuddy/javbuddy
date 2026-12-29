@@ -103,7 +103,7 @@ else
     }
     else if (FilteredPhotos.Count == 0)
     {
-        <p class="text-muted">No photos match your current filters. <button type="button" class="btn btn-link p-0" @onclick="ResetFilters">Reset filters</button></p>
+        <p class="text-muted">No photos match your current filters. <ResetFiltersLink OnReset="ResetFilters" /></p>
     }
     else
     {

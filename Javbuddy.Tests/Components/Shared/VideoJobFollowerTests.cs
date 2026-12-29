@@ -171,4 +171,26 @@ public class VideoJobFollowerTests
 
         Assert.Empty(logger.Entries);
     }
+
+    // The page can be left while the job is still being started.
+    [Fact]
+    public async Task FollowingAfterDispose_DoesNothing()
+    {
+        var follower = new VideoJobFollower(Inline, NullLogger.Instance, Fast);
+        var calls = 0;
+        Task Count()
+        {
+            Interlocked.Increment(ref calls);
+            return Task.CompletedTask;
+        }
+        var running = new TaskCompletionSource<VideoRepairResult>();
+
+        follower.Dispose();
+        follower.Follow(Job(running.Task), "Video repair", Count, _ => Count());
+        await Task.Delay(100);
+        running.SetResult(VideoRepairResult.Ok("out"));
+        await Task.Delay(100);
+
+        Assert.Equal(0, calls);
+    }
 }

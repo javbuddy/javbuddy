@@ -18,7 +18,7 @@
 
 a.movie-detail-badge,
 button.movie-detail-badge {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
     text-decoration: none;
     cursor: pointer;
     font-family: inherit;
@@ -82,7 +82,7 @@ button.movie-detail-badge {
         }
 
     .movie-detail-badge-group .movie-detail-badge-child {
-        color: #6ea8fe;
+        color: var(--jb-link-bright);
         font-weight: 500;
     }
 

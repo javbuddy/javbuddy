@@ -27,4 +27,13 @@ public class PlayAllButtonsTests : BunitContext
         Assert.All(buttons, b => Assert.True(b.HasAttribute("disabled")));
         Assert.All(buttons, b => Assert.Contains("every apex shown", b.GetAttribute("title")));
     }
+
+    [Fact]
+    public void Which_SaysInTheTooltipsWhatIsPlayed()
+    {
+        var cut = Render<PlayAllButtons>(p => p.Add(c => c.Which, "movie shown that has a file"));
+
+        Assert.Equal(["Play every movie shown that has a file, in this order", "Play every movie shown that has a file, in random order"],
+            cut.FindAll("button").Select(b => b.GetAttribute("title")));
+    }
 }

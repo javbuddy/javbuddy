@@ -66,6 +66,6 @@
 
     :root[data-theme="dark"] .info-tip-page:hover,
     :root[data-theme="dark"] .info-tip-page:focus-visible {
-        color: #4fc3e0;
-        border-color: #4fc3e0;
+        color: var(--jb-info-bright);
+        border-color: var(--jb-info-bright);
     }

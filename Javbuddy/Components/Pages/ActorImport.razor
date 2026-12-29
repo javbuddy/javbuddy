@@ -41,15 +41,7 @@
     </div>
     @if (Launcher.IsScanning)
     {
-        <div class="progress scan-inline-progress" style="height: 4px; border-radius: 0;">
-            <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
-                 role="progressbar"
-                 style="width: @Launcher.ProgressPercentage%"
-                 aria-valuenow="@Launcher.ProgressPercentage"
-                 aria-valuemin="0"
-                 aria-valuemax="100">
-            </div>
-        </div>
+        <InlineProgressBar Percentage="Launcher.ProgressPercentage" CssClass="import-inline-progress" />
     }
 </div>
 
@@ -175,15 +167,7 @@
         </div>
         @if (Launcher.IsImporting)
         {
-            <div class="progress candidate-inline-progress" style="height: 4px; border-radius: 0;">
-                <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
-                     role="progressbar"
-                     style="width: @Launcher.ProgressPercentage%"
-                     aria-valuenow="@Launcher.ProgressPercentage"
-                     aria-valuemin="0"
-                     aria-valuemax="100">
-                </div>
-            </div>
+            <InlineProgressBar Percentage="Launcher.ProgressPercentage" CssClass="import-inline-progress" />
         }
 
         <div class="table-responsive">

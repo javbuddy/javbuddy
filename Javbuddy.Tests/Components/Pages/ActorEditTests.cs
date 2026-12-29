@@ -31,7 +31,7 @@ public class ActorEditTests : InteractiveBunitContext
 
         var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Unknown"));
 
-        Assert.Contains("Actor not found.", cut.Markup);
+        Assert.Contains("Actor not found", cut.Markup);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class ActorEditTests : InteractiveBunitContext
 
         Assert.Equal("/actors/Yua%20Mikami", cut.Find(".page-toolbar a").GetAttribute("href"));
         Assert.NotNull(cut.Find(".actor-edit-header[aria-busy] .skeleton"));
-        Assert.DoesNotContain("Actor not found.", cut.Markup);
+        Assert.DoesNotContain("Actor not found", cut.Markup);
         Assert.DoesNotContain("Loading…", cut.Markup);
 
         pending.SetResult(new Actor { Id = 42, FirstName = "Yua", LastName = "Mikami" });

@@ -29,6 +29,8 @@ html[data-scroll-restoring] {
     --jb-status-missing: #d9822b;
     --jb-info: #1c9fc4;
     --jb-info-strong: #147894;
+    --jb-info-bright: #4fc3e0;
+    --jb-link-bright: #6ea8fe;
     --jb-ok-strong: #21803a;
     --jb-danger: #dc3545;
     --jb-muted: #6c757d;
@@ -130,7 +132,7 @@ h1:focus {
    a card, a toolbar link) keeps it in the dark theme too. */
 :where(:root[data-theme="dark"]) a,
 :root[data-theme="dark"] .btn-link {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
 }
 
 :root[data-theme="dark"] .card {
@@ -207,10 +209,10 @@ h1:focus {
 
 /* Bootstrap's blue and red are too dark on these backgrounds. Its hover and pressed looks fill the button and stay. */
 :root[data-theme="dark"] .btn-outline-primary {
-    --bs-btn-color: #6ea8fe;
-    --bs-btn-border-color: #6ea8fe;
-    --bs-btn-disabled-color: #6ea8fe;
-    --bs-btn-disabled-border-color: #6ea8fe;
+    --bs-btn-color: var(--jb-link-bright);
+    --bs-btn-border-color: var(--jb-link-bright);
+    --bs-btn-disabled-color: var(--jb-link-bright);
+    --bs-btn-disabled-border-color: var(--jb-link-bright);
 }
 
 :root[data-theme="dark"] .btn-outline-danger {
@@ -282,7 +284,7 @@ h1:focus {
 }
 
 .sort-dropdown-item.active {
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
     font-weight: 600;
 }
 
@@ -547,7 +549,7 @@ h1:focus {
    here, because their fallback differs from rule to rule. */
 :root {
     --scene-editor-muted: var(--jb-dark-muted-cool);
-    --scene-editor-accent: #6ea8fe;
+    --scene-editor-accent: var(--jb-link-bright);
     --scene-editor-btn-bg: rgba(255, 255, 255, 0.08);
     --scene-editor-input-bg: rgba(255, 255, 255, 0.06);
     --scene-editor-form-bg: rgba(255, 255, 255, 0.03);

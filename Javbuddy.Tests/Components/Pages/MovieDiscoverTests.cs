@@ -370,6 +370,10 @@ public class MovieDiscoverTests : BunitContext
         Assert.Empty(ShownCodes(cut));
         Assert.Contains("No releases match the selected filters", cut.Markup);
         Assert.Contains("0 of 2", cut.Find(".discover-filter-summary").TextContent);
+
+        await cut.InvokeAsync(() => Button(cut, "Reset filters").Click());
+
+        Assert.Equal(2, ShownCodes(cut).Count());
     }
 
     [Fact]

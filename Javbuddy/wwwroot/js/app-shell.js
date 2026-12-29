@@ -10,10 +10,13 @@
     // either, and Chromium goes by the order added for this event (checked in version 161).
     window.addEventListener('pagehide', function () { window.dispatchEvent(new Event('javbuddy:leave')); }, { capture: true });
 
-    // Cookie helpers shared by every preference below. readCookie returns the decoded value, or null when unset.
+    // Cookie helpers shared by every preference below. readCookie returns the decoded value, or null when it is unset or
+    // unreadable (cut off or edited): throwing here would stop the rest of this script, and the page with it.
     function readCookie(name) {
-        var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
-        return m ? decodeURIComponent(m[1]) : null;
+        try {
+            var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+            return m ? decodeURIComponent(m[1]) : null;
+        } catch (e) { return null; }
     }
     function writeCookie(name, value, maxAgeSeconds) {
         document.cookie = name + '=' + value + ';path=/;max-age=' + (maxAgeSeconds === undefined ? 31536000 : maxAgeSeconds) + ';samesite=lax';

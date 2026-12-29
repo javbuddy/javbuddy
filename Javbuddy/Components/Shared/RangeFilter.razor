@@ -33,8 +33,8 @@
     /// under the upper one once they meet, and leave the browser's thumb out of step with the value.</summary>
     /// <summary>What the slider filters and in which unit ("Height"/"cm", "Age"/"yrs", …). Generalised from the
     /// Actors page's Height slider for the Actress Attributes filters.</summary>
-    [Parameter] public string Label { get; set; } = "Height";
-    [Parameter] public string Unit { get; set; } = "cm";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Unit { get; set; } = "";
     [Parameter, EditorRequired] public int BoundsMin { get; set; }
     [Parameter, EditorRequired] public int BoundsMax { get; set; }
     [Parameter, EditorRequired] public int SelectedMin { get; set; }

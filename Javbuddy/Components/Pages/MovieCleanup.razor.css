@@ -618,7 +618,7 @@
     --search-add-hover-bg: var(--jb-dark-surface);
     --scene-editor-fg: var(--jb-dark-text);
     --scene-editor-muted: var(--jb-dark-muted);
-    --scene-editor-accent: #6ea8fe;
+    --scene-editor-accent: var(--jb-link-bright);
     --redundant-mark-fg: #fbbf24;
     --scene-editor-btn-bg: #2c3240;
     --scene-editor-border: rgba(255, 255, 255, 0.14);
@@ -678,7 +678,7 @@
 }
 
 :root[data-theme="dark"] .cleanup-eligible-pill {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
     background-color: #1b2733;
     border-color: #274456;
 }

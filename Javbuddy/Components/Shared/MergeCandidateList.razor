@@ -1,0 +1,55 @@
+@typeparam TCandidate where TCandidate : class
+
+@* The list below a merge dialog's "Select Target" box: the candidates of its MergeCandidatePicker, one of them picked.
+   The host gives the rows' content, laid out side by side. *@
+<div class="candidate-list @(Picker.Pending ? "is-loading" : null)" style="max-height: @(MaxHeight)px">
+    @if (Picker.Pending)
+    {
+        @* Slots shaped like candidate rows while the list loads (on open or for a new filter), never the empty text
+           (docs/ui-guidelines.md, "Loading states"). *@
+        <div class="candidate-list-loading" aria-busy="true">
+            @for (var i = 0; i < SlotCount; i++)
+            {
+                <div class="candidate-item candidate-item-skeleton">@Slot</div>
+            }
+        </div>
+    }
+    else if (Picker.Candidates.Count == 0)
+    {
+        @Empty
+    }
+    else
+    {
+        @foreach (var candidate in Picker.Candidates)
+        {
+            var isSelected = IsSelected(candidate);
+            <button type="button" class="candidate-item @(isSelected ? "selected" : "")" aria-pressed="@(isSelected ? "true" : "false")"
+                    @onclick="() => OnSelect.InvokeAsync(candidate)">
+                @Row(candidate)
+            </button>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MergeCandidatePicker<TCandidate> Picker { get; set; } = null!;
+
+    /// <summary>Whether the candidate is the picked one: by id, since a new search brings new instances.</summary>
+    [Parameter, EditorRequired] public Func<TCandidate, bool> IsSelected { get; set; } = null!;
+
+    [Parameter, EditorRequired] public EventCallback<TCandidate> OnSelect { get; set; }
+
+    /// <summary>A candidate's row.</summary>
+    [Parameter, EditorRequired] public RenderFragment<TCandidate> Row { get; set; } = null!;
+
+    /// <summary>A row that is still loading, <see cref="SlotCount"/> times: one more than fits in <see cref="MaxHeight"/>.</summary>
+    [Parameter, EditorRequired] public RenderFragment Slot { get; set; } = null!;
+
+    [Parameter, EditorRequired] public int SlotCount { get; set; }
+
+    /// <summary>In pixels.</summary>
+    [Parameter, EditorRequired] public int MaxHeight { get; set; }
+
+    /// <summary>Shown when no candidate matches.</summary>
+    [Parameter, EditorRequired] public RenderFragment Empty { get; set; } = null!;
+}

@@ -10,6 +10,7 @@ public class RangeFilterTests : BunitContext
     public void RendersLabelWithoutRange_WhenAtFullBounds()
     {
         var cut = Render<RangeFilter>(p => p
+            .Add(x => x.Label, "Height").Add(x => x.Unit, "cm")
             .Add(x => x.BoundsMin, 143)
             .Add(x => x.BoundsMax, 171)
             .Add(x => x.SelectedMin, 143)
@@ -24,6 +25,7 @@ public class RangeFilterTests : BunitContext
     public void RendersSelectedRangeInLabel_WhenNarrowed()
     {
         var cut = Render<RangeFilter>(p => p
+            .Add(x => x.Label, "Height").Add(x => x.Unit, "cm")
             .Add(x => x.BoundsMin, 143)
             .Add(x => x.BoundsMax, 171)
             .Add(x => x.SelectedMin, 150)
@@ -36,6 +38,7 @@ public class RangeFilterTests : BunitContext
     public void CollapsedByDefault_DoesNotRenderSlider()
     {
         var cut = Render<RangeFilter>(p => p
+            .Add(x => x.Label, "Height").Add(x => x.Unit, "cm")
             .Add(x => x.BoundsMin, 143)
             .Add(x => x.BoundsMax, 171)
             .Add(x => x.SelectedMin, 143)
@@ -48,6 +51,7 @@ public class RangeFilterTests : BunitContext
     public void ClickingHeader_ExpandsSliderWithTwoThumbs()
     {
         var cut = Render<RangeFilter>(p => p
+            .Add(x => x.Label, "Height").Add(x => x.Unit, "cm")
             .Add(x => x.BoundsMin, 143)
             .Add(x => x.BoundsMax, 171)
             .Add(x => x.SelectedMin, 143)
@@ -65,6 +69,7 @@ public class RangeFilterTests : BunitContext
     {
         (int Min, int Max)? committed = null;
         var cut = Render<RangeFilter>(p => p
+            .Add(x => x.Label, "Height").Add(x => x.Unit, "cm")
             .Add(x => x.BoundsMin, 143)
             .Add(x => x.BoundsMax, 171)
             .Add(x => x.SelectedMin, 143)

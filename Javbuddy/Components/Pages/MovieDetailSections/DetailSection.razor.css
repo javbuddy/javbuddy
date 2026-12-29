@@ -24,7 +24,7 @@
     background-color: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 3px;
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
     cursor: pointer;
     font-size: 0.78rem;
     font-weight: 600;

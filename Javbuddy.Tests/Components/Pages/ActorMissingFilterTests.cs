@@ -837,4 +837,36 @@ public class ActorMissingFilterTests : InteractiveBunitContext
 
         Assert.Single(DisplayedCodes(cut));
     }
+
+    [Fact]
+    public void ResetFilters_UnderAnEmptyList_BringsTheReleasesBack()
+    {
+        using var factory = SetUpServices([
+            new R18DevFilmographyEntry("ABCD-100", "Title", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
+        ]);
+        var cut = RenderPage();
+        ClickFilterToggle(cut, "Only with posters");
+        ClickFilterToggle(cut, "Hide duplicates");
+        Assert.Empty(DisplayedCodes(cut));
+
+        cut.FindAll("button").Single(b => b.TextContent == "Reset filters").Click();
+
+        // Back to how the page opens, with what it hides by itself hidden again.
+        Assert.Equal(["ABCD-100"], DisplayedCodes(cut));
+        Assert.Contains("Filter (4)", cut.Markup);
+        Assert.DoesNotContain("Reset filters", cut.Markup);
+    }
+
+    [Fact]
+    public void ResetFilters_IsNotOffered_WhenItWouldChangeNothing()
+    {
+        using var factory = SetUpServices([
+            new R18DevFilmographyEntry("ABCD-200", "Best Hits", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1, IsCompilation: true),
+        ]);
+
+        var cut = RenderPage();
+
+        Assert.Contains("No movies match the selected filters", cut.Markup);
+        Assert.DoesNotContain("Reset filters", cut.Markup);
+    }
 }

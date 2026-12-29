@@ -393,6 +393,9 @@ public class ActorsTests : InteractiveBunitContext
             Assert.Empty(cut.FindAll(".actor-card"));
             Assert.Contains("No actors match the selected filters.", cut.Markup);
         });
+
+        cut.FindAll("button").Single(b => b.TextContent == "Reset filters").Click();
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".actor-card")));
     }
 
     [Theory]

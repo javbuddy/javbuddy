@@ -231,7 +231,7 @@ public class MovieScenesTests : BunitContext
         wall.Received().GetPageAsync(
             Arg.Is<SceneWallFilter>(f => f.TagIds!.Single() == 5 && f.ActorIds!.Single() == 7 && f.FavoritesOnly),
             SceneWallSort.ReleaseDate, Arg.Any<int>(), Arg.Is(0), Arg.Is(48), Arg.Any<CancellationToken>());
-        Assert.Equal("No scenes match these filters.", cut.Find(".scene-wall-empty").TextContent.Trim());
+        Assert.StartsWith("No scenes match these filters.", cut.Find(".scene-wall-empty").TextContent.Trim());
         Assert.Contains("Filter (3)", cut.Markup);
         var saved = JSInterop.Invocations.Last(i => i.Identifier == "lsJsonCookie.set");
         Assert.Equal("javbuddy-scenes-view", saved.Arguments[0]);
@@ -641,7 +641,7 @@ public class MovieScenesTests : BunitContext
 
         Assert.EndsWith("/movies/scenes?view=highlights", nav.Uri);
         wall.Received().GetHighlightPageAsync(Arg.Is<SceneWallFilter>(f => f.Text == "abc" && !f.IncludeHidden), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(0), Arg.Is(48), Arg.Any<CancellationToken>());
-        Assert.Equal("No highlights match these filters.", cut.Find(".scene-wall-empty").TextContent.Trim());
+        Assert.StartsWith("No highlights match these filters.", cut.Find(".scene-wall-empty").TextContent.Trim());
         Assert.Empty(cut.FindAll(".scene-wall-card"));
 
         cut.Find(".scene-wall-view-btn[data-view=scenes]").Click();
@@ -1550,5 +1550,44 @@ public class MovieScenesTests : BunitContext
         Assert.Equal(offered, cut.Find(".scene-wall-filters").TextContent);
         Assert.Equal(2, cut.FindAll(".scene-wall-card").Count);
         Assert.False(Renderer.UnhandledException.IsCompleted);
+    }
+
+    [Fact]
+    public void ResetFilters_UnderAnEmptyWall_ClearsThem_AndIsNotOfferedWithout()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        RememberedState("""{"TagIds":[5],"Text":"abc"}""");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("No scenes match these filters.", cut.Markup));
+
+        ClickButton(cut, "Reset filters");
+
+        Assert.Contains("No scenes yet", cut.Find(".scene-wall-empty").TextContent);
+        Assert.DoesNotContain("Reset filters", cut.Markup);
+    }
+
+    // The browser refuses a cookie that is too long and keeps the one before, with filters changed since (#688).
+    [Fact]
+    public void ASelectionTooLongForTheCookie_IsRememberedWithoutItsLongestList()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        // Random, or the compression would make them fit.
+        var random = new Random(1);
+        var actors = Enumerable.Range(0, 4000).Select(_ => random.Next()).Distinct().ToList();
+        wall.GetOptionsAsync(default, default).ReturnsForAnyArgs(Options with { Actors = [.. actors.Select(id => new SceneWallOption(id, $"Actor {id}"))] });
+        RememberedState($$"""{"TagIds":[5],"ActorIds":[{{string.Join(',', actors)}}]}""");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("No scenes match these filters.", cut.Markup));
+
+        ClickButton(cut, "Filter");
+        ClickButton(cut, "Favorites only");
+
+        var saved = (string)JSInterop.Invocations.Last(i => i.Identifier == "lsJsonCookie.set").Arguments[1]!;
+        Assert.True(Uri.EscapeDataString(saved).Length < 4096, $"{saved.Length} characters");
+        Assert.Contains("\"TagIds\":[5]", saved);
+        Assert.Contains("\"FavoritesOnly\":true", saved);
+        // Only what is remembered is cut: the wall still filters by all of them.
+        wall.Received().GetPageAsync(Arg.Is<SceneWallFilter>(f => f.FavoritesOnly && f.ActorIds!.Count == actors.Count),
+            Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 }

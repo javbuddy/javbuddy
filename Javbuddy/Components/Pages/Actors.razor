@@ -68,7 +68,8 @@ else
                 <ChipMultiSelectGroup GroupLabel="Cup Size" Options="@CupSizeFilterOptions" OnSelectAll="() => ApplyFilterAsync(() => filter.CupSizes.UnionWith(availableCupSizes))" OnSelectNone="() => ApplyFilterAsync(filter.CupSizes.Clear)" />
                 @if (filter.HeightBounds is { } heightBounds)
                 {
-                    <RangeFilter BoundsMin="heightBounds.Min" BoundsMax="heightBounds.Max"
+                    <RangeFilter Label="Height" Unit="cm"
+                                       BoundsMin="heightBounds.Min" BoundsMax="heightBounds.Max"
                                        SelectedMin="filter.EffectiveHeightMin" SelectedMax="filter.EffectiveHeightMax"
                                        OnRangeCommitted="range => ApplyFilterAsync(() => filter.SetHeightRange(range))" />
                 }
@@ -181,7 +182,13 @@ else
         }
         else
         {
-            <p class="text-muted">No actors match the selected filters.</p>
+            <p class="text-muted">
+                No actors match the selected filters.
+                @if (filter.HasActiveFilters)
+                {
+                    <ResetFiltersLink OnReset="ResetFilters" />
+                }
+            </p>
         }
     }
 

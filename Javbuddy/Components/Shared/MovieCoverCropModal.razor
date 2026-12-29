@@ -134,8 +134,6 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<MovieCoverCropSaveResult> OnCoverChanged { get; set; }
 
-    [Inject] private ImageUploadSettings UploadSettings { get; set; } = default!;
-
     private List<MovieCropSource> availableSources = [];
     private string activeTab = string.Empty;
     private bool loadingSource;
