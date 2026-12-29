@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace Javbuddy.Data;
 
-/// <summary>Tells a duplicate-key failure from the other constraint errors (foreign key, NOT NULL, CHECK) on either
+/// <summary>Tells a duplicate-key or foreign-key failure from the other constraint errors (NOT NULL, CHECK) on either
 /// provider. SQLite reports all of them as primary error code 19, so only its extended code tells them apart.</summary>
 public static class DbConstraintErrors
 {

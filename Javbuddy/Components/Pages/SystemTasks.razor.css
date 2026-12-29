@@ -182,7 +182,7 @@
 }
 
     :root[data-theme="dark"] .tasks-info-icon:hover {
-        color: #4fc3e0;
+        color: var(--jb-info-bright);
     }
 
 :root[data-theme="dark"] .tasks-run-btn {
@@ -191,7 +191,7 @@
 
     :root[data-theme="dark"] .tasks-run-btn:hover:not(:disabled) {
         background-color: var(--jb-dark-hover);
-        color: #4fc3e0;
+        color: var(--jb-info-bright);
     }
 
 :root[data-theme="dark"] .tasks-compact-btn {
@@ -201,7 +201,7 @@
 
     :root[data-theme="dark"] .tasks-compact-btn:hover:not(:disabled) {
         background-color: var(--jb-dark-hover);
-        color: #4fc3e0;
+        color: var(--jb-info-bright);
     }
 
 :root[data-theme="dark"] .tasks-dismiss-btn {

@@ -6,7 +6,7 @@
    The host renders it only while open and supplies the body (and footer) as child content. It holds the
    focus while open (InertBackground): on a control marked autofocus, otherwise on itself. Escape is
    heard in the browser (javbuddyKeys in app-shell.js), so typing in the dialog's fields doesn't re-render it. *@
-<div @ref="backdrop" class="modal-shell-backdrop @(Themed ? "modal-shell-themed" : "") @BackdropClass" style="@(ZIndex is null ? null : $"z-index: {ZIndex};")" data-modal-root data-backdrop-dismiss @onclick="CloseAsync" @onclick:stopPropagation="StopPropagation" @onkeydown:stopPropagation="StopPropagation" tabindex="0">
+<div @ref="backdrop" class="modal-shell-backdrop @(Themed ? "modal-shell-themed" : "modal-shell-dark") @BackdropClass" style="@(ZIndex is null ? null : $"z-index: {ZIndex};")" data-modal-root data-backdrop-dismiss @onclick="CloseAsync" @onclick:stopPropagation="StopPropagation" @onkeydown:stopPropagation="StopPropagation" tabindex="0">
     <InertBackground Root="() => backdrop" />
     <div class="modal-shell-panel" role="dialog" aria-modal="true" aria-labelledby="@titleId" style="max-width: @MaxWidth;@(Height is null ? "" : $" --modal-shell-height: {Height};")" @onclick:stopPropagation="true">
         <div class="modal-shell-header">

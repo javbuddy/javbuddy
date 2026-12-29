@@ -56,21 +56,25 @@ public sealed class RefreshingSceneWall(IDbContextFactory<AppDbContext> factory,
         return await inner.GetFirstPagesAsync(filter, sort, randomSeed, take, ct);
     }
 
-    public async Task<IReadOnlyList<WallPlaylistClip>> GetScenePlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
+    public Task<ExistingFilterIds> GetExistingFilterIdsAsync(IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int> actorIds, CancellationToken ct = default) =>
+        inner.GetExistingFilterIdsAsync(tagIds, actorIds, ct);
+
+    public async Task<int[]> GetPlaylistIdsAsync(ClipKind kind, SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await RefreshAsync(ct);
-        return await inner.GetScenePlaylistAsync(filter, sort, randomSeed, ct);
+        return await inner.GetPlaylistIdsAsync(kind, filter, sort, randomSeed, ct);
     }
 
-    public async Task<IReadOnlyList<WallPlaylistClip>> GetHighlightPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
+    public async Task<IReadOnlyList<WallPlaylistClip>> GetPlaylistClipsAsync(ClipKind kind, IReadOnlyCollection<int> ids, CancellationToken ct = default)
     {
         await RefreshAsync(ct);
-        return await inner.GetHighlightPlaylistAsync(filter, sort, randomSeed, ct);
+        return await inner.GetPlaylistClipsAsync(kind, ids, ct);
     }
+}
 
-    public async Task<IReadOnlyList<WallPlaylistClip>> GetApexPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
-    {
-        await RefreshAsync(ct);
-        return await inner.GetApexPlaylistAsync(filter, sort, randomSeed, ct);
-    }
+public static class SceneWallPlaylistExtensions
+{
+    /// <summary>Everything "Play all" would play, as the player's playlist reads it block by block.</summary>
+    public static async Task<IReadOnlyList<WallPlaylistClip>> GetPlaylistAsync(this ISceneWallQueryService wall, ClipKind kind, SceneWallFilter filter, SceneWallSort sort, int randomSeed) =>
+        await wall.GetPlaylistClipsAsync(kind, await wall.GetPlaylistIdsAsync(kind, filter, sort, randomSeed));
 }

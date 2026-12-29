@@ -4,6 +4,7 @@
    Hosted by Movie Detail (Tools menu, or the Add Images dialog's hand-off). *@
 @implements IDisposable
 @inject IMovieExtraFanartStillsService StillsService
+@inject TimeProvider Time
 @inject ILogger<MovieStillsGenerateModal> Logger
 
 @if (Show)
@@ -266,7 +267,7 @@
             var (movieId, currentPreview, currentQuality, currentMode, token) = (MovieId, preview, quality, mode, cts.Token);
             var save = Task.Run(() => StillsService.SaveAsync(movieId, currentPreview, chosen, currentQuality, currentMode, token), token);
             // Disposed during this wait (the host going away), the save's result is dropped with the component.
-            await Task.WhenAll(save, Task.Delay(Math.Max(0, MinSavingMilliseconds), token));
+            await Task.WhenAll(save, Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0, MinSavingMilliseconds)), Time, token));
             result = await save;
         }, Logger, e => errorMessage = e, "Could not save the stills");
         if (result is not null) await HandleSaveResultAsync(result);

@@ -17,7 +17,7 @@
 
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
         <input type="text" class="form-control" style="max-width: 280px;" placeholder="Search tags…" aria-label="Search actor tags"
-               value="@search" @oninput="e => search = e.Value?.ToString() ?? string.Empty" />
+               @bind="search" @bind:event="oninput" />
         <select class="form-select" style="max-width: 220px;" @bind="sort" aria-label="Sort actor tags">
             <option value="@TagSortOrder.NameAsc">Name</option>
             <option value="@TagSortOrder.UsageDesc">Usage (most)</option>

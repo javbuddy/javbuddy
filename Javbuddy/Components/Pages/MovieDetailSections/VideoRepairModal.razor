@@ -150,16 +150,15 @@
     private VideoRepairCandidate? selectedCandidate;
     private string? errorMessage;
     private string? successMessage;
-    private System.Threading.Timer? pollTimer;
-    private VideoRepairJob? monitoredJob;
-    private bool disposed;
+    private VideoJobFollower follower = null!;
 
     // A chapter-writing job shares the tracker but isn't this modal's to show.
     private bool IsRunning => JobTracker.IsRunning(Movie.Id) && ActiveJob is { Kind: VideoFileJobKind.Repair };
     private VideoRepairJob? ActiveJob => JobTracker.Get(Movie.Id) is { Kind: VideoFileJobKind.Repair } job ? job : null;
 
-    // Opens on the parameter turning true, not on every parameter set; closing from outside (the page moved on to
-    // another movie) stops the polling too.
+    protected override void OnInitialized() => follower = new VideoJobFollower(InvokeAsync, Logger, TimeSpan.FromMilliseconds(500));
+
+    // Opens on the parameter turning true, not on every parameter set.
     protected override async Task OnParametersSetAsync()
     {
         if (Show && !wasShown)
@@ -171,7 +170,6 @@
         {
             wasShown = false;
             ready = false;
-            StopPolling();
         }
     }
 
@@ -189,8 +187,7 @@
         if (ActiveJob is { Task.IsCompleted: false } running)
         {
             selectedCandidate = candidates.FirstOrDefault(c => c.MovieFileId == running.MovieFileId) ?? selectedCandidate;
-            StartPolling();
-            MonitorJob(running);
+            Follow(running);
         }
     }
 
@@ -209,93 +206,40 @@
         successMessage = null;
         await UiGuard.RunAsync(async () =>
         {
-            var job = await RepairService.StartRepairJobAsync(Movie.Id, selectedCandidate.MovieFileId);
-            StartPolling();
-            MonitorJob(job);
+            Follow(await RepairService.StartRepairJobAsync(Movie.Id, selectedCandidate.MovieFileId));
         }, Logger, e => errorMessage = e, "Could not start repair");
         starting = false;
     }
 
-    private void MonitorJob(VideoRepairJob job)
+    // Also with the dialog closed, so the page reloads when the repair is done.
+    private void Follow(VideoRepairJob job) => follower.Follow(job, "Video repair", () =>
     {
-        if (ReferenceEquals(monitoredJob, job)) return;
-        monitoredJob = job;
-        _ = MonitorJobAsync(job);
+        StateHasChanged();
+        return Task.CompletedTask;
+    }, error => OnFinishedAsync(job, error));
+
+    private async Task OnFinishedAsync(VideoRepairJob job, string? error)
+    {
+        if (!IsStillFor(job)) return;
+        errorMessage = error;
+        if (error is null)
+        {
+            successMessage = "Video repaired successfully! Presentation timestamps and container headers have been fixed.";
+            // The file is repaired by now, so a page that fails to reload gets a message of its own.
+            await UiGuard.RunAsync(() => OnRepaired.InvokeAsync(), Logger, e =>
+            {
+                if (IsStillFor(job)) errorMessage = e;
+            }, "The video was repaired, but the page could not be reloaded");
+        }
+        StateHasChanged();
     }
 
-    private async Task MonitorJobAsync(VideoRepairJob job)
-    {
-        if (job.Task is null) return;
-
-        try
-        {
-            var result = await job.Task;
-            await InvokeAsync(async () =>
-            {
-                if (!IsStillFor(job)) return;
-                StopPolling();
-                if (result.Success)
-                {
-                    successMessage = "Video repaired successfully! Presentation timestamps and container headers have been fixed.";
-                    errorMessage = null;
-                    // The file is repaired by now, so a page that fails to reload gets a message of its own.
-                    await UiGuard.RunAsync(() => OnRepaired.InvokeAsync(), Logger, e =>
-                    {
-                        if (IsStillFor(job)) errorMessage = e;
-                    }, "The video was repaired, but the page could not be reloaded");
-                }
-                else
-                {
-                    errorMessage = result.ErrorMessage ?? "Video repair failed.";
-                }
-                StateHasChanged();
-            });
-        }
-        catch (OperationCanceledException)
-        {
-            await InvokeAsync(() =>
-            {
-                if (!IsStillFor(job)) return;
-                StopPolling();
-                errorMessage = "Video repair was cancelled.";
-                StateHasChanged();
-            });
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Repairing a video of movie #{MovieId} failed", job.MovieId);
-            await InvokeAsync(() =>
-            {
-                if (!IsStillFor(job)) return;
-                StopPolling();
-                errorMessage = $"Repair error: {ex.Message}";
-                StateHasChanged();
-            });
-        }
-    }
-
-    // A job outlives the dialog, and the page may have gone, or moved on to another movie, by the time it ends.
-    private bool IsStillFor(VideoRepairJob job) => !disposed && job.MovieId == Movie.Id;
+    // A job outlives the dialog, and the page may have moved on to another movie by the time it ends.
+    private bool IsStillFor(VideoRepairJob job) => job.MovieId == Movie.Id;
 
     private void CancelRepair()
     {
         JobTracker.Cancel(Movie.Id);
-    }
-
-    private void StartPolling()
-    {
-        pollTimer?.Dispose();
-        pollTimer = new System.Threading.Timer(_ => UiGuard.Dispatch(InvokeAsync, () =>
-        {
-            StateHasChanged();
-            return Task.CompletedTask;
-        }, Logger, "Showing the repair progress"), null, 500, 500);
-    }
-
-    private void StopPolling()
-    {
-        pollTimer?.Dispose();
-        pollTimer = null;
     }
 
     private async Task UnmarkBrokenBFrameAsync()
@@ -320,15 +264,7 @@
         unmarking = false;
     }
 
-    private Task Close()
-    {
-        StopPolling();
-        return OnClose.InvokeAsync();
-    }
+    private Task Close() => OnClose.InvokeAsync();
 
-    public void Dispose()
-    {
-        disposed = true;
-        StopPolling();
-    }
+    public void Dispose() => follower.Dispose();
 }

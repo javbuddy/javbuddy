@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Wakes up once a minute, and for each registered IScheduledTask, runs it if it is due
 /// (<see cref="ScheduledTaskSchedule.NextDueUtc"/>). One shared loop
 /// rather than one timer per task, since checking "is it due" is cheap and this scales fine to
-/// however many tasks get registered later. A due task is queued on <see cref="BackgroundJobRunner"/>
+/// however many tasks get registered later. A due task is queued on <see cref="Infrastructure.BackgroundJobRunner"/>
 /// rather than awaited, so a long one (Library Rescan, Image Cache) never holds up the short periodic
 /// ones (qBittorrent Sync, backups); <see cref="ScheduledTaskRunner"/> keeps each task to one run at a time.</summary>
 public sealed class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, ScheduledTaskLauncher launcher, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskHostedService> logger, TimeProvider time) : BackgroundService

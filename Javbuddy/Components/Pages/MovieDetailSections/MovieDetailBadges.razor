@@ -98,7 +98,7 @@
     {
         @* Picks the movie's primary version. *@
         <span class="movie-detail-version-anchor" @onkeydown="OnVersionMenuKeyDown">
-            <button type="button" class="movie-detail-badge movie-detail-badge-versions"
+            <button type="button" class="movie-detail-badge movie-detail-badge-versions" @ref="versionsButton"
                     aria-haspopup="menu" aria-expanded="@(showPrimaryVersionMenu ? "true" : "false")"
                     title="Choose the primary version" @onclick="() => ToggleVersionMenu()">
                 @Movie.MovieFiles.Count Versions <span class="movie-detail-versions-caret" aria-hidden="true">▾</span>
@@ -112,7 +112,7 @@
                     {
                         <button type="button" class="movie-detail-version-choice" role="menuitemradio"
                                 aria-checked="@(file.IsPrimary ? "true" : "false")" disabled="@settingPrimary" title="@file.FileName"
-                                @onclick="() => SetPrimaryVersionAsync(file.Id)">
+                                @onclick="e => SetPrimaryVersionAsync(file.Id, e)">
                             <span class="movie-detail-version-check" aria-hidden="true">@(file.IsPrimary ? "✓" : null)</span>
                             <span class="movie-detail-version-label">@MovieVersionParser.FormatVersionLabel(file)</span>
                         </button>
@@ -148,7 +148,7 @@
             </button>
             @if (HasClipMenu)
             {
-                <button type="button" class="movie-detail-badge movie-detail-badge-play movie-detail-play-caret"
+                <button type="button" class="movie-detail-badge movie-detail-badge-play movie-detail-play-caret" @ref="playMenuButton"
                         aria-haspopup="menu" aria-expanded="@(showPlayMenu ? "true" : "false")"
                         title="More ways to play" aria-label="More ways to play" @onclick="() => showPlayMenu = !showPlayMenu">
                     <span aria-hidden="true">▾</span>
@@ -157,7 +157,7 @@
                 {
                     <div class="movie-detail-version-backdrop" @onclick="() => showPlayMenu = false"></div>
                     <div class="movie-detail-version-menu movie-detail-play-menu" role="menu" aria-label="Play">
-                        <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="() => PlayFromMenu(null, false)">
+                        <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="e => PlayFromMenuAsync(null, false, e)">
                             <span class="movie-detail-play-menu-label">Play movie</span>
                             @if (Movie.MediaDurationSeconds is > 0 and var movieSeconds)
                             {
@@ -168,11 +168,11 @@
                         {
                             <div class="movie-detail-play-menu-rule" role="separator"></div>
                             <div class="movie-detail-play-menu-row">
-                                <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="() => PlayFromMenu(PlayerClipKind.Highlight, false)">
+                                <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="e => PlayFromMenuAsync(PlayerClipKind.Highlight, false, e)">
                                     <span class="movie-detail-play-menu-highlight"><SparkleIcon Size="12" /></span>
                                     <span class="movie-detail-play-menu-label">All highlights<br /><span class="movie-detail-play-menu-meta">@ClipSummary(Highlights.Count, Highlights.Sum(h => h.DurationSeconds))</span></span>
                                 </button>
-                                <button type="button" class="movie-detail-play-menu-shuffle" role="menuitem" title="Shuffle highlights" aria-label="Shuffle highlights" @onclick="() => PlayFromMenu(PlayerClipKind.Highlight, true)"><ShuffleIcon Size="10" /> Shuffle</button>
+                                <button type="button" class="movie-detail-play-menu-shuffle" role="menuitem" title="Shuffle highlights" aria-label="Shuffle highlights" @onclick="e => PlayFromMenuAsync(PlayerClipKind.Highlight, true, e)"><ShuffleIcon Size="10" /> Shuffle</button>
                             </div>
                         }
                         @if (Apexes.Count > 0)
@@ -180,11 +180,11 @@
                             var apexGroups = ApexRanges.Group(Apexes, Movie.MediaDurationSeconds);
                             <div class="movie-detail-play-menu-rule" role="separator"></div>
                             <div class="movie-detail-play-menu-row">
-                                <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="() => PlayFromMenu(PlayerClipKind.Apex, false)">
+                                <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="e => PlayFromMenuAsync(PlayerClipKind.Apex, false, e)">
                                     <span class="movie-detail-play-menu-apex"><ApexIcon Size="12" /></span>
                                     <span class="movie-detail-play-menu-label">All apexes<br /><span class="movie-detail-play-menu-meta">@ClipSummary(apexGroups.Count, apexGroups.Sum(g => g.EndSeconds - g.StartSeconds))</span></span>
                                 </button>
-                                <button type="button" class="movie-detail-play-menu-shuffle" role="menuitem" title="Shuffle apexes" aria-label="Shuffle apexes" @onclick="() => PlayFromMenu(PlayerClipKind.Apex, true)"><ShuffleIcon Size="10" /> Shuffle</button>
+                                <button type="button" class="movie-detail-play-menu-shuffle" role="menuitem" title="Shuffle apexes" aria-label="Shuffle apexes" @onclick="e => PlayFromMenuAsync(PlayerClipKind.Apex, true, e)"><ShuffleIcon Size="10" /> Shuffle</button>
                             </div>
                         }
                     </div>
@@ -236,6 +236,8 @@
     private bool showPlayMenu;
     private bool settingPrimary;
     private string? versionMenuError;
+    private ElementReference versionsButton;
+    private ElementReference playMenuButton;
 
     private Task Open(MovieDetailDialog dialog) => OnOpenDialog.InvokeAsync(dialog);
 
@@ -286,14 +288,27 @@
     private void CloseVersionMenu() => showPrimaryVersionMenu = false;
 
     // Escape closes the open version menu, from wherever focus is inside it.
-    private void OnVersionMenuKeyDown(KeyboardEventArgs e)
+    private Task OnVersionMenuKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape") showPrimaryVersionMenu = false;
+        if (e.Key != "Escape" || !showPrimaryVersionMenu) return Task.CompletedTask;
+        showPrimaryVersionMenu = false;
+        return MenuFocus.ToButtonAsync(versionsButton);
+    }
+
+    // A click made with Enter or Space has no click count.
+    private static Task FocusIfKeyboardAsync(ElementReference button, MouseEventArgs e) =>
+        e.Detail == 0 ? MenuFocus.ToButtonAsync(button) : Task.CompletedTask;
+
+    private async Task SetPrimaryVersionAsync(int fileId, MouseEventArgs e)
+    {
+        if (settingPrimary) return;
+        var focusing = FocusIfKeyboardAsync(versionsButton, e);
+        await SetPrimaryVersionAsync(fileId);
+        await focusing;
     }
 
     private async Task SetPrimaryVersionAsync(int fileId)
     {
-        if (settingPrimary) return;
         if (Movie.MovieFiles.Any(f => f.Id == fileId && f.IsPrimary))
         {
             CloseVersionMenu();
@@ -319,17 +334,22 @@
         $"{count} {(count == 1 ? "clip" : "clips")} · {SceneTimeFormat.Format(seconds)}";
 
     // Escape closes the open Play menu, from wherever focus is inside it.
-    private void OnPlayMenuKeyDown(KeyboardEventArgs e)
+    private Task OnPlayMenuKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape") showPlayMenu = false;
+        if (e.Key != "Escape" || !showPlayMenu) return Task.CompletedTask;
+        showPlayMenu = false;
+        return MenuFocus.ToButtonAsync(playMenuButton);
     }
 
     private bool HasClipMenu => Highlights.Count > 0 || Apexes.Count > 0;
 
     // The Play menu: the whole movie (null kind), or the movie's highlights or apexes in order or shuffled.
-    private Task PlayFromMenu(PlayerClipKind? kind, bool shuffle)
+    // Picked with the keyboard, it leaves the focus on the menu's button, which the player then gives the focus back to.
+    private async Task PlayFromMenuAsync(PlayerClipKind? kind, bool shuffle, MouseEventArgs e)
     {
+        var focusing = FocusIfKeyboardAsync(playMenuButton, e);
         showPlayMenu = false;
-        return kind is { } clipKind ? OnPlayClips.InvokeAsync((clipKind, shuffle)) : OnPlay.InvokeAsync();
+        await (kind is { } clipKind ? OnPlayClips.InvokeAsync((clipKind, shuffle)) : OnPlay.InvokeAsync());
+        await focusing;
     }
 }

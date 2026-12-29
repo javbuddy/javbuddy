@@ -39,7 +39,7 @@
 }
 
     :root[data-theme="dark"] .activity-sort-link:hover {
-        color: #4fc3e0;
+        color: var(--jb-info-bright);
     }
 
 @media (max-width: 900px) {

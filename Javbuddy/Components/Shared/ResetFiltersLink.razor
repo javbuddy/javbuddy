@@ -1,0 +1,6 @@
+@* The "Reset filters" link after a list's "nothing matches" text. *@
+<button type="button" class="btn btn-link p-0 align-baseline" @onclick="OnReset">Reset filters</button>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback OnReset { get; set; }
+}

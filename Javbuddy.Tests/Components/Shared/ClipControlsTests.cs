@@ -95,10 +95,98 @@ public class ClipControlsTests : BunitContext
         Assert.True(options.Playlist);
         Assert.True(options.HasPrevious);
 
-        await cut.InvokeAsync(cut.Instance.PreviousAsync);
-        await cut.InvokeAsync(cut.Instance.NextAsync);
+        await cut.InvokeAsync(() => cut.Instance.PreviousAsync(null));
+        await cut.InvokeAsync(() => cut.Instance.NextAsync(null));
 
         Assert.Equal((1, 1), (previous, next));
+    }
+
+    [Fact]
+    public async Task HandingOver_SaysWhetherTheClipWasLeft_SoTheModuleGoesOnWithOneThatStays()
+    {
+        IRenderedComponent<ClipControls>? cut = null;
+        var moves = false;
+        void Move()
+        {
+            if (moves) cut!.Render(p => p.Add(x => x.ClipKey, cut!.Instance.ClipKey + "+"));
+        }
+        cut = Render<ClipControls>(p => p
+            .Add(x => x.VideoSelector, "video.video-player-video")
+            .Add(x => x.ClipKey, "Scene:1")
+            .Add(x => x.OnEnded, Move)
+            .Add(x => x.OnPrevious, Move)
+            .Add(x => x.OnNext, Move));
+
+        Func<string?, Task<bool>>[] handOvers = [cut.Instance.ClipEndedAsync, cut.Instance.NextAsync, cut.Instance.PreviousAsync];
+        foreach (var handOver in handOvers) Assert.False(await cut.InvokeAsync(() => handOver(cut.Instance.ClipKey)));
+        moves = true;
+        foreach (var handOver in handOvers) Assert.True(await cut.InvokeAsync(() => handOver(cut.Instance.ClipKey)));
+    }
+
+    [Fact]
+    public async Task AfterALostConnection_AClipIsLeftOnlyOnce()
+    {
+        IRenderedComponent<ClipControls>? cut = null;
+        var loading = new TaskCompletionSource();
+        var moves = 0;
+        cut = Render<ClipControls>(p => p
+            .Add(x => x.VideoSelector, "video.video-player-video")
+            .Add(x => x.ClipKey, "Scene:1")
+            .Add(x => x.OnNext, async () =>
+            {
+                await loading.Task;
+                cut!.Render(q => q.Add(x => x.ClipKey, $"Scene:{++moves + 1}"));
+            }));
+        Assert.Equal("Scene:1", Assert.IsType<ClipControls.ClipRange>(Assert.Single(module.Invocations, i => i.Identifier == "init").Arguments[2]).Clip);
+        // A call that never got here.
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.HasLeftAsync("Scene:1")));
+
+        // One that did, asked about before the next clip has loaded.
+        var next = cut.InvokeAsync(() => cut.Instance.NextAsync("Scene:1"));
+        var asked = cut.InvokeAsync(() => cut.Instance.HasLeftAsync("Scene:1"));
+        Assert.False(asked.IsCompleted);
+        loading.SetResult();
+        Assert.True(await asked);
+        Assert.True(await next);
+
+        // The same press once more is still about the first clip.
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.NextAsync("Scene:1")));
+        Assert.Equal(1, moves);
+    }
+
+    [Fact]
+    public async Task AskedAboutAClipLeftBefore_StartsTheModuleOnThePresentOne_OnceItsVideoIsThere()
+    {
+        List<string?> Started() => [.. module.Invocations.Where(i => i.Identifier == "init").Select(i => ((ClipControls.ClipRange)i.Arguments[2]!).Clip)];
+        var cut = Render<ClipControls>(p => p
+            .Add(x => x.VideoSelector, "video.video-player-video")
+            .Add(x => x.ClipKey, "Scene:1")
+            .Add(x => x.OnNext, () => { }));
+        Task<bool> AskAsync(string clip) => cut.InvokeAsync(() => cut.Instance.HasLeftAsync(clip));
+
+        // Its video is still loading, so the module hasn't been told of the second clip yet and will be.
+        cut.Render(p => p.Add(x => x.ClipKey, "Scene:2").Add(x => x.StreamReady, false));
+        Assert.True(await AskAsync("Scene:1"));
+        Assert.Equal(["Scene:1"], Started());
+        cut.Render(p => p.Add(x => x.StreamReady, true));
+        Assert.Equal(["Scene:1", "Scene:2"], Started());
+
+        // Still asking about the first: that call was lost.
+        Assert.True(await AskAsync("Scene:1"));
+        Assert.Equal(["Scene:1", "Scene:2", "Scene:2"], Started());
+
+        Assert.False(await AskAsync("Scene:2"));
+        Assert.Equal(3, Started().Count);
+    }
+
+    [Fact]
+    public async Task HandingOver_ThatClosesThePlayer_LeavesTheClip()
+    {
+        ClipControls? controls = null;
+        var cut = RenderControls(onEnded: () => _ = controls!.DisposeAsync().AsTask());
+        controls = cut.Instance;
+
+        Assert.True(await cut.InvokeAsync(() => controls.ClipEndedAsync(null)));
     }
 
     [Fact]
@@ -115,25 +203,6 @@ public class ClipControlsTests : BunitContext
         cut.Render(p => p.Add(x => x.ClipKey, "Scene:2"));
 
         Assert.Equal(2, module.Invocations.Count(i => i.Identifier == "init"));
-    }
-
-    [Fact]
-    public void TheModuleIsToldWhetherItsAnotherClip_SoTheSameClipReinitialisedKeepsItsPlayback()
-    {
-        // The module seeks to and plays a new clip; the same clip re-inited (here its place in the playlist
-        // changed) is left as it is, so a clip the user paused stays paused.
-        var cut = Render<ClipControls>(p => p
-            .Add(x => x.VideoSelector, "video.video-player-video")
-            .Add(x => x.ClipKey, "Highlight:1")
-            .Add(x => x.StartSeconds, 10d)
-            .Add(x => x.EndSeconds, 20d)
-            .Add(x => x.OnNext, () => { }));
-
-        cut.Render(p => p.Add(x => x.HasPrevious, true));
-        cut.Render(p => p.Add(x => x.ClipKey, "Highlight:2"));
-
-        var newClip = module.Invocations.Where(i => i.Identifier == "init").Select(i => i.Arguments[3]).ToList();
-        Assert.Equal([true, false, true], newClip);
     }
 
     [Fact]
@@ -185,7 +254,7 @@ public class ClipControlsTests : BunitContext
         Assert.Equal("true", cut.Find(".clip-controls-loop").GetAttribute("aria-pressed"));
         var setLoop = Assert.Single(module.Invocations, i => i.Identifier == "setLoop");
         Assert.Equal(true, setLoop.Arguments[1]);
-        Assert.Equal(Assert.Single(module.Invocations, i => i.Identifier == "init").Arguments[4], setLoop.Arguments[0]);
+        Assert.Equal(Assert.Single(module.Invocations, i => i.Identifier == "init").Arguments[3], setLoop.Arguments[0]);
     }
 
     [Fact]
@@ -200,7 +269,7 @@ public class ClipControlsTests : BunitContext
         var init = Assert.Single(module.Invocations, i => i.Identifier == "init");
         var dispose = Assert.Single(module.Invocations, i => i.Identifier == "dispose");
         Assert.IsType<string>(dispose.Arguments[0]);
-        Assert.Equal(init.Arguments[4], dispose.Arguments[0]);
+        Assert.Equal(init.Arguments[3], dispose.Arguments[0]);
     }
 
     [Fact]
@@ -209,7 +278,7 @@ public class ClipControlsTests : BunitContext
         var ended = false;
         var cut = RenderControls(onEnded: () => ended = true);
 
-        await cut.InvokeAsync(cut.Instance.ClipEndedAsync);
+        await cut.InvokeAsync(() => cut.Instance.ClipEndedAsync(null));
 
         Assert.True(ended);
     }

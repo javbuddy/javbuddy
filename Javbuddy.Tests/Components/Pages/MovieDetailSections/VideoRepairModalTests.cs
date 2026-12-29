@@ -203,8 +203,8 @@ public class VideoRepairModalTests : BunitContext
         cut.Render(p => p.Add(x => x.Show, false));
         cut.Render(p => p.Add(x => x.Movie, other).Add(x => x.Show, true));
         tcs.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
-        // Let the finished job's continuation run on the renderer's dispatcher.
-        await Task.Delay(100);
+        // Longer than the follower's tick, so the finished job has been looked at.
+        await Task.Delay(1200);
         await cut.InvokeAsync(() => { });
 
         Assert.Empty(cut.FindAll(".alert-success"));
@@ -342,5 +342,49 @@ public class VideoRepairModalTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("The video was repaired, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent));
         Assert.DoesNotContain("Repair error", cut.Markup);
         Assert.Contains("repaired successfully", cut.Find(".alert-success").TextContent);
+    }
+
+    public static TheoryData<Action<TaskCompletionSource<VideoRepairResult>>, string> BadEndings => new()
+    {
+        { done => done.SetCanceled(), "Video repair was cancelled." },
+        { done => done.SetResult(VideoRepairResult.Failed("Not enough free space.")), "Not enough free space." },
+        { done => done.SetException(new IOException("disk gone")), "Video repair failed; see the server log." },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadEndings), DisableDiscoveryEnumeration = true)]
+    public void ARepairThatDoesNotSucceed_SaysHowItEnded(Action<TaskCompletionSource<VideoRepairResult>> end, string expected)
+    {
+        var done = new TaskCompletionSource<VideoRepairResult>();
+        jobTracker.Get(1).Returns(new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = done.Task });
+        var repaired = 0;
+        var cut = Render<VideoRepairModal>(p => p
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got })
+            .Add(x => x.Show, true)
+            .Add(x => x.OnRepaired, () => repaired++));
+
+        end(done);
+
+        cut.WaitForAssertion(() => Assert.Equal(expected, cut.Find(".alert-danger").TextContent.Trim()));
+        Assert.Empty(cut.FindAll(".alert-success"));
+        Assert.Equal(0, repaired);
+    }
+
+    [Fact]
+    public void ARepairThatEndsWithTheDialogClosed_StillReloadsThePage()
+    {
+        var done = new TaskCompletionSource<VideoRepairResult>();
+        jobTracker.Get(1).Returns(new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = done.Task });
+        var repaired = 0;
+        var cut = Render<VideoRepairModal>(p => p
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got })
+            .Add(x => x.Show, true)
+            .Add(x => x.OnRepaired, () => repaired++));
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        done.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
+
+        cut.WaitForAssertion(() => Assert.Equal(1, repaired));
+        Assert.Empty(cut.Markup.Trim());
     }
 }

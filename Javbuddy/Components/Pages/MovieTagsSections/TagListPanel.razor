@@ -47,7 +47,7 @@
     {
         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
             <input type="text" class="form-control" style="max-width: 280px;" placeholder="Search tags…" aria-label="Search tags"
-                   value="@search" @oninput="OnSearchInput" />
+                   @bind:get="search" @bind:set="OnSearchInput" @bind:event="oninput" />
             <select class="form-select" style="max-width: 220px;" @bind="sort" @bind:after="ApplyView" aria-label="Sort tags">
                 <option value="@TagSortOrder.NameAsc">Name</option>
                 <option value="@TagSortOrder.UsageDesc">Usage (most)</option>
@@ -261,9 +261,9 @@
         </td>
     </tr>;
 
-    private void OnSearchInput(ChangeEventArgs e)
+    private void OnSearchInput(string? value)
     {
-        search = e.Value?.ToString() ?? "";
+        search = value ?? "";
         ApplyView();
     }
 

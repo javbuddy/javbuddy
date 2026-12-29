@@ -48,7 +48,7 @@ public class CastSearchAddTests : BunitContext
             new ActorSearchItem(2, "Mikami Yua", true));
         var cut = RenderComponent();
 
-        cut.Find("input.cast-search-input").Input("yu");
+        cut.TypeInto("input.cast-search-input", "yu");
         cut.WaitForElements(".cast-search-candidate");
 
         var candidates = cut.FindAll(".cast-search-candidate");
@@ -65,7 +65,7 @@ public class CastSearchAddTests : BunitContext
             new ActorSearchItem(2, "Mikami Yua", false));
         var cut = RenderComponent(excluded: [1]);
 
-        cut.Find("input.cast-search-input").Input("yu");
+        cut.TypeInto("input.cast-search-input", "yu");
         cut.WaitForElements(".cast-search-candidate");
 
         var candidate = Assert.Single(cut.FindAll(".cast-search-candidate"));
@@ -77,11 +77,11 @@ public class CastSearchAddTests : BunitContext
     {
         var actorService = SetUpActorService(new ActorSearchItem(1, "Hatano Yui", false));
         var cut = RenderComponent();
-        cut.Find("input.cast-search-input").Input("yu");
+        cut.TypeInto("input.cast-search-input", "yu");
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".cast-search-candidate")));
         actorService.ClearReceivedCalls();
 
-        cut.Find("input.cast-search-input").Input("  ");
+        cut.TypeInto("input.cast-search-input", "  ");
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".cast-search-candidate")));
         actorService.DidNotReceiveWithAnyArgs().SearchActorsAsync(default!, default);
@@ -93,7 +93,7 @@ public class CastSearchAddTests : BunitContext
         SetUpActorService(new ActorSearchItem(7, "Hatano Yui", false));
         int? added = null;
         var cut = RenderComponent(onAdd: id => added = id);
-        cut.Find("input.cast-search-input").Input("hat");
+        cut.TypeInto("input.cast-search-input", "hat");
         cut.WaitForElements(".cast-search-candidate");
 
         cut.Find(".cast-search-candidate").Click();
@@ -113,11 +113,10 @@ public class CastSearchAddTests : BunitContext
         Services.AddSingleton<TimeProvider>(time);
         var actorService = SetUpActorService(new ActorSearchItem(7, "Hatano Yui", false));
         var cut = RenderComponent();
-        var input = cut.Find("input.cast-search-input");
 
-        input.Input("h");
-        input.Input("ha");
-        input.Input("hat");
+        cut.TypeInto("input.cast-search-input", "h");
+        cut.TypeInto("input.cast-search-input", "ha");
+        cut.TypeInto("input.cast-search-input", "hat");
         await time.PauseTypingAsync(keystrokes: 3);
         cut.WaitForElements(".cast-search-candidate");
 

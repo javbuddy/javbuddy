@@ -12,7 +12,7 @@
 
 @if (loaded && actor is null)
 {
-    <p>Actor not found. <a href="/actors">Back to actors</a></p>
+    <NotFoundMessage Title="Actor not found" Href="/actors" LinkText="Back to actors" />
 }
 else if (actor is null)
 {
@@ -50,14 +50,7 @@ else
     }
     else if (loadingFilmography)
     {
-        <div class="r18dev-name-override">
-            <label for="r18dev-name-input">r18.dev name override</label>
-            <input id="r18dev-name-input" class="form-control form-control-sm" @bind="r18DevNameInput" @bind:event="oninput"
-                   placeholder="e.g. Sora Kisaragi (leave blank to auto-detect)" />
-            <button class="btn btn-sm btn-outline-secondary" @onclick="SaveR18DevName" disabled="@savingR18DevName">
-                @(savingR18DevName ? "Saving…" : "Save")
-            </button>
-        </div>
+        @R18DevNameForm
 
         <div class="missing-loading-state">
             <PosterGridSkeleton />
@@ -76,14 +69,7 @@ else
     }
     else
     {
-        <div class="r18dev-name-override">
-            <label for="r18dev-name-input">r18.dev name override</label>
-            <input id="r18dev-name-input" class="form-control form-control-sm" @bind="r18DevNameInput" @bind:event="oninput"
-                   placeholder="e.g. Sora Kisaragi (leave blank to auto-detect)" />
-            <button class="btn btn-sm btn-outline-secondary" @onclick="SaveR18DevName" disabled="@savingR18DevName">
-                @(savingR18DevName ? "Saving…" : "Save")
-            </button>
-        </div>
+        @R18DevNameForm
 
         @if (rawFilmography.Count == 0)
         {
@@ -112,8 +98,9 @@ else
                        class="form-control form-control-sm w-auto"
                        style="min-width: 220px;"
                        placeholder="Filter by code or title…" aria-label="Filter movies"
-                       value="@textFilter"
-                       @oninput="OnTextFilterInput" />
+                       @bind:get="textFilter"
+                       @bind:set="OnTextFilterInput"
+                       @bind:event="oninput" />
 
                 @if (menus.AnyOpen)
                 {
@@ -174,7 +161,13 @@ else
 
             @if (displayedFilmography.Count == 0)
             {
-                <p class="text-muted">No movies match the selected filters.</p>
+                <p class="text-muted">
+                    No movies match the selected filters.
+                    @if (!FiltersAreDefault)
+                    {
+                        <ResetFiltersLink OnReset="ResetFilters" />
+                    }
+                </p>
             }
 
             @* Windowed, and rendered even while the filters match nothing: its JS keeps references to the grid and its
@@ -219,6 +212,16 @@ else
 @code {
     [Parameter]
     public string RouteName { get; set; } = "";
+
+    // Shown while the filmography loads as well as above it.
+    private RenderFragment R18DevNameForm => @<div class="r18dev-name-override">
+        <label for="r18dev-name-input">r18.dev name override</label>
+        <input id="r18dev-name-input" class="form-control form-control-sm" @bind="r18DevNameInput" @bind:event="oninput"
+               placeholder="e.g. Sora Kisaragi (leave blank to auto-detect)" />
+        <button class="btn btn-sm btn-outline-secondary" @onclick="SaveR18DevName" disabled="@savingR18DevName">
+            @(savingR18DevName ? "Saving…" : "Save")
+        </button>
+    </div>;
 
     private enum StatusFilterOption { Untracked, Wanted, Got }
     private enum SortFieldOption { ReleaseDate, Code, Title }
@@ -621,14 +624,32 @@ else
     private readonly Debouncer textFilterDebouncer = new();
 
     // Debounced: filtering and re-sorting the whole filmography re-renders every card.
-    private async Task OnTextFilterInput(ChangeEventArgs e)
+    private async Task OnTextFilterInput(string? value)
     {
-        textFilter = e.Value?.ToString() ?? "";
+        textFilter = value ?? "";
         await textFilterDebouncer.RunAsync(_ =>
         {
             ApplyFiltersAndSort();
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>Whether the filters are as the page opens with them, some of which hide releases already.</summary>
+    private bool FiltersAreDefault =>
+        statusFilter is null && string.IsNullOrWhiteSpace(textFilter) && makerFilter.Count == 0 && yearFilter.Count == 0
+        && hideDuplicates && hidePreviouslyDeleted && hideDistributorReleases && hideCompilations
+        && !soloOnly && !hideVr && !onlyWithPosters;
+
+    private void ResetFilters()
+    {
+        textFilterDebouncer.Cancel();
+        statusFilter = null;
+        textFilter = "";
+        makerFilter.Clear();
+        yearFilter.Clear();
+        hideDuplicates = hidePreviouslyDeleted = hideDistributorReleases = hideCompilations = true;
+        soloOnly = hideVr = onlyWithPosters = false;
+        ApplyFiltersAndSort();
     }
 
     private void ToggleHideDuplicates()

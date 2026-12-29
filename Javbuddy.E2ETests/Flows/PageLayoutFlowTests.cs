@@ -47,8 +47,8 @@ public class PageLayoutFlowTests(E2EFixture fixture)
         await page.Locator(".sort-dropdown-menu .sort-dropdown-item", new() { HasText = "Favorite" }).First.ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Reset all filters" })).ToBeVisibleAsync();
 
-        Assert.Equal(await TopAsync(page.Locator(".movies-play-btn", new() { HasText = "Play all" })),
-            await TopAsync(page.Locator(".movies-play-btn", new() { HasText = "Shuffle" })));
+        Assert.Equal(await TopAsync(page.Locator(".movies-play .play-all-btn", new() { HasText = "Play all" })),
+            await TopAsync(page.Locator(".movies-play .play-all-btn", new() { HasText = "Shuffle" })));
     }
 
     [Theory]

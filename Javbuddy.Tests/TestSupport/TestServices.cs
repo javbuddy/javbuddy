@@ -708,13 +708,15 @@ public static class TestServices
         IMovieSceneService sceneService,
         IHighlightMediaService? highlightMedia = null,
         IMovieApexService? apexService = null,
-        IMovieHighlightService? highlightService = null) =>
+        IMovieHighlightService? highlightService = null,
+        SceneWallOptionsCache? optionsCache = null) =>
         new(
             dbFactory,
             sceneService,
             highlightMedia ?? StandIns.HighlightMedia(),
             apexService ?? MovieApexService(dbFactory),
             highlightService ?? MovieHighlightService(dbFactory),
+            optionsCache ?? new SceneWallOptionsCache(TimeProvider.System, MovieChangeNotifier()),
             TimeProvider.System);
 
     public static ScheduledTaskChangeNotifier ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier>? logger = null) =>

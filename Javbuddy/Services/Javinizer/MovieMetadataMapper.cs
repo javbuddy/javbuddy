@@ -79,14 +79,16 @@ public static class MovieMetadataMapper
         }
     }
 
-    /// <summary>Only when empty: removing scenes stores the shortened length here, which the scraped one must not replace.
-    /// javinizer-go sends whole minutes, and 0 when it doesn't know.</summary>
+    /// <summary>Only when empty: removing scenes stores the shortened length here, which the scraped one must not replace.</summary>
     private static bool FillRuntime(Movie movie, MovieViewDto meta)
     {
-        if (movie.MetaRuntimeMinutes is > 0 || meta.Runtime is not > 0) return false;
-        movie.MetaRuntimeMinutes = meta.Runtime;
+        if (movie.MetaRuntimeMinutes is > 0 || ResolveRuntime(meta) is not { } runtime) return false;
+        movie.MetaRuntimeMinutes = runtime;
         return true;
     }
+
+    /// <summary>The scraped runtime in whole minutes, or null when javinizer-go doesn't know it, for which it sends 0.</summary>
+    public static int? ResolveRuntime(MovieViewDto meta) => meta.Runtime is > 0 ? meta.Runtime : null;
 
     /// <summary>Shared with the selective "Refresh with Javinizer" field picker, which needs
     /// the same title-resolution fallback when previewing/applying just the Title field.

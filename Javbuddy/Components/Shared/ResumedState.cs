@@ -11,9 +11,6 @@ namespace Javbuddy.Components.Shared;
 ///
 /// The snapshot is Blazor's, taken when the circuit is evicted (kept in the server's memory) or paused (sent to the
 /// browser, encrypted), so never put a key or password in it.</summary>
-/// <param name="services">The component's services; <see cref="PersistentComponentState"/> is optional, as bUnit has none.</param>
-/// <param name="key">The state's key in the snapshot, unique in the app.</param>
-/// <param name="current">Reads the state to keep, or null for nothing.</param>
 public sealed class ResumedState<T> : IDisposable where T : class
 {
     private readonly PersistingComponentStateSubscription? subscription;
@@ -21,6 +18,9 @@ public sealed class ResumedState<T> : IDisposable where T : class
     /// <summary>What was kept, or null when this isn't a resumed circuit.</summary>
     public T? Value { get; private set; }
 
+    /// <param name="services">The component's services; <see cref="PersistentComponentState"/> is optional, as bUnit has none.</param>
+    /// <param name="key">The state's key in the snapshot, unique in the app.</param>
+    /// <param name="current">Reads the state to keep, or null for nothing.</param>
     public ResumedState(IServiceProvider services, string key, Func<T?> current)
     {
         if (services.GetService<PersistentComponentState>() is not { } state) return;

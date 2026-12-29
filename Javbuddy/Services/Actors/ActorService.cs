@@ -199,6 +199,9 @@ public interface IActorService
     Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default);
 }
 
+/// <remarks>An edit of an actor's names, aliases or existence saves the actor first and what the movies credit and link
+/// second. From the first save on it isn't cancelled (both take <see cref="CancellationToken.None"/>): a dropped
+/// request in between would leave the movies with the old names.</remarks>
 public sealed class ActorService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
@@ -464,12 +467,12 @@ public sealed class ActorService(
         actor.IsTransgender = model.IsTransgender;
         ApplyCupSizePeriods(actor, model.CupSizePeriods);
 
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(CancellationToken.None);
 
         // A placeholder's label is never matched against cast text, so renaming one changes no movie's cast.
         if (namesChanged && !actor.IsPlaceholder)
         {
-            await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, CancellationToken.None);
         }
 
         return ActorOperationResult.Ok(actor);
@@ -518,9 +521,9 @@ public sealed class ActorService(
         var syncScopeBefore = syncs ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct) : null;
         if (syncs) actor.JellyfinRetryAt = null; // a new name for the link sync to look up
         actor.R18DevName = r18DevName;
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(CancellationToken.None);
 
-        if (syncs) await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
+        if (syncs) await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, CancellationToken.None);
         return ActorOperationResult.Ok(actor);
     }
 
@@ -609,8 +612,8 @@ public sealed class ActorService(
         }
 
         db.Actors.Add(actor);
-        await db.SaveChangesAsync(ct);
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
+        await db.SaveChangesAsync(CancellationToken.None);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: CancellationToken.None);
         return ActorOperationResult.Ok(actor);
     }
 
@@ -754,10 +757,10 @@ public sealed class ActorService(
         };
         actor.Aliases.Add(newAlias);
         db.ActorAliases.Add(newAlias);
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(CancellationToken.None);
 
         // 5. Synchronize movie associations so movie matching reflects the new alias
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: CancellationToken.None);
 
         return ActorOperationResult.Ok(actor);
     }
@@ -788,10 +791,10 @@ public sealed class ActorService(
         var syncScopeBefore = await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct);
         actor.Aliases.Remove(alias);
         db.ActorAliases.Remove(alias);
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(CancellationToken.None);
 
         // Synchronize movie associations so unlinked movies reflect the removed alias
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, CancellationToken.None);
 
         return ActorOperationResult.Ok(actor);
     }
@@ -812,7 +815,7 @@ public sealed class ActorService(
             var photos = await actorPhotoService.ListForDeletionAsync(db, id, ct);
             var portraits = await imageCacheService.RemoveAllForActorAsync(db, id, ct);
             db.Actors.Remove(tracked);
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(CancellationToken.None);
 
             // Only once the actor is gone, so a delete that fails leaves them their images.
             await actorPhotoService.DeleteFilesAsync(photos);
@@ -830,7 +833,7 @@ public sealed class ActorService(
             // referenced it — those still list the deleted actor's name in MetaActresses, which
             // is now unmatched. Same re-sync ActorMergeService and UpdateAsync already do after their own
             // actor-affecting changes.
-            await MovieActorAssociation.SynchronizeActorsAsync(db, [], syncScopeBefore, ct);
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [], syncScopeBefore, CancellationToken.None);
         }
     }
 

@@ -178,7 +178,7 @@ public sealed record ApexWallCard(
     /// <summary>How long the clip player plays before and after it.</summary>
     public ApexWindow Window { get; init; } = ApexWindow.Default;
 
-    /// <summary>Explicit playback range for a grouped (or resolved) apex clip; when null, <see cref="PlayerClip.FromApex"/>
+    /// <summary>Explicit playback range for a grouped (or resolved) apex clip; when null, <see cref="Components.Shared.PlayerClip.FromApex"/>
     /// computes the range from <see cref="Seconds"/> and <see cref="Window"/>.</summary>
     public double? StartSeconds { get; init; }
 
@@ -220,15 +220,19 @@ public sealed record SceneWallOptions(
     /// <summary>Every actor tag (Tag.IsActorTag) some clip of the view has for an actor, for the Actor tag filter.</summary>
     public IReadOnlyList<SceneWallOption> ActorTags { get; init; } = [];
 
-    /// <summary>The bounds of the Watched filter.</summary>
+    /// <summary>The bounds of the Watched filter. Up to the cache's lifetime behind what is being played.</summary>
     public WatchedOptions Watched { get; init; } = WatchedOptions.None;
 }
+
+/// <summary>Which of the tags and actors a caller asked about exist.</summary>
+public sealed record ExistingFilterIds(IReadOnlySet<int> TagIds, IReadOnlySet<int> ActorIds);
 
 public interface ISceneWallQueryService
 {
     Task<SceneWallPage> GetPageAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct = default);
 
-    /// <summary>includeHidden also offers what only hidden scenes use, matching SceneWallFilter.IncludeHidden.</summary>
+    /// <summary>includeHidden also offers what only hidden scenes use, matching SceneWallFilter.IncludeHidden. Like the
+    /// other views' options, served from <see cref="SceneWallOptionsCache"/>: the lists are shared between callers.</summary>
     Task<SceneWallOptions> GetOptionsAsync(bool includeHidden = false, CancellationToken ct = default);
 
     /// <summary>The wall's highlight view: Tag, Actor, favorite and text match the
@@ -252,15 +256,17 @@ public interface ISceneWallQueryService
     /// the three together).</summary>
     Task<ClipWallFirstPages> GetFirstPagesAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int take, CancellationToken ct = default);
 
-    /// <summary>Every scene the filter matches, in the wall's order, that has a local video — just what the player
-    /// needs for "Play all", without the cards' tags, media and roll-ups.</summary>
-    Task<IReadOnlyList<WallPlaylistClip>> GetScenePlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default);
+    /// <summary>The given ids that are still a tag or an actor, so remembered filters can drop the others without
+    /// loading every view's options.</summary>
+    Task<ExistingFilterIds> GetExistingFilterIdsAsync(IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int> actorIds, CancellationToken ct = default);
 
-    /// <summary>The same for the highlight view.</summary>
-    Task<IReadOnlyList<WallPlaylistClip>> GetHighlightPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default);
+    /// <summary>The ids of every clip of the kind the filter matches, in the wall's order, that has a local video: what
+    /// "Play all" steps through. An apex group is its leader's id.</summary>
+    Task<int[]> GetPlaylistIdsAsync(ClipKind kind, SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default);
 
-    /// <summary>The same for the apex view; each clip is the few seconds around the apex.</summary>
-    Task<IReadOnlyList<WallPlaylistClip>> GetApexPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default);
+    /// <summary>What the player needs to play the given clips (a block of <see cref="GetPlaylistIdsAsync"/>'s), in their
+    /// order, titled like their cards; an apex is the few seconds around it. A clip deleted meanwhile is left out.</summary>
+    Task<IReadOnlyList<WallPlaylistClip>> GetPlaylistClipsAsync(ClipKind kind, IReadOnlyCollection<int> ids, CancellationToken ct = default);
 }
 
 /// <summary>The library-wide scene wall's query. Filtering, ordering and paging run in
@@ -275,6 +281,7 @@ public sealed partial class SceneWallQueryService(
     IHighlightMediaService highlightMedia,
     IMovieApexService apexes,
     IMovieHighlightService highlights,
+    SceneWallOptionsCache optionsCache,
     TimeProvider timeProvider) : ISceneWallQueryService
 {
     // Same seeded shuffle as the Movies grid's "random" sort (MovieGridQueryService).
@@ -355,12 +362,19 @@ public sealed partial class SceneWallQueryService(
     {
         var query = Filter(db, filter);
         var total = await query.CountAsync(ct);
-        var rows = await Order(db, query, sort, randomSeed)
-            .Skip(skip)
-            .Take(take)
+        var ids = await Order(db, query, sort, randomSeed).Skip(skip).Take(take).ToListAsync(ct);
+        var rows = await db.Scenes.AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
             .Select(s => new ClipRow(s.Id, s.MovieId, s.Movie.Code, s.Movie.MetaTitle ?? s.Movie.Title, s.Movie.JellyfinItemId, s.Movie.JellyfinServerId, s.Movie.MediaDurationSeconds, s.Movie.LocalFileSizeBytes))
             .ToListAsync(ct);
-        return (rows, total);
+        return (InOrder(rows, ids, row => row.Id), total);
+    }
+
+    /// <summary>A window's rows in the order of its ids; a clip deleted between the two queries is left out.</summary>
+    private static List<T> InOrder<T>(IEnumerable<T> rows, IEnumerable<int> ids, Func<T, int> id)
+    {
+        var byId = rows.ToDictionary(id);
+        return [.. ids.Where(byId.ContainsKey).Select(i => byId[i])];
     }
 
     private static async Task<List<SceneWallCard>> SceneCardsAsync(AppDbContext db, List<ClipRow> page, MovieClipLists clips, CancellationToken ct)
@@ -403,7 +417,17 @@ public sealed partial class SceneWallQueryService(
             .ToList();
     }
 
-    public async Task<SceneWallOptions> GetOptionsAsync(bool includeHidden = false, CancellationToken ct = default)
+    // A cached load is shared between callers, so none of them gets to cancel it.
+    public Task<SceneWallOptions> GetOptionsAsync(bool includeHidden = false, CancellationToken ct = default) =>
+        (includeHidden ? optionsCache.ScenesWithHidden : optionsCache.Scenes).GetAsync(() => LoadSceneOptionsAsync(includeHidden, CancellationToken.None), ct);
+
+    public Task<SceneWallOptions> GetHighlightOptionsAsync(CancellationToken ct = default) =>
+        optionsCache.Highlights.GetAsync(() => LoadHighlightOptionsAsync(CancellationToken.None), ct);
+
+    public Task<SceneWallOptions> GetApexOptionsAsync(CancellationToken ct = default) =>
+        optionsCache.Apexes.GetAsync(() => LoadApexOptionsAsync(CancellationToken.None), ct);
+
+    private async Task<SceneWallOptions> LoadSceneOptionsAsync(bool includeHidden, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Reached through Scenes, so only links of scenes that exist (and are shown) count. Tags include
@@ -451,17 +475,28 @@ public sealed partial class SceneWallQueryService(
         };
     }
 
+    public async Task<ExistingFilterIds> GetExistingFilterIdsAsync(IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int> actorIds, CancellationToken ct = default)
+    {
+        if (tagIds.Count == 0 && actorIds.Count == 0) return new ExistingFilterIds(new HashSet<int>(), new HashSet<int>());
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var found = await db.Tags.Where(t => tagIds.Contains(t.Id)).Select(t => new { IsTag = true, t.Id })
+            .Concat(db.Actors.Where(a => actorIds.Contains(a.Id)).Select(a => new { IsTag = false, a.Id }))
+            .ToListAsync(ct);
+        return new ExistingFilterIds(found.Where(f => f.IsTag).Select(f => f.Id).ToHashSet(), found.Where(f => !f.IsTag).Select(f => f.Id).ToHashSet());
+    }
+
     private async Task<(List<HighlightRow> Rows, int Total)> HighlightRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
     {
         var query = FilterHighlights(db, filter);
         var total = await query.CountAsync(ct);
-        var rows = await OrderHighlights(db, query, sort, randomSeed)
-            .Skip(skip)
-            .Take(take)
+        var ids = await OrderHighlights(db, query, sort, randomSeed).Skip(skip).Take(take).ToListAsync(ct);
+        var rows = await db.MovieHighlights.AsNoTracking()
+            .Where(h => ids.Contains(h.Id))
             .Select(h => new HighlightRow(h.Id, h.MovieId, h.Movie.Code, h.Movie.MetaTitle ?? h.Movie.Title, h.Title, h.StartSeconds, h.EndSeconds, h.IsFavorite,
                 h.Movie.JellyfinItemId, h.Movie.JellyfinServerId, h.Movie.MediaDurationSeconds, h.Movie.LocalFileSizeBytes))
             .ToListAsync(ct);
-        return (rows, total);
+        return (InOrder(rows, ids, row => row.Id), total);
     }
 
     private async Task<List<HighlightWallCard>> HighlightCardsAsync(AppDbContext db, List<HighlightRow> page, MovieClipLists clips, CancellationToken ct)
@@ -534,12 +569,12 @@ public sealed partial class SceneWallQueryService(
     {
         var query = FilterApexes(db, filter);
         var total = await query.CountAsync(ct);
-        var rows = await OrderApexes(db, query, sort, randomSeed)
-            .Skip(skip)
-            .Take(take)
+        var ids = await OrderApexes(db, query, sort, randomSeed).Skip(skip).Take(take).ToListAsync(ct);
+        var rows = await db.MovieApexes.AsNoTracking()
+            .Where(a => ids.Contains(a.Id))
             .Select(a => new ClipRow(a.Id, a.MovieId, a.Movie.Code, a.Movie.MetaTitle ?? a.Movie.Title, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds, a.Movie.LocalFileSizeBytes))
             .ToListAsync(ct);
-        return (rows, total);
+        return (InOrder(rows, ids, row => row.Id), total);
     }
 
     private static async Task<List<ApexWallCard>> ApexCardsAsync(AppDbContext db, List<ClipRow> page, MovieClipLists clips, CancellationToken ct)
@@ -600,7 +635,7 @@ public sealed partial class SceneWallQueryService(
             .ToList();
     }
 
-    public async Task<SceneWallOptions> GetApexOptionsAsync(CancellationToken ct = default)
+    private async Task<SceneWallOptions> LoadApexOptionsAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadOptionsAsync(
@@ -656,7 +691,7 @@ public sealed partial class SceneWallQueryService(
             .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public async Task<SceneWallOptions> GetHighlightOptionsAsync(CancellationToken ct = default)
+    private async Task<SceneWallOptions> LoadHighlightOptionsAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadOptionsAsync(
@@ -935,34 +970,52 @@ public sealed partial class SceneWallQueryService(
         return apexes;
     }
 
-    /// <summary>Newest first for the date sorts; within a movie, clips stay in playback order. Shared by the
-    /// scene, highlight and apex walls, each naming its own movie and playback-position columns.</summary>
-    private static IOrderedQueryable<T> OrderClips<T>(IQueryable<T> query, WatchedSource watched, SceneWallSort sort, int randomSeed,
-        Expression<Func<T, DateTime>> dateAdded, Expression<Func<T, DateTime?>> released,
-        Expression<Func<T, int>> movieId, Expression<Func<T, double>> position) where T : class => sort switch
+    private sealed class ClipOfMovie<T>
+    {
+        public required T Clip { get; init; }
+        public required Movie Movie { get; init; }
+    }
+
+    /// <summary>The ids of the clips in the wall's order: newest first for the date sorts, a movie's clips together and in
+    /// playback order. Shared by the scene, highlight and apex walls; <paramref name="position"/> names the column of a
+    /// clip's place in its movie. Only ids, and callers read a window's rows by them: a sort that carries the movies'
+    /// titles, or a deep window that reads the wide movie row of every clip it skips, took most of a page's time.
+    /// The order of the terms is what lets a database walk the movies by an index on the date, and each one's clips by
+    /// (movie, position), and stop after the window instead of sorting every clip of the library. SQLite only sees that
+    /// when the movie's own id follows the date, so the movie is joined here: through the navigation EF Core writes the
+    /// clip's MovieId instead. SceneWallQueryPlanTests checks the plans.</summary>
+    private static IQueryable<int> OrderClips<T>(AppDbContext db, IQueryable<T> query, WatchedSource watched, SceneWallSort sort, int randomSeed,
+        string position, bool withLocalVideo) where T : class
+    {
+        var clips = query.Join(db.Movies, x => EF.Property<int>(x, nameof(Scene.MovieId)), m => m.Id, (x, m) => new ClipOfMovie<T> { Clip = x, Movie = m });
+        if (withLocalVideo) clips = clips.Where(c => c.Movie.LocalFileSizeBytes != null);
+        // Those never played last, and equal ones like the default sort.
+        var ordered = sort switch
         {
-            SceneWallSort.DateAdded => query.OrderByDescending(dateAdded)
-                .ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
-            SceneWallSort.Random => query.OrderBy(x => (long)EF.Property<int>(x, "Id") * randomSeed % RandomSortModulus)
-                .ThenBy(x => EF.Property<int>(x, "Id")),
-            // Those never played last, and equal ones like the default sort.
-            SceneWallSort.Plays => query.OrderByDescending(x => watched.Plays.Count(p => p.OwnerId == EF.Property<int>(x, "Id")))
-                .ThenByDescending(released).ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
-            SceneWallSort.TimeWatched => query.OrderByDescending(x => watched.All.Where(p => p.OwnerId == EF.Property<int>(x, "Id")).Sum(p => p.Seconds))
-                .ThenByDescending(released).ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
-            SceneWallSort.LastWatched => query.OrderByDescending(x => watched.Plays.Any(p => p.OwnerId == EF.Property<int>(x, "Id")))
-                .ThenByDescending(x => watched.Plays.Where(p => p.OwnerId == EF.Property<int>(x, "Id")).Max(p => (DateTime?)p.StartedAt))
-                .ThenByDescending(released).ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
-            _ => query.OrderByDescending(released)
-                .ThenBy(movieId).ThenBy(position).ThenBy(x => EF.Property<int>(x, "Id")),
+            SceneWallSort.DateAdded => clips.OrderByDescending(c => EF.Property<DateTime>(c.Movie, Movie.DateAddedColumn)),
+            SceneWallSort.Random => clips.OrderBy(c => (long)EF.Property<int>(c.Clip, "Id") * randomSeed % RandomSortModulus),
+            SceneWallSort.Plays => clips.OrderByDescending(c => watched.Plays.Count(p => p.OwnerId == EF.Property<int>(c.Clip, "Id")))
+                .ThenByDescending(c => c.Movie.MetaReleaseDate),
+            SceneWallSort.TimeWatched => clips.OrderByDescending(c => watched.All.Where(p => p.OwnerId == EF.Property<int>(c.Clip, "Id")).Sum(p => p.Seconds))
+                .ThenByDescending(c => c.Movie.MetaReleaseDate),
+            SceneWallSort.LastWatched => clips.OrderByDescending(c => watched.Plays.Any(p => p.OwnerId == EF.Property<int>(c.Clip, "Id")))
+                .ThenByDescending(c => watched.Plays.Where(p => p.OwnerId == EF.Property<int>(c.Clip, "Id")).Max(p => (DateTime?)p.StartedAt))
+                .ThenByDescending(c => c.Movie.MetaReleaseDate),
+            _ => clips.OrderByDescending(c => c.Movie.MetaReleaseDate),
         };
+        if (sort != SceneWallSort.Random)
+        {
+            ordered = ordered.ThenBy(c => c.Movie.Id).ThenBy(c => EF.Property<double>(c.Clip, position));
+        }
+        return ordered.ThenBy(c => EF.Property<int>(c.Clip, "Id")).Select(c => EF.Property<int>(c.Clip, "Id"));
+    }
 
-    private static IOrderedQueryable<MovieApex> OrderApexes(AppDbContext db, IQueryable<MovieApex> query, SceneWallSort sort, int randomSeed) =>
-        OrderClips(query, WatchedQueries.Apexes(db), sort, randomSeed, a => EF.Property<DateTime>(a.Movie, Movie.DateAddedColumn), a => a.Movie.MetaReleaseDate, a => a.MovieId, a => a.Seconds);
+    private static IQueryable<int> OrderApexes(AppDbContext db, IQueryable<MovieApex> query, SceneWallSort sort, int randomSeed, bool withLocalVideo = false) =>
+        OrderClips(db, query, WatchedQueries.Apexes(db), sort, randomSeed, nameof(MovieApex.Seconds), withLocalVideo);
 
-    private static IOrderedQueryable<MovieHighlight> OrderHighlights(AppDbContext db, IQueryable<MovieHighlight> query, SceneWallSort sort, int randomSeed) =>
-        OrderClips(query, WatchedQueries.Highlights(db), sort, randomSeed, h => EF.Property<DateTime>(h.Movie, Movie.DateAddedColumn), h => h.Movie.MetaReleaseDate, h => h.MovieId, h => h.StartSeconds);
+    private static IQueryable<int> OrderHighlights(AppDbContext db, IQueryable<MovieHighlight> query, SceneWallSort sort, int randomSeed, bool withLocalVideo = false) =>
+        OrderClips(db, query, WatchedQueries.Highlights(db), sort, randomSeed, nameof(MovieHighlight.StartSeconds), withLocalVideo);
 
-    private static IOrderedQueryable<Scene> Order(AppDbContext db, IQueryable<Scene> query, SceneWallSort sort, int randomSeed) =>
-        OrderClips(query, WatchedQueries.Scenes(db), sort, randomSeed, s => EF.Property<DateTime>(s.Movie, Movie.DateAddedColumn), s => s.Movie.MetaReleaseDate, s => s.MovieId, s => s.StartSeconds);
+    private static IQueryable<int> Order(AppDbContext db, IQueryable<Scene> query, SceneWallSort sort, int randomSeed, bool withLocalVideo = false) =>
+        OrderClips(db, query, WatchedQueries.Scenes(db), sort, randomSeed, nameof(Scene.StartSeconds), withLocalVideo);
 }

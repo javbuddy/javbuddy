@@ -506,7 +506,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .ToListAsync(ct);
     }
 
-    private async Task<IQueryable<Movie>> BuildFilterQueryAsync(AppDbContext db, MovieGridFilter filter, CancellationToken ct)
+    private async Task<IQueryable<Movie>> BuildFilterQueryAsync(AppDbContext db, MovieGridFilter filter, CancellationToken ct, bool withoutReleaseDateIndex = false)
     {
         IQueryable<Movie> query = db.Movies;
 
@@ -537,7 +537,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             query = query.Where(m => !m.IsFavorite);
         }
         query = MovieFilterPredicates.WhereCounts(query, filter.Counts);
-        query = MovieFilterPredicates.WhereRanges(query, filter.Ranges);
+        query = MovieFilterPredicates.WhereRanges(query, filter.Ranges, withoutReleaseDateIndex);
         query = WatchedQueries.Where(query, WatchedQueries.Movies(db), never: false, filter.Watched, timeProvider.GetUtcNow().UtcDateTime);
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);
         if (filter.ActorIds is { Count: > 0 } actorIds)
@@ -589,6 +589,13 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         return query;
     }
 
-    private async Task<IQueryable<Movie>> BuildOrderedQueryAsync(AppDbContext db, MovieGridFilter filter, MovieGridSort sort, CancellationToken ct) =>
-        MovieSortOrders.Apply(await BuildFilterQueryAsync(db, filter, ct), sort, m => EF.Property<DateTime>(m, Movie.DateAddedColumn));
+    private async Task<IQueryable<Movie>> BuildOrderedQueryAsync(AppDbContext db, MovieGridFilter filter, MovieGridSort sort, CancellationToken ct)
+    {
+        // SQLite takes any range for a small one, so for a release year filter it would look the movies up by release date
+        // and sort them all, rather than walk the date-added index until the page is full. The price: a range that matches
+        // less than a page walks every movie. The other sorts have no index of their own to walk, so there the lookup
+        // helps, and Postgres knows how many movies a range holds.
+        var withoutReleaseDateIndex = sort.Field == "added" && db.Database.IsSqlite();
+        return MovieSortOrders.Apply(await BuildFilterQueryAsync(db, filter, ct, withoutReleaseDateIndex), sort, m => EF.Property<DateTime>(m, Movie.DateAddedColumn));
+    }
 }

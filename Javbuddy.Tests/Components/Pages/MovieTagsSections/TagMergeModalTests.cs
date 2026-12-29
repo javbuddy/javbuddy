@@ -53,7 +53,7 @@ public class TagMergeModalTests : BunitContext
         Assert.Contains("Solowork", cut.Find(".modal-shell-title").TextContent);
 
         // First candidate is suggested, so it auto-selects as the target
-        var candidateItems = cut.FindAll(".tag-candidate-item");
+        var candidateItems = cut.FindAll(".candidate-item");
         Assert.Equal(2, candidateItems.Count);
         Assert.Contains("Suggested", candidateItems[0].TextContent);
         Assert.Contains("selected", candidateItems[0].ClassList);
@@ -81,9 +81,9 @@ public class TagMergeModalTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.SourceTag, source));
 
-        var items = cut.FindAll("button[type=button].tag-candidate-item");
+        var items = cut.FindAll("button[type=button].candidate-item");
         await cut.InvokeAsync(() => items[1].Click());
-        Assert.Equal(["false", "true"], cut.FindAll(".tag-candidate-item").Select(c => c.GetAttribute("aria-pressed")));
+        Assert.Equal(["false", "true"], cut.FindAll(".candidate-item").Select(c => c.GetAttribute("aria-pressed")));
 
         var mergeBtn = cut.Find(".btn-danger");
         Assert.Contains("Merge into Target Two", mergeBtn.TextContent);
@@ -155,7 +155,7 @@ public class TagMergeModalTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.SourceTags, sources));
 
-        var candidateItems = cut.FindAll(".tag-candidate-item");
+        var candidateItems = cut.FindAll(".candidate-item");
         Assert.Single(candidateItems);
         Assert.Contains("Solo", candidateItems[0].TextContent);
     }
@@ -225,11 +225,11 @@ public class TagMergeModalTests : BunitContext
         Services.AddSingleton(tagService);
 
         var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Source" }));
-        var input = cut.Find("input[type=text]");
+        Task TypeAsync(string text) => cut.InvokeAsync(() => cut.Find("input[type=text]").InputAsync(text));
 
-        var typing = Task.WhenAll(input.InputAsync(new ChangeEventArgs { Value = "t" }),
-            input.InputAsync(new ChangeEventArgs { Value = "ta" }),
-            input.InputAsync(new ChangeEventArgs { Value = "tar" }));
+        var typing = Task.WhenAll(TypeAsync("t"),
+            TypeAsync("ta"),
+            TypeAsync("tar"));
         await time.PauseTypingAsync(keystrokes: 3);
         await typing;
 
@@ -250,13 +250,13 @@ public class TagMergeModalTests : BunitContext
 
         var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Source" }));
         await cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "new" });
-        Assert.Contains("Newer Result", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Contains("Newer Result", cut.Find(".candidate-list").TextContent);
 
         initial.SetResult(new List<TagMergeCandidate> { new(2, "Older Result", 1, false) });
         await cut.InvokeAsync(() => { });
 
-        Assert.Contains("Newer Result", cut.Find(".tag-candidate-list").TextContent);
-        Assert.DoesNotContain("Older Result", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Contains("Newer Result", cut.Find(".candidate-list").TextContent);
+        Assert.DoesNotContain("Older Result", cut.Find(".candidate-list").TextContent);
     }
 
     [Fact]
@@ -274,9 +274,9 @@ public class TagMergeModalTests : BunitContext
 
         await cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "solo" });
 
-        Assert.DoesNotContain("Loading", cut.Find(".tag-candidate-list").TextContent);
+        Assert.DoesNotContain("Loading", cut.Find(".candidate-list").TextContent);
         Assert.Equal("Could not search the tags: search failed", cut.Find(".alert-danger").TextContent);
-        Assert.Contains("No candidate tags found.", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Contains("No candidate tags found.", cut.Find(".candidate-list").TextContent);
     }
 
     [Fact]
@@ -292,13 +292,13 @@ public class TagMergeModalTests : BunitContext
             .Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
 
         Assert.Contains("Solowork", cut.Find(".tag-merge-notice").TextContent);
-        Assert.Equal(7, cut.FindAll(".tag-candidate-item-skeleton").Count);
+        Assert.Equal(7, cut.FindAll(".candidate-item-skeleton").Count);
         Assert.DoesNotContain("No candidate tags found.", cut.Markup);
         Assert.True(cut.Find(".btn-danger").HasAttribute("disabled"));
 
         pending.SetResult([new TagMergeCandidate(2, "Solo", 5, true)]);
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".tag-candidate-item")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".candidate-item")));
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
     }
@@ -338,7 +338,7 @@ public class TagMergeModalTests : BunitContext
 
         await cut.Find("input[type=text]").InputAsync("solo");
         Assert.Empty(cut.FindAll(".alert-danger"));
-        Assert.Contains("Solo", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Contains("Solo", cut.Find(".candidate-list").TextContent);
     }
 
     [Fact]
@@ -351,11 +351,11 @@ public class TagMergeModalTests : BunitContext
         Services.AddSingleton(tagService);
         var cut = Render<TagMergeModal>(p => p.Add(x => x.Show, true).Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
         await cut.Find("input[type=text]").InputAsync("vr");
-        Assert.Contains("Virtual Reality", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Contains("Virtual Reality", cut.Find(".candidate-list").TextContent);
 
         await cut.InvokeAsync(() => opening.SetException(new InvalidOperationException("database is locked")));
 
         Assert.Empty(cut.FindAll(".alert-danger"));
-        Assert.Contains("Virtual Reality", cut.Find(".tag-candidate-list").TextContent);
+        Assert.Contains("Virtual Reality", cut.Find(".candidate-list").TextContent);
     }
 }

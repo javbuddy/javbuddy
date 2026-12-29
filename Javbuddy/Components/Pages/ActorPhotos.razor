@@ -30,9 +30,10 @@ else
                class="form-control form-control-sm w-auto"
                style="min-width: 220px;"
                placeholder="Filter by actor or album…" aria-label="Filter photos"
-               value="@textFilter"
+               @bind:get="textFilter"
+               @bind:set="OnTextFilterInput"
                disabled="@(totalPhotoCount is null)"
-               @oninput="OnTextFilterInput" />
+               @bind:event="oninput" />
 
         @if (menus.AnyOpen)
         {
@@ -103,7 +104,7 @@ else
     }
     else if (FilteredPhotos.Count == 0)
     {
-        <p class="text-muted">No photos match your current filters. <button type="button" class="btn btn-link p-0" @onclick="ResetFilters">Reset filters</button></p>
+        <p class="text-muted">No photos match your current filters. <ResetFiltersLink OnReset="ResetFilters" /></p>
     }
     else
     {
@@ -272,9 +273,9 @@ else
         totalPhotoCount = FilteredPhotos.Count;
     }
 
-    private async Task OnTextFilterInput(ChangeEventArgs e)
+    private async Task OnTextFilterInput(string? value)
     {
-        textFilter = e.Value?.ToString() ?? "";
+        textFilter = value ?? "";
 
         // A newer keystroke supersedes this one, so the filter, sort and regrouping run once typing pauses.
         await (textFilterDebouncer ??= new Debouncer(Time)).RunAsync(_ => ApplyFiltersAsync());

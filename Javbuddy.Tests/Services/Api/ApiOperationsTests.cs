@@ -288,6 +288,19 @@ public class ApiOperationsTests
         Assert.Equal(404, Assert.IsType<ProblemHttpResult>(rest.Error!.ToProblem()).StatusCode);
     }
 
+    /// <summary>A client that applies all changed fields would store the length from before the scenes were removed.</summary>
+    [Fact]
+    public async Task AFetchForAMovieWithRemovedScenes_ShowsTheFullRuntime_ButNotAsAChange()
+    {
+        var (movies, details) = MovieToEdit(OperationResult.Ok());
+        movies.FetchJavinizerMetadataAsync(5, Arg.Any<CancellationToken>())
+            .Returns(new MovieMetadataFetchResult(true, Scraped: new MovieViewDto { Runtime = 120 }, IsShortened: true));
+
+        var fetched = await ApiMovieWriteOperations.FetchJavinizerAsync(5, movies, details, new ApiHandoffCache(TimeProvider.System), default);
+
+        Assert.Equal(new JavinizerFieldDiff(JavinizerField.Runtime, null, "120", false), fetched.Value!.Diff.Single(d => d.Field == JavinizerField.Runtime));
+    }
+
     [Theory]
     [MemberData(nameof(RefusedMetadataEdits))]
     public async Task ARefusedApplyOfFetchedMetadata_SaysWhy_OverMcp(OperationResult refusal, int status, string message)

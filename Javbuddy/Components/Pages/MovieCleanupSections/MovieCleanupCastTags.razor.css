@@ -220,5 +220,5 @@ a.cleanup-actor-name:hover {
 }
 
 :root[data-theme="dark"] a.cleanup-actor-name:hover {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
 }

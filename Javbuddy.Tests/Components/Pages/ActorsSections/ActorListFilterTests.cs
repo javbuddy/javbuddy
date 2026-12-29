@@ -208,4 +208,24 @@ public class ActorListFilterTests
         filter.Clear();
         Assert.Equal([1], Apply(filter, actors).Select(a => a.Id).ToList());
     }
+
+    [Fact]
+    public void OnlyFavoritesFiltered_IsFalse_WithAnyOtherFilter()
+    {
+        Assert.True(new ActorListFilter { FavoritesOnly = true }.OnlyFavoritesFiltered);
+
+        Action<ActorListFilter>[] others =
+        [
+            f => f.Text = "a", f => f.CycleMovies(), f => f.CyclePhoto(), f => f.CycleImages(), f => f.CycleStatus(), f => f.CycleTransgender(),
+            f => f.CycleContentType(MovieContentType.Censored), f => f.JellyfinLinkedOnly = true, f => f.NoMetadataOnly = true,
+            f => f.MissingMoviesOnly = true, f => f.CupSizes.Add("B"), f => f.SetHeightRange((155, 165)),
+        ];
+        Assert.All(others, add =>
+        {
+            var filter = CreateFilter();
+            filter.FavoritesOnly = true;
+            add(filter);
+            Assert.False(filter.OnlyFavoritesFiltered);
+        });
+    }
 }

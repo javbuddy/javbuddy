@@ -98,11 +98,12 @@ public static class ClipActorSync
 
         foreach (var movieId in withActorTags.Order())
         {
-            // As ClipTagSyncService does: the library pass must not see the links without the genre text.
+            // As ClipTagSyncService does: the library pass must not see the links without the genre text, nor a cancelled
+            // token leave them so.
             using (await TagNormalization.LockCatalogAsync(ct))
             {
-                if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) continue;
-                await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+                if (!await ClipTagSync.RefreshAsync(db, movieId, CancellationToken.None)) continue;
+                await TagNormalization.SyncMetaGenresAsync(db, [movieId]);
             }
             if (onMovieTagsChanged is not null) await onMovieTagsChanged(movieId, ct);
         }

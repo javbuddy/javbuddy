@@ -340,7 +340,7 @@ public static class ApiDocsEndpoints
     /// schema generator can't see the names, and leaves a nullable one or a list of them without a schema at all.</summary>
     private sealed class ApiEnumSchemaTransformer : IOpenApiSchemaTransformer
     {
-        public Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+        public async Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
         {
             var info = context.JsonTypeInfo;
             if (ApiEnumOf(info.Type) is { } enumType)
@@ -354,23 +354,25 @@ public static class ApiDocsEndpoints
                 {
                     schema.Type = null;
                     schema.Enum = null;
-                    schema.OneOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, Reference(document, enumType)];
+                    schema.OneOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, await ReferenceAsync(document, enumType, context, cancellationToken)];
                 }
             }
             else if (info.Kind == JsonTypeInfoKind.Enumerable && info.ElementType is { } element && ApiEnumOf(element) is { } itemType)
             {
                 schema.Items = context.Document is { } document
-                    ? Reference(document, itemType)
+                    ? await ReferenceAsync(document, itemType, context, cancellationToken)
                     : new OpenApiSchema { Type = JsonSchemaType.String, Enum = EnumValues(itemType) };
             }
-            return Task.CompletedTask;
         }
 
-        private static OpenApiSchemaReference Reference(OpenApiDocument document, Type enumType)
+        private static async Task<OpenApiSchemaReference> ReferenceAsync(
+            OpenApiDocument document, Type enumType, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
         {
             if (document.Components?.Schemas?.ContainsKey(enumType.Name) != true)
             {
-                document.AddComponent(enumType.Name, new OpenApiSchema { Type = JsonSchemaType.String, Enum = EnumValues(enumType) });
+                // From the generator, for the description the enum's comment gives it.
+                var described = await context.GetOrCreateSchemaAsync(enumType, cancellationToken: cancellationToken);
+                document.AddComponent(enumType.Name, new OpenApiSchema { Type = JsonSchemaType.String, Enum = EnumValues(enumType), Description = described.Description });
             }
             return new OpenApiSchemaReference(enumType.Name, document);
         }

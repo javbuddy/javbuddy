@@ -21,7 +21,8 @@ public enum MovieMetadataField
 
 /// <summary>One field's current and scraped value, as text (a date as "yyyy-MM-dd", the runtime in minutes).
 /// <see cref="Incoming"/> is null when the scrape has no value for it, in which case applying it changes nothing;
-/// <see cref="Changed"/> says the scrape has a value that differs from the current one.</summary>
+/// <see cref="Changed"/> says the scrape has a value that differs from the current one and describes the movie's video, which
+/// the runtime of a movie with removed scenes doesn't.</summary>
 public sealed record MovieMetadataFieldDiff(MovieMetadataField Field, string? Current, string? Incoming, bool Changed);
 
 /// <summary>The "Refresh with Javinizer" field picker's comparison of a movie with a javinizer-go scrape
@@ -31,7 +32,8 @@ public static class MovieMetadataFetchDiff
 {
     /// <param name="scrapedActresses">The fetch result's cast as applying it would store it; the raw scraped cast is
     /// used when it's null.</param>
-    public static IReadOnlyList<MovieMetadataFieldDiff> Build(Movie movie, MovieViewDto scraped, string? scrapedActresses)
+    /// <param name="isShortened">Scenes were removed from the movie's video (<see cref="Services.Movies.MovieMetadataFetchResult"/>).</param>
+    public static IReadOnlyList<MovieMetadataFieldDiff> Build(Movie movie, MovieViewDto scraped, string? scrapedActresses, bool isShortened = false)
     {
         var incomingCast = scrapedActresses ?? MovieMetadataMapper.FormatActresses(scraped.Actresses);
         return
@@ -43,7 +45,7 @@ public static class MovieMetadataFetchDiff
             Text(MovieMetadataField.Label, movie.MetaLabel, scraped.Label),
             Text(MovieMetadataField.Series, movie.MetaSeries, scraped.Series),
             Text(MovieMetadataField.Director, movie.MetaDirector, scraped.Director),
-            new(MovieMetadataField.Runtime, movie.MetaRuntimeMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture), scraped.Runtime?.ToString(System.Globalization.CultureInfo.InvariantCulture), DiffersInt(movie.MetaRuntimeMinutes, scraped.Runtime)),
+            new(MovieMetadataField.Runtime, movie.MetaRuntimeMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture), MovieMetadataMapper.ResolveRuntime(scraped)?.ToString(System.Globalization.CultureInfo.InvariantCulture), DiffersRuntime(movie.MetaRuntimeMinutes, scraped, isShortened)),
             Text(MovieMetadataField.Description, movie.MetaDescription, scraped.Description),
             Text(MovieMetadataField.Cast, movie.MetaActresses, incomingCast),
             Text(MovieMetadataField.Genres, movie.MetaGenres, MovieMetadataMapper.FormatGenres(scraped.Genres)),
@@ -85,8 +87,10 @@ public static class MovieMetadataFetchDiff
     public static bool DiffersDate(DateTime? current, DateTime? incoming) =>
         incoming.HasValue && (!current.HasValue || current.Value.Date != incoming.Value.Date);
 
-    public static bool DiffersInt(int? current, int? incoming) =>
-        incoming.HasValue && current != incoming;
+    /// <summary>The scrape has a runtime other than the current one. Never for a shortened video: the scraped one is that of the
+    /// whole release.</summary>
+    public static bool DiffersRuntime(int? current, MovieViewDto scraped, bool isShortened) =>
+        !isShortened && MovieMetadataMapper.ResolveRuntime(scraped) is { } incoming && current != incoming;
 
     private static MovieMetadataFieldDiff Text(MovieMetadataField field, string? current, string? incoming) =>
         new(field, NullIfBlank(current), NullIfBlank(incoming), Differs(current, incoming));

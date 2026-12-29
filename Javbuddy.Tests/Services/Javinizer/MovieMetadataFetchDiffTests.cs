@@ -53,6 +53,21 @@ public class MovieMetadataFetchDiffTests
         Assert.False(string.IsNullOrWhiteSpace(cast.Incoming));
     }
 
+    [Theory]
+    [InlineData(120, 0, false, null, false)] // javinizer-go doesn't know it
+    [InlineData(null, 0, false, null, false)]
+    [InlineData(120, -1, false, null, false)]
+    [InlineData(95, 120, true, "120", false)] // the length before scenes were removed
+    [InlineData(95, 120, false, "120", true)]
+    [InlineData(0, 120, false, "120", true)]
+    public void Build_Runtime_IsAChangeOnlyWhenItIsKnownAndThatOfTheMoviesVideo(int? stored, int scrapedRuntime, bool isShortened, string? incoming, bool changed)
+    {
+        var diff = MovieMetadataFetchDiff.Build(new Movie { Code = "ABC-100", MetaRuntimeMinutes = stored }, new MovieViewDto { Runtime = scrapedRuntime }, null, isShortened);
+
+        var runtime = diff.Single(d => d.Field == MovieMetadataField.Runtime);
+        Assert.Equal((incoming, changed), (runtime.Incoming, runtime.Changed));
+    }
+
     [Fact]
     public void ToImportOptions_SelectsExactlyTheNamedFields()
     {

@@ -156,15 +156,14 @@ public class ActorPhotosTests : BunitContext
         var cut = Render<ActorPhotos>();
         Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count);
 
-        var searchInput = cut.Find("input[type='search']");
-        searchInput.Input("Fukada");
+        cut.TypeInto("input[type='search']", "Fukada");
 
         // The filter waits for typing to pause, so the tiles change only after the debounce.
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
         Assert.Equal("Fukada Eimi", cut.Find(".actor-photo-tile-img").GetAttribute("alt"));
 
         // Search for non-matching term
-        searchInput.Input("NonExistentActor");
+        cut.TypeInto("input[type='search']", "NonExistentActor");
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".actor-photo-tile")));
         Assert.Contains("No photos match your current filters", cut.Markup);
 

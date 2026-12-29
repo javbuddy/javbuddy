@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.LocalLibrary;
 
 namespace Javbuddy.Services.Nfo;
 
@@ -148,6 +149,13 @@ public static class NfoDriftDetector
         var drifts = new List<(NfoField Field, string Message)>();
         AppendActorConflicts(drifts, movie, disk);
         AppendFieldConflicts(drifts, db, disk);
+        // A file that says 0 minutes has no runtime, so the video's own length was taken: nothing anyone changed.
+        if (disk.RuntimeMinutes is <= 0
+            && movie.MediaDurationSeconds is > 0 and { } seconds
+            && db.RuntimeMinutes == LocalLibraryMetadataMapper.RuntimeMinutes(seconds))
+        {
+            drifts.RemoveAll(d => d.Field == NfoField.Runtime);
+        }
 
         var fields = baseline?.Fields.ToDictionary() ?? [];
         var directions = new Dictionary<NfoField, NfoDriftKind>();

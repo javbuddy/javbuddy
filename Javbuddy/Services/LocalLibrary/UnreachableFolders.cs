@@ -24,11 +24,12 @@ public sealed class UnreachableFolders(IEnumerable<string> folders)
     public bool Any => folders.Count > 0;
 
     /// <summary>True when the movie's local files could be in an offline folder: its recorded root, or a folder it was
-    /// recorded in below that, is offline. Without a recorded root any offline folder will do, and without a recorded group
-    /// folder (a movie not rescanned since those are recorded) any in its root.</summary>
+    /// recorded in below that, is offline. Without a recorded root, or when it was recorded in a system folder
+    /// (<see cref="LibraryFolderRules.IsInSystemFolder"/>), any offline folder will do, and without a recorded group folder
+    /// (a movie not rescanned since those are recorded) any in its root.</summary>
     public bool MayHide(string? localRootPath, string? localGroupFolder)
     {
-        if (localRootPath is null) return Any;
+        if (localRootPath is null || localGroupFolder is not null && LibraryFolderRules.IsInSystemFolder(localGroupFolder)) return Any;
 
         var root = Normalize(localRootPath);
         var parent = string.IsNullOrEmpty(localGroupFolder) ? root : $"{root}/{Normalize(localGroupFolder)}";

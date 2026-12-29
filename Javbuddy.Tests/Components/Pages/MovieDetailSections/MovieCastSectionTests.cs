@@ -232,6 +232,48 @@ public class MovieCastSectionTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".modal-shell-panel"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APhotoSaveThatEndsLate_ReloadsTheCast_AndLeavesTheNextPerformersDialogOpen(bool closedWhileSaving)
+    {
+        // Either the save itself takes long and its dialog is closed meanwhile, or the reload after it does.
+        var save = new TaskCompletionSource<(string?, string?)>();
+        var reload = new TaskCompletionSource();
+        var reloads = 0;
+        Services.GetRequiredService<IActorImageCacheService>().SaveCustomImageAsync(default, default!, default, default).ReturnsForAnyArgs(_ => save.Task);
+        var cut = Render<MovieCastSection>(p => p
+            .Add(x => x.Movie, new Movie { Id = 5 })
+            .Add(x => x.Cast, [new MovieCastEntry("Unidentified 1", 8, false, IsPlaceholder: true), new MovieCastEntry("Unidentified 2", 9, false, IsPlaceholder: true)])
+            .Add(x => x.OnChanged, () => { reloads++; return reload.Task; }));
+        EditCast(cut);
+        await OpenCropDialogAsync(0);
+
+        var saving = cut.FindAll("button").Single(b => b.TextContent.Contains("Upload Full")).ClickAsync(new());
+        if (closedWhileSaving)
+        {
+            await cut.InvokeAsync(() => cut.FindComponent<Javbuddy.Components.Shared.ActorImageUploadModal>().Instance.OnClose.InvokeAsync());
+            await cut.Find(".modal-shell-close-btn").ClickAsync(new());
+        }
+        else
+        {
+            await cut.InvokeAsync(() => save.SetResult((null, null)));
+        }
+        await OpenCropDialogAsync(1);
+        await cut.InvokeAsync(() => save.TrySetResult((null, null)));
+        await cut.InvokeAsync(reload.SetResult);
+        await saving;
+
+        Assert.Equal(1, reloads);
+        Assert.Contains("Change Portrait — Unidentified 2", cut.Find(".modal-shell-panel").TextContent);
+
+        async Task OpenCropDialogAsync(int performer)
+        {
+            await cut.FindAll(".movie-detail-cast-photo-btn")[performer].ClickAsync(new());
+            await cut.Find(".movie-image-picker-item").ClickAsync(new());
+        }
+    }
+
     private IRenderedComponent<MovieCastSection> RenderWithUntracked(Action? onChanged = null) =>
         Render<MovieCastSection>(p => p
             .Add(x => x.Movie, new Movie { Id = 5 })

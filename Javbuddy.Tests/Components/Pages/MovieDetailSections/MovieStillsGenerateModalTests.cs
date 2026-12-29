@@ -11,6 +11,7 @@ namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 public class MovieStillsGenerateModalTests : BunitContext
 {
     private readonly IMovieExtraFanartStillsService service = Substitute.For<IMovieExtraFanartStillsService>();
+    private readonly SignalingFakeTimeProvider time = new();
     private int savedCount;
     private int closedCount;
 
@@ -18,6 +19,7 @@ public class MovieStillsGenerateModalTests : BunitContext
     {
         JSInterop.AllowModalShell();
         Services.AddSingleton(service);
+        Services.AddSingleton<TimeProvider>(time);
     }
 
     private IRenderedComponent<MovieStillsGenerateModal> RenderModal(bool show = true, bool isVr = false) =>
@@ -148,10 +150,12 @@ public class MovieStillsGenerateModalTests : BunitContext
 
         cut.FindAll("button").First(b => b.TextContent.Contains("Save 2 selected")).Click();
 
-        // The save itself is instant, yet the state is still showing a moment later...
-        await Task.Delay(100);
+        // The save itself is instant, yet the state is still showing just before the minimum has passed...
+        await time.AdvanceWhenWaitingAsync(TimeSpan.FromMilliseconds(999));
         Assert.NotEmpty(cut.FindAll(".stills-saving"));
+        Assert.Equal(0, closedCount);
         // ...and gives way to the result once the minimum has passed.
+        time.Advance(TimeSpan.FromMilliseconds(1));
         // The saving flag is cleared (and rendered) just after OnClose is raised, so wait for it rather than read it at once.
         await cut.WaitForAssertionAsync(() =>
         {

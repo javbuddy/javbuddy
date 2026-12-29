@@ -212,13 +212,13 @@
 
     :root[data-theme="dark"] .activity-icon-btn:hover:not(:disabled) {
         background-color: var(--jb-dark-hover);
-        border-color: #4fc3e0;
-        color: #4fc3e0;
+        border-color: var(--jb-info-bright);
+        color: var(--jb-info-bright);
     }
 
 :root[data-theme="dark"] .activity-sort-btn:hover,
 :root[data-theme="dark"] .activity-sortable-active .activity-sort-btn {
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
 }
 
 :root[data-theme="dark"] .activity-path {
@@ -230,13 +230,13 @@
 }
 
 :root[data-theme="dark"] .activity-sort-link {
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
     background-color: #2a3742;
-    border-color: #4fc3e0;
+    border-color: var(--jb-info-bright);
 }
 
     :root[data-theme="dark"] .activity-sort-link:hover:not(:disabled) {
-        background-color: #4fc3e0;
+        background-color: var(--jb-info-bright);
         color: var(--jb-dark-bg);
     }
 

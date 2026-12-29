@@ -137,7 +137,7 @@ public static class ServiceRegistration
                 options.AddInterceptors(new SqlitePragmaInterceptor());
             // Keeps the stored effective actors' stale flag in step with every tracked write.
             options.AddInterceptors(sp.GetRequiredService<ClipActorStaleInterceptor>());
-            // Drops the Movies grid's cached library facets after a save that changes what they list.
+            // Drops the Movies grid's and the Scenes page's cached filter options after a save that changes what they list.
             options.AddInterceptors(sp.GetRequiredService<LibraryFacetsInvalidationInterceptor>());
             // Says that maintenance is running when that's why a save got no lock; last, since it replaces the exception.
             if (provider == DatabaseProvider.Sqlite)
@@ -267,6 +267,7 @@ public static class ServiceRegistration
         services.AddSingleton<ClipActorRefreshSignal>();
         services.AddSingleton<ClipActorStaleInterceptor>();
         services.AddSingleton<MovieLibraryOptionsCache>();
+        services.AddSingleton<SceneWallOptionsCache>();
         services.AddSingleton<LibraryFacetsInvalidationInterceptor>();
         services.AddHostedService<ClipActorRefreshWorker>();
         services.AddSingleton<NfoDriftCheckQueue>();

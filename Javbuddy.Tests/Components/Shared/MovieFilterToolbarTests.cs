@@ -744,4 +744,20 @@ public class MovieFilterToolbarTests : BunitContext
         }
         Assert.DoesNotContain(labels, l => l == "Favorites");
     }
+
+    [Fact]
+    public void ResettingTheFilters_BeforeTheTypedTextIsApplied_EmptiesTheSearchBox()
+    {
+        // A clock that stands still: the pause after typing never ends.
+        Services.AddSingleton<TimeProvider>(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
+        var state = new MovieGridFilterState { Library = "Library A" };
+        var cut = RenderToolbar(state, p => p.Add(x => x.OnResetFilters, state.Clear));
+
+        cut.TypeInto("input[type='search']", "ABC");
+        Assert.Equal("ABC", cut.Find("input[type='search']").GetAttribute("value"));
+        cut.Find("button[title='Reset all filters']").Click();
+
+        Assert.True(string.IsNullOrEmpty(cut.Find("input[type='search']").GetAttribute("value")));
+        Assert.Equal("", state.Text);
+    }
 }

@@ -19,7 +19,7 @@ public sealed record ActorSummary(
 /// <summary>GET /actors/{id}. <c>name</c> is how Javbuddy shows them (family name first); measurements are in cm and
 /// <c>age</c> is today's. An unidentified performer (<c>isPlaceholder</c>) belongs to one movie. <c>wantedCount</c>
 /// counts the library's movies with them that it doesn't have yet; <c>missingReleasesUrl</c> is their Missing page
-/// (r18.dev releases the library doesn't track).</summary>
+/// (their r18.dev releases, with where the library stands on each).</summary>
 public sealed record ActorDetail(
     int Id,
     string Name,
@@ -52,8 +52,8 @@ public sealed record ActorDetail(
 public sealed record ActorAliasItem(int Id, string Name);
 
 /// <summary>A tag (actor tags aren't listed). <c>label</c> is "Parent › Name" for a subtag. <c>movieCount</c> counts
-/// the movies carrying it directly, <c>sceneCount</c> the scenes; <c>needsReview</c> marks one metadata added that
-/// hasn't been approved yet.</summary>
+/// the movies that have it, themselves or through a clip (its subtags don't count), <c>sceneCount</c> the scenes;
+/// <c>needsReview</c> marks one metadata added that hasn't been approved yet.</summary>
 public sealed record TagItem(
     int Id,
     string Name,
@@ -79,9 +79,9 @@ public sealed record ActorTagItem(
     int SubtagCount,
     DateTime AddedAt);
 
-/// <summary>GET /tags/tree: a top-level tag with its subtags (tags nest one level). <c>movieCount</c> counts the
-/// movies carrying the tag itself, <c>totalMovieCount</c> those carrying it or any of its subtags, each once. A
-/// subtag's <c>subtags</c> is empty.</summary>
+/// <summary>GET /tags/tree: a top-level tag with its subtags (tags nest one level). <c>movieCount</c> counts the movies
+/// that have the tag itself (also through a clip), <c>totalMovieCount</c> those carrying it or any of its subtags, each
+/// once. A subtag's <c>subtags</c> is empty.</summary>
 public sealed record TagTreeItem(
     int Id,
     string Name,

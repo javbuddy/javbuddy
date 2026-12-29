@@ -8,6 +8,7 @@
 @inject IHighlightTrickplayService HighlightTrickplay
 @inject SceneMediaQueue SceneMediaQueue
 @inject TrickplayGenerationTracker TrickplayGeneration
+@inject TimeProvider TimeProvider
 @inject ILogger<ClipPlayerModal> Logger
 
 @* The Scenes wall's player: plays just one scene or highlight, without Movie
@@ -38,10 +39,16 @@
                   OnPrevious="OnPrevious"
                   CanPrevious="Position > 1"
                   PlaylistInControls="true"
+                  PlaylistError="@shownError?.Text"
                   OnClose="OnClose">
     <Controls>
         @if (Clip is not null)
         {
+            @* In the player's column, so it also shows in fullscreen and while the controls are faded out. *@
+            @if (shownError is not null)
+            {
+                <div class="clip-player-error" role="alert" @key="shownError">@shownError.Text</div>
+            }
             <ClipControls VideoSelector="video.video-player-video"
                           ClipKey="@($"{Clip.Kind}:{Clip.Id}")"
                           StartSeconds="Clip.StartSeconds"
@@ -55,6 +62,7 @@
                           OnEnded="OnEnded.HasDelegate ? OnEnded : OnClose"
                           OnNext="OnNext"
                           OnPrevious="OnPrevious"
+                          OnRestarted="() => shownError = null"
                           HasPrevious="Position > 1" />
         }
     </Controls>
@@ -92,6 +100,19 @@
 
     [Parameter] public EventCallback OnPrevious { get; set; }
 
+    /// <summary>Why the player couldn't move to another clip; it stays on this one. Shown for
+    /// <see cref="ErrorDuration"/>, or until the user starts the clip over.</summary>
+    [Parameter] public ClipPlayerError? Error { get; set; }
+
+    /// <summary>One failed move. Not a record: the same text again is another failure, to show and announce anew.</summary>
+    public sealed class ClipPlayerError(string text)
+    {
+        public string Text { get; } = text;
+    }
+
+    /// <summary>Long enough to read a line or two over a playing video.</summary>
+    public static readonly TimeSpan ErrorDuration = TimeSpan.FromSeconds(10);
+
     /// <summary>Set on Movie Detail, which opens its own player with the editor
     /// instead of following the Edit link back to itself.</summary>
     [Parameter] public EventCallback<PlayerClip> OnEdit { get; set; }
@@ -110,6 +131,10 @@
     private TrickplayLayout? clipTrickplay;
     // The highlight's own set while it's being generated.
     private TrickplayGenerating? clipGenerating;
+    private ClipPlayerError? prevError;
+    // Error until it has been up long enough.
+    private ClipPlayerError? shownError;
+    private readonly CancellationTokenSource disposal = new();
     private bool disposed;
 
     protected override void OnInitialized()
@@ -123,6 +148,12 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        if (Error != prevError)
+        {
+            prevError = shownError = Error;
+            if (Error is { } error) UiGuard.Dispatch(InvokeAsync, () => HideLaterAsync(error), Logger, "Hiding the player's error");
+        }
+
         var clip = Clip;
         if (clip == prevClip) return;
         // Another clip of the same movie keeps its link, rather than have the button blink.
@@ -139,6 +170,15 @@
         await UiGuard.RunAsync(() => LoadMarkersAsync(clip), Logger, _ => { }, "Loading the clip's markers failed");
         await LoadClipTrickplayAsync(clip);
         await UiGuard.RunAsync(() => LoadWebUrlAsync(clip), Logger, _ => { }, "Loading the clip's Jellyfin link failed");
+    }
+
+    private async Task HideLaterAsync(ClipPlayerError error)
+    {
+        await Task.Delay(ErrorDuration, TimeProvider, disposal.Token);
+        // Another failure since then has its own time.
+        if (shownError != error) return;
+        shownError = null;
+        StateHasChanged();
     }
 
     // Like the other loads: another clip may have opened meanwhile, whose own load brings its markers.
@@ -204,6 +244,8 @@
     public void Dispose()
     {
         disposed = true;
+        disposal.Cancel();
+        disposal.Dispose();
         SceneMediaQueue.Generated -= OnMediaGenerated;
         TrickplayGeneration.Changed -= OnTrickplayGenerationChanged;
     }

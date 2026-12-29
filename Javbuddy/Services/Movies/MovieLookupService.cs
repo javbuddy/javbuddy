@@ -102,7 +102,7 @@ public sealed class MovieLookupService(
         scraped.OriginalTitle.TrimToNull(),
         scraped.Description.TrimToNull(),
         scraped.ReleaseDate is { } released ? DateOnly.FromDateTime(released) : null,
-        scraped.Runtime,
+        MovieMetadataMapper.ResolveRuntime(scraped),
         scraped.Maker.TrimToNull(),
         scraped.Label.TrimToNull(),
         scraped.Series.TrimToNull(),

@@ -37,6 +37,8 @@ public class PageHeadingTests(E2EFixture fixture)
     [InlineData("/system/backups")]
     [InlineData("/system/statistics")]
     [InlineData("/not-found")]
+    [InlineData("/movies/E2E-H1-NONE")]
+    [InlineData("/activity/sort/999999")]
     public async Task StaticPage_HasExactlyOneH1(string route) => await AssertOneH1Async(route);
 
     [Fact]

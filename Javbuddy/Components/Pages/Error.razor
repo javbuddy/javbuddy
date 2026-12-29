@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @using System.Diagnostics
 @inject PersistentComponentState ApplicationState
+@inject ILogger<Error> Logger
 @implements IDisposable
 
 @* Shown by UseExceptionHandler outside Development. Reads nothing from the app's own services, so it still works when the
@@ -40,6 +41,8 @@
         if (!ApplicationState.TryTakeFromJson<string>(nameof(RequestId), out var restored))
         {
             RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+            // The framework logs the error itself just before this page is rendered, but without the ID.
+            if (ShowRequestId) Logger.LogError("The error page was shown with the request ID {RequestId}; if a request failed, its error is logged above", RequestId);
         }
         else
         {

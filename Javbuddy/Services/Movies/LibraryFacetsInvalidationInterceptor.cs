@@ -2,37 +2,58 @@ using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Javbuddy.Models;
+using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Javbuddy.Services.Movies;
 
-/// <summary>Drops <see cref="MovieLibraryOptionsCache"/> after a write to a row its facets read: movies and their files,
-/// actors, their cast links and dated cup sizes, tags and tag links, and the scene, highlight and apex rows the count
-/// bounds come from. Not every actor or tag edit raises <see cref="MovieChangeNotifier"/>, so the cache can't rely on that
-/// alone. Both kinds of write are seen: a SaveChanges that changed such an entity, and an ExecuteUpdate or ExecuteDelete
-/// on such a table. A write inside an explicit transaction drops the cache again once it commits, since a load running
-/// before then still reads the old rows.</summary>
-public sealed partial class LibraryFacetsInvalidationInterceptor(MovieLibraryOptionsCache cache)
+/// <summary>Drops <see cref="MovieLibraryOptionsCache"/> and <see cref="SceneWallOptionsCache"/>, each after a write to a
+/// row its own options read (<see cref="MovieSources"/>, <see cref="ClipSources"/>). Not every actor or tag edit raises
+/// <see cref="MovieChangeNotifier"/>, so the caches can't rely on that alone. Both kinds of write are seen: a SaveChanges
+/// that changed such an entity, and an ExecuteUpdate or ExecuteDelete on such a table. A write inside an explicit
+/// transaction drops the cache again once it commits, since a load running before then still reads the old rows.</summary>
+public sealed partial class LibraryFacetsInvalidationInterceptor(MovieLibraryOptionsCache movieOptions, SceneWallOptionsCache clipOptions)
     : SaveChangesInterceptor, IDbCommandInterceptor, IDbTransactionInterceptor
 {
-    private static readonly HashSet<Type> FacetSources =
+    [Flags]
+    private enum Caches
+    {
+        None = 0,
+        Movies = 1,
+        Clips = 2,
+    }
+
+    /// <summary>What the Movies grid's options read: movies and their files, actors, their cast links and dated cup sizes,
+    /// tags and tag links, and the scene, highlight and apex rows the count bounds come from.</summary>
+    private static readonly HashSet<Type> MovieSources =
     [
         typeof(Movie), typeof(MovieFile), typeof(Actor), typeof(ActorCupSizePeriod), typeof(MovieActor), typeof(Tag), typeof(MovieTag),
         typeof(MovieActorTag), typeof(SceneActorTag), typeof(HighlightActorTag), typeof(ApexActorTag),
         typeof(Scene), typeof(MovieHighlight), typeof(MovieApex),
     ];
 
-    private static readonly object Marker = new();
+    /// <summary>What the Scenes page's options read: the clips and their movies, the clips' own and inherited tags, their
+    /// effective actors with the tags those have, and the actors' cast links and dated cup sizes. Playbacks are left out:
+    /// one is written every few seconds while something plays.</summary>
+    public static IReadOnlySet<Type> ClipSources { get; } = new HashSet<Type>
+    {
+        typeof(Movie), typeof(Actor), typeof(ActorCupSizePeriod), typeof(MovieActor), typeof(Tag),
+        typeof(Scene), typeof(MovieHighlight), typeof(MovieApex),
+        typeof(SceneTag), typeof(HighlightTag), typeof(ApexTag),
+        typeof(SceneInheritedTag), typeof(HighlightInheritedTag), typeof(ApexInheritedTag),
+        typeof(SceneEffectiveActor), typeof(HighlightEffectiveActor), typeof(ApexEffectiveActor),
+        typeof(SceneEffectiveActorTag), typeof(HighlightEffectiveActorTag), typeof(ApexEffectiveActorTag),
+    };
 
-    // Contexts whose pending save touches a facet row, so the cache is dropped once the save has happened.
+    // Contexts whose pending save touches a source row, with the caches to drop once the save has happened.
     private readonly ConditionalWeakTable<DbContext, object> marked = new();
 
-    // Contexts that wrote a facet row inside a transaction still open, so the cache is dropped again on commit.
+    // Contexts that wrote a source row inside a transaction still open, with the caches to drop again on commit.
     private readonly ConditionalWeakTable<DbContext, object> uncommitted = new();
 
-    // The facet entities' table names, read from the model once (both providers name them alike).
-    private HashSet<string>? facetTables;
+    // The caches to drop by source table name, read from the model once (both providers name them alike).
+    private Dictionary<string, Caches>? cachesByTable;
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -94,20 +115,24 @@ public sealed partial class LibraryFacetsInvalidationInterceptor(MovieLibraryOpt
         return Task.CompletedTask;
     }
 
+    private static Caches CachesReading(Type entity) =>
+        (MovieSources.Contains(entity) ? Caches.Movies : Caches.None) | (ClipSources.Contains(entity) ? Caches.Clips : Caches.None);
+
     private void Mark(DbContext? db)
     {
         if (db is null) return;
         // Entries() also detects changes, which the hook runs before.
-        if (db.ChangeTracker.Entries().Any(e => (e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted) && FacetSources.Contains(e.Metadata.ClrType)))
-        {
-            marked.AddOrUpdate(db, Marker);
-        }
+        var caches = db.ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Aggregate(Caches.None, (found, e) => found | CachesReading(e.Metadata.ClrType));
+        if (caches != Caches.None) marked.AddOrUpdate(db, caches);
     }
 
     private void Finish(DbContext? db, bool saved)
     {
-        if (db is null || !marked.Remove(db)) return;
-        if (saved) Written(db);
+        if (db is null || !marked.TryGetValue(db, out var caches)) return;
+        marked.Remove(db);
+        if (saved) Written(db, (Caches)caches);
     }
 
     // ExecuteUpdate/ExecuteDelete skip the change tracker: the statement's target table says what it changed.
@@ -116,21 +141,34 @@ public sealed partial class LibraryFacetsInvalidationInterceptor(MovieLibraryOpt
         if (rows <= 0 || eventData.Context is not { } db || eventData.CommandSource is not (CommandSource.ExecuteUpdate or CommandSource.ExecuteDelete)) return;
 
         var target = BulkTargetPattern().Match(command.CommandText);
-        if (target.Success && FacetTables(db).Contains(target.Groups["table"].Value)) Written(db);
+        if (target.Success && CachesByTable(db).TryGetValue(target.Groups["table"].Value, out var caches)) Written(db, caches);
     }
 
-    private HashSet<string> FacetTables(DbContext db) =>
-        facetTables ??= [.. db.Model.GetEntityTypes().Where(e => FacetSources.Contains(e.ClrType)).Select(e => e.GetTableName()).OfType<string>()];
+    private Dictionary<string, Caches> CachesByTable(DbContext db) =>
+        cachesByTable ??= db.Model.GetEntityTypes()
+            .Select(e => (Table: e.GetTableName(), Caches: CachesReading(e.ClrType)))
+            .Where(e => e.Table is not null && e.Caches != Caches.None)
+            .ToDictionary(e => e.Table!, e => e.Caches);
 
-    private void Written(DbContext db)
+    private void Written(DbContext db, Caches caches)
     {
-        cache.Invalidate();
-        if (db.Database.CurrentTransaction is not null) uncommitted.AddOrUpdate(db, Marker);
+        Invalidate(caches);
+        if (db.Database.CurrentTransaction is null) return;
+        if (uncommitted.TryGetValue(db, out var earlier)) caches |= (Caches)earlier;
+        uncommitted.AddOrUpdate(db, caches);
     }
 
     private void Committed(DbContext? db)
     {
-        if (db is not null && uncommitted.Remove(db)) cache.Invalidate();
+        if (db is null || !uncommitted.TryGetValue(db, out var caches)) return;
+        uncommitted.Remove(db);
+        Invalidate((Caches)caches);
+    }
+
+    private void Invalidate(Caches caches)
+    {
+        if (caches.HasFlag(Caches.Movies)) movieOptions.Invalidate();
+        if (caches.HasFlag(Caches.Clips)) clipOptions.Invalidate();
     }
 
     private void Forget(DbContext? db)

@@ -11,8 +11,8 @@ public enum DiscoveredMovieStatus
 
 /// <summary>A movie found by a Movies &gt; Discover studio scan (see <c>IStudioDiscoverySource</c>),
 /// persisted so results survive between the weekly <c>MovieDiscoveryScanTask</c> run and whenever the
-/// page is next opened. Upserted by <see cref="Code"/> on every scan — a <see cref="Dismissed"/> or
-/// <see cref="Added"/> status is left alone by later scans so it doesn't reappear (see
+/// page is next opened. Upserted by <see cref="Code"/> on every scan — a <see cref="DiscoveredMovieStatus.Dismissed"/> or
+/// <see cref="DiscoveredMovieStatus.Added"/> status is left alone by later scans so it doesn't reappear (see
 /// MovieDiscoveryService.RunScanAsync).</summary>
 public sealed class DiscoveredMovieCandidate
 {

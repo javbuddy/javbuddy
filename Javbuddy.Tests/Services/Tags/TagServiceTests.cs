@@ -462,8 +462,8 @@ public class TagServiceTests
             db.Tags.AddRange(sourceOne, sourceTwo, sourceThree, target);
             await db.SaveChangesAsync();
 
-            // A pre-existing rule for "leaked" (any target) means no new rule is created for it.
-            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "leaked", MatchMode = TagMatchMode.Exact, TargetTagId = target.Id });
+            // A pre-existing case-insensitive rule for "leaked" (any target) means no new rule is created for it.
+            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "leaked", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = target.Id });
             await db.SaveChangesAsync();
 
             sourceOneId = sourceOne.Id;
@@ -1130,6 +1130,20 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task MergeAsync_RewritesTheGenresOfAMovieThatOnlyHasASubtag()
+    {
+        using var factory = new TestDbContextFactory();
+        var (source, target) = (new Tag { Name = "CosplayOld" }, new Tag { Name = "CosplayNew" });
+        var subtag = new Tag { Name = "ram", ParentTag = source };
+        await factory.AddRangeAsync(source, target, subtag, new Movie { Code = "ABC-001", MetaGenres = "CosplayOld##ram", MovieTags = { new MovieTag { Tag = subtag } } });
+
+        var result = await CreateService(factory).MergeAsync(source.Id, target.Id);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["CosplayNew##ram"], await GenresAsync(factory));
+    }
+
+    [Fact]
     public async Task MergeAsync_IntoSubTag_Succeeds_WhenSourceIsLeaf()
     {
         // Merging a leaf tag into a sub-tag used to error or silently fail.
@@ -1218,6 +1232,22 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task MergeManyAsync_RewritesTheGenresOfMoviesThatOnlyHaveASubtag()
+    {
+        using var factory = new TestDbContextFactory();
+        var (first, second, target) = (new Tag { Name = "CosplayOld" }, new Tag { Name = "Costumes" }, new Tag { Name = "CosplayNew" });
+        var (ram, nurse) = (new Tag { Name = "ram", ParentTag = first }, new Tag { Name = "nurse", ParentTag = second });
+        await factory.AddRangeAsync(first, second, target, ram, nurse,
+            new Movie { Code = "ABC-001", MetaGenres = "CosplayOld##ram", MovieTags = { new MovieTag { Tag = ram } } },
+            new Movie { Code = "ABC-002", MetaGenres = "Costumes##nurse", MovieTags = { new MovieTag { Tag = nurse } } });
+
+        var result = await CreateService(factory).MergeManyAsync([first.Id, second.Id], target.Id);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["CosplayNew##ram", "CosplayNew##nurse"], await GenresAsync(factory));
+    }
+
+    [Fact]
     public async Task MergeManyAsync_IntoSubTag_WhenASourceIsCategory_PromotesItsSubtagsToRoot()
     {
         using var factory = new TestDbContextFactory();
@@ -1260,6 +1290,12 @@ public class TagServiceTests
         // The target is loaded before its parent, so it is the parent's first subtag: it is at the root by the time its
         // siblings are moved, and they go under it, whichever is older.
         Assert.Equal(target.Id, tags.Single(tag => tag.Name != target.Name).ParentTagId);
+    }
+
+    private static async Task<List<string?>> GenresAsync(TestDbContextFactory factory)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Movies.OrderBy(movie => movie.Code).Select(movie => movie.MetaGenres).ToListAsync();
     }
 
     private static async Task<List<(string Name, int? ParentTagId)>> ParentsAsync(TestDbContextFactory factory)

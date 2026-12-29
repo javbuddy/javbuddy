@@ -23,9 +23,9 @@ public enum ActorPhotoKind
 }
 
 /// <summary>One photo in an actor's gallery. <c>albumId</c> is null for a photo in no album. <c>aspectRatio</c> is
-/// width / height. <c>thumbUrl</c> and <c>fullUrl</c> are WebP stills (an animation's first frame, a clip's poster
-/// frame); <c>originalUrl</c>, when Javbuddy kept the uploaded file, serves it as uploaded (the animation or the
-/// clip itself).</summary>
+/// width / height, 1 when it isn't known. <c>thumbUrl</c> and <c>fullUrl</c> are WebP stills (an animation's first
+/// frame, a clip's poster frame); <c>originalUrl</c>, when Javbuddy kept the uploaded file, serves it as uploaded (the
+/// animation or the clip itself).</summary>
 public sealed record ActorPhotoItem(
     int Id,
     int? AlbumId,
@@ -43,8 +43,7 @@ public sealed record ActorPhotosAdded(IReadOnlyList<ActorPhotoItem> Photos);
 /// <c>albumId</c> when given.</summary>
 public sealed record ActorPhotoUrlRequest([ApiNotNull] string? Url, int? AlbumId = null);
 
-/// <summary>PATCH /actors/{id}/photos/{photoId} (this record documents the body; the route reads it field by field):
-/// <c>albumId</c> moves the photo into that album of the actor's, or <c>null</c> out of any album. It's
+/// <summary>PATCH /actors/{id}/photos/{photoId}: <c>albumId</c> moves the photo into that album of the actor's, or <c>null</c> out of any album. It's
 /// required.</summary>
 public sealed record ActorPhotoMoveRequest(int? AlbumId);
 

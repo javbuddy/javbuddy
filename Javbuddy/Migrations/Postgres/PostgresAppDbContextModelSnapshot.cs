@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228125253_AddSortQueue";
+    public override string LastMigrationId => "20261229164832_IndexMovieDates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1492,14 +1492,20 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Code")
                     .IsUnique();
 
-                b.HasIndex("DateAdded");
-
                 b.HasIndex("IsFavorite")
                     .HasFilter("\"IsFavorite\"");
 
                 b.HasIndex("LocalRootPath");
 
                 b.HasIndex("NfoDriftKind");
+
+                b.HasIndex("DateAdded", "Id")
+                    .IsDescending(true, false);
+
+                var index = b.HasIndex("MetaReleaseDate", "Id")
+                    .IsDescending(true, false);
+
+                NpgsqlIndexBuilderExtensions.HasNullSortOrder(index, new[] { NullSortOrder.NullsLast, NullSortOrder.NullsLast });
 
                 b.HasIndex("Status", "DateAdded");
 

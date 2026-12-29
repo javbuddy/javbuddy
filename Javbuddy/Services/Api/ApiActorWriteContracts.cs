@@ -4,15 +4,14 @@ namespace Javbuddy.Services.Api;
 
 // The /api/v1 actor and tag write contracts: request bodies and what the write routes answer (see ApiContracts.cs for
 // the conventions). A request field the route needs is nullable here so that leaving it out is a 400 ValidationProblem
-// rather than a silent default. The PATCH bodies are read field by field.
+// rather than a silent default. The PATCH bodies are read field by field, so their records only document them.
 
 /// <summary>POST /actors: a new actor's name. <c>firstName</c> is required; leave <c>lastName</c> out for an actor
 /// known by one name. Javbuddy shows the name family name first ("Kisaragi Sora" for firstName "Sora", lastName
 /// "Kisaragi").</summary>
 public sealed record ActorCreateRequest([ApiNotNull, ApiLimits(Max = ApiMappers.MaxNameLength)] string? FirstName, [ApiLimits(Max = ApiMappers.MaxNameLength)] string? LastName = null);
 
-/// <summary>PATCH /actors/{id} (this record documents the body; the route reads it field by field). Only the fields
-/// sent change. A text field or <c>birthDate</c> sent as <c>null</c> or "" is cleared, a measurement sent as <c>null</c>;
+/// <summary>PATCH /actors/{id}. Only the fields sent change. A text field or <c>birthDate</c> sent as <c>null</c> or "" is cleared, a measurement sent as <c>null</c>;
 /// <c>firstName</c>, <c>isRetired</c> and <c>isTransgender</c> can't be cleared. Measurements are whole centimeters;
 /// <c>cupSize</c> is a capital letter A–K. Renaming keeps the old name as an alias and updates the cast of the actor's movies
 /// in Javbuddy (no .nfo is rewritten). An unidentified performer's last name is its movie's code and doesn't change.
@@ -35,10 +34,9 @@ public sealed record ActorPatch(
 public sealed record ActorAliasRequest([ApiNotNull, ApiLimits(Max = ApiMappers.MaxNameLength)] string? Name);
 
 /// <summary>POST /actors/{id}/refresh: what refreshing from the library's .nfo files found. <c>updatedFields</c> names
-/// the profile fields it filled in (as /actors/{id} names them, plus <c>jellyfinPersonId</c>, <c>r18DevId</c> and
-/// <c>r18DevName</c>); a field that already had a value is kept. <c>addedAliases</c> are new aliases,
-/// <c>skippedAliases</c> names found that weren't added because another actor already has them, and
-/// <c>imageRefreshed</c> says the actor's picture was found.</summary>
+/// the profile fields it filled in, as /actors/{id} names them; a field that already had a value is kept.
+/// <c>addedAliases</c> are new aliases, <c>skippedAliases</c> names found that weren't added because another actor
+/// already has them, and <c>imageRefreshed</c> says the actor's picture was found.</summary>
 public sealed record ActorRefresh(
     ActorDetail Actor,
     string Source,
@@ -50,8 +48,7 @@ public sealed record ActorRefresh(
 /// <summary>POST /tags: a new tag, approved. <c>parentTagId</c> makes it a subtag of a top-level, approved tag.</summary>
 public sealed record TagCreateRequest([ApiNotNull, ApiLimits(Max = ApiMappers.MaxNameLength)] string? Name, int? ParentTagId = null);
 
-/// <summary>PATCH /tags/{id} (this record documents the body; the route reads it field by field). Only the fields sent
-/// change. <c>name</c> renames the tag, which also approves it, as renaming in the app does; it can't be cleared.
+/// <summary>PATCH /tags/{id}. Only the fields sent change. <c>name</c> renames the tag, which also approves it, as renaming in the app does; it can't be cleared.
 /// <c>parentTagId</c> makes the tag a subtag of that top-level tag, or <c>null</c> a top-level tag. The parent is set
 /// before the rename; when the rename is then refused, the new parent stays.</summary>
 public sealed record TagPatch([ApiNotNull, ApiLimits(Max = ApiMappers.MaxNameLength)] string? Name = null, int? ParentTagId = null);
@@ -82,8 +79,8 @@ public enum TagBulkAction
 public sealed record TagBulkRequest([ApiNotNull, ApiLimits(Min = 1, Max = ApiTagOperations.MaxBulkTags)] IReadOnlyList<int>? TagIds, [ApiNotNull] TagBulkAction? Action, int? TargetTagId = null, [ApiDefault(ApiTagOperations.CreateReplacementRuleByDefault)] bool? CreateReplacementRule = null);
 
 /// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: for <c>approve</c>, one already approved
-/// or an id that names no tag isn't counted; for <c>ignore</c>, a tag with subtags is skipped and isn't counted; for
-/// <c>merge</c>, it's the tags merged into <c>targetTagId</c>, which only a merge answers.</summary>
+/// isn't counted; for <c>ignore</c>, a tag with subtags is skipped and isn't counted; for <c>merge</c>, it's the tags
+/// merged into <c>targetTagId</c>, which only a merge answers.</summary>
 public sealed record TagBulkResult(
     TagBulkAction Action,
     int Updated,

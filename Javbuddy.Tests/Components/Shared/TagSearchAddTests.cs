@@ -50,7 +50,7 @@ public class TagSearchAddTests : BunitContext
         SetUpTagService(Tag(1, "Solo"), Tag(2, "Subtag", parent: "Category"));
         var cut = RenderComponent();
 
-        cut.Find("input.tag-search-input").Input("s");
+        cut.TypeInto("input.tag-search-input", "s");
         cut.WaitForElements(".tag-search-candidate");
 
         var candidates = cut.FindAll(".tag-search-candidate");
@@ -64,7 +64,7 @@ public class TagSearchAddTests : BunitContext
         SetUpTagService(Tag(1, "On Movie"), Tag(2, "Pending", needsReview: true), Tag(3, "Solo"));
         var cut = RenderComponent(excluded: [1]);
 
-        cut.Find("input.tag-search-input").Input("o");
+        cut.TypeInto("input.tag-search-input", "o");
         cut.WaitForElements(".tag-search-candidate");
 
         var candidate = Assert.Single(cut.FindAll(".tag-search-candidate"));
@@ -77,7 +77,7 @@ public class TagSearchAddTests : BunitContext
         SetUpTagService(Tag(1, "Pending", needsReview: true), Tag(2, "Solo"));
         var cut = Render<TagSearchAdd>(p => p.Add(x => x.IncludeUnapproved, true));
 
-        cut.Find("input.tag-search-input").Input("o");
+        cut.TypeInto("input.tag-search-input", "o");
         cut.WaitForElements(".tag-search-candidate");
 
         Assert.Equal(["Pending", "Solo"], cut.FindAll(".tag-search-candidate").Select(c => c.TextContent.Trim()));
@@ -89,7 +89,7 @@ public class TagSearchAddTests : BunitContext
         SetUpTagService([.. Enumerable.Range(1, 15).Select(i => Tag(i, $"Tag {i}"))]);
         var cut = RenderComponent();
 
-        cut.Find("input.tag-search-input").Input("tag");
+        cut.TypeInto("input.tag-search-input", "tag");
 
         cut.WaitForAssertion(() => Assert.Equal(10, cut.FindAll(".tag-search-candidate").Count));
     }
@@ -99,11 +99,11 @@ public class TagSearchAddTests : BunitContext
     {
         var tagService = SetUpTagService(Tag(1, "Solo"));
         var cut = RenderComponent();
-        cut.Find("input.tag-search-input").Input("so");
+        cut.TypeInto("input.tag-search-input", "so");
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".tag-search-candidate")));
         tagService.ClearReceivedCalls();
 
-        cut.Find("input.tag-search-input").Input("  ");
+        cut.TypeInto("input.tag-search-input", "  ");
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".tag-search-candidate")));
         tagService.DidNotReceiveWithAnyArgs().GetTagsAsync(default, default, default);
@@ -115,7 +115,7 @@ public class TagSearchAddTests : BunitContext
         SetUpTagService(Tag(7, "Solo"));
         int? added = null;
         var cut = RenderComponent(onAdd: id => added = id);
-        cut.Find("input.tag-search-input").Input("so");
+        cut.TypeInto("input.tag-search-input", "so");
         cut.WaitForElements(".tag-search-candidate");
 
         cut.Find(".tag-search-candidate").Click();
@@ -135,7 +135,7 @@ public class TagSearchAddTests : BunitContext
         TagListItem? item = null;
         var cut = Render<TagSearchAdd>(p => p.Add(x => x.OnAddItem, (TagListItem t) => item = t));
 
-        cut.Find("input").Input("cow");
+        cut.TypeInto("input", "cow");
         cut.WaitForElement(".tag-search-candidate").Click();
 
         cut.WaitForAssertion(() => Assert.Equal(("Cowgirl", "Position"), (item!.Name, item.ParentTagName)));
@@ -148,7 +148,7 @@ public class TagSearchAddTests : BunitContext
         string? text = null;
         var cut = Render<TagSearchAdd>(p => p.Add(x => x.OnAddFreeText, (string s) => text = s));
 
-        cut.Find("input").Input("  Brand New  ");
+        cut.TypeInto("input", "  Brand New  ");
         cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Enter" });
 
         Assert.Equal("Brand New", text);
@@ -162,7 +162,7 @@ public class TagSearchAddTests : BunitContext
         var added = 0;
         var cut = RenderComponent(onAdd: _ => added++);
 
-        cut.Find("input").Input("Brand New");
+        cut.TypeInto("input", "Brand New");
         cut.Find("input").KeyDown(new KeyboardEventArgs { Key = "Enter" });
 
         Assert.Equal(0, added);
@@ -176,11 +176,10 @@ public class TagSearchAddTests : BunitContext
         Services.AddSingleton<TimeProvider>(time);
         var tagService = SetUpTagService(Tag(7, "Solo"));
         var cut = RenderComponent();
-        var input = cut.Find("input.tag-search-input");
 
-        input.Input("s");
-        input.Input("so");
-        input.Input("sol");
+        cut.TypeInto("input.tag-search-input", "s");
+        cut.TypeInto("input.tag-search-input", "so");
+        cut.TypeInto("input.tag-search-input", "sol");
         await time.PauseTypingAsync(keystrokes: 3);
         cut.WaitForElements(".tag-search-candidate");
 

@@ -297,7 +297,7 @@ Upgrades only go forward:
 
 A restore needs free space for the unpacked database twice, or for it and a copy of the current one if that is larger, and a little more for the pre-restore backup. If the disk has too little, Javbuddy says how much it needs where, and changes nothing.
 
-If a restore fails at the start, the log says why, the current database stays, and Javbuddy tries again at the next start. *Cancel restore* on **System → Backups** stops that.
+If a restore fails at the start, the log says why, the current database stays, and Javbuddy tries again at the next start. It keeps the pre-restore backup it already made, unless the database has changed since. *Cancel restore* on **System → Backups** stops that.
 
 ### Restoring by hand when Javbuddy won't start
 

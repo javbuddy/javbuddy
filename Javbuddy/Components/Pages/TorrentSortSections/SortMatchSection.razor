@@ -89,8 +89,9 @@
                         <input class="form-control form-control-sm sort-fix-input" id="fix-@match.Id" @ref="codeInputs[match.Id]"
                                placeholder="e.g. ABCD-123"
                                aria-label="Movie code for @FilesText(match)"
-                               value="@Review.GetFixMatchInput(match.Id)"
-                               @oninput="e => Review.SetFixMatchInput(match.Id, e.Value?.ToString() ?? string.Empty)" />
+                               @bind:get="Review.GetFixMatchInput(match.Id)"
+                               @bind:set="value => Review.SetFixMatchInput(match.Id, value ?? string.Empty)"
+                               @bind:event="oninput" />
                         <button type="submit" class="btn btn-primary btn-sm" disabled="@(Review.Rescraping.Contains(match.Id) || string.IsNullOrWhiteSpace(Review.GetFixMatchInput(match.Id)))">
                             @(Review.Rescraping.Contains(match.Id) ? "Looking up…" : "Look up")
                         </button>

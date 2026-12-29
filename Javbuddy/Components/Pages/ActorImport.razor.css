@@ -197,8 +197,7 @@
     color: #ffffff;
 }
 
-:root[data-theme="dark"] .candidate-inline-progress,
-:root[data-theme="dark"] .scan-inline-progress {
+:root[data-theme="dark"] .card ::deep .import-inline-progress {
     background-color: var(--jb-dark-bg);
 }
 

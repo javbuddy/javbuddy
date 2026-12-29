@@ -6,8 +6,7 @@ namespace Javbuddy.Services.Api;
 // Release dates are calendar dates ("2024-05-01"), not instants.
 
 /// <summary>A tracked movie's status: <c>wanted</c> (not in the library yet) or <c>got</c>. A wanted movie stays
-/// <c>wanted</c> here while its torrent downloads; /movies/status and /catalog call it <c>downloading</c>
-/// (CodeLibraryStatus).</summary>
+/// <c>wanted</c> here while its torrent downloads; /movies/status and /catalog call it <c>downloading</c>.</summary>
 [JsonConverter(typeof(ApiEnumConverter<ApiMovieStatus>))]
 public enum ApiMovieStatus
 {
@@ -80,8 +79,8 @@ public sealed record CodeStatusVersion(string FileName, string? Resolution, int?
 /// case, no hyphen), and its library status as in /movies/status.</summary>
 public sealed record ParseResult(string? Code, string? NormalizedCode, string? MatchedCode, CodeLibraryStatus Status, int? MovieId);
 
-/// <summary>A movie in a list. <c>versionCount</c> is how many versions (video files) it has; <c>posterUrl</c> is
-/// its poster thumbnail, or null when it has no artwork.</summary>
+/// <summary>A movie in a list. <c>versionCount</c> is how many versions (video files) it has; <c>posterUrl</c> is its
+/// poster thumbnail, or null when it has no metadata.</summary>
 public sealed record MovieSummary(
     int Id,
     string Code,
@@ -154,7 +153,8 @@ public sealed record MovieReviewState(bool Blacklisted, DateTime? SnoozedUntil, 
 public sealed record MovieTagItem(int Id, string Name, string Label, int? ParentTagId, bool IsActorTag, bool IsExplicit, bool FromClips);
 
 /// <summary>One name from the movie's cast, with the tracked actor it matched (null when none). <c>ageAtRelease</c> is
-/// that actor's age on the release date, when both are known. An unidentified performer has <c>isPlaceholder</c>.</summary>
+/// that actor's age on the release date (today's when the movie has none), null when the birth date isn't known. An
+/// unidentified performer has <c>isPlaceholder</c>.</summary>
 public sealed record CastMember(string Name, int? ActorId, string? ImageUrl, int? AgeAtRelease, bool IsPlaceholder);
 
 /// <summary>One version (video file) of a movie. <c>fileName</c> is the name only, never a path; <c>resolution</c> is
@@ -176,9 +176,9 @@ public sealed record MovieVersion(
     ApiContentType ContentType);
 
 /// <summary>GET /movies/{id}/nfo and POST /movies/{id}/nfo/check: the movie's .nfo checked against Javbuddy's metadata
-/// just now (only the POST records the result on the movie). <c>nfoDrift</c> says
-/// which side changed, or that the .nfo can't be read; <c>proposedNfo</c> is the .nfo as Javbuddy would write it, null
-/// when the movie has no readable .nfo. Nothing is written to the .nfo.</summary>
+/// just now (only the POST records the result on the movie); for a movie that isn't got, the drift recorded last.
+/// <c>nfoDrift</c> says which side changed, or that the .nfo can't be read; <c>proposedNfo</c> is the .nfo as Javbuddy
+/// would write it, null when the movie has no readable .nfo. Nothing is written to the .nfo.</summary>
 public sealed record NfoStatus(
     int MovieId,
     string Code,
@@ -188,8 +188,8 @@ public sealed record NfoStatus(
     string? ProposedNfo);
 
 /// <summary>GET /movies/{id}/delete-preview: what deleting the movie's files would remove. <c>folderName</c> is the
-/// movie folder's name (null when it has none on disk); each file's <c>path</c> is relative to it. <c>error</c> says
-/// why the files can't be deleted, when they can't.</summary>
+/// movie folder's name (null when it has none on disk or it can't be deleted); each file's <c>path</c> is relative to
+/// it. <c>error</c> says why the files can't be deleted, when they can't.</summary>
 public sealed record DeletePreview(string? FolderName, IReadOnlyList<DeletePreviewFile> Files, long TotalBytes, string? Error);
 
 public sealed record DeletePreviewFile(string Path, long SizeBytes);
@@ -227,7 +227,8 @@ public sealed record MovieLookup(
 
 /// <summary>GET /movies/options: library totals and the values each filter offers, whatever is filtered. A
 /// <c>genres</c> entry for a subtag is "Parent##Name"; <c>genreItems</c> lists the same genres split into name and
-/// parent, with that value. A bounds value is null when nothing has that value.</summary>
+/// parent, with that value. A bounds value is null when nothing has that value and, under <c>ranges</c>, also when
+/// every movie has the same one.</summary>
 public sealed record MovieOptions(
     int FileCount,
     long TotalFileSizeBytes,
@@ -331,11 +332,13 @@ public sealed record MovieQueryRequest(
     [ApiLimits(Min = 0), ApiDefault(ApiPaging.DefaultSkip)] int? Skip = null,
     [ApiLimits(Min = 1, Max = ApiPaging.MaxTake), ApiDefault(ApiPaging.DefaultTake)] int? Take = null);
 
-/// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,
-/// genres, actors and actor tags include a movie with any one picked, unless <c>matchAllGenres</c> or
-/// <c>matchAllActorTags</c> asks for all of them (studios and actors have no such flag); <c>excluded…</c> lists remove
-/// movies having any of them. A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent
-/// genre also matches its subtags. <c>q</c> matches code (hyphens and spaces ignored) or title, <c>codePrefix</c> the start of the code.</summary>
+/// <summary>The Movies grid's filters, except library, label, series, director and watched; all of them apply together,
+/// and a left-out one doesn't filter. Studios, genres, actors and actor tags include a movie with any one picked,
+/// unless <c>matchAllGenres</c> or <c>matchAllActorTags</c> asks for all of them (studios and actors have no such
+/// flag); <c>excluded…</c> lists remove movies having any of them (with <c>actorIds</c>, an excluded actor tag only
+/// counts on those actors). A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent genre
+/// also matches its subtags. <c>q</c> matches code (hyphens and spaces ignored) or title, <c>codePrefix</c> the start
+/// of the code.</summary>
 public sealed record MovieQueryFilter(
     StatusFilter? Status = null,
     string? Q = null,
@@ -377,8 +380,9 @@ public sealed record RangesFilter(
     NumberRange? FileSizeGib = null,
     NumberRange? CastSize = null);
 
-/// <summary>One linked actress must meet every criterion set; age is hers on the release date. <c>transgender</c>:
-/// <c>only</c> needs one transgender actress, <c>exclude</c> none in the cast.</summary>
+/// <summary>One linked actress must meet every criterion set; age is hers on the release date (today's for a movie
+/// without one). <c>transgender</c>: <c>only</c> needs one transgender actress, <c>exclude</c> none in the
+/// cast.</summary>
 public sealed record ActorAttributesFilter(
     IReadOnlyList<string>? CupSizes = null,
     NumberRange? HeightCm = null,

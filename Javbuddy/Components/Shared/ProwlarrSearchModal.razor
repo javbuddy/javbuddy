@@ -111,12 +111,12 @@ else
 @code {
     [Parameter] public Movie? Movie { get; set; }
     /// <summary>Code to search when the movie is not tracked yet. A release row then offers
-    /// "Add & Download" instead of "Grab", which adds the movie via <see cref="IMovieAddService"/>
+    /// "Add &amp; Download" instead of "Grab", which adds the movie via <see cref="IMovieAddService"/>
     /// before grabbing, or grabs for the tracked movie the code turns out to be.</summary>
     [Parameter] public string? Code { get; set; }
     [Parameter] public bool Show { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
-    /// <summary>Raised after "Add & Download" adds the movie or finds it tracked (before the grab step runs), so a
+    /// <summary>Raised after "Add &amp; Download" adds the movie or finds it tracked (before the grab step runs), so a
     /// parent showing this modal over an untracked/preview movie can update without a full reload.</summary>
     [Parameter] public EventCallback<Movie> OnMovieAdded { get; set; }
 

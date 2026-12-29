@@ -1,0 +1,17 @@
+@* A thin progress bar along the edge of a card or below a page's header, for a scan or an import. *@
+<div class="progress @CssClass" style="height: 4px; border-radius: 0;">
+    <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
+         role="progressbar"
+         style="width: @Percentage%"
+         aria-valuenow="@Percentage"
+         aria-valuemin="0"
+         aria-valuemax="100">
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Percentage { get; set; }
+
+    /// <summary>The host's own class, for the bar's place on the page.</summary>
+    [Parameter] public string? CssClass { get; set; }
+}

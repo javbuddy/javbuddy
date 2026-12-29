@@ -9,9 +9,12 @@
     font-size: 1.25rem;
     font-weight: 600;
     margin-bottom: 0.75rem;
-    color: var(--bs-body-color, #f8f9fa);
-    border-bottom: 1px solid var(--bs-border-color, #343a40);
+    border-bottom: 1px solid var(--jb-border);
     padding-bottom: 0.5rem;
+}
+
+:root[data-theme="dark"] .metadata-section-title {
+    border-color: var(--jb-dark-border);
 }
 
 .metadata-grid {

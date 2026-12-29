@@ -747,9 +747,9 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         var filter = new SceneWallFilter();
         const SceneWallSort sort = SceneWallSort.ReleaseDate;
 
-        var scenePlaylist = await wall.GetScenePlaylistAsync(filter, sort, 1);
-        var highlightPlaylist = await wall.GetHighlightPlaylistAsync(filter, sort, 1);
-        var apexPlaylist = await wall.GetApexPlaylistAsync(filter, sort, 1);
+        var scenePlaylist = await wall.GetPlaylistAsync(ClipKind.Scene, filter, sort, 1);
+        var highlightPlaylist = await wall.GetPlaylistAsync(ClipKind.Highlight, filter, sort, 1);
+        var apexPlaylist = await wall.GetPlaylistAsync(ClipKind.Apex, filter, sort, 1);
 
         Assert.Equal((await wall.GetPageAsync(filter, sort, 1, 0, 50)).Cards.Select(PlayerClip.FromScene),
             scenePlaylist.Select(c => PlayerClip.FromPlaylist(PlayerClipKind.Scene, c)));
@@ -778,9 +778,9 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         var filter = new SceneWallFilter(ActorIds: [aikaId]);
         const SceneWallSort sort = SceneWallSort.ReleaseDate;
 
-        var scenes = await wall.GetScenePlaylistAsync(filter, sort, 0);
-        var highlights = await wall.GetHighlightPlaylistAsync(filter, sort, 0);
-        var apexes = await wall.GetApexPlaylistAsync(filter, sort, 0);
+        var scenes = await wall.GetPlaylistAsync(ClipKind.Scene, filter, sort, 0);
+        var highlights = await wall.GetPlaylistAsync(ClipKind.Highlight, filter, sort, 0);
+        var apexes = await wall.GetPlaylistAsync(ClipKind.Apex, filter, sort, 0);
 
         Assert.Equal((await wall.GetPageAsync(filter, sort, 0, 0, 50)).Cards.Select(c => c.SceneId), scenes.Select(c => c.Id));
         Assert.Equal((await wall.GetHighlightPageAsync(filter, sort, 0, 0, 50)).Cards.Select(c => c.HighlightId), highlights.Select(c => c.Id));
@@ -802,11 +802,123 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await AddHighlightAsync(newMovieId, 5, 9, "Kept");
         await AddApexAsync(oldMovieId, 100);
 
-        var scenes = await wall.GetScenePlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1);
+        var scenes = await wall.GetPlaylistAsync(ClipKind.Scene, new SceneWallFilter(), SceneWallSort.ReleaseDate, 1);
         Assert.Equal("NEW-001", Assert.Single(scenes).Code);
-        Assert.Equal("Kept", Assert.Single(await wall.GetHighlightPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1)).DisplayTitle);
-        Assert.Empty(await wall.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1));
-        Assert.Empty(await wall.GetScenePlaylistAsync(new SceneWallFilter(TagIds: [bathId]), SceneWallSort.ReleaseDate, 1));
+        Assert.Equal("Kept", Assert.Single(await wall.GetPlaylistAsync(ClipKind.Highlight, new SceneWallFilter(), SceneWallSort.ReleaseDate, 1)).DisplayTitle);
+        Assert.Empty(await wall.GetPlaylistAsync(ClipKind.Apex, new SceneWallFilter(), SceneWallSort.ReleaseDate, 1));
+        Assert.Empty(await wall.GetPlaylistAsync(ClipKind.Scene, new SceneWallFilter(TagIds: [bathId]), SceneWallSort.ReleaseDate, 1));
+    }
+
+    [Theory]
+    [InlineData(ClipKind.Scene, SceneWallSort.ReleaseDate)]
+    [InlineData(ClipKind.Scene, SceneWallSort.DateAdded)]
+    [InlineData(ClipKind.Highlight, SceneWallSort.ReleaseDate)]
+    [InlineData(ClipKind.Highlight, SceneWallSort.DateAdded)]
+    [InlineData(ClipKind.Apex, SceneWallSort.ReleaseDate)]
+    [InlineData(ClipKind.Apex, SceneWallSort.DateAdded)]
+    public async Task MoviesOfTheSameDate_ComeLowestIdFirst_OnEveryWallAndInPlayAll(ClipKind kind, SceneWallSort sort)
+    {
+        var date = new DateTime(2024, 1, 1);
+        var movies = await SeedSameDateMoviesAsync(datesOf: [date, date, date]);
+        foreach (var movie in movies.AsEnumerable().Reverse())
+        {
+            await AddHighlightAsync(movie, 10, 20);
+            await AddApexAsync(movie, 10);
+        }
+
+        var shown = kind switch
+        {
+            ClipKind.Highlight => (await wall.GetHighlightPageAsync(new SceneWallFilter(), sort, 1, 0, 50)).Cards.Select(c => c.MovieId),
+            ClipKind.Apex => (await wall.GetApexPageAsync(new SceneWallFilter(), sort, 1, 0, 50)).Cards.Select(c => c.MovieId),
+            _ => (await wall.GetPageAsync(new SceneWallFilter(), sort, 1, 0, 50)).Cards.Select(c => c.MovieId),
+        };
+        Assert.Equal(movies, shown.Distinct());
+        Assert.Equal(movies, (await wall.GetPlaylistAsync(kind, new SceneWallFilter(), sort, 1)).Select(c => c.MovieId).Distinct());
+    }
+
+    [Fact]
+    public async Task MoviesOfTheSameDate_ComeLowestIdFirst_AndPageWithoutOverlap()
+    {
+        var movies = await SeedSameDateMoviesAsync(datesOf: [new DateTime(2024, 1, 1), new DateTime(2024, 1, 1), new DateTime(2024, 1, 1), null, null]);
+        List<string> expected = [.. movies.SelectMany(id => new[] { $"{id}/0", $"{id}/100" })];
+
+        List<string> paged = [];
+        for (var skip = 0; skip < 12; skip += 3)
+        {
+            var page = await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, skip, 3);
+            Assert.Equal(10, page.TotalCount);
+            paged.AddRange(page.Cards.Select(c => $"{c.MovieId}/{c.StartSeconds}"));
+        }
+
+        Assert.Equal(expected, paged);
+    }
+
+    /// <summary>A movie for each date, in that order, with two scenes each, the later one added first.</summary>
+    private async Task<List<int>> SeedSameDateMoviesAsync(DateTime?[] datesOf)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        List<int> ids = [];
+        foreach (var date in datesOf)
+        {
+            var movie = new Movie { Code = $"SAME-{ids.Count + 1:000}", MetaReleaseDate = date, FileAddedAt = new DateTime(2025, 1, 1), LocalFileSizeBytes = 1, MediaDurationSeconds = 3600 };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            foreach (var start in new[] { 100, 0 })
+            {
+                db.Scenes.Add(new Scene { MovieId = movie.Id, StartSeconds = start });
+                await db.SaveChangesAsync();
+            }
+            ids.Add(movie.Id);
+        }
+        return ids;
+    }
+
+    [Fact]
+    public async Task ExistingFilterIds_AreTheTagsAndActorsThatAreStillThere()
+    {
+        await SeedAsync();
+        const int gone = 999_999;
+
+        var existing = await wall.GetExistingFilterIdsAsync([bathId, gone, playId], [gone, rinId]);
+        Assert.Equal([playId, bathId], existing.TagIds.Order());
+        Assert.Equal([rinId], existing.ActorIds);
+
+        var none = await wall.GetExistingFilterIdsAsync([], []);
+        Assert.Empty(none.TagIds);
+        Assert.Empty(none.ActorIds);
+    }
+
+    [Theory]
+    [InlineData(ClipKind.Scene)]
+    [InlineData(ClipKind.Highlight)]
+    [InlineData(ClipKind.Apex)]
+    public async Task PlaylistClips_KeepTheOrderAskedFor_AndLeaveOutDeletedClips(ClipKind kind)
+    {
+        await SeedAsync();
+        foreach (var start in new[] { 10, 200, 400 })
+        {
+            await AddHighlightAsync(oldMovieId, start, start + 5);
+            await AddApexAsync(oldMovieId, start);
+        }
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var movie in db.Movies) movie.LocalFileSizeBytes = 1;
+            await db.SaveChangesAsync();
+        }
+        var ids = await wall.GetPlaylistIdsAsync(kind, new SceneWallFilter(), SceneWallSort.ReleaseDate, 1);
+        Assert.Equal(3, ids.Length);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await (kind switch
+            {
+                ClipKind.Highlight => db.MovieHighlights.Where(h => h.Id == ids[1]).ExecuteDeleteAsync(),
+                ClipKind.Apex => db.MovieApexes.Where(a => a.Id == ids[1]).ExecuteDeleteAsync(),
+                _ => db.Scenes.Where(s => s.Id == ids[1]).ExecuteDeleteAsync(),
+            });
+        }
+
+        Assert.Equal([ids[2], ids[0]], (await wall.GetPlaylistClipsAsync(kind, [ids[2], ids[1], ids[0]])).Select(c => c.Id));
     }
 
     [Fact]

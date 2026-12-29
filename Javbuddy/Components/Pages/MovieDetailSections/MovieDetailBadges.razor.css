@@ -54,7 +54,7 @@
 
 a.movie-detail-badge,
 button.movie-detail-badge {
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
     text-decoration: none;
     cursor: pointer;
     font-family: inherit;
@@ -65,7 +65,7 @@ button.movie-detail-badge {
     appearance: none;
     background: none;
     border: 0;
-    color: #6ea8fe;
+    color: var(--jb-link-bright);
     cursor: pointer;
     font: inherit;
     margin: 0;

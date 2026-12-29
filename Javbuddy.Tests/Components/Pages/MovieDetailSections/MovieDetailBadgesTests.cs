@@ -8,6 +8,7 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -287,6 +288,35 @@ public class MovieDetailBadgesTests : BunitContext
         cut.Find("button.movie-detail-play-caret").Click();
         cut.FindAll(".movie-detail-play-menu button.movie-detail-version-choice").Single(b => b.TextContent.Contains("Play movie")).Click();
         Assert.Equal(1, played);
+    }
+
+    [Theory]
+    [InlineData("button.movie-detail-play-caret", ".movie-detail-play-split")]
+    [InlineData("button.movie-detail-badge-versions", ".movie-detail-version-anchor")]
+    public void AMenusButton_GetsTheFocusBack_FromEscapeAndAnEntryPickedWithTheKeyboard(string button, string anchor)
+    {
+        JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetVoidResult();
+        var cut = RenderBadges(MovieWithTwoVersions(), p => p.Add(x => x.CanPlay, true).Add(x => x.Highlights, [Highlight(1, 0, 10)]));
+
+        // The mouse: a click beside the menu, and one on an entry.
+        cut.Find(button).Click();
+        cut.Find(".movie-detail-version-backdrop").Click();
+        cut.Find(anchor).KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        cut.Find(button).Click();
+        cut.FindAll(".movie-detail-version-choice")[0].Click(new MouseEventArgs { Detail = 1 });
+        Assert.Equal(0, Focused());
+
+        cut.Find(button).Click();
+        cut.Find(anchor).KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        Assert.Empty(cut.FindAll(".movie-detail-version-menu"));
+        Assert.Equal(1, Focused());
+
+        cut.Find(button).Click();
+        cut.FindAll(".movie-detail-version-choice")[0].Click(new MouseEventArgs { Detail = 0 });
+        Assert.Empty(cut.FindAll(".movie-detail-version-menu"));
+        Assert.Equal(2, Focused());
+
+        int Focused() => JSInterop.Invocations.Count(i => i.Identifier == "Blazor._internal.domWrapper.focus");
     }
 
     [Fact]

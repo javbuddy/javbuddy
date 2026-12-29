@@ -129,12 +129,13 @@
     }
     else
     {
+        var shown = portrait;
         <ActorImageUploadModal Show="true"
                                ActorId="@photoActor.ActorId!.Value"
                                ActorName="@photoActor.Name"
                                InitialImage="@portrait"
                                OnClose="BackToPicker"
-                               OnPhotoChanged="OnPhotoChanged" />
+                               OnPhotoChanged="() => OnPhotoChanged(shown)" />
     }
 }
 
@@ -170,9 +171,10 @@
         portrait = null;
     }
 
-    private async Task OnPhotoChanged()
+    // A save can end after its dialog was closed; a dialog opened since then stays (#725).
+    private async Task OnPhotoChanged(ActorImageUploadModal.InitialImageSource saved)
     {
-        ClosePhotoDialogs();
+        if (ReferenceEquals(saved, portrait)) ClosePhotoDialogs();
         await OnChanged.InvokeAsync();
     }
     // The one cast member whose add-tag search is open, if any.

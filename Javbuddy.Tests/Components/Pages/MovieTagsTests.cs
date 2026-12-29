@@ -183,13 +183,13 @@ public class MovieTagsTests : InteractiveBunitContext
     {
         var tagService = RegisterServices([Item(1, "Solo"), Item(2, "Cosplay"), Item(3, "ram", parent: "Cosplay")]);
         var cut = Render<MovieTags>();
-        var input = cut.WaitForElement("input[placeholder='Search tags…']");
+        cut.WaitForElement("input[placeholder='Search tags…']");
         tagService.ClearReceivedCalls();
 
-        input.Input("cos");
+        cut.TypeInto("input[placeholder='Search tags…']", "cos");
 
         cut.WaitForAssertion(() => Assert.Equal(["Cosplay", "ram"], RowNames(cut)));
-        input.Input("zzz");
+        cut.TypeInto("input[placeholder='Search tags…']", "zzz");
         cut.WaitForAssertion(() => Assert.Contains("No tags found.", cut.Markup));
         tagService.DidNotReceiveWithAnyArgs().GetTagsAsync();
     }

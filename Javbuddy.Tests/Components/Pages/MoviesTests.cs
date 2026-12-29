@@ -1531,7 +1531,7 @@ public class MoviesTests : BunitContext
         // Each keystroke's task completes once its handler has: the superseded ones when cancelled,
         // the last one only after its reload, so awaiting them needs no wall-clock timeout.
         var keystrokes = new[] { "A", "AA", "AAB" }
-            .Select(value => cut.Find("input[type=search]").InputAsync(new ChangeEventArgs { Value = value }))
+            .Select(value => cut.InvokeAsync(() => cut.Find("input[type=search]").InputAsync(value)))
             .ToList();
         // Events only queue while the renderer's dispatcher is busy; this runs after all three, so
         // the last one's debounce is on the fake clock before it's advanced.

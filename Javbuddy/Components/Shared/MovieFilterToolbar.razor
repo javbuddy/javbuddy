@@ -15,8 +15,9 @@
            class="form-control form-control-sm w-auto"
            style="min-width: 220px;"
            placeholder="@SearchPlaceholder" aria-label="@SearchPlaceholder"
-           value="@localTextFilter"
-           @oninput="HandleTextInput" />
+           @bind:get="localTextFilter"
+           @bind:set="HandleTextInput"
+           @bind:event="oninput" />
 
     @* One backdrop for both menus, before their wrappers (see the dropdown convention in docs/ui-guidelines.md). *@
     @if (showFilterDropdown || showSortDropdown)
@@ -288,9 +289,9 @@
         new($"Got ({StatusCounts.GotCount})", State.Status == MovieStatus.Got, EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Status = MovieStatus.Got))),
     ];
 
-    private async Task HandleTextInput(ChangeEventArgs e)
+    private async Task HandleTextInput(string? value)
     {
-        var val = e.Value?.ToString() ?? "";
+        var val = value ?? "";
         localTextFilter = val;
 
         textFilterDebouncer ??= new Debouncer(TimeProvider);
@@ -352,6 +353,8 @@
     private async Task HandleResetFilters()
     {
         textFilterDebouncer?.Cancel();
+        // Text typed just now isn't in the state yet, so clearing that wouldn't reach the box.
+        localTextFilter = "";
         showFilterDropdown = false;
         await OnResetFilters.InvokeAsync();
     }

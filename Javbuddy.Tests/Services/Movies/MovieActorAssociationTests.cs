@@ -524,4 +524,54 @@ public class MovieActorAssociationTests
         Assert.Equal("Mikami Yua", (await verify.Movies.SingleAsync(movie => movie.Id == duplicatedId)).MetaActresses);
         Assert.Equal("Mikami Yua", (await verify.Movies.SingleAsync(movie => movie.Id == cleanId)).MetaActresses);
     }
+
+    [Fact]
+    public async Task SynchronizeActorsAsync_ReadCount_DoesNotGrowWithTheActorsNames()
+    {
+        var selects = new SelectCommandCounter();
+        using var factory = new TestDbContextFactory(selects);
+        var one = new Actor { FirstName = "Aika", Aliases = { new ActorAlias { Name = "Aika 1" } } };
+        var many = new Actor { FirstName = "Rin" };
+        foreach (var i in Enumerable.Range(1, 12)) many.Aliases.Add(new ActorAlias { Name = $"Rin {i}" });
+        await factory.AddRangeAsync(one, many, new Movie { Code = "ABC-001", MetaActresses = "Aika 1" }, new Movie { Code = "ABC-002", MetaActresses = "Rin 12" });
+
+        async Task<int> CountAsync(int actorId)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            selects.Reset();
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [actorId]);
+            return selects.Count;
+        }
+
+        Assert.Equal(await CountAsync(one.Id), await CountAsync(many.Id));
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(["Aika", "Rin"], await check.Movies.OrderBy(m => m.Id).Select(m => m.MetaActresses!).ToListAsync());
+        Assert.Equal(2, await check.MovieActors.CountAsync());
+    }
+
+    /// <summary>An alias matches whatever its case and spaces, also where the database itself only folds ASCII letters.</summary>
+    [Theory]
+    [InlineData("Zoé Élan", "zoÉ élan")]
+    [InlineData("ＹＵＩ", "ｙｕｉ")]
+    [InlineData("山田 花子", "山田\u3000花子")]
+    [InlineData("山田\u3000花子", "山田花子")]
+    [InlineData("100% Yui_", "100%YUI_")]
+    public async Task SynchronizeActorsAsync_FindsAnUnlinkedMovie_ByAnAliasInAnotherCaseOrSpacing(string alias, string credited)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Noa", LastName = "Araki", Aliases = { new ActorAlias { Name = alias } } };
+        await factory.AddRangeAsync(actor,
+            new Movie { Code = "ABC-001", MetaActresses = $"Someone Else, {credited}" },
+            new Movie { Code = "ABC-002", MetaActresses = "Someone Else" },
+            new Movie { Code = "ABC-003" });
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id]);
+        }
+
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal("ABC-001", Assert.Single(await check.MovieActors.Select(l => l.Movie.Code).ToListAsync()));
+        Assert.Equal("Someone Else, Araki Noa", await check.Movies.Where(m => m.Code == "ABC-001").Select(m => m.MetaActresses).SingleAsync());
+    }
 }

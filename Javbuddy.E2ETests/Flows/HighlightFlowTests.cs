@@ -229,22 +229,23 @@ public class HighlightFlowTests
         await Expect(page.Locator(".video-player-modal-backdrop")).ToBeVisibleAsync();
     }
 
-    // Two highlights in two movies, found by a search token no other test uses, then Play all.
-    private async Task<IPage> PlayAllAsync(string token, string codePrefix, double firstEnd, double secondEnd)
+    // Highlights in as many movies, found by a search token no other test uses, then Play all.
+    private async Task<IPage> PlayAllAsync(string token, string codePrefix, double firstEnd, double secondEnd, CircuitConnection? connection = null, int clips = 2)
     {
-        foreach (var (n, end) in new[] { (1, firstEnd), (2, secondEnd) })
+        for (var n = 1; n <= clips; n++)
         {
             var movie = await SeedPlayableMovieAsync($"{codePrefix}-{n}");
             using var scope = fixture.App.Services.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, 0.3, end, $"{token} {n}");
+            await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, 0.3, n == 1 ? firstEnd : secondEnd, $"{token} {n}");
         }
         var page = await fixture.NewPageAsync();
+        if (connection is not null) await connection.AttachAsync(page);
         await page.GotoInteractiveAsync("/movies/scenes?view=highlights");
         await page.EvaluateAsync("() => localStorage.removeItem('javbuddy-clip-loop')");
         await page.Locator(".scene-wall-search").FillAsync(token);
-        await Expect(page.Locator(".scene-wall-count")).ToHaveTextAsync("2 highlights");
+        await Expect(page.Locator(".scene-wall-count")).ToHaveTextAsync($"{clips} highlights");
         await page.Locator(".play-all-btn", new() { HasText = "Play all" }).ClickAsync();
-        await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync("1 / 2");
+        await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync($"1 / {clips}");
         await Expect(page.Locator(".clip-controls-time")).Not.ToBeEmptyAsync();
         return page;
     }
@@ -296,6 +297,92 @@ public class HighlightFlowTests
         await page.AssertNoBlazorErrorAsync();
     }
 
+    private static readonly string Playing = $"() => {{ const v = document.querySelector('{Video}'); return v && !v.paused && v.readyState >= 3 && v.currentTime >= 0.3; }}";
+
+    private static async Task LoseConnectionAsync(IPage page, CircuitConnection connection)
+    {
+        await connection.CloseAsync();
+        await Expect(page.Locator("#components-reconnect-modal")).ToBeVisibleAsync();
+    }
+
+    private static async Task ReconnectAsync(IPage page, CircuitConnection connection)
+    {
+        connection.Restore();
+        await Expect(page.Locator("#components-reconnect-modal")).Not.ToBeVisibleAsync(new() { Timeout = 20000 });
+    }
+
+    /// <summary>N pressed while the connection is down never gets to .NET, so the clip stays: it ends where it should and
+    /// hands over then.</summary>
+    [Fact]
+    public async Task HighlightWall_PlayAll_NextPressedWithoutAConnection_LeavesThePlayerWorking()
+    {
+        var connection = new CircuitConnection();
+        var page = await PlayAllAsync("Zqxdown", "E2E-PLAYDOWN", 1.8, 2.8, connection, clips: 3);
+        var position = page.Locator(".clip-player-position");
+        await page.WaitForFunctionAsync(Playing);
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').pause()");
+
+        await LoseConnectionAsync(page, connection);
+        await page.Keyboard.PressAsync("n");
+        await ReconnectAsync(page, connection);
+
+        await Expect(position).ToHaveTextAsync("1 / 3");
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').play()");
+        await Expect(position).ToHaveTextAsync("2 / 3", new() { Timeout = 10000 });
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>.NET has moved on and said so, but its call that starts the controls on the next clip is lost.</summary>
+    [Fact]
+    public async Task HighlightWall_PlayAll_ConnectionLostBeforeTheNextClipsControlsStart_StartsThemAfterwards()
+    {
+        var connection = new CircuitConnection();
+        // Lengths 1.5 s and 2.5 s: the readout ("/ 0:01" or "/ 0:02") tells the clips' controls apart.
+        var page = await PlayAllAsync("Zqxinit", "E2E-PLAYINIT", 1.8, 2.8, connection, clips: 3);
+        var position = page.Locator(".clip-player-position");
+        var time = page.Locator(".clip-controls-time");
+        await page.WaitForFunctionAsync(Playing);
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').pause()");
+        var firstLength = (await time.TextContentAsync())![^4..];
+
+        // One of the options that call hands over.
+        var lost = connection.DropRepliesFrom("videoSelector");
+        await page.Keyboard.PressAsync("n");
+        await lost;
+        await Expect(position).ToHaveTextAsync("2 / 3");
+        await LoseConnectionAsync(page, connection);
+        await ReconnectAsync(page, connection);
+
+        await Expect(time).Not.ToHaveTextAsync(new System.Text.RegularExpressions.Regex($"{firstLength}$"));
+        await page.WaitForFunctionAsync(Playing);
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').pause()");
+        await page.Keyboard.PressAsync("n");
+        await Expect(position).ToHaveTextAsync("3 / 3");
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task HighlightWall_PlayAll_AClipThatEndsWithoutAConnection_MovesOnAfterwards()
+    {
+        var connection = new CircuitConnection();
+        var page = await PlayAllAsync("Zqxend", "E2E-PLAYEND", 2.8, 2.8, connection, clips: 2);
+        var position = page.Locator(".clip-player-position");
+
+        // The first moves on, and the last closes the player.
+        await LoseConnectionAsync(page, connection);
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v.paused && v.currentTime >= 2.7; }}");
+        await Expect(position).ToHaveTextAsync("1 / 2");
+        await ReconnectAsync(page, connection);
+        await Expect(position).ToHaveTextAsync("2 / 2");
+
+        await page.WaitForFunctionAsync(Playing);
+        await LoseConnectionAsync(page, connection);
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v.paused && v.currentTime >= 2.7; }}");
+        await ReconnectAsync(page, connection);
+        await Expect(page.Locator(".video-player-modal-backdrop")).ToHaveCountAsync(0);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
     [Fact]
     public async Task HighlightWall_PlayAll_NAndP_WorkWhileFullscreen()
     {
@@ -305,11 +392,13 @@ public class HighlightFlowTests
         var quick = new LocatorAssertionsToHaveTextOptions { Timeout = 3000 };
         var pause = $"() => document.querySelector('{Video}').pause()";
 
-        // Paused, so a clip's end can't move on before the key does.
+        // Paused, so a clip's end can't move on before the key does; once it plays, as it would start after the pause.
+        await page.WaitForFunctionAsync(Playing);
         await page.EvaluateAsync(pause);
         await page.Keyboard.PressAsync("n");
         await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync("2 / 2", quick);
         await page.WaitForFunctionAsync("() => document.fullscreenElement !== null");
+        await page.WaitForFunctionAsync(Playing);
         await page.EvaluateAsync(pause);
         await page.Keyboard.PressAsync("p");
         await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync("1 / 2", quick);

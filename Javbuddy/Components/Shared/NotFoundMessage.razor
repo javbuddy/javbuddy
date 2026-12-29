@@ -1,0 +1,39 @@
+@* What a page shows when what its address names doesn't exist. When the page is prerendered, the answer is a 404 too, so
+   show it only once that is certain. *@
+@implements IDisposable
+
+<h1 class="h3">@Title</h1>
+@if (Href is not null)
+{
+    <p><a href="@Href">@LinkText</a></p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>Where the link below goes; none when the page already has a way back.</summary>
+    [Parameter] public string? Href { get; set; }
+    [Parameter] public string? LinkText { get; set; }
+
+    private bool disposed;
+
+    // Null on a circuit.
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // Only as the answer is sent: with a 404 any earlier (or NavigationManager.NotFound()), the general Not Found page
+        // would take this one's place.
+        if (HttpContext is { Response: { HasStarted: false } response })
+        {
+            response.OnStarting(() =>
+            {
+                // Not when the page went on to show something else, or failed: that answer has its own status.
+                if (!disposed && response.StatusCode == StatusCodes.Status200OK) response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            });
+        }
+    }
+
+    public void Dispose() => disposed = true;
+}

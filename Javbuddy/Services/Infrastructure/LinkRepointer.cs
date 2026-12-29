@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>Moves the join rows of a merged-away entity onto the surviving one. A row the target already has
-/// (same <paramref name="key"/>) is just dropped, so the merge never creates a duplicate link. Changes are
+/// (same key) is just dropped, so the merge never creates a duplicate link. Changes are
 /// staged on the context; the caller saves.</summary>
 public static class LinkRepointer
 {

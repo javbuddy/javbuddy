@@ -1,7 +1,7 @@
 namespace Javbuddy.Components.Shared;
 
-/// <summary>A fixed list the player steps through: Play all / Shuffle on the Movies page and the Scenes
-/// wall, and Movie Detail's Play menu. Holds the order and the current position; the host decides what
+/// <summary>A fixed list the player steps through: Play all / Shuffle on the Movies page, and Movie Detail's
+/// Play menu and clips (the clip walls use <see cref="ClipPlaylist"/>). Holds the order and the current position; the host decides what
 /// playing an entry means.</summary>
 public sealed class Playlist<T>(T[] items, int startIndex = 0)
 {

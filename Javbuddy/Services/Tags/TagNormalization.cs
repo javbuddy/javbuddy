@@ -340,7 +340,7 @@ public static class TagNormalization
         // Tracked, so that changing their links raises their version.
         await db.Movies.Where(m => changed.Contains(m.Id)).LoadAsync(ct);
         await db.SaveChangesAsync(ct);
-        await SyncMetaGenresAsync(db, changed, ct);
+        await SyncMetaGenresAsync(db, changed);
     }
 
     /// <summary>Deletes the tags banned by the ignore list, or superseded by a replacement rule matching their own name,
@@ -354,7 +354,7 @@ public static class TagNormalization
         var context = await LoadContextAsync(db, ct);
         var candidateIds = context.KnownTags
             .Where(t => context.Ignored.Any(i => Matches(i.Value, i.MatchMode, t.Name))
-                || context.Rules.Any(r => Matches(r.SourceValue, r.MatchMode, t.Name)))
+                || (FindRule(t.Name, context.Rules) is { } rule && rule.TargetTagId != t.Id))
             .Select(t => t.Id)
             .ToList();
         if (candidateIds.Count == 0) return;
@@ -380,7 +380,11 @@ public static class TagNormalization
             db.ChangeTracker.Clear();
             await RepointHistoryAsync(db, context, unusedIds, ct);
 
-            // Its subtags move to the top level.
+            // Its subtags move to the top level, so the genre text of their movies no longer names it.
+            var movieIds = await db.MovieTags.Where(link => link.Tag.ParentTagId != null && unusedIds.Contains(link.Tag.ParentTagId.Value))
+                .Select(link => link.MovieId)
+                .Distinct()
+                .ToListAsync(ct);
             await db.Tags.Where(t => t.ParentTagId != null && unusedIds.Contains(t.ParentTagId.Value))
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.ParentTagId, (int?)null), ct);
             // Checked again by the delete itself: a clip can be given a tag without the catalog lock. If one was, that tag
@@ -388,6 +392,8 @@ public static class TagNormalization
             if (await unused.Where(t => unusedIds.Contains(t.Id)).ExecuteDeleteAsync(ct) == unusedIds.Count)
             {
                 await transaction.CommitAsync(ct);
+                // After the commit, like a tag edit: other writers get in between its saves.
+                await SyncMetaGenresAsync(db, movieIds);
                 return;
             }
         }
@@ -445,66 +451,71 @@ public static class TagNormalization
         return new GenreResolution(raw, resolved, known is not null);
     }
 
-    private const int SyncChunkSize = 500;
+    /// <summary>Movies per save of <see cref="SyncMetaGenresAsync"/>. A movie changed between a chunk's read and its save
+    /// makes the whole chunk save again, so a larger one gets slower while others edit.</summary>
+    private const int SyncChunkSize = 250;
 
     /// <summary>Rebuilds and saves Movie.MetaGenres from each movie's current MovieTag links — call after
     /// any Tag rename/merge/delete/ignore so the display cache matches the canonical relational
     /// data. A movie whose tags change meanwhile is rebuilt from the new ones. A tag can be on most of the library, so
     /// the movies and their links are read untracked, a chunk at a time, and only a movie whose text changes is
     /// tracked: as a placeholder holding its id, the version it was read at and the text, which is forgotten again
-    /// once it's saved.</summary>
-    public static async Task SyncMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
+    /// once it's saved.
+    /// <para>Each chunk is a save of its own, so on SQLite other writers get in between; until the last one, some movies
+    /// still have the old text. So keep the catalog lock (<see cref="LockCatalogAsync"/>) until this returns: whatever goes
+    /// by the text takes that lock too. There is no token on purpose: the links are saved by now, and a request cancelled
+    /// halfway would leave old names in the text, from which the library pass makes tags again.</para></summary>
+    public static async Task SyncMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds)
     {
-        var placeholders = new List<Movie>();
-        try
+        foreach (var chunk in movieIds.Distinct().Order().Chunk(SyncChunkSize))
         {
-            await db.SaveDerivedAsync(again => SetMetaGenresAsync(db, again ?? movieIds, placeholders, ct), ct);
-        }
-        finally
-        {
-            // Not left for the caller's next query to find instead of the real movie.
-            foreach (var placeholder in placeholders)
+            var placeholders = new List<Movie>();
+            try
             {
-                db.Entry(placeholder).State = EntityState.Detached;
+                await db.SaveDerivedAsync(again => SetMetaGenresAsync(db, [.. again ?? chunk], placeholders), CancellationToken.None);
+            }
+            finally
+            {
+                // Not left for the caller's next query to find instead of the real movie.
+                foreach (var placeholder in placeholders)
+                {
+                    db.Entry(placeholder).State = EntityState.Detached;
+                }
             }
         }
     }
 
-    private static async Task SetMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, List<Movie> placeholders, CancellationToken ct)
+    private static async Task SetMetaGenresAsync(AppDbContext db, List<int> ids, List<Movie> placeholders)
     {
         // A movie the caller already tracks is set as it is; a second instance of it couldn't be attached.
         var trackedMovies = db.ChangeTracker.Entries<Movie>()
             .Where(entry => entry.State != EntityState.Added)
             .ToDictionary(entry => entry.Entity.Id, entry => entry.Entity);
 
-        foreach (var chunk in movieIds.Distinct().Order().Chunk(SyncChunkSize))
-        {
-            var ids = chunk.ToList();
-            // Before the links, so a tag added in between shows as a newer version.
-            var movies = await db.Movies
-                .Where(m => ids.Contains(m.Id))
-                .OrderBy(m => m.Id)
-                .Select(m => new { m.Id, m.MetaGenres, m.Version })
-                .ToListAsync(ct);
-            var tagNames = (await db.MovieTags
-                .Where(mt => ids.Contains(mt.MovieId))
-                .Select(mt => new { mt.MovieId, mt.Tag.Name, ParentName = mt.Tag.ParentTag != null ? mt.Tag.ParentTag.Name : null })
-                .ToListAsync(ct))
-                .ToLookup(tag => tag.MovieId, tag => QualifiedName(tag.Name, tag.ParentName));
+        // Before the links, so a tag added in between shows as a newer version.
+        var movies = await db.Movies
+            .Where(m => ids.Contains(m.Id))
+            .OrderBy(m => m.Id)
+            .Select(m => new { m.Id, m.MetaGenres, m.Version })
+            .ToListAsync();
+        var tagNames = (await db.MovieTags
+            .Where(mt => ids.Contains(mt.MovieId))
+            .Select(mt => new { mt.MovieId, mt.Tag.Name, ParentName = mt.Tag.ParentTag != null ? mt.Tag.ParentTag.Name : null })
+            .ToListAsync())
+            .ToLookup(tag => tag.MovieId, tag => QualifiedName(tag.Name, tag.ParentName));
 
-            foreach (var row in movies)
+        foreach (var row in movies)
+        {
+            var genres = FormatGenres(tagNames[row.Id]);
+            if (trackedMovies.TryGetValue(row.Id, out var tracked))
             {
-                var genres = FormatGenres(tagNames[row.Id]);
-                if (trackedMovies.TryGetValue(row.Id, out var tracked))
-                {
-                    tracked.MetaGenres = genres;
-                }
-                else if (!string.Equals(row.MetaGenres, genres, StringComparison.Ordinal))
-                {
-                    var placeholder = db.Attach(new Movie { Id = row.Id, MetaGenres = row.MetaGenres, Version = row.Version }).Entity;
-                    placeholder.MetaGenres = genres;
-                    placeholders.Add(placeholder);
-                }
+                tracked.MetaGenres = genres;
+            }
+            else if (!string.Equals(row.MetaGenres, genres, StringComparison.Ordinal))
+            {
+                var placeholder = db.Attach(new Movie { Id = row.Id, MetaGenres = row.MetaGenres, Version = row.Version }).Entity;
+                placeholder.MetaGenres = genres;
+                placeholders.Add(placeholder);
             }
         }
     }
@@ -659,7 +670,7 @@ public static class TagNormalization
 
     /// <summary>MetaGenres's value for a movie's effective tags: canonical names ("Parent##Name" for a
     /// subtag), sorted, comma-joined; null when there are none.</summary>
-    private static string? FormatGenres(IEnumerable<Tag> tags) =>
+    internal static string? FormatGenres(IEnumerable<Tag> tags) =>
         FormatGenres(tags.Select(t => QualifiedName(t.Name, t.ParentTag?.Name)));
 
     private static string QualifiedName(string name, string? parentName) =>
@@ -823,6 +834,8 @@ public static class TagNormalization
         context.Ignored.Any(i => Matches(i.Value, i.MatchMode, raw))
         || (context.AutoIgnoreNonLatin && TagScriptDetector.ContainsNonLatinScript(raw));
 
+    /// <summary>The rule for a name: an exact one before a case-insensitive one, then the oldest, which is the order
+    /// <see cref="LoadContextAsync"/> reads them in.</summary>
     private static TagReplacementRule? FindRule(string raw, List<TagReplacementRule> rules) =>
         rules.FirstOrDefault(r => Matches(r.SourceValue, r.MatchMode, raw));
 
@@ -866,7 +879,8 @@ public static class TagNormalization
         var settings = await db.TagSettings.ReadSingleRowAsync(ct);
         return new NormalizationContext(
             await db.IgnoredTags.AsNoTracking().ToListAsync(ct),
-            await db.TagReplacementRules.AsNoTracking().Include(r => r.TargetTag).ThenInclude(t => t.ParentTag).ToListAsync(ct),
+            await db.TagReplacementRules.AsNoTracking().Include(r => r.TargetTag).ThenInclude(t => t.ParentTag)
+                .OrderByDescending(r => r.MatchMode == TagMatchMode.Exact).ThenBy(r => r.Id).ToListAsync(ct),
             await db.Tags.Include(t => t.ParentTag).ToListAsync(ct),
             settings?.AutoIgnoreNonLatinTags ?? false);
     }

@@ -9,6 +9,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents.SortQueue;
 using Microsoft.EntityFrameworkCore;
@@ -73,8 +74,9 @@ public sealed record MovieFileEdit(bool SetPrimary = false, bool SetVrType = fal
 /// caller for review until the user confirms which fields to apply via
 /// ApplyJavinizerMetadataAsync. <see cref="Actresses"/> is the scraped cast as applying it would
 /// store it (tracked actors' aliases resolved to their main name), so the preview compares like with like.
-/// <see cref="Failure"/> says why a fetch that isn't a <see cref="Success"/> gave nothing.</summary>
-public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed);
+/// <see cref="Failure"/> says why a fetch that isn't a <see cref="Success"/> gave nothing.
+/// <see cref="IsShortened"/>: scenes were removed from the movie's video, so the scraped runtime isn't its own.</summary>
+public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed, bool IsShortened = false);
 
 /// <summary>The rules a movie's status and favorite flag follow however they're set (a toggle, a setter, a bulk
 /// edit). Each returns whether anything changed.</summary>
@@ -420,15 +422,7 @@ public sealed class MovieService(
         var matcher = NfoActorMatching.CreateNameMatcher(actor, null);
         NfoActorMatching.UpdateMovieMetaActresses(movie, matcher, actor.DisplayName);
 
-        await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier.NotifyChanged();
-
-        // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
-        // Rescan, mirroring TagService.AddTagToMovieAsync's matching comment.
-        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-
-        return OperationResult.Ok();
+        return await SaveCastAsync(db, movie, ct);
     }
 
     public Task<OperationResult> RemoveActorFromMovieAsync(int movieId, int actorId, CancellationToken ct = default) =>
@@ -462,15 +456,7 @@ public sealed class MovieService(
             .ToList();
         movie.MetaActresses = remainingNames.Count > 0 ? string.Join(", ", remainingNames) : null;
 
-        await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier.NotifyChanged();
-
-        // See AddActorToMovieAsync's matching comment: re-check .nfo drift immediately instead of
-        // only on the next scheduled Library Rescan.
-        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-
-        return OperationResult.Ok();
+        return await SaveCastAsync(db, movie, ct);
     }
 
     public Task<OperationResult> RemoveActorFromMovieAsync(int movieId, string actorName, CancellationToken ct = default) =>
@@ -511,13 +497,20 @@ public sealed class MovieService(
 
         movie.MetaActresses = remainingNames.Count > 0 ? string.Join(", ", remainingNames) : null;
 
+        return await SaveCastAsync(db, movie, ct);
+    }
+
+    /// <summary>The end of every cast edit, once the movie's MetaActresses is changed: links the actors it names now and
+    /// saves both.</summary>
+    private async Task<OperationResult> SaveCastAsync(AppDbContext db, Movie movie, CancellationToken ct)
+    {
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
         await db.SaveChangesAsync(ct);
         movieChangeNotifier.NotifyChanged();
 
-        // See AddActorToMovieAsync's matching comment: re-check .nfo drift immediately instead of
-        // only on the next scheduled Library Rescan.
-        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
+        // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
+        // Rescan, mirroring TagService.AddTagToMovieAsync's matching comment.
+        await nfoSyncService.CheckMovieNfoConflictAsync(movie.Id, ct);
 
         return OperationResult.Ok();
     }
@@ -698,7 +691,8 @@ public sealed class MovieService(
 
         var actresses = await MovieActorAssociation.NormalizeCastAsync(
             db, MovieMetadataMapper.FormatActresses(scrapeResult.Movie.Actresses), ct);
-        return new MovieMetadataFetchResult(true, null, scrapeResult.Movie, actresses);
+        var removals = await db.CompletedSceneRemovals.AsNoTracking().Where(r => r.MovieId == movieId).ToListAsync(ct);
+        return new MovieMetadataFetchResult(true, null, scrapeResult.Movie, actresses, IsShortened: SceneRemovalSavings.IsShortened(movie, removals));
     }
 
     public Task<OperationResult> ApplyJavinizerMetadataAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct = default) =>
@@ -724,7 +718,7 @@ public sealed class MovieService(
         if (options.ImportLabel && !string.IsNullOrWhiteSpace(scraped.Label)) movie.MetaLabel = scraped.Label;
         if (options.ImportSeries && !string.IsNullOrWhiteSpace(scraped.Series)) movie.MetaSeries = scraped.Series;
         if (options.ImportDirector && !string.IsNullOrWhiteSpace(scraped.Director)) movie.MetaDirector = scraped.Director;
-        if (options.ImportRuntime && scraped.Runtime.HasValue) movie.MetaRuntimeMinutes = scraped.Runtime;
+        if (options.ImportRuntime && MovieMetadataMapper.ResolveRuntime(scraped) is { } runtime) movie.MetaRuntimeMinutes = runtime;
         if (options.ImportDescription && !string.IsNullOrWhiteSpace(scraped.Description)) movie.MetaDescription = scraped.Description;
 
         var castOrGenresChanged = false;

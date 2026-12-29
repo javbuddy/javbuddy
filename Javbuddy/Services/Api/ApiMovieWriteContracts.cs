@@ -39,10 +39,10 @@ public sealed record MovieBulkEditResponse(IReadOnlyList<MovieBulkEditItem> Item
 /// may have applied anyway.</summary>
 public sealed record MovieBulkEditItem(int MovieId, bool Success, string? Error);
 
-/// <summary>PATCH /movies/{id}/metadata (this record documents the body; the route reads it field by field). Only the
-/// fields sent change. For a text field or <c>releaseDate</c>, <c>null</c> (or "") clears it; <c>contentType</c> can't
-/// be cleared. <c>title</c> is the display title (shown throughout the app and written to the .nfo);
-/// <c>manualTitle</c> is Javbuddy's own override, used only while <c>title</c> is empty. An unknown field is a 400.</summary>
+/// <summary>PATCH /movies/{id}/metadata. Only the fields sent change. For a text field or <c>releaseDate</c>,
+/// <c>null</c> (or "") clears it; <c>contentType</c> can't be cleared. <c>title</c> is the display title (shown
+/// throughout the app, and what an .nfo sync writes); <c>manualTitle</c> is Javbuddy's own override, used only while
+/// <c>title</c> is empty. An unknown field is a 400.</summary>
 public sealed record MovieMetadataPatch(
     [ApiLimits(Max = ApiMappers.MaxManualTitleLength)] string? ManualTitle = null,
     string? Title = null,
@@ -59,8 +59,7 @@ public sealed record MovieMetadataPatch(
 /// wasn't done (the movie's folder had no .nfo and one couldn't be created).</summary>
 public sealed record MovieMetadataPatchResult(MovieDetail Movie, string? Warning);
 
-/// <summary>PATCH /movies/{id}/files/{fileId} (this record documents the body; the route reads it field by field). Only
-/// the fields sent change. <c>isPrimary</c>: true makes this the main version (false isn't accepted: make another
+/// <summary>PATCH /movies/{id}/files/{fileId}. Only the fields sent change. <c>isPrimary</c>: true makes this the main version (false isn't accepted: make another
 /// version primary instead). <c>vrType</c>: one of the VR / 3D formats ("VR180 SBS", "3D SBS", …), or <c>null</c> for
 /// flat video, pinned so a rescan keeps it. <c>detectVr</c>: true goes back to the detected format (not with
 /// <c>vrType</c>). <c>contentType</c> can't be cleared. Only Javbuddy's data changes; no file is renamed.</summary>
@@ -110,7 +109,8 @@ public sealed record JavinizerFetch(string FetchId, DateTime ExpiresAt, IReadOnl
 
 /// <summary>One field's current and scraped value as text (a date as "2024-05-01", the runtime in minutes).
 /// <c>incoming</c> is null when the scrape has none, so applying the field changes nothing; <c>changed</c> says the
-/// scrape has a different value (the fields the app's own picker pre-selects).</summary>
+/// scrape has a different value (the fields the app's own picker pre-selects). It is false for the runtime of a movie with
+/// removed scenes, because the scraped one is that of the whole release; it can still be applied.</summary>
 public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, string? Incoming, bool Changed);
 
 /// <summary>POST /movies/{id}/metadata/javinizer/apply: the <c>fetchId</c> a fetch returned and the fields to take
@@ -118,7 +118,8 @@ public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, s
 public sealed record JavinizerApplyRequest([ApiNotNull] string? FetchId, [ApiNotNull, ApiLimits(Min = 1)] IReadOnlyList<JavinizerField>? Fields);
 
 /// <summary>POST /movies/{id}/nfo/sync. <c>written</c> is false when nothing was written: the movie has no .nfo, it's
-/// read-only, or it already matched. <c>nfoDrift</c> is the .nfo drift recorded afterwards.</summary>
+/// read-only or can't be read, something else kept changing it, or it already held everything a sync writes (the rating
+/// and the actors aren't written). <c>nfoDrift</c> is the .nfo drift recorded afterwards.</summary>
 public sealed record NfoSyncResult(
     int MovieId,
     bool Written,

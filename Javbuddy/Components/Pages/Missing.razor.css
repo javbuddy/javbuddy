@@ -86,7 +86,7 @@
 
     :root[data-theme="dark"] .missing-icon-btn:hover {
         background-color: var(--jb-dark-hover);
-        color: #4fc3e0;
+        color: var(--jb-info-bright);
     }
 
 @media (max-width: 900px) {

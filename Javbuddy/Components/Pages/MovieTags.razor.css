@@ -129,7 +129,7 @@
 
 :root[data-theme="dark"] .tags-rail-item.active {
     background-color: rgba(79, 195, 224, 0.18);
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
 }
 
 :root[data-theme="dark"] .tags-rail-count {
@@ -138,7 +138,7 @@
 }
 
 :root[data-theme="dark"] .tags-rail-item.active .tags-rail-count {
-    color: #4fc3e0;
+    color: var(--jb-info-bright);
     background-color: rgba(79, 195, 224, 0.2);
 }
 

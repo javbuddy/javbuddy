@@ -38,7 +38,8 @@ public interface ILibraryFolderResolver
     /// folder.</item>
     /// <item>Folders inside a reachable root that a Got movie is recorded in (<see cref="Movie.LocalGroupFolder"/>) and
     /// that have no folders in them or can't be listed: a drive mounted there. One that no longer exists was deleted or
-    /// renamed, unless the folder above it is empty in turn.</item>
+    /// renamed, unless the folder above it is empty in turn. A movie recorded in a system folder is looked for in every
+    /// root instead (<see cref="LibraryFolderRules.IsInSystemFolder"/>).</item>
     /// </list>
     /// Lists each folder that Got movies are recorded in, so not for use per movie: see the other overload.</summary>
     Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default);
@@ -167,12 +168,15 @@ public sealed class LibraryFolderResolver(
                 .Select(m => new { m.LocalRootPath, m.LocalGroupFolder })
                 .Distinct()
                 .ToListAsync(ct);
-            // Not rescanned since the column was added, so these are looked for by code.
-            var unrecorded = await got.Where(m => m.LocalGroupFolder == null).Select(m => new { m.Code, m.LocalRootPath }).ToListAsync(ct);
+            // Not rescanned since the column was added, or recorded in a system folder, so these are looked for by code.
+            var systemFolders = folders.Select(f => f.LocalGroupFolder!).Where(LibraryFolderRules.IsInSystemFolder).Distinct().ToList();
+            var unrecorded = await got.Where(m => m.LocalGroupFolder == null || systemFolders.Contains(m.LocalGroupFolder))
+                .Select(m => new MovieLocation(m.Code, m.LocalRootPath, m.LocalGroupFolder))
+                .ToListAsync(ct);
             movies =
             [
-                .. folders.Select(f => new MovieLocation("", f.LocalRootPath, f.LocalGroupFolder)),
-                .. unrecorded.Select(m => new MovieLocation(m.Code, m.LocalRootPath, null)),
+                .. folders.Where(f => !systemFolders.Contains(f.LocalGroupFolder!)).Select(f => new MovieLocation("", f.LocalRootPath, f.LocalGroupFolder)),
+                .. unrecorded,
             ];
         }
         return await FindUnreachableAsync(movies, ct);
@@ -192,9 +196,13 @@ public sealed class LibraryFolderResolver(
             var groups = new SortedSet<string>(StringComparer.Ordinal);
             LibraryFolderIndex? index = null;
             var anyNotFound = false;
-            foreach (var movie in movies.Where(m => UnreachableFolders.IsSameFolder(m.Root!, root)))
+            foreach (var movie in movies)
             {
-                if (movie.GroupFolder is { } recorded)
+                // One recorded in a system folder could be in any root.
+                var isInSystemFolder = movie.GroupFolder is not null && LibraryFolderRules.IsInSystemFolder(movie.GroupFolder);
+                if (!isInSystemFolder && !UnreachableFolders.IsSameFolder(movie.Root!, root)) continue;
+
+                if (!isInSystemFolder && movie.GroupFolder is { } recorded)
                 {
                     groups.Add(recorded);
                     continue;
@@ -205,7 +213,7 @@ public sealed class LibraryFolderResolver(
                 if (index.Find(movie.Code) is { } folder) groups.Add(GetGroupFolder(root, folder)!);
                 else anyNotFound = true;
             }
-            if (anyNotFound) groups.UnionWith(index!.GroupFolders.Where(folder => !LibraryFolderRules.IsInSystemFolder(folder)));
+            if (anyNotFound) groups.UnionWith(index!.GroupFolders);
 
             unreachable.AddRange(groups.Select(group => FindUnreachableGroup(root, group, contents)).OfType<string>().Distinct().Except(unreachable).ToList());
         }
@@ -344,7 +352,9 @@ public sealed class LibraryFolderResolver(
         // absolute paths, no separators).
         if (string.IsNullOrWhiteSpace(code)
             || code.IndexOfAny(new[] { '/', '\\' }) >= 0
-            || code is "." or "..")
+            || code is "." or ".."
+            // Imported by an earlier version, which took a recycle bin with a video in it for a movie.
+            || LibraryFolderRules.IsSystemFolder(code))
         {
             return (null, null);
         }
@@ -445,11 +455,6 @@ public sealed class LibraryFolderResolver(
         var movieFolders = new List<string>();
         var queue = new Queue<(string DirPath, int Depth)>();
         queue.Enqueue((root, 0));
-        // Every ext4 drive has a lost+found that only root can read.
-        void AddUnreadable(string dir)
-        {
-            if (!LibraryFolderRules.IsInSystemFolder(GetRelativeFolder(root, dir))) unreadableFolders.Add(dir);
-        }
 
         while (queue.Count > 0)
         {
@@ -467,13 +472,13 @@ public sealed class LibraryFolderResolver(
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                AddUnreadable(currentDir);
+                unreadableFolders.Add(currentDir);
                 continue;
             }
 
             // Listed but not to be entered (mode r--): its folders have names here, but none can be found by its path. They
             // stay in the index, so a movie in one isn't taken for deleted.
-            if (dirs.Length > 0 && !dirs.Any(Directory.Exists)) AddUnreadable(currentDir);
+            if (dirs.Length > 0 && !dirs.Any(Directory.Exists)) unreadableFolders.Add(currentDir);
 
             // The file system's own order can change between scans, and with it which of two folders a code finds.
             Array.Sort(dirs, StringComparer.Ordinal);
@@ -481,7 +486,7 @@ public sealed class LibraryFolderResolver(
             {
                 var name = Path.GetFileName(dir);
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                switch (LibraryFolderRules.Classify(name, depth, () => HoldsMovieFiles(dir, AddUnreadable)))
+                switch (LibraryFolderRules.Classify(name, depth, () => HoldsMovieFiles(dir, unreadableFolders)))
                 {
                     case LibraryFolderKind.Movie:
                         index.TryAdd(name, dir);
@@ -507,7 +512,7 @@ public sealed class LibraryFolderResolver(
         return index;
     }
 
-    private static bool HoldsMovieFiles(string folder, Action<string> addUnreadable)
+    private static bool HoldsMovieFiles(string folder, SortedSet<string> unreadableFolders)
     {
         try
         {
@@ -519,7 +524,7 @@ public sealed class LibraryFolderResolver(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            addUnreadable(folder);
+            unreadableFolders.Add(folder);
             return false;
         }
     }

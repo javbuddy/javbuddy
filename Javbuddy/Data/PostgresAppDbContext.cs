@@ -1,8 +1,10 @@
+using Javbuddy.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 namespace Javbuddy.Data;
 
@@ -24,6 +26,10 @@ public class PostgresAppDbContext(DbContextOptions<PostgresAppDbContext> options
     {
         modelBuilder.HasPostgresExtension(CaseInsensitiveTextType);
         base.OnModelCreating(modelBuilder);
+        // Undated movies sort below every date, as on SQLite (see SqliteNullOrderingQuerySqlGeneratorFactory); Postgres can
+        // only walk an index whose NULLS placement matches the sort's.
+        modelBuilder.Entity<Movie>().HasIndex(m => new { m.MetaReleaseDate, m.Id })
+            .HasNullSortOrder(NullSortOrder.NullsLast, NullSortOrder.NullsLast);
         UnboundedText(modelBuilder);
     }
 

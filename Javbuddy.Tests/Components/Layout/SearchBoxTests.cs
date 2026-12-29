@@ -3,6 +3,7 @@ using Javbuddy.Components.Layout;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -37,6 +38,9 @@ public class SearchBoxTests : BunitContext
         return searchService;
     }
 
+    private static void Type(IRenderedComponent<SearchBox> cut, string text) =>
+        cut.TypeInto("input.search-input", text);
+
     [Fact]
     public void MovieWithMetadata_ShowsItsCachedPosterViaTheImageCacheEndpoint()
     {
@@ -44,7 +48,7 @@ public class SearchBoxTests : BunitContext
         SetUpServices(new SearchResults([movie], []));
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("AAA");
+        Type(cut, "AAA");
 
         cut.WaitForAssertion(() =>
         {
@@ -60,7 +64,7 @@ public class SearchBoxTests : BunitContext
         SetUpServices(new SearchResults([movie], []));
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("AAA");
+        Type(cut, "AAA");
 
         cut.WaitForAssertion(() =>
         {
@@ -76,7 +80,7 @@ public class SearchBoxTests : BunitContext
         SetUpServices(new SearchResults([], [actor]));
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("Hatano");
+        Type(cut, "Hatano");
 
         cut.WaitForAssertion(() =>
         {
@@ -93,7 +97,7 @@ public class SearchBoxTests : BunitContext
         SetUpServices(new SearchResults([], [actor]));
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("Hatano");
+        Type(cut, "Hatano");
 
         cut.WaitForAssertion(() =>
         {
@@ -110,14 +114,13 @@ public class SearchBoxTests : BunitContext
         var nav = Services.GetRequiredService<NavigationManager>();
 
         var cut = Render<SearchBox>();
-        var input = cut.Find("input.search-input");
-        input.Input("ABP 1");
+        Type(cut, "ABP 1");
         cut.Find("form.search-box").Submit();
 
         Assert.Matches("^http://localhost/\\?q=ABP%201&newSearch=[0-9a-f]{32}$", nav.Uri);
         // The page isn't told about an address it already had.
         var first = nav.Uri;
-        cut.Find("input.search-input").Input("ABP 1");
+        Type(cut, "ABP 1");
         cut.Find("form.search-box").Submit();
         Assert.NotEqual(first, nav.Uri);
         Assert.Empty(cut.FindAll(".search-dropdown"));
@@ -131,7 +134,7 @@ public class SearchBoxTests : BunitContext
         var nav = Services.GetRequiredService<NavigationManager>();
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("ABP");
+        Type(cut, "ABP");
         Assert.NotEmpty(cut.FindAll(".search-dropdown"));
 
         nav.NavigateTo("/movies/ABP-001");
@@ -151,7 +154,7 @@ public class SearchBoxTests : BunitContext
 
         var cut = Render<SearchBox>();
         var input = cut.Find("input.search-input");
-        input.Input("ABP");
+        Type(cut, "ABP");
         Assert.Equal("ABP", input.GetAttribute("value"));
 
         await cut.InvokeAsync(cut.Instance.OnLeave);
@@ -167,7 +170,7 @@ public class SearchBoxTests : BunitContext
         var searchService = SetUpServices(new SearchResults([new Movie { Code = "ABP-001" }], []), time);
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("ABP");
+        Type(cut, "ABP");
         await cut.InvokeAsync(cut.Instance.OnLeave);
         cut.Find("input.search-input").Focus();
 
@@ -191,7 +194,7 @@ public class SearchBoxTests : BunitContext
             .Returns(new[] { CatalogRow("SSIS-002"), CatalogRow("SSIS-001", "got") });
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("SSIS");
+        Type(cut, "SSIS");
 
         cut.WaitForAssertion(() => Assert.Contains("r18.dev Catalog", cut.Markup));
         var link = cut.FindAll("a.search-result").Single(a => a.TextContent.Contains("SSIS-002"));
@@ -205,7 +208,7 @@ public class SearchBoxTests : BunitContext
         SetUpServices(new SearchResults([], []));
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("SSIS");
+        Type(cut, "SSIS");
 
         cut.WaitForAssertion(() => catalog.Received().SuggestAsync("SSIS", Arg.Any<int>(), Arg.Any<CancellationToken>()));
         Assert.DoesNotContain("r18.dev Catalog", cut.Markup);
@@ -257,7 +260,7 @@ public class SearchBoxTests : BunitContext
     {
         SetUpServices(new SearchResults([], []));
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("ABP");
+        Type(cut, "ABP");
 
         Assert.Throws<MissingEventHandlerException>(() => cut.Find("input.search-input").FocusOut());
 
@@ -279,7 +282,7 @@ public class SearchBoxTests : BunitContext
         Services.AddSingleton(js);
 
         var cut = Render<SearchBox>();
-        cut.Find("input.search-input").Input("ABP");
+        Type(cut, "ABP");
 
         Assert.NotEmpty(cut.FindAll(".search-dropdown"));
         Assert.False(Renderer.UnhandledException.IsCompleted);

@@ -1355,6 +1355,88 @@ public class LibraryRescanTaskTests
         Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Code == "ABC-123")).Status);
     }
 
+    /// <summary>SF-2: a deleted movie was imported again from the recycle bin.</summary>
+    [Theory]
+    [InlineData("#recycle")]
+    [InlineData("@eaDir")]
+    [InlineData("$Recycle.Bin")]
+    [InlineData("System Volume Information")]
+    [InlineData("lost+found")]
+    [InlineData("@Recycle")]
+    [InlineData("@Recently-Snapshot")]
+    [InlineData("#snapshot")]
+    [InlineData("recycler")]
+    [InlineData("Network Trash Folder")]
+    [InlineData("Temporary Items")]
+    public async Task RunAsync_MoviesInASystemFolder_AreNeitherImportedNorKeptGot(string name)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "GHI-789", "GHI-789.mp4");
+        AddFolder(library, name, "Loose video.mp4");
+        AddFolder(library, $"{name}/ABC-123", "ABC-123.mp4");
+        AddFolder(library, $"{name}/ABC-124", "ABC-124.mp4");
+        AddFolder(library, $"Studio/{name}/Old/ABC-125", "ABC-125.mp4");
+        AddFolder(library, "Studio/GHI-790", "GHI-790.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "ABC-123", MetaTitle = "Kept", Status = MovieStatus.Got, LocalRootPath = library.Path, LocalGroupFolder = name });
+        // Imported by an earlier version, which took the folder itself for a movie.
+        await AddMovieAsync(factory, new Movie { Code = name, Status = MovieStatus.Got, LocalRootPath = library.Path, LocalGroupFolder = "" });
+
+        var (summary, _) = await RescanAsync(factory, library);
+
+        Assert.Contains("2 folders scanned", summary);
+        Assert.Contains("2 new movie(s) imported", summary);
+        Assert.Contains("2 movie(s) reverted to Wanted", summary);
+        await using var db = await factory.CreateDbContextAsync();
+        var reverted = await db.Movies.SingleAsync(m => m.Code == "ABC-123");
+        Assert.Equal((MovieStatus.Missing, "Kept"), (reverted.Status, reverted.MetaTitle));
+        Assert.Equal(["GHI-789", "GHI-790"], await db.Movies.Where(m => m.Status == MovieStatus.Got).OrderBy(m => m.Code).Select(m => m.Code).ToListAsync());
+    }
+
+    /// <summary>Its other copy is on a drive that isn't mounted. Reverted, it would be imported from its .nfo again later,
+    /// over the edited title.</summary>
+    [Fact]
+    public async Task RunAsync_AMovieRecordedInTheRecycleBin_StaysGotWhileAGroupFolderIsOffline()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "GHI-789", "GHI-789.mp4");
+        AddFolder(library, "#recycle/ABC-123", "ABC-123.mp4");
+        AddFolder(library, "vr");
+        await AddMovieAsync(factory, new Movie { Code = "ABC-123", MetaTitle = "Edited", Status = MovieStatus.Got, LocalRootPath = library.Path, LocalGroupFolder = "#recycle" });
+
+        await RescanAsync(factory, library);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Code == "ABC-123")).Status);
+        }
+
+        var folder = AddFolder(library, "vr/ABC-123", "ABC-123.mp4");
+        await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.nfo"), "<movie><title>From the file</title></movie>");
+        await RescanAsync(factory, library);
+
+        await using var after = await factory.CreateDbContextAsync();
+        var movie = await after.Movies.SingleAsync(m => m.Code == "ABC-123");
+        Assert.Equal((MovieStatus.Got, "Edited", "vr"), (movie.Status, movie.MetaTitle, movie.LocalGroupFolder));
+    }
+
+    /// <summary>SF-2: "#recycle" was searched first, being the first in order.</summary>
+    [Fact]
+    public async Task RunAsync_AMovieInTheRecycleBinAndInAGroupFolder_ReadsTheGroupFolder()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempDirectory();
+        AddFolder(library, "#recycle/ABC-123", "ABC-123.mp4");
+        var kept = AddFolder(library, "Studio/ABC-123", "ABC-123.mp4");
+
+        await RescanAsync(factory, library);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("Studio", (await db.Movies.SingleAsync()).LocalGroupFolder);
+        Assert.Equal(kept, await CreateRealClient(factory, library).ResolveMovieFolderPathAsync("ABC-123"));
+    }
+
     /// <summary>Made by a NAS or a Mac, and often not readable for anyone else: they would keep every deleted movie Got.</summary>
     [Theory]
     [InlineData("@Recycle")]

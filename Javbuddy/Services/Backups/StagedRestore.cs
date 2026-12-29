@@ -109,13 +109,44 @@ internal static class StagedRestore
 
     private static string SourcePath(BackupLocation location) => Path.Combine(location.PendingFolder, "backup-name.txt");
 
+    private static string KeptBackupPath(BackupLocation location) => Path.Combine(location.PendingFolder, "kept-backup.txt");
+
+    /// <summary>Remembers the pre-restore backup made for this restore, so another attempt at it can use that one. Best effort:
+    /// without it, that attempt makes a backup of its own.</summary>
+    public static void WriteKeptBackup(BackupLocation location, string path, ILogger logger)
+    {
+        try
+        {
+            File.WriteAllText(KeptBackupPath(location), Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not note which backup was made before the staged restore.");
+        }
+    }
+
+    /// <summary>The name of the backup an earlier attempt at this restore made, or null when there was none or it isn't known.
+    /// The backup may be gone, damaged or out of date by now.</summary>
+    public static string? ReadKeptBackupName(BackupLocation location)
+    {
+        try
+        {
+            return File.ReadAllText(KeptBackupPath(location));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Puts <paramref name="databasePath"/> in the pending folder as the staged restore of backup
-    /// <paramref name="fileName"/>. An earlier restore's name goes first and the new one comes last, so a stop in between leaves
+    /// <paramref name="fileName"/>. An earlier restore's notes go first and the new name comes last, so a stop in between leaves
     /// a restore without a name rather than with another backup's.</summary>
     public static void Stage(BackupLocation location, string databasePath, string fileName, ILogger logger)
     {
         Directory.CreateDirectory(location.PendingFolder);
         File.Delete(SourcePath(location));
+        File.Delete(KeptBackupPath(location));
         File.Move(databasePath, location.PendingDatabasePath, overwrite: true);
         // Of an earlier restore; the one just staged takes precedence over it either way.
         BackupRestoreApplier.TryDelete(location.ClaimedDatabasePath, logger);

@@ -27,10 +27,6 @@
     z-index: 41;
 }
 
-.discover-inline-progress {
-    margin-bottom: 1rem;
-}
-
 @media (max-width: 575.98px) {
     .discover-search {
         width: 100%;

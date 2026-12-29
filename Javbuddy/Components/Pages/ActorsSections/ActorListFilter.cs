@@ -78,9 +78,7 @@ public sealed class ActorListFilter
     /// <summary>True when "favorites only" is the sole filter — the empty list then means "no
     /// favorites yet" rather than "nothing matches".</summary>
     public bool OnlyFavoritesFiltered =>
-        FavoritesOnly && Movies == ActorMovieFilter.All && Photo == ActorPhotoFilter.All && Images == ActorImageFilter.All
-        && ContentTypes.Count == 0 && ExcludedContentTypes.Count == 0
-        && !JellyfinLinkedOnly && CupSizes.Count == 0 && string.IsNullOrWhiteSpace(Text);
+        FavoritesOnly && ActiveFilterCount == 1 && string.IsNullOrWhiteSpace(Text);
 
     public string MovieFilterLabel => Movies == ActorMovieFilter.NoMovies ? "No Movies" : "Has Movies";
     public string PhotoFilterLabel => Photo == ActorPhotoFilter.MissingPhoto ? "Missing Photo" : "Has Photo";

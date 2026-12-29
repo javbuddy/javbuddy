@@ -1050,6 +1050,42 @@ public class MovieServiceTests
         await nfoSync.Received(1).CheckMovieNfoConflictAsync(movieId, Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("add")]
+    [InlineData("remove")]
+    [InlineData("remove by name")]
+    public async Task ACastEdit_NotifiesOnceItIsSaved_AndThenChecksTheNfo(string edit)
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" });
+        var movie = await factory.AddAsync(edit == "add"
+            ? new Movie { Code = "ABC-100", MetaActresses = "Untracked One" }
+            : new Movie { Code = "ABC-100", MetaActresses = "Mikami Yua, Untracked One", MovieActors = { new MovieActor { ActorId = actor.Id } } });
+
+        var steps = new List<string>();
+        string? SavedCast()
+        {
+            using var db = factory.CreateDbContext();
+            return db.Movies.Where(m => m.Id == movie.Id).Select(m => m.MetaActresses).Single();
+        }
+        var notifier = TestServices.MovieChangeNotifier();
+        notifier.Changed += () => steps.Add($"notified: {SavedCast()}");
+        var nfoSync = Substitute.For<INfoSyncService>();
+        nfoSync.When(n => n.CheckMovieNfoConflictAsync(movie.Id, Arg.Any<CancellationToken>())).Do(_ => steps.Add("checked"));
+        var service = TestServices.MovieService(factory, movieChangeNotifier: notifier, nfoSyncService: nfoSync);
+
+        var result = edit switch
+        {
+            "add" => await service.AddActorToMovieAsync(movie.Id, actor.Id),
+            "remove" => await service.RemoveActorFromMovieAsync(movie.Id, actor.Id),
+            _ => await service.RemoveActorFromMovieAsync(movie.Id, "Untracked One"),
+        };
+
+        Assert.True(result.Success);
+        var expected = edit switch { "add" => "Untracked One, Mikami Yua", "remove" => "Untracked One", _ => "Mikami Yua" };
+        Assert.Equal([$"notified: {expected}", "checked"], steps);
+    }
+
     [Fact]
     public async Task AddActorToMovieAsync_ImmediatelyFlagsNfoConflict_WithoutWaitingForRescan()
     {
@@ -1554,6 +1590,39 @@ public class MovieServiceTests
         var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
 
         Assert.Equal("Mikami Yua", result.Actresses);
+    }
+
+    [Theory]
+    [InlineData(5700.0, true)]
+    [InlineData(7200.0, false)] // downloaded again, at full length
+    public async Task FetchJavinizerMetadataAsync_SaysWhetherTheMoviesVideoIsAShortenedOne(double durationSeconds, bool expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-100", LocalFileSizeBytes = 1000, MediaDurationSeconds = durationSeconds });
+        await factory.AddAsync(new CompletedSceneRemoval { MovieId = movie.Id, OriginalDurationSeconds = 7200, NewDurationSeconds = 5700, RemovedAt = DateTime.UtcNow });
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>()).Returns(new JavinizerScrapeResult(true, CreateScrapedMovie(), null));
+
+        var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movie.Id);
+
+        Assert.True(result.Success);
+        Assert.Equal(expected, result.IsShortened);
+    }
+
+    [Theory]
+    [InlineData(0, 120)] // javinizer-go doesn't know it
+    [InlineData(150, 150)]
+    public async Task ApplyJavinizerMetadataAsync_ImportRuntime_NeverStoresAnUnknownOne(int scrapedRuntime, int expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-100", MetaRuntimeMinutes = 120 });
+
+        var result = await TestServices.MovieService(factory).ApplyJavinizerMetadataAsync(
+            movie.Id, new MovieViewDto { Runtime = scrapedRuntime }, new MovieMetadataImportOptions { ImportRuntime = true });
+
+        Assert.True(result.Success);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await db.Movies.SingleAsync()).MetaRuntimeMinutes);
     }
 
     [Fact]

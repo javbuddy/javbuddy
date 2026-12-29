@@ -13,8 +13,8 @@ namespace Javbuddy.Services.Api;
 /// <summary>One page of a list: <c>items</c> from <c>skip</c>, at most <c>take</c> of them, out of <c>total</c>.</summary>
 public sealed record Page<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);
 
-/// <summary>A whole list, not paged: <c>items</c>, in order. Never answered as a bare JSON array, which could never
-/// gain a field.</summary>
+// Not a bare JSON array, which could never gain a field.
+/// <summary>A whole list, not paged: <c>items</c>, in order.</summary>
 public sealed record ItemList<T>(IReadOnlyList<T> Items);
 
 /// <summary>The body of every route that sets one on/off flag (PUT /movies/{id}/favorite, /broken-bframes,
@@ -22,7 +22,8 @@ public sealed record ItemList<T>(IReadOnlyList<T> Items);
 /// Setting the value a flag already has changes nothing.</summary>
 public sealed record FlagRequest([ApiNotNull] bool? Value);
 
-/// <summary>GET /system/status.</summary>
+/// <summary>GET /system/status: the running version and since when it runs, the database migrations, the health messages and
+/// each integration.</summary>
 public sealed record SystemStatus(
     string Version,
     DateTime StartedAt,
@@ -32,10 +33,11 @@ public sealed record SystemStatus(
 
 public sealed record MigrationStatus(int Applied, IReadOnlyList<string> Pending);
 
-/// <summary>One integration's live connection test. <c>Healthy</c> is false for one that isn't configured.</summary>
+/// <summary>One integration's connection test, at most 30 seconds old. <c>healthy</c> is false for one that isn't
+/// configured.</summary>
 public sealed record IntegrationHealth(string Name, bool Configured, bool Healthy, string Message, string? Url, string? Version);
 
-/// <summary>GET /system/tasks: the tasks System &gt; Tasks shows, and their most recently queued runs.</summary>
+/// <summary>GET /system/tasks: the tasks System › Tasks shows, and their most recently queued runs.</summary>
 public sealed record TaskList(IReadOnlyList<TaskItem> Tasks, IReadOnlyList<TaskRun> History);
 
 /// <summary><c>lastRunAt</c> is when the task's latest finished run ended, however it ended; <c>lastOutcome</c> says
@@ -60,7 +62,7 @@ public enum TaskRunStatus
 }
 
 /// <summary>How a finished run ended. <c>status</c> is <c>failed</c> for every outcome but <c>succeeded</c>:
-/// <c>cancelled</c> from System &gt; Tasks, <c>interrupted</c> by the app stopping under it.</summary>
+/// <c>cancelled</c> from System › Tasks, <c>interrupted</c> by the app stopping under it.</summary>
 [JsonConverter(typeof(ApiEnumConverter<TaskRunOutcome>))]
 public enum TaskRunOutcome
 {
@@ -96,8 +98,8 @@ public sealed record DiskSpaceItem(string Label, long FreeBytes, long TotalBytes
 /// <summary>GET /search: the header search's ranked movie and actor matches.</summary>
 public sealed record SearchResponse(IReadOnlyList<SearchMovie> Movies, IReadOnlyList<SearchActor> Actors);
 
-/// <summary><c>webUrl</c> is the movie's Javbuddy page; <c>posterUrl</c> its poster thumbnail, or null when it has
-/// no artwork.</summary>
+/// <summary><c>webUrl</c> is the movie's Javbuddy page; <c>posterUrl</c> its poster thumbnail, or null when it has no
+/// metadata.</summary>
 public sealed record SearchMovie(
     int Id,
     string Code,

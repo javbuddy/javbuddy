@@ -70,7 +70,7 @@ public class TorrentSortLoadingTests : BunitContext
         Assert.NotNull(cut.Find("[aria-busy] h1.sort-title .skeleton"));
         Assert.Equal(3, cut.FindAll("[aria-busy] .sort-section").Count);
         Assert.DoesNotContain("Loading…", cut.Markup);
-        Assert.DoesNotContain("Download not found.", cut.Markup);
+        Assert.DoesNotContain("Download not found", cut.Markup);
 
         baseUrl.SetResult(null);
 
@@ -85,7 +85,9 @@ public class TorrentSortLoadingTests : BunitContext
 
         var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, 999));
 
-        cut.WaitForAssertion(() => Assert.Contains("Download not found.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Download not found", cut.Markup));
+        // Only the toolbar's way back, not a second one below the text.
+        Assert.Single(cut.FindAll("a, button"), b => b.TextContent.Contains("Queue", StringComparison.Ordinal));
         Assert.Empty(cut.FindAll(".skeleton"));
     }
 

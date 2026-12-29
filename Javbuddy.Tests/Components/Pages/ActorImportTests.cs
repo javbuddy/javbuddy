@@ -411,7 +411,7 @@ public class ActorImportTests : BunitContext
         Assert.NotNull(cancelBtn);
         Assert.Equal("Cancel", cancelBtn.TextContent.Trim());
 
-        var inlineProgress = cut.Find(".candidate-inline-progress");
+        var inlineProgress = cut.Find(".import-inline-progress");
         Assert.NotNull(inlineProgress);
 
         var buttons = cut.FindAll("button");

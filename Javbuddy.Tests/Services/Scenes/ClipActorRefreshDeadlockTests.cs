@@ -1,12 +1,14 @@
 using System.Data.Common;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Scenes;
 
@@ -210,6 +212,45 @@ public sealed class ClipActorRefreshDeadlockTests : IDisposable
         await using var check = await factory.CreateDbContextAsync();
         Assert.Equal(["Target", "Target"], await check.Movies.Where(m => m.MetaGenres != null).Select(m => m.MetaGenres!).ToListAsync());
         Assert.False(await check.Tags.AnyAsync(t => t.Name == "Old"));
+    }
+
+    [PostgresTheory]
+    [InlineData("rename")]
+    [InlineData("merge")]
+    [InlineData("delete")]
+    [InlineData("bulk edit")]
+    public async Task EditingATagOfManyMovies_DuringABatchRefresh_DoesNotDeadlock(string edit)
+    {
+        var (first, last, _) = await SeedAsync();
+        int oldId, otherId;
+        List<int> movieIds;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var (old, other) = (new Tag { Name = "Old" }, new Tag { Name = "Other" });
+            db.AddRange(old, other);
+            movieIds = await db.Movies.Select(m => m.Id).ToListAsync();
+            await db.SaveChangesAsync();
+            (oldId, otherId) = (old.Id, other.Id);
+            db.MovieTags.AddRange(movieIds.Select(id => new MovieTag { MovieId = id, TagId = old.Id, PropagatesDown = id == last }));
+            await db.SaveChangesAsync();
+            await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.MetaGenres, "Old"));
+        }
+        var tags = TestServices.TagService(factory, Substitute.For<INfoSyncService>());
+
+        await RunBehindTheRefreshAsync(first, last, async () =>
+        {
+            switch (edit)
+            {
+                case "rename": Assert.True((await tags.RenameAsync(oldId, "New")).Success); break;
+                case "merge": Assert.True((await tags.MergeAsync(oldId, otherId)).Success); break;
+                case "delete": Assert.True((await tags.DeleteAsync(oldId)).Success); break;
+                default: Assert.All((await tags.EditMovieTagsAsync(movieIds, [otherId], [oldId])).Values, r => Assert.Equal(new MovieTagsEditResult(true), r)); break;
+            }
+        });
+
+        await using var check = await factory.CreateDbContextAsync();
+        var expected = edit switch { "rename" => "New", "delete" => null, _ => "Other" };
+        Assert.All(await check.Movies.Select(m => m.MetaGenres).ToListAsync(), g => Assert.Equal(expected, g));
     }
 
     /// <summary>Queues the refresh, then the write, behind a lock on the first movie, and lets go.</summary>

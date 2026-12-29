@@ -147,8 +147,9 @@ public sealed class ClipTagSyncService(IDbContextFactory<AppDbContext> dbFactory
         using (await TagNormalization.LockCatalogAsync(ct))
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) return false;
-            await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+            // Not cancelled between the two either.
+            if (!await ClipTagSync.RefreshAsync(db, movieId, CancellationToken.None)) return false;
+            await TagNormalization.SyncMetaGenresAsync(db, [movieId]);
         }
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
         return true;

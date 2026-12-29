@@ -30,7 +30,7 @@ public sealed class MovieMetadataImportOptions
         if (ImportLabel && !string.IsNullOrWhiteSpace(scraped.Label)) count++;
         if (ImportSeries && !string.IsNullOrWhiteSpace(scraped.Series)) count++;
         if (ImportDirector && !string.IsNullOrWhiteSpace(scraped.Director)) count++;
-        if (ImportRuntime && scraped.Runtime.HasValue) count++;
+        if (ImportRuntime && MovieMetadataMapper.ResolveRuntime(scraped).HasValue) count++;
         if (ImportDescription && !string.IsNullOrWhiteSpace(scraped.Description)) count++;
         if (ImportActresses && scraped.Actresses is { Count: > 0 }) count++;
         if (ImportGenres && scraped.Genres is { Count: > 0 }) count++;

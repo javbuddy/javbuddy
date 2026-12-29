@@ -18,9 +18,10 @@ public sealed class VideoJobFollower(Func<Func<Task>, Task> invokeAsync, ILogger
     public const int FinishAttempts = 5;
 
     private CancellationTokenSource? cts;
+    private bool disposed;
 
     /// <summary>
-    /// Starts following <paramref name="job"/>.
+    /// Starts following <paramref name="job"/>. Does nothing once disposed: the page can be left while its job is still being started.
     /// </summary>
     /// <param name="job">The job to follow.</param>
     /// <param name="activity">What the job does, capitalised ("Scene detection"), for the failure messages.</param>
@@ -29,6 +30,7 @@ public sealed class VideoJobFollower(Func<Func<Task>, Task> invokeAsync, ILogger
     /// Runs again, from the start, when it throws.</param>
     public void Follow(VideoRepairJob job, string activity, Func<Task> onTick, Func<string?, Task> onFinished)
     {
+        if (disposed) return;
         cts?.Cancel();
         cts?.Dispose();
         cts = new CancellationTokenSource();
@@ -101,6 +103,7 @@ public sealed class VideoJobFollower(Func<Func<Task>, Task> invokeAsync, ILogger
 
     public void Dispose()
     {
+        disposed = true;
         cts?.Cancel();
         cts?.Dispose();
     }

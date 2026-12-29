@@ -10,7 +10,7 @@ public sealed record DurableLocation(string Name, string Setting, string Path);
 /// <summary>Keeps durable files out of the image cache root. The cache is disposable, so it must be a dedicated directory:
 /// the app refuses to start when the root contains (or is), as configured, the object store, the data directory, the
 /// backup folder or the content root (<see cref="Validate"/>), and warns when it holds the Data Protection key folder, or
-/// any of them through a symbolic link (<see cref="FindWarning"/>). Cache maintenance only deletes the cache's own files,
+/// any of them through a symbolic link (<see cref="FindWarning(IConfiguration, string)"/>). Cache maintenance only deletes the cache's own files,
 /// so what the warning is about is somebody emptying the folder by hand. The reverse, the cache inside one of them, is the
 /// default layout (<c>&lt;ContentRoot&gt;/cache</c>) and is allowed.</summary>
 public static class ImageCachePathGuard

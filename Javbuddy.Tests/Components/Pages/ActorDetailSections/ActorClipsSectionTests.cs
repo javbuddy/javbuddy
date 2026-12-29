@@ -27,6 +27,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     {
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         highlightMedia.ServesVariant(Arg.Any<string>()).Returns(true);
+        Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(wall);
         Services.AddSingleton(media);
         Services.AddSingleton(highlightMedia);
@@ -98,18 +99,24 @@ public class ActorClipsSectionTests : InteractiveBunitContext
 
     private static WallPlaylistClip PlaylistClip(int id) => new(id, id * 10, $"ABC-{id:000}", $"Clip {id}", 0, 60, $"jf-{id}", null, 600);
 
+    private void Playlist(int count)
+    {
+        wall.GetPlaylistIdsAsync(default, default!, default, default).ReturnsForAnyArgs(_ => Enumerable.Range(1, count).ToArray());
+        wall.GetPlaylistClipsAsync(default, default!).ReturnsForAnyArgs(call => call.Arg<IReadOnlyCollection<int>>().Select(PlaylistClip).ToList());
+    }
+
     private static ClipPlayerModal Player(IRenderedComponent<ActorClipsSection> cut) => cut.FindComponent<ClipPlayerModal>().Instance;
 
     [Fact]
     public async Task PlayAll_PlaysTheWholeSectionNotJustTheLoadedCards_ThenCloses()
     {
         wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([], 3));
-        wall.GetApexPlaylistAsync(default!, default, default, default).ReturnsForAnyArgs([PlaylistClip(1), PlaylistClip(2), PlaylistClip(3)]);
+        Playlist(3);
         var cut = RenderSection(PlayerClipKind.Apex);
 
         cut.FindAll(".play-all-btn").Single(b => b.TextContent.Contains("Play all")).Click();
 
-        await wall.Received(1).GetApexPlaylistAsync(Arg.Is<SceneWallFilter>(f => f.ActorIds!.SequenceEqual(new[] { 7 })),
+        await wall.Received(1).GetPlaylistIdsAsync(ClipKind.Apex, Arg.Is<SceneWallFilter>(f => f.ActorIds!.SequenceEqual(new[] { 7 })),
             SceneWallSort.ReleaseDate, Arg.Any<int>(), Arg.Any<CancellationToken>());
         Assert.Equal((PlayerClipKind.Apex, 1, 1, 3), (Player(cut).Clip!.Kind, Player(cut).Clip!.Id, Player(cut).Position, Player(cut).Count));
 
@@ -124,10 +131,33 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task ANextThatFails_StaysOnItsClip_AndSaysWhyInThePlayer()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Scene(1)], 1));
+        var edge = ClipPlaylist.BlockSize;
+        var fail = true;
+        wall.GetPlaylistIdsAsync(default, default!, default, default).ReturnsForAnyArgs(Enumerable.Range(1, edge + 1).ToArray());
+        wall.GetPlaylistClipsAsync(default, default!).ReturnsForAnyArgs(call => call.Arg<IReadOnlyCollection<int>>() is var ids && fail && !ids.Contains(1)
+            ? throw new InvalidOperationException("database is locked")
+            : ids.Select(PlaylistClip).ToList());
+        var cut = RenderSection(PlayerClipKind.Scene);
+        cut.FindAll(".play-all-btn").First().Click();
+        for (var i = 1; i < edge; i++) await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+
+        await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        Assert.Equal(edge, Player(cut).Clip!.Id);
+        Assert.Equal("Could not load the next clips to play: database is locked", Player(cut).Error?.Text);
+
+        fail = false;
+        await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        Assert.Equal((edge + 1, null), (Player(cut).Clip!.Id, Player(cut).Error));
+    }
+
+    [Fact]
     public void Shuffle_PlaysTheSameClips()
     {
         wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Scene(1)], 8));
-        wall.GetScenePlaylistAsync(default!, default, default, default).ReturnsForAnyArgs(Enumerable.Range(1, 8).Select(PlaylistClip).ToArray());
+        Playlist(8);
         var cut = RenderSection(PlayerClipKind.Scene);
 
         cut.FindAll(".play-all-btn").Single(b => b.TextContent.Contains("Shuffle")).Click();
@@ -140,7 +170,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     public void PlayAll_WithNothingPlayable_OpensNoPlayer()
     {
         wall.GetHighlightPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new HighlightWallPage([], 2));
-        wall.GetHighlightPlaylistAsync(default!, default, default, default).ReturnsForAnyArgs([]);
+        Playlist(0);
         var cut = RenderSection(PlayerClipKind.Highlight);
 
         cut.FindAll(".play-all-btn").First().Click();
@@ -160,7 +190,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
     public void ClickingACard_AfterPlayAll_PlaysOnlyThatClip()
     {
         wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Scene(1)], 1));
-        wall.GetScenePlaylistAsync(default!, default, default, default).ReturnsForAnyArgs([PlaylistClip(1), PlaylistClip(2)]);
+        Playlist(2);
         var cut = RenderSection(PlayerClipKind.Scene);
         cut.FindAll(".play-all-btn").First().Click();
 

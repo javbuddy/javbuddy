@@ -112,6 +112,26 @@ public class ToolbarMenuButtonTests : BunitContext
         Assert.Empty(cut.FindAll(".toolbar-menu-list"));
     }
 
+    /// <summary>Otherwise the focus goes with the entry that had it. A click elsewhere closes the menu too, and keeps the focus
+    /// where that put it.</summary>
+    [Fact]
+    public async Task ClosingWithEscape_FocusesTheButton_ButClickingElsewhereDoesNot()
+    {
+        JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetVoidResult();
+        var cut = RenderMenu();
+        cut.Find("button.toolbar-menu-btn").Click();
+        cut.Find(".toolbar-menu-backdrop").Click();
+        // The menu is closed by now.
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
+        Assert.DoesNotContain(JSInterop.Invocations, i => i.Identifier == "Blazor._internal.domWrapper.focus");
+
+        cut.Find("button.toolbar-menu-btn").Click();
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
+
+        Assert.Empty(cut.FindAll(".toolbar-menu-list"));
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == "Blazor._internal.domWrapper.focus");
+    }
+
     [Fact]
     public void DisabledItem_RendersDisabled()
     {

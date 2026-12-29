@@ -70,6 +70,25 @@ public class HeaderSearchSeeAllFlowTests(E2EFixture fixture)
         await Expect(page.Locator("input.search-input")).ToHaveValueAsync("");
     }
 
+    // SF-12: each answer of the server put back what had been typed when it was asked, over the letters typed since.
+    [Fact]
+    public async Task TypingFasterThanTheServerAnswers_KeepsEveryLetter()
+    {
+        await DbSeeding.SeedActorAsync(fixture.DbFactory, $"HeaderSearch{Guid.NewGuid():N}");
+        var page = await fixture.NewPageAsync();
+        var connection = new CircuitConnection();
+        await connection.AttachAsync(page);
+        await page.GotoInteractiveAsync("/actors");
+        var input = page.Locator("input.search-input");
+        await input.WaitForInteractiveAsync();
+        connection.ReplyDelay = TimeSpan.FromMilliseconds(150);
+
+        await input.PressSequentiallyAsync("SLOWSERVER", new() { Delay = 100 });
+
+        await Expect(page.Locator(".search-dropdown a", new() { HasText = "Search for" })).ToContainTextAsync("\"SLOWSERVER\"");
+        await Expect(input).ToHaveValueAsync("SLOWSERVER");
+    }
+
     private async Task<(IPage Page, ILocator SeeAll)> OpenDropdownAsync(string startPath, string prefix)
     {
         await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"{prefix}-001");

@@ -60,6 +60,7 @@
         <ClipPlayerModal Clip="playingClip"
                          Position="@(playlist?.Position)"
                          Count="playlist?.Count"
+                         Error="@playerError"
                          OnEnded="NextClip"
                          OnNext="@(playlist is null ? default : EventCallback.Factory.Create(this, NextClip))"
                          OnPrevious="@(playlist is null ? default : EventCallback.Factory.Create(this, PreviousClip))"
@@ -91,7 +92,9 @@
     private (int ActorId, PlayerClipKind Kind)? loadedFor;
     private PlayerClip? playingClip;
     // Play all / Shuffle's clips, fixed when started; null for a single card.
-    private Playlist<PlayerClip>? playlist;
+    private ClipPlaylist? playlist;
+    // Why the player couldn't move on; shown in the player, which covers the page.
+    private ClipPlayerModal.ClipPlayerError? playerError;
     private ElementReference hostRef;
     private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
 
@@ -131,6 +134,7 @@
         total = 0;
         playingClip = null;
         playlist = null;
+        playerError = null;
         watchHistoryOn = await WatchHistory.IsEnabledAsync();
         // The prerender shows the same cards but leaves queueing missing media to the circuit's pass, which
         // loads them again anyway: the per-movie checks would only hold up the first byte.
@@ -248,6 +252,7 @@
     private void Play(PlayerClip clip)
     {
         playlist = null;
+        playerError = null;
         playingClip = clip;
     }
 
@@ -256,36 +261,40 @@
     private async Task PlayAllAsync(bool shuffle)
     {
         var generationAtStart = generation;
-        var clips = (Kind switch
-            {
-                PlayerClipKind.Highlight => await SceneWall.GetHighlightPlaylistAsync(Filter, SceneWallSort.ReleaseDate, 0),
-                PlayerClipKind.Apex => await SceneWall.GetApexPlaylistAsync(Filter, SceneWallSort.ReleaseDate, 0),
-                _ => await SceneWall.GetScenePlaylistAsync(Filter, SceneWallSort.ReleaseDate, 0),
-            })
-            .Select(c => PlayerClip.FromPlaylist(Kind, c))
-            .ToArray();
-        if (clips.Length == 0 || generationAtStart != generation) return;
-        if (shuffle) Random.Shared.Shuffle(clips);
-        playlist = new Playlist<PlayerClip>(clips);
-        playingClip = playlist.Current;
+        var started = await ClipPlaylist.StartAsync(SceneWall, Kind, Filter, SceneWallSort.ReleaseDate, 0, shuffle);
+        if (started is null || generationAtStart != generation) return;
+        playlist = started;
+        playerError = null;
+        playingClip = started.Current;
     }
 
     // A clip's end or Next: the playlist's next clip, or closing after the last.
-    private void NextClip()
-    {
-        if (playlist?.TryNext() == true) playingClip = playlist.Current;
-        else ClosePlayer();
-    }
+    private Task NextClip() => MoveAsync(forward: true);
 
-    private void PreviousClip()
+    // The clip controls restart the first clip themselves; this only goes back one.
+    private Task PreviousClip() => MoveAsync(forward: false);
+
+    // The clips are mostly loaded already. When they aren't, the player can be closed or start something else meanwhile;
+    // a failure leaves it on its clip, where another press tries again.
+    private Task MoveAsync(bool forward)
     {
-        if (playlist?.TryPrevious() == true) playingClip = playlist.Current;
+        var moving = playlist;
+        return UiGuard.RunAsync(async () =>
+        {
+            var result = moving is null ? ClipPlaylist.MoveResult.AtTheEnd
+                : forward ? await moving.TryNextAsync()
+                : await moving.TryPreviousAsync();
+            if (playlist != moving) return;
+            if (result == ClipPlaylist.MoveResult.Moved) playingClip = moving!.Current;
+            else if (forward && result == ClipPlaylist.MoveResult.AtTheEnd) ClosePlayer();
+        }, Logger, e => { if (playlist == moving) playerError = e is null ? null : new(e); }, "Could not load the next clips to play");
     }
 
     private void ClosePlayer()
     {
         playingClip = null;
         playlist = null;
+        playerError = null;
     }
 
     public async ValueTask DisposeAsync()

@@ -126,73 +126,56 @@
                            id="actorMergeTargetFilter"
                            class="form-control bg-dark text-light border-secondary"
                            placeholder="Filter actors by name, kanji, kana..."
-                           value="@picker.Query"
-                           @oninput="OnSearchInput"
+                           @bind:get="picker.Query"
+                           @bind:set="OnSearchInput"
+                           @bind:event="oninput"
                            disabled="@isMerging" />
                 </div>
 
-                <div class="candidate-list @(picker.Pending ? "is-loading" : null)">
-                    @if (picker.Pending)
-                    {
-                        @* Slots shaped like candidate rows while the list loads (on open or for a new filter), never
-                           "No candidate actors found." (docs/ui-guidelines.md, "Loading states"). *@
-                        <div class="candidate-list-loading" aria-busy="true">
-                            @for (var i = 0; i < 5; i++)
-                            {
-                                <div class="candidate-item candidate-item-skeleton">
-                                    <Skeleton Circle="true" Width="32px" Height="32px" />
-                                    <div class="candidate-info">
-                                        <div class="candidate-name"><Skeleton Width="9rem" /></div>
-                                        <div class="candidate-japanese"><Skeleton Width="7rem" /></div>
-                                    </div>
-                                    <div class="candidate-meta small"><Skeleton Width="4rem" /></div>
-                                </div>
-                            }
+                <MergeCandidateList TCandidate="ActorMergeCandidate" Picker="picker" MaxHeight="220" SlotCount="5"
+                                    IsSelected="c => c.Id == picker.Selected?.Id" OnSelect="SelectTarget">
+                    <Slot>
+                        <Skeleton Circle="true" Width="32px" Height="32px" />
+                        <div class="candidate-info">
+                            <div class="candidate-name"><Skeleton Width="9rem" /></div>
+                            <div class="candidate-japanese"><Skeleton Width="7rem" /></div>
                         </div>
-                    }
-                    else if (picker.Candidates.Count == 0)
-                    {
+                        <div class="candidate-meta small"><Skeleton Width="4rem" /></div>
+                    </Slot>
+                    <Empty>
                         <div class="p-3 text-center text-muted">No candidate actors found.</div>
-                    }
-                    else
-                    {
-                        @foreach (var candidate in picker.Candidates)
+                    </Empty>
+                    <Row Context="candidate">
+                        @if (candidate.HasImage)
                         {
-                            var isSelected = picker.Selected?.Id == candidate.Id;
-                            <button type="button" class="candidate-item @(isSelected ? "selected" : "")" aria-pressed="@(isSelected ? "true" : "false")"
-                                 @onclick="() => SelectTarget(candidate)">
-                                @if (candidate.HasImage)
-                                {
-                                    <span class="candidate-avatar candidate-avatar-photo">
-                                        <img src="@($"/actor-image/{candidate.Id}/thumb")" alt="@candidate.DisplayName" loading="lazy" />
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="candidate-avatar">@ActorMatching.Initials(candidate.DisplayName)</span>
-                                }
-                                <span class="candidate-info">
-                                    <span class="candidate-name">
-                                        @candidate.DisplayName
-                                        @if (candidate.IsSuggested)
-                                        {
-                                            <span class="badge bg-primary ms-2">Suggested</span>
-                                        }
-                                    </span>
-                                    @if (!string.IsNullOrWhiteSpace(candidate.JapaneseNameKanji) || !string.IsNullOrWhiteSpace(candidate.JapaneseNameKana))
-                                    {
-                                        <span class="candidate-japanese">
-                                            @candidate.JapaneseNameKanji @candidate.JapaneseNameKana
-                                        </span>
-                                    }
-                                </span>
-                                <span class="candidate-meta text-muted small">
-                                    @candidate.MovieCount movie@(candidate.MovieCount == 1 ? "" : "s")
-                                </span>
-                            </button>
+                            <span class="candidate-avatar candidate-avatar-photo">
+                                <img src="@($"/actor-image/{candidate.Id}/thumb")" alt="@candidate.DisplayName" loading="lazy" />
+                            </span>
                         }
-                    }
-                </div>
+                        else
+                        {
+                            <span class="candidate-avatar">@ActorMatching.Initials(candidate.DisplayName)</span>
+                        }
+                        <span class="candidate-info">
+                            <span class="candidate-name">
+                                @candidate.DisplayName
+                                @if (candidate.IsSuggested)
+                                {
+                                    <span class="badge bg-primary ms-2">Suggested</span>
+                                }
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(candidate.JapaneseNameKanji) || !string.IsNullOrWhiteSpace(candidate.JapaneseNameKana))
+                            {
+                                <span class="candidate-japanese">
+                                    @candidate.JapaneseNameKanji @candidate.JapaneseNameKana
+                                </span>
+                            }
+                        </span>
+                        <span class="candidate-meta text-muted small">
+                            @candidate.MovieCount movie@(candidate.MovieCount == 1 ? "" : "s")
+                        </span>
+                    </Row>
+                </MergeCandidateList>
             </div>
 
             @if (picker.Selected is not null)
@@ -315,8 +298,8 @@
         }
     }
 
-    private Task OnSearchInput(ChangeEventArgs e) =>
-        picker.SearchAsync(e.Value?.ToString(), Logger, error => errorMessage = error, "Could not search the actors");
+    private Task OnSearchInput(string? value) =>
+        picker.SearchAsync(value, Logger, error => errorMessage = error, "Could not search the actors");
 
     public void Dispose() => picker.Dispose();
 
