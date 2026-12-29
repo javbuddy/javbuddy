@@ -162,6 +162,9 @@
 
     // Everything that changes the image or saves is locked while it loads, rotates or saves.
     private bool IsBusy => loadingSource || saving || rotating || preparingImage;
+    // The browser takes a moment to disable the buttons, so what changes the image checks this too: another picture must
+    // not arrive under a save that is still asking the browser for the crop box (#725).
+    private bool IsImageInUse => saving || rotating;
     private string? loadedCode;
     // Bumped by every opening, close and source picked. Closing only hides the dialog, so whatever was being fetched
     // before still answers, and must not reach a closed dialog or the next opening (#659).
@@ -276,23 +279,17 @@
 
     private async Task SelectSourceTabAsync(string tabKey)
     {
+        if (IsImageInUse) return;
         // Clicking Upload again always brings the upload options back, even with an image loaded.
         if (activeTab == tabKey && tabKey != "upload" && selectedImageBytes is not null) return;
         activeTab = tabKey;
-        errorMessage = null;
+        // The image shown so far goes first: if the new one doesn't load, Save would write a crop of the old one (#725).
+        ResetSelection();
+        var request = imageRequest;
+        loadingSource = tabKey != "upload";
+        await cropper.DestroyAsync();
+        if (tabKey == "upload") return;
 
-        if (tabKey == "upload")
-        {
-            selectedImageContentType = null;
-            selectedImageBytes = null;
-            originalImageBytes = null;
-            originalImageContentType = null;
-            await cropper.DestroyAsync();
-            return;
-        }
-
-        var request = ++imageRequest;
-        loadingSource = true;
         await LoadImageFromSourceKeyAsync(tabKey, request);
         if (request == imageRequest) loadingSource = false;
     }
@@ -317,7 +314,10 @@
         new("2:3", 2.0 / 3.0, "Standard 2:3 media poster ratio"),
     ];
 
-    private void OnImagePicked(ImageSourcePicker.PickedImage image) => LoadSelectedImage(image.Bytes, image.ContentType);
+    private void OnImagePicked(ImageSourcePicker.PickedImage image)
+    {
+        if (!IsImageInUse) LoadSelectedImage(image.Bytes, image.ContentType);
+    }
 
     private void SetError(string? message) => errorMessage = message;
 
@@ -345,7 +345,7 @@
 
     private async Task RotateAsync(bool clockwise)
     {
-        if (selectedImageBytes is null || rotating) return;
+        if (selectedImageBytes is null || IsImageInUse) return;
 
         rotating = true;
         errorMessage = null;
@@ -392,6 +392,7 @@
     // Zoom, fine rotation and the crop box go back to their starting state; a 90° turn is undone by reloading the original image.
     private async Task ResetAll()
     {
+        if (IsImageInUse) return;
         if (originalImageBytes is not null && !ReferenceEquals(selectedImageBytes, originalImageBytes))
         {
             // The image was turned by 90° steps: reload the original, which also resets the crop box, zoom and straighten.
@@ -427,34 +428,40 @@
 
     private async Task SaveCroppedAsync()
     {
-        if (selectedImageBytes is null || !cropper.IsLoaded) return;
+        if (selectedImageBytes is not { } bytes || IsBusy || !cropper.IsLoaded) return;
+        // The page can also close the dialog or open it for another movie meanwhile. Then the crop box may be another
+        // picture's, so nothing is saved, and the dialog now open isn't closed.
+        var request = imageRequest;
+        var code = Code;
         saving = true;
         await UiGuard.RunAsync(async () =>
         {
             try
             {
                 var cropRect = await cropper.GetCropRectAsync();
+                if (request != imageRequest) return;
                 if (cropRect is null)
                 {
                     errorMessage = "The image is still loading. Try again in a moment.";
                     return;
                 }
                 var straighten = await ReadStraightenAsync();
-                var result = await CoverCropService.SaveCroppedCoverAsync(Code, selectedImageBytes, cropRect, straighten);
+                if (request != imageRequest) return;
+                var result = await CoverCropService.SaveCroppedCoverAsync(code, bytes, cropRect, straighten);
                 if (!result.Success)
                 {
-                    errorMessage = result.ErrorMessage ?? "Failed to save cropped cover.";
+                    SetErrorOf(request, result.ErrorMessage ?? "Failed to save cropped cover.");
                     return;
                 }
 
-                await OnCoverChanged.InvokeAsync(result);
-                await CloseAsync();
+                if (code == Code) await OnCoverChanged.InvokeAsync(result);
+                if (request == imageRequest) await CloseAsync();
             }
             catch (JSDisconnectedException)
             {
                 // The page was left; nothing went wrong.
             }
-        }, Logger, e => errorMessage = e, "Failed to save cover");
+        }, Logger, e => SetErrorOf(request, e), "Failed to save cover");
         saving = false;
     }
 

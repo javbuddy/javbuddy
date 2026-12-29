@@ -156,9 +156,13 @@
             {
                 loadedActorId = ActorId;
                 var request = ++customImageRequest;
-                var isCustom = await ActorImageCacheService.HasCustomImageAsync(ActorId);
+                var isCustom = false;
+                string? failure = null;
+                await UiGuard.RunAsync(async () => isCustom = await ActorImageCacheService.HasCustomImageAsync(ActorId),
+                    Logger, e => failure = e, "Could not check for a custom portrait");
                 if (request != customImageRequest) return;
                 hasCustomImage = isCustom;
+                errorMessage = failure;
             }
             if (InitialImage is not null && !ReferenceEquals(InitialImage, loadedInitialImage))
             {

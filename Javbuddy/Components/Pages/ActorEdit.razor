@@ -391,13 +391,22 @@ else
         }
 
         var found = await ActorService.GetByRouteNameAsync(RouteName);
-        var header = found is null
-            ? new ActorEditHeader(RouteName, null, false, false)
-            : new ActorEditHeader(RouteName, found,
-                await ActorImageCacheService.HasCustomImageAsync(found.Id), await ActorService.HasImageAsync(found.Id));
+        var header = new ActorEditHeader(RouteName, found, false, false);
+        string? failure = null;
+        if (found is not null)
+        {
+            await CheckPhotoAsync(found.Id, (custom, any) => header = header with { HasCustomImage = custom, HasImage = any }, e => failure = e);
+        }
         ApplyHeader(header);
-        if (!RendererInfo.IsInteractive) PrerenderedHeader = header;
+        errorMessage = failure;
+        // After a failure the interactive page checks again, instead of taking over that there is no photo.
+        if (!RendererInfo.IsInteractive && failure is null) PrerenderedHeader = header;
     }
+
+    /// <summary>Asks whether the actor has a photo. A failure only leaves out the photo's buttons, not the form.</summary>
+    private Task CheckPhotoAsync(int actorId, Action<bool, bool> apply, Action<string?> setError) => UiGuard.RunAsync(
+        async () => apply(await ActorImageCacheService.HasCustomImageAsync(actorId), await ActorService.HasImageAsync(actorId)),
+        Logger, setError, "Could not check the actor's photo");
 
     private void ApplyHeader(ActorEditHeader header)
     {
@@ -419,8 +428,7 @@ else
         imageVersion = TimeProvider.GetUtcNow().UtcDateTime.Ticks;
         if (actor is not null)
         {
-            hasCustomImage = await ActorImageCacheService.HasCustomImageAsync(actor.Id);
-            hasImage = await ActorService.HasImageAsync(actor.Id);
+            await CheckPhotoAsync(actor.Id, (custom, any) => (hasCustomImage, hasImage) = (custom, any), e => errorMessage = e);
         }
     }
 

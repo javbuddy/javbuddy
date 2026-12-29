@@ -755,4 +755,108 @@ public class MovieCoverCropModalTests : BunitContext
             Assert.Equal("Failed to save cover: disk full", cut.Find(".alert-danger").TextContent);
         }
     }
+
+    // Save must never write a crop of the source shown before the one picked (#725).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PickingASourceThatFailsToLoad_LeavesNothingToSave_AndCanBeRetried(bool throws)
+    {
+        var module = SetUpCropperModule();
+        module.Setup<CropRectDto>("getCropRect").SetResult(new CropRectDto(0, 0, 1, 1));
+        var cropService = Substitute.For<IMovieCoverCropService>();
+        cropService.GetCropSourcesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(new MovieCropSources(
+            "IPX-535",
+            "backdrop",
+            new List<MovieCropSource>
+            {
+                new("backdrop", "Backdrop / Jacket", "/image-cache/IPX-535/fanart/full"),
+                new("poster", "Current Poster", "/image-cache/IPX-535/poster/full"),
+            }));
+        byte[] posterBytes = [5, 6, 7, 8];
+        cropService.GetSourceBytesAsync("IPX-535", "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
+        var attempts = 0;
+        cropService.GetSourceBytesAsync("IPX-535", "poster", Arg.Any<CancellationToken>()).Returns(_ =>
+            ++attempts > 1 ? Task.FromResult<byte[]?>(posterBytes)
+            : throws ? Task.FromException<byte[]?>(new IOException("Unreadable."))
+            : Task.FromResult<byte[]?>(null));
+        cropService.SaveCroppedCoverAsync(default!, default!, default!, default, default).ReturnsForAnyArgs(new MovieCoverCropSaveResult(true, Message: "Saved."));
+        Services.AddSingleton(cropService);
+        var cut = Render<MovieCoverCropModal>(p => p.Add(m => m.Show, true).Add(m => m.Code, "IPX-535"));
+        void WaitUntilSaveable() => cut.WaitForAssertion(() => Assert.False(cut.Find(".crop-save-btn").HasAttribute("disabled")));
+        WaitUntilSaveable();
+
+        cut.Find(".source-thumb[title='Current Poster']").Click();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".alert-danger")));
+        Assert.Equal("true", cut.Find(".source-thumb[title='Current Poster']").GetAttribute("aria-pressed"));
+        Assert.Empty(cut.FindAll(".crop-save-btn:not([disabled])"));
+        Assert.Empty(cut.FindAll(".cropper-viewport"));
+
+        cut.Find(".source-thumb[title='Current Poster']").Click();
+        WaitUntilSaveable();
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        cut.Find(".crop-save-btn").Click();
+
+        cut.WaitForAssertion(() => cropService.Received(1).SaveCroppedCoverAsync(
+            "IPX-535", posterBytes, Arg.Any<NormalizedCropRect>(), Arg.Any<double>(), Arg.Any<CancellationToken>()));
+        cropService.ReceivedWithAnyArgs(1).SaveCroppedCoverAsync(default!, default!, default!, default, default);
+    }
+
+    // The browser takes a moment to say what is cropped, and until it has the disabled buttons, another click gets through (#725).
+    [Theory]
+    [InlineData(".source-thumb[title='Current Poster']")]
+    [InlineData(".source-add")]
+    [InlineData(".rotate-right-btn")]
+    public async Task AClickRightAfterSave_DoesNotChangeWhatIsSaved(string selector)
+    {
+        var module = SetUpCropperModule();
+        var cropRect = module.Setup<CropRectDto>("getCropRect");
+        var cropService = TwoSources();
+        var cut = Render<MovieCoverCropModal>(p => p.Add(m => m.Show, true).Add(m => m.Code, "IPX-535"));
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".crop-save-btn").HasAttribute("disabled")));
+
+        cut.Find(".crop-save-btn").Click();
+        cut.Find(selector).Click();
+        await cut.InvokeAsync(() => cropRect.SetResult(new CropRectDto(0, 0, 1, 1)));
+
+        cut.WaitForAssertion(() => cropService.Received(1).SaveCroppedCoverAsync(
+            "IPX-535", Arg.Is<byte[]>(b => b.SequenceEqual(new byte[] { 1, 2, 3, 4 })), Arg.Any<NormalizedCropRect>(), Arg.Any<double>(), Arg.Any<CancellationToken>()));
+        await cropService.ReceivedWithAnyArgs(1).SaveCroppedCoverAsync(default!, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task ASaveOvertakenByOpeningAnotherMovie_SavesNothing_AndLeavesTheDialogOpen()
+    {
+        var module = SetUpCropperModule();
+        var cropRect = module.Setup<CropRectDto>("getCropRect");
+        var cropService = TwoSources();
+        var closed = 0;
+        var cut = Render<MovieCoverCropModal>(p => p.Add(m => m.Show, true).Add(m => m.Code, "IPX-535").Add(m => m.OnClose, () => closed++));
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".crop-save-btn").HasAttribute("disabled")));
+
+        cut.Find(".crop-save-btn").Click();
+        cut.Render(p => p.Add(m => m.Show, false));
+        cut.Render(p => p.Add(m => m.Show, true).Add(m => m.Code, "IPX-536"));
+        await cut.InvokeAsync(() => cropRect.SetResult(new CropRectDto(0, 0, 1, 1)));
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find(".crop-save-btn").HasAttribute("disabled")));
+        await cropService.DidNotReceiveWithAnyArgs().SaveCroppedCoverAsync(default!, default!, default!, default, default);
+        Assert.Equal(0, closed);
+    }
+
+    private IMovieCoverCropService TwoSources()
+    {
+        var cropService = Substitute.For<IMovieCoverCropService>();
+        cropService.GetCropSourcesAsync(default!, default).ReturnsForAnyArgs(call => new MovieCropSources(
+            call.Arg<string>(),
+            "backdrop",
+            [new("backdrop", "Backdrop / Jacket", "/fanart/full"), new("poster", "Current Poster", "/poster/full")]));
+        cropService.GetSourceBytesAsync(Arg.Any<string>(), "backdrop", Arg.Any<CancellationToken>()).Returns(new byte[] { 1, 2, 3, 4 });
+        cropService.GetSourceBytesAsync(Arg.Any<string>(), "poster", Arg.Any<CancellationToken>()).Returns(new byte[] { 5, 6, 7, 8 });
+        cropService.RotateImageAsync(default!, default, default).ReturnsForAnyArgs(new byte[] { 9, 9 });
+        cropService.SaveCroppedCoverAsync(default!, default!, default!, default, default).ReturnsForAnyArgs(new MovieCoverCropSaveResult(true, Message: "Saved."));
+        Services.AddSingleton(cropService);
+        return cropService;
+    }
 }

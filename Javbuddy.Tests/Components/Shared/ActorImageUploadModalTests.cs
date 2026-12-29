@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -590,5 +591,23 @@ public class ActorImageUploadModalTests : BunitContext
             await gate;
             return await base.ReadAsync(buffer, cancellationToken);
         }
+    }
+
+    // It ended the page, with whatever wasn't saved in the form behind the dialog (#725).
+    [Fact]
+    public void AFailedCheckForACustomImage_IsShown_AndTheDialogStillWorks()
+    {
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        cacheService.HasCustomImageAsync(1, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Busy."));
+        Services.AddSingleton(cacheService);
+
+        var cut = Render<ActorImageUploadModal>(p => p
+            .Add(m => m.Show, true)
+            .Add(m => m.ActorId, 1)
+            .Add(m => m.ActorName, "Yua Mikami"));
+
+        Assert.Equal("Could not check for a custom portrait: Busy.", cut.Find(".alert-danger").TextContent);
+        Assert.NotNull(cut.Find(".upload-dropzone"));
+        Assert.DoesNotContain("Custom Portrait Active", cut.Markup);
     }
 }

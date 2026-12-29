@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
@@ -7,6 +8,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages;
 
@@ -377,5 +379,40 @@ public class ActorEditTests : InteractiveBunitContext
 
         HandoverJson.AssertActorSurvived(back.Actor);
         Assert.Equal(header with { Actor = back.Actor }, back);
+    }
+
+    // A short database error ended the page, or left it out (#725).
+    [Fact]
+    public void AFailedCheckForThePhoto_IsShown_AndTheFormStillOpens()
+    {
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Yua Mikami", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 42, FirstName = "Yua", LastName = "Mikami" });
+        Services.AddSingleton(actorService);
+        var images = Substitute.For<IActorImageCacheService>();
+        images.HasCustomImageAsync(42, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Busy."));
+        Services.AddSingleton(images);
+
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Yua Mikami"));
+
+        Assert.Equal("Yua", cut.Find("#actor-first-name").GetAttribute("value"));
+        Assert.Equal("Could not check the actor's photo: Busy.", cut.Find(".alert-warning").TextContent);
+    }
+
+    [Fact]
+    public async Task AFailedCheckAfterAPhotoChange_IsShown_AndKeepsTheEdits()
+    {
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Yua Mikami", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 42, FirstName = "Yua", LastName = "Mikami" });
+        Services.AddSingleton(actorService);
+        var images = Substitute.For<IActorImageCacheService>();
+        Services.AddSingleton(images);
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Yua Mikami"));
+        cut.Find("#actor-first-name").Change("Edited");
+        images.HasCustomImageAsync(42, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Busy."));
+
+        await cut.InvokeAsync(() => cut.FindComponent<ActorImageUploadModal>().Instance.OnPhotoChanged.InvokeAsync());
+
+        Assert.Equal("Could not check the actor's photo: Busy.", cut.Find(".alert-warning").TextContent);
+        Assert.Equal("Edited", cut.Find("#actor-first-name").GetAttribute("value"));
     }
 }

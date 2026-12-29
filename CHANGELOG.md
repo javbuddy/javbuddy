@@ -182,6 +182,9 @@ Conventions:
 - **The search box at the top no longer loses letters on a slow connection or a busy server.** Letters you typed before the server had answered the previous ones could vanish. (#725)
 - **Cleanup shows the day a file was added in the server's time zone.** With `TZ=Asia/Tokyo`, a file added on December 29 at 01:30 showed December 28. (#725)
 - **Next, Previous and the clip's end work again after a lost connection.** When the connection dropped just as the clip player moved on, or a clip ended or you pressed N or P while it was down, the player ignored both keys from then on and played past the clip's end. (#667)
+- **Crop Cover no longer saves another picture than the one you picked.** When a picture you picked failed to load, **Save Cropped Cover** still wrote a crop of the one before to the movie's poster. Clicking another one right after **Save Cropped Cover** could save that one, cropped where the first was. Now there is nothing to save until a picture has loaded, clicking the failed one again tries once more, and a running save keeps its picture. (#725)
+- **A short database error no longer ends the page while you change an actor's photo.** Opening the photo dialog or the actor's edit page could end in "An unhandled error has occurred", and unsaved edits were lost. The error is now shown, and the rest keeps working. (#725)
+- **The section headings under Settings > Metadata can be read in the dark theme.** They were almost the same color as the background. (#725)
 
 ### Security
 
