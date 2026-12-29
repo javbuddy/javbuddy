@@ -8,10 +8,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.MinnanoAv;
 
+/// <summary>Both lookups throw when the site can't be asked: <see cref="ScrapeBlockedException"/> for a bot challenge,
+/// <see cref="ScrapeFailedException"/> for an error status, a timeout or an unknown page, and
+/// <see cref="HttpRequestException"/> when it can't be reached.</summary>
 public interface IMinnanoAvClient
 {
+    /// <summary>The performers matching a name, ID or profile URL; empty only when the site says it has none.</summary>
     Task<IReadOnlyList<MinnanoAvSearchResult>> SearchPerformersAsync(string query, CancellationToken ct = default);
 
+    /// <summary>A performer's profile; null only when the site has no such page (404).</summary>
     Task<MinnanoAvPerformerDetail?> GetPerformerDetailAsync(string performerPathOrUrl, CancellationToken ct = default);
 
     Task<bool> TestConnectionAsync(CancellationToken ct = default);
@@ -88,22 +93,23 @@ public sealed partial class MinnanoAvClient(
 
     public async Task<IReadOnlyList<MinnanoAvSearchResult>> SearchPerformersAsync(string query, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<MinnanoAvSearchResult>();
+        if (string.IsNullOrWhiteSpace(query)) return [];
 
-        try
+        return await ReportFailuresAsync<IReadOnlyList<MinnanoAvSearchResult>>($"performer search for '{query}'", async () =>
         {
             var (baseUrl, delayMs, useSolver) = await GetEffectiveSettingsAsync(ct);
             // An ID or detail URL goes straight to that actress's page, which the detail-page branch
             // below turns into a single exact match — same path as the name search's redirect.
-            var searchUrl = TryExtractPerformerId(query) is { } id
-                ? $"{baseUrl}/actress{id}.html"
+            var performerId = TryExtractPerformerId(query);
+            var searchUrl = performerId is not null
+                ? $"{baseUrl}/actress{performerId}.html"
                 : $"{baseUrl}/search_result.php?search_scope=actress&search_word={Uri.EscapeDataString(query.Trim())}";
 
             var page = await FetchHtmlAsync(searchUrl, delayMs, useSolver, ct);
             if (page.Html is not { } html)
             {
-                logger.LogWarning("minnano-av.com search for '{Query}' returned HTTP status {StatusCode}", query, page.StatusCode);
-                return Array.Empty<MinnanoAvSearchResult>();
+                if (performerId is not null && page.StatusCode == (int)HttpStatusCode.NotFound) return [];
+                throw UnexpectedStatus(page.StatusCode);
             }
 
             var finalAbsolutePath = Uri.TryCreate(page.FinalUrl, UriKind.Absolute, out var finalUri) ? finalUri.AbsolutePath : string.Empty;
@@ -114,12 +120,11 @@ public sealed partial class MinnanoAvClient(
             if (DetailPagePathRegex().IsMatch(finalAbsolutePath))
             {
                 var finalPath = finalAbsolutePath.TrimStart('/');
-                var detail = MinnanoAvHtmlParser.ParsePerformerDetail(html, finalPath, baseUrl);
-                if (detail is null) return Array.Empty<MinnanoAvSearchResult>();
+                var detail = MinnanoAvHtmlParser.ParsePerformerDetail(html, finalPath, baseUrl) ?? throw PageNotUnderstood();
 
                 RememberRedirectedDetail(finalPath, detail);
-                return new[]
-                {
+                return
+                [
                     new MinnanoAvSearchResult(
                         Name: detail.Name,
                         Kana: detail.Kana,
@@ -129,25 +134,18 @@ public sealed partial class MinnanoAvClient(
                         DebutInfo: null,
                         IsExactMatch: true,
                         KnownAliases: detail.Aliases)
-                };
+                ];
             }
 
-            return MinnanoAvHtmlParser.ParseSearchResults(html, baseUrl);
-        }
-        catch (ScrapeBlockedException)
-        {
-            throw;
-        }
-        catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
-        {
-            logger.LogWarning("minnano-av.com performer search for '{Query}' failed: {Message}", query, ex.Message);
-            throw;
-        }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Error occurred during minnano-av.com performer search for '{Query}'", query);
-            return Array.Empty<MinnanoAvSearchResult>();
-        }
+            var results = MinnanoAvHtmlParser.ParseSearchResults(html, baseUrl);
+            if (results.Count > 0) return results;
+            if (!MinnanoAvHtmlParser.IsEmptySearchPage(html, out var byTitleOnly)) throw PageNotUnderstood();
+            if (byTitleOnly)
+            {
+                logger.LogWarning("{Source} search for '{Query}' taken as without a hit by the page's title alone; its markup may have changed", SourceName, query);
+            }
+            return [];
+        }, ct);
     }
 
     public async Task<MinnanoAvPerformerDetail?> GetPerformerDetailAsync(string performerPathOrUrl, CancellationToken ct = default)
@@ -160,7 +158,7 @@ public sealed partial class MinnanoAvClient(
             return remembered.Detail;
         }
 
-        try
+        return await ReportFailuresAsync<MinnanoAvPerformerDetail?>($"performer detail fetch for '{performerPathOrUrl}'", async () =>
         {
             var (baseUrl, delayMs, useSolver) = await GetEffectiveSettingsAsync(ct);
             var url = HtmlTextHelper.ResolveUrl(performerPathOrUrl, baseUrl)!;
@@ -168,25 +166,50 @@ public sealed partial class MinnanoAvClient(
             var page = await FetchHtmlAsync(url, delayMs, useSolver, ct);
             if (page.Html is not { } html)
             {
-                logger.LogWarning("minnano-av.com detail request for '{Url}' returned HTTP status {StatusCode}", url, page.StatusCode);
-                return null;
+                return page.StatusCode == (int)HttpStatusCode.NotFound ? null : throw UnexpectedStatus(page.StatusCode);
             }
 
-            return MinnanoAvHtmlParser.ParsePerformerDetail(html, performerPathOrUrl, baseUrl);
+            return MinnanoAvHtmlParser.ParsePerformerDetail(html, performerPathOrUrl, baseUrl) ?? throw PageNotUnderstood();
+        }, ct);
+    }
+
+    private static ScrapeFailedException UnexpectedStatus(int statusCode) =>
+        new($"{SourceName} answered with an error (HTTP {statusCode}). Try again later.");
+
+    private static ScrapeFailedException PageNotUnderstood(Exception? cause = null) =>
+        new($"{SourceName} answered with a page Javbuddy doesn't understand. The site may have changed.", cause);
+
+    /// <summary>Runs a lookup, logs why it failed and lets the caller know: only an answer that says so means "nothing
+    /// found". A timeout and a page the parser gave up on become a <see cref="ScrapeFailedException"/>.</summary>
+    private async Task<T> ReportFailuresAsync<T>(string operation, Func<Task<T>> lookup, CancellationToken ct)
+    {
+        try
+        {
+            return await lookup();
         }
         catch (ScrapeBlockedException)
         {
             throw;
         }
-        catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is ScrapeFailedException or HttpRequestException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning("minnano-av.com performer detail fetch for '{Url}' failed: {Message}", performerPathOrUrl, ex.Message);
+            logger.LogWarning("{Source} {Operation} failed: {Message}", SourceName, operation, ex.Message);
             throw;
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("{Source} {Operation} timed out", SourceName, operation);
+            throw new ScrapeFailedException($"{SourceName} didn't answer in time. Try again later.", ex);
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            logger.LogWarning(ex, "{Source} {Operation} failed: the page took too long to read", SourceName, operation);
+            throw PageNotUnderstood(ex);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Error occurred during minnano-av.com performer detail fetch for '{Url}'", performerPathOrUrl);
-            return null;
+            logger.LogWarning(ex, "{Source} {Operation} failed", SourceName, operation);
+            throw;
         }
     }
 

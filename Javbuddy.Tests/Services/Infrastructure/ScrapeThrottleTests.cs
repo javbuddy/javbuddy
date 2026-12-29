@@ -60,7 +60,7 @@ public class ScrapeThrottleTests
         var handler = new FakeHttpMessageHandler((_, _) =>
         {
             Interlocked.Increment(ref requests);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html></html>") });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<title>AV女優の検索結果</title><h1>AV女優の検索結果 <span>0 件</span></h1>") });
         });
         using var dbFactory = new TestDbContextFactory();
         var throttle = new ScrapeThrottle(time);

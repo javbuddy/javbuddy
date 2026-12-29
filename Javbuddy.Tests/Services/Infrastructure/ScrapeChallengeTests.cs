@@ -14,6 +14,11 @@ public class ScrapeChallengeTests
     [InlineData(HttpStatusCode.Forbidden, false, false, "<html><head><title>Just a moment...</title></head></html>", true)]
     [InlineData(HttpStatusCode.OK, false, false, "<html><title>Just a moment...</title></html>", true)]
     [InlineData(HttpStatusCode.OK, true, false, "<html><title>Performer</title></html>", false)]
+    [InlineData(HttpStatusCode.OK, true, false, "<html><title>Performer</title><script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script></html>", false)]
+    [InlineData(HttpStatusCode.OK, false, false, "<html><title>Performer</title><script>window.x='cf-chl';</script></html>", false)]
+    [InlineData(HttpStatusCode.Forbidden, false, false, "<html><title>Blocked</title><script src='/cdn-cgi/challenge-platform/x.js'></script></html>", true)]
+    [InlineData(HttpStatusCode.OK, false, false, "<html><title>Attention Required! | Cloudflare</title></html>", true)]
+    [InlineData(HttpStatusCode.OK, false, false, "<html><title>Einen Moment</title><script>window._cf_chl_opt = {};</script></html>", true)]
     [InlineData(HttpStatusCode.NotFound, true, false, "<html>missing</html>", false)]
     [InlineData(HttpStatusCode.InternalServerError, true, false, null, false)]
     public void IsChallenge_DetectsCloudflareStyleResponses(HttpStatusCode status, bool viaCloudflare, bool cfMitigated, string? body, bool expected) =>

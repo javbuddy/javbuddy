@@ -84,7 +84,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         }
 
         var dumpStore = Substitute.For<IR18DevDumpStore>();
-        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        dumpStore.GetFilmographyForActorAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<R18DevActorNames>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new R18DevFilmographyResult(true, filmography));
         Services.AddSingleton(dumpStore);
         Services.AddSingleton(Substitute.For<IProwlarrClient>());

@@ -257,13 +257,13 @@
             if (version != requestVersion) return;
             searchResults = results;
 
-            // Auto-select exact match only if it has known attributes
+            // Auto-select an exact match only if it has something to import
             var exact = searchResults.FirstOrDefault(r => r.IsExactMatch);
             if (exact != null)
             {
                 var detail = await MinnanoAvClient.GetPerformerDetailAsync(exact.PathOrUrl);
                 if (version != requestVersion) return;
-                if (detail != null && detail.HasKnownAttributes)
+                if (detail != null && (detail.HasKnownAttributes || HasNewJapaneseName(detail)))
                 {
                     selectedPath = exact.PathOrUrl;
                     selectedDetail = detail;
@@ -326,32 +326,16 @@
         if (version == requestVersion) isLoadingDetail = false;
     }
 
+    private bool HasNewJapaneseName(MinnanoAvPerformerDetail detail) =>
+        !string.IsNullOrWhiteSpace(detail.Name) && !string.Equals(Actor?.JapaneseNameKanji, detail.Name, StringComparison.Ordinal);
+
     private void InitializeImportOptions()
     {
         if (selectedDetail is null) return;
 
-        if (!selectedDetail.HasKnownAttributes)
-        {
-            importOptions = new MinnanoAvImportOptions
-            {
-                ImportJapaneseName = false,
-                ImportHeight = false,
-                ImportCupSize = false,
-                ImportMeasurements = false,
-                ImportBirthDate = false,
-                ImportRetiredStatus = false,
-                ImportAliases = false,
-                ImportImage = false
-            };
-            return;
-        }
-
-        var hasNewKanji = !string.IsNullOrWhiteSpace(selectedDetail.Name) &&
-                          (Actor is null || !string.Equals(Actor.JapaneseNameKanji, selectedDetail.Name, StringComparison.Ordinal));
-
         importOptions = new MinnanoAvImportOptions
         {
-            ImportJapaneseName = hasNewKanji,
+            ImportJapaneseName = HasNewJapaneseName(selectedDetail),
             ImportHeight = selectedDetail.HeightCm.HasValue,
             ImportCupSize = !string.IsNullOrWhiteSpace(selectedDetail.CupSize),
             ImportMeasurements = selectedDetail.Bust.HasValue || selectedDetail.Waist.HasValue || selectedDetail.Hips.HasValue,

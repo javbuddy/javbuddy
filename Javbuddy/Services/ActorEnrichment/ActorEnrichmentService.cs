@@ -96,6 +96,7 @@ public sealed class ActorEnrichmentService(
         ActorMetadataResult? result = null;
         IActorMetadataSource? activeSource = null;
         ScrapeBlockedException? blocked = null;
+        string? sourceFailure = null;
 
         foreach (var source in candidateSources)
         {
@@ -117,8 +118,14 @@ public sealed class ActorEnrichmentService(
                 blocked = ex;
                 logger.LogWarning("Source {Source} is blocked for actor {ActorId}: {Message}", source.SourceName, actorId, ex.Message);
             }
+            catch (ScrapeFailedException ex)
+            {
+                sourceFailure ??= ex.Message;
+                logger.LogWarning("Source {Source} failed lookup for actor {ActorId}: {Message}", source.SourceName, actorId, ex.Message);
+            }
             catch (HttpRequestException ex) when (!ct.IsCancellationRequested)
             {
+                sourceFailure ??= $"Could not reach {source.SourceName}: {ex.Message}";
                 logger.LogWarning("Source {Source} failed lookup for actor {ActorId}: {Message}", source.SourceName, actorId, ex.Message);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -130,6 +137,7 @@ public sealed class ActorEnrichmentService(
         if (result is null || activeSource is null)
         {
             if (blocked is not null) return ActorEnrichmentResult.BlockedBy(blocked.Message);
+            if (sourceFailure is not null) return ActorEnrichmentResult.SourceFailure(sourceFailure);
             return ActorEnrichmentResult.Fail("No metadata found from available sources.");
         }
 
@@ -253,12 +261,10 @@ public sealed class ActorEnrichmentService(
             updatedFields.Add(nameof(actor.BirthDate));
         }
 
-        // IsRetired
-        if (result.IsRetired.HasValue
-            && (options.OverwriteExisting || !actor.IsRetired)
-            && actor.IsRetired != result.IsRetired.Value)
+        // IsRetired: only ever set. A source's "not retired" is just a missing tag, no reason to clear a flag the user set.
+        if (result.IsRetired == true && !actor.IsRetired)
         {
-            actor.IsRetired = result.IsRetired.Value;
+            actor.IsRetired = true;
             updatedFields.Add(nameof(actor.IsRetired));
         }
 
@@ -350,6 +356,7 @@ public sealed class ActorEnrichmentService(
         var succeeded = 0;
         var failed = 0;
         var blocked = 0;
+        var sourceFailed = 0;
         var totalFieldsUpdated = 0;
         var runCache = new ActorEnrichmentRunCache();
 
@@ -374,6 +381,7 @@ public sealed class ActorEnrichmentService(
                     {
                         failed++;
                         if (res.Blocked) blocked++;
+                        if (res.SourceFailed) sourceFailed++;
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -401,6 +409,6 @@ public sealed class ActorEnrichmentService(
             }
         }
 
-        return new ActorBatchEnrichmentResult(total, succeeded, failed, totalFieldsUpdated, blocked);
+        return new ActorBatchEnrichmentResult(total, succeeded, failed, totalFieldsUpdated, blocked, sourceFailed);
     }
 }

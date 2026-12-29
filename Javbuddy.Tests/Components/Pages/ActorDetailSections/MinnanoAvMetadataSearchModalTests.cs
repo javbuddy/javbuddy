@@ -579,4 +579,24 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
         Assert.DoesNotContain("Searching", cut.Markup);
         Assert.Contains("候補A", cut.Find(".search-result-item.selected").TextContent);
     }
+
+    [Fact]
+    public void AnExactMatchWithOnlyANewJapaneseName_IsOpened_WithTheNameTicked()
+    {
+        var client = Substitute.For<IMinnanoAvClient>();
+        client.SearchPerformersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns([new MinnanoAvSearchResult("例花", "れいはな", null, "actress1.html", null, null, true, [])]);
+        client.GetPerformerDetailAsync("actress1.html", Arg.Any<CancellationToken>())
+            .Returns(new MinnanoAvPerformerDetail { Name = "例花", Kana = "れいはな", PathOrUrl = "actress1.html" });
+        Services.AddSingleton(client);
+        Services.AddSingleton(Substitute.For<IActorImportService>());
+
+        var cut = Render<MinnanoAvMetadataSearchModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Actor, new Actor { Id = 1, FirstName = "Hana", LastName = "Example" }));
+
+        cut.WaitForElement(".performer-detail-card");
+        Assert.Single(cut.FindAll("input.form-check-input:checked"));
+        Assert.Contains(cut.FindAll("button"), b => b.TextContent.Contains("Enrich Example Hana (1)") && !b.HasAttribute("disabled"));
+    }
 }

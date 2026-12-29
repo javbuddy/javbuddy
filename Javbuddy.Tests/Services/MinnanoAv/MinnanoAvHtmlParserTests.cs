@@ -173,7 +173,7 @@ public class MinnanoAvHtmlParserTests
     }
 
     [Fact]
-    public void ParsePerformerDetail_WhenNoTagsSectionPresent_IsRetiredIsFalse()
+    public void ParsePerformerDetail_WhenNoTagsSectionPresent_IsRetiredIsUnknown()
     {
         const string html = """
             <div class="act-profile">
@@ -187,7 +187,7 @@ public class MinnanoAvHtmlParserTests
         var detail = MinnanoAvHtmlParser.ParsePerformerDetail(html, "actress1.html");
 
         Assert.NotNull(detail);
-        Assert.False(detail.IsRetired);
+        Assert.Null(detail.IsRetired);
     }
 
     [Fact]
@@ -286,5 +286,53 @@ public class MinnanoAvHtmlParserTests
         var detail = MinnanoAvHtmlParser.ParsePerformerDetail(html, "actress148426.html");
 
         Assert.Equal("https://www.minnano-av.com/p_actress_125_125/006/148426.jpg?new", detail!.ImageUrl);
+    }
+
+    [Theory]
+    [InlineData("1991年02月31日")]
+    [InlineData("0000年01月01日")]
+    [InlineData("1991年00月00日")]
+    public void ParsePerformerDetail_AnImpossibleBirthDate_IsLeftOut_AndTheRestKept(string date)
+    {
+        var detail = MinnanoAvHtmlParser.ParsePerformerDetail(SampleDetailHtml.Replace("1991年01月21日", date), "actress1.html");
+
+        Assert.NotNull(detail);
+        Assert.Null(detail.BirthDate);
+        Assert.Equal(160, detail.HeightCm);
+    }
+
+    [Theory]
+    [InlineData("例花 （れいはな / ）", "れいはな")]
+    [InlineData("例花 （ / ）", null)]
+    public void ParsePerformerDetail_AMissingReading_IsStillAProfile(string header, string? kana)
+    {
+        var detail = MinnanoAvHtmlParser.ParsePerformerDetail($"<table><tr><td><h2>{header}</h2></td></tr></table>", "actress1.html");
+
+        Assert.NotNull(detail);
+        Assert.Equal("例花", detail.Name);
+        Assert.Equal(kana, detail.Kana);
+        Assert.Null(detail.Romaji);
+    }
+
+    private const string EmptyTable = """<table width="100%" class="tbllist actress"><tr><th class="t9">名前</th></tr></table>""";
+    private const string UnknownRow = """<table class="tbllist actress"><tr><td><div><a href="actress1.html">例花</a></div></td></tr></table>""";
+
+    // As the site's page looked in 2016: the title, no count, no result table.
+    private const string TitleOnlyPage = "<title>AV女優の検索結果 - みんなのAV.com</title><div class=\"main\"><p>別の名前でお試しください</p></div>";
+
+    [Theory]
+    [InlineData("<h1>「例花」のAV女優検索結果 <span>0 件</span></h1>" + EmptyTable, true, false)]
+    [InlineData("<h1>AV女優の検索結果\n\n<span>0 件</span></h1>", true, false)]
+    [InlineData(EmptyTable + "<a href=\"actress1.html\">recommended</a>", true, false)]
+    [InlineData(TitleOnlyPage, true, true)]
+    [InlineData(TitleOnlyPage + "<div><a href=\"actress1.html\">例花</a></div>", false, false)]
+    [InlineData("<h1>「例花」のAV女優検索結果 <span>4,996 件</span></h1>" + EmptyTable, false, false)]
+    [InlineData("<h1>「例花」のAV女優検索結果 <span>10 件</span></h1><div>new layout</div>", false, false)]
+    [InlineData("<h1>検索結果</h1>" + UnknownRow, false, false)]
+    [InlineData("<html><body>maintenance</body></html>", false, false)]
+    public void IsEmptySearchPage_KnowsTheSitesNoHitsPage(string html, bool expected, bool expectedByTitleOnly)
+    {
+        Assert.Equal(expected, MinnanoAvHtmlParser.IsEmptySearchPage(html, out var byTitleOnly));
+        Assert.Equal(expectedByTitleOnly, byTitleOnly);
     }
 }

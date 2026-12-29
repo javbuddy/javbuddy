@@ -97,6 +97,14 @@ else
         }
         else
         {
+            @if (guessedFrom.Count > 0)
+            {
+                <div class="alert alert-warning py-2 missing-guess" role="note">
+                    <strong>This list is a guess.</strong> Javbuddy can't tell for sure which r18.dev performer this actor is, so it shows the releases of @GuessedNames.
+                    If that's wrong, enter the actor's name on r18.dev above.
+                </div>
+            }
+
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <StatusFilterButtonGroup Options="@StatusFilterOptions" />
 
@@ -189,6 +197,23 @@ else
             <ProwlarrSearchModal Code="@searchCode" Show="showSearchModal" OnClose="CloseSearchModal" OnMovieAdded="OnMovieAdded" />
         }
     }
+
+    @if (pendingR18DevName is { } pending)
+    {
+        <ModalShell Themed="true" Title="@($"Is {pending.Name} the same person?")" MaxWidth="480px" Busy="savingR18DevName" OnClose="() => pendingR18DevName = null">
+            <ChildContent>
+                <p>
+                    @(pending.Movies == 1 ? "1 movie credits" : $"{pending.Movies} movies credit") <strong>@pending.Name</strong>.
+                    If you save this name, @(pending.Movies == 1 ? "it is" : "they are") linked to @actor.DisplayName, and the credit is replaced by <strong>@actor.DisplayName</strong>.
+                </p>
+                <p class="mb-0">It stays replaced if you change or clear the r18.dev name later. So don't save the name of someone else, such as a co-star.</p>
+            </ChildContent>
+            <FooterContent>
+                <button type="button" class="btn btn-outline-secondary" @onclick="() => pendingR18DevName = null" disabled="@savingR18DevName" autofocus>Cancel</button>
+                <button type="button" class="btn btn-primary" @onclick="() => StoreR18DevName(pending.Name)" disabled="@savingR18DevName">@(savingR18DevName ? "Saving…" : "Save name")</button>
+            </FooterContent>
+        </ModalShell>
+    }
 }
 
 @code {
@@ -258,6 +283,8 @@ else
     private bool savingR18DevName;
     private string? saveError;
     private string? loadError;
+    private (string Name, int Movies)? pendingR18DevName;
+    private IReadOnlyList<string> guessedFrom = [];
     private string? loadedRouteName;
     private bool showSearchModal;
     private string? searchCode;
@@ -331,6 +358,8 @@ else
         saveError = loadError = null;
         requestedWindow = new(0, GridWindow.InitialSize);
         r18DevNameInput = actor?.R18DevName;
+        pendingR18DevName = null;
+        guessedFrom = [];
     }
 
     private async Task LoadFilmographyAsync()
@@ -363,6 +392,7 @@ else
             dumpAvailable = result.DumpAvailable;
             if (!dumpAvailable) return;
 
+            guessedFrom = result.GuessedFrom;
             rawFilmography = result.Rows.ToList();
 
             availableMakers = rawFilmography
@@ -660,15 +690,50 @@ else
         _ => field.ToString()
     };
 
+    // A big collab whose cast is all tied can have dozens.
+    private const int MaxGuessedNames = 5;
+
+    private string GuessedNames => guessedFrom.Count > MaxGuessedNames
+        ? $"{string.Join(", ", guessedFrom.Take(MaxGuessedNames))} and {guessedFrom.Count - MaxGuessedNames} more"
+        : string.Join(", ", guessedFrom);
+
+    /// <summary>Asks first when movies credit the name: saving replaces that credit for good, which a wrong guess would do
+    /// to a co-star's.</summary>
     private async Task SaveR18DevName()
     {
         if (actor is null) return;
 
+        var name = r18DevNameInput?.Trim();
         savingR18DevName = true;
-        var saved = await UiGuard.RunAsync(
-            async () => actor.R18DevName = await FilmographyService.SaveR18DevNameAsync(actor.Id, r18DevNameInput),
-            Logger, e => saveError = e, "Could not save the name");
+        saveError = null;
+        var save = false;
+        await UiGuard.RunAsync(async () =>
+        {
+            var preview = await ActorService.PreviewR18DevNameAsync(actor.Id, name);
+            saveError = preview.RefusedBecause;
+            if (preview.CreditingMovies > 0) pendingR18DevName = (name!, preview.CreditingMovies);
+            save = saveError is null && pendingR18DevName is null;
+        }, Logger, e => saveError = e, "Could not save the name");
         savingR18DevName = false;
+
+        if (save) await StoreR18DevName(name);
+    }
+
+    private async Task StoreR18DevName(string? name)
+    {
+        if (actor is null) return;
+
+        savingR18DevName = true;
+        var saved = false;
+        await UiGuard.RunAsync(async () =>
+        {
+            var result = await ActorService.SetR18DevNameAsync(actor.Id, name);
+            saved = result.Success;
+            saveError = result.ErrorMessage;
+            if (saved) actor.R18DevName = result.Actor?.R18DevName;
+        }, Logger, e => saveError = e, "Could not save the name");
+        savingR18DevName = false;
+        pendingR18DevName = null;
         if (!saved) return;
 
         loadingFilmography = true;

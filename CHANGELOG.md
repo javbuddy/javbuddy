@@ -44,6 +44,8 @@ Conventions:
 - **System > Status shows the version as `0.21.0` with the commit it was built from**, instead of `0.21.0.0`. Builds of `:edge` can now be told apart. The API and MCP tools still report just the version. (#648)
 - **Repair Broken B-Frames asks before it rewrites files.** (#637) On the Review and Cleanup pages, one click started rewriting the video files of every marked movie. It now says how many movies that is and waits for you to confirm, and then shows how many repairs were started.
 - **Videos that are symbolic links are no longer rewritten.** (#637) Repairing such a video, writing chapters into it or removing scenes from it replaced the link with a second full-size file and left the linked video as it was, so removing scenes freed no space. Javbuddy now refuses and says why. To rewrite the video, put the file itself in the movie's folder.
+- **minnano-av.com lookups say when they failed.** An error from the site, no answer in time or a page Javbuddy doesn't understand used to look like "No matching performers found". The search on an actor's page now shows what went wrong, and **Enrich all actors now** goes on with the next actor and counts in its summary how many it couldn't look up. (#641)
+- **An actor's Missing page finds the right performer more often, and says when its list is a guess.** When their movies have several performers, Javbuddy now also compares the actor's Japanese name and aliases with r18.dev. If no name fits, or a name fits several performers, it lists the releases of the one credited on most of the actor's movies, not those of every co-star, unless several are credited equally often. A note then names whose releases you see, so you can enter the right r18.dev name. The API's and MCP's missing releases of an actor use the same list, without the note. (#641)
 
 ### Fixed
 
@@ -105,6 +107,10 @@ Conventions:
 - **A restore is never applied twice.** If Javbuddy couldn't delete the staged backup after restoring it, for example because of wrong folder permissions, every start put the old backup back and undid what you had changed since. Now such a restore isn't applied, and the current database stays. The log names the folder. If this happened to you, don't just make it writable, or the old backup is applied once more: delete the folder, or make it writable and use **Cancel restore** before you restart. (#639)
 - **A staged backup is checked again just before it is restored.** If its file was damaged or emptied in the meantime, for example by a power cut, Javbuddy could restore an unusable or empty database. It now keeps the current one. (#639)
 - **When upgrading a restored older backup fails, the log names the right backups.** It pointed to a pre-upgrade backup from before the restore's upgrade, which doesn't exist. It now names the backup you restored and the pre-restore backup. (#639)
+- **Enriching all actors from minnano-av.com no longer marks retired actors as active.** With overwriting turned on, it cleared **Retired** when the site had no such tag for the actor. It now only ever sets it. If you lost some that way, set them again on the actors' pages; Javbuddy can't tell which they were. (#641)
+- **An actor's r18.dev name counts everywhere.** Finding new actors could offer an actor you already have under that name, and add them twice; merge such duplicates on the actor's page. Saving the name on the Missing page now links the movies that credit it at once. Their credit is then replaced by the actor's name and stays so, so Javbuddy asks first and says how many movies it is. A name another actor already has is refused, there and when you edit an actor. (#641)
+- **minnano-av.com pages with a Cloudflare script are no longer taken for a block.** (#641)
+- **A performer on minnano-av.com with an impossible birth date, or without a reading of their name, can be imported.** Only what is missing or wrong is left out. (#641)
 
 ### Security
 
