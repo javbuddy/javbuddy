@@ -1,11 +1,15 @@
+using System.Data.Common;
 using Javbuddy.Models;
 using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using SkiaSharp;
 
 namespace Javbuddy.Tests.Services.Images;
 
@@ -167,6 +171,47 @@ public class ImageCacheMaintenanceServiceTests
         var stats = await service.GetStatsAsync();
         Assert.Equal(0, stats.FileCount);
         Assert.Equal(0, stats.TotalBytes);
+    }
+
+    [Fact]
+    public async Task PurgeAsync_DeletesTheRowsInBatches_AndKeepsThoseOfCoversItCouldNotCopy()
+    {
+        var deletes = new DeleteCounter();
+        using var factory = new TestDbContextFactory(deletes);
+        using var cache = new TempImageCache { CreatesShardFolders = true };
+        // One in the first batch and one in the last.
+        CachedImage Cover(string code) => new()
+        {
+            Code = code,
+            Role = LocalImageCacheService.RolePoster,
+            Variant = LocalImageCacheService.VariantFull,
+            StorageId = cache.Add(TestImages.Jpeg(30, 42, SKColors.Red)),
+            SourceUrl = MovieCoverCropCache.CustomSourceUrl,
+        };
+        await factory.AddRangeAsync(new Movie { Code = "OLD-001" }, new Movie { Code = "NEW-001" }, Cover("OLD-001"));
+        await factory.AddRangeAsync(Enumerable.Range(0, 2100).Select(i => new CachedImage { Code = "ABC-123", Role = "extrafanart", Index = i, Variant = "thumb", StorageId = Guid.NewGuid() }));
+        await factory.AddAsync(Cover("NEW-001"));
+        var stores = new InMemoryObjectStoreProvider();
+        stores.Get(ObjectStoreArea.MovieCovers).WriteFailure = new IOException("disk full");
+
+        await TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker(), stores).PurgeAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        var kept = await db.CachedImages.ToListAsync();
+        Assert.Equal(["NEW-001", "OLD-001"], kept.Select(c => c.Code).Order());
+        Assert.All(kept, row => Assert.True(File.Exists(cache.GetStoragePath(row.StorageId))));
+        Assert.Equal(2, deletes.Count);
+    }
+
+    private sealed class DeleteCounter : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("DELETE", StringComparison.Ordinal)) Count++;
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Fact]

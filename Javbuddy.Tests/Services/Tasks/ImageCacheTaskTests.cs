@@ -59,7 +59,7 @@ public class ImageCacheTaskTests
         if (movieImageCacheService is null)
         {
             movieImageCacheService = Substitute.For<ILocalImageCacheService>();
-            movieImageCacheService.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            movieImageCacheService.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
                 .Returns(((string?)null, (string?)null));
         }
 
@@ -103,10 +103,33 @@ public class ImageCacheTaskTests
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
-        await movieService.Received(1).GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>());
-        await movieService.Received(1).GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>());
+        await movieService.Received(1).GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>());
+        await movieService.Received(1).GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>());
         await actorService.Received(1).GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         Assert.Contains("1 movies / 1 actors", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_HandsEachImageItsOwnRows_InEveryBatchOfMovies()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
+        var codes = Enumerable.Range(1, 401).Select(i => $"ABC-{i:000}").ToList();
+        // The case of a code doesn't matter to the database.
+        await factory.AddRangeAsync(codes.SelectMany<string, object>(code => [new Movie { Code = code }, Thumb(code.ToLowerInvariant(), Guid.NewGuid())]));
+        var given = new List<(string Code, string Role, string? RowCode)>();
+        var service = Substitute.For<ILocalImageCacheService>();
+        service.GetOrCreateBothAsync(default!, default!, default, default, default).ReturnsForAnyArgs(call =>
+        {
+            given.Add((call.ArgAt<string>(0), call.ArgAt<string>(1), call.ArgAt<IReadOnlyCollection<CachedImage>?>(4)?.SingleOrDefault()?.Code));
+            return ("thumb", "full");
+        });
+
+        await CreateTask(factory, cache, service).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Equal(
+            codes.SelectMany<string, (string, string, string?)>(code => [(code, LocalImageCacheService.RolePoster, code.ToLowerInvariant()), (code, LocalImageCacheService.RoleFanart, null)]).Order(),
+            given.Order());
     }
 
     [Fact]
@@ -134,7 +157,7 @@ public class ImageCacheTaskTests
         }
 
         var service = Substitute.For<ILocalImageCacheService>();
-        service.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        service.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(((string?)"thumb", (string?)"full"));
         var task = CreateTask(factory, cache, service);
 
@@ -356,13 +379,13 @@ public class ImageCacheTaskTests
         }
 
         var photoService = Substitute.For<IActorPhotoService>();
-        photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>())
+        photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>(), Arg.Any<ActorPhoto?>())
             .Returns(("/path/thumb.webp", "/path/full.webp"));
         var task = CreateTask(factory, cache, actorPhotoService: photoService);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
-        await photoService.Received(1).GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>());
+        await photoService.Received(1).GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>(), Arg.Any<ActorPhoto?>());
         Assert.Contains("1 photos", summary);
         Assert.Contains("2 images cached/up to date", summary);
     }
@@ -403,7 +426,7 @@ public class ImageCacheTaskTests
         }
 
         var photoService = Substitute.For<IActorPhotoService>();
-        photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>())
+        photoService.GetOrRepairBothAsync(photoId, Arg.Any<CancellationToken>(), Arg.Any<ActorPhoto?>())
             .Returns<(string?, string?)>(_ => throw new IOException("Disk failure"));
         var task = CreateTask(factory, cache, actorPhotoService: photoService);
 
@@ -447,16 +470,16 @@ public class ImageCacheTaskTests
         await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var movieService = Substitute.For<ILocalImageCacheService>();
-        movieService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())
+        movieService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns<(string?, string?)>(_ => throw new InvalidOperationException("Could not decode image: poster.jpg"));
-        movieService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>())
+        movieService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(("thumb-path", "full-path"));
 
         var task = CreateTask(factory, cache, movieImageCacheService: movieService);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
-        await movieService.Received(1).GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>());
+        await movieService.Received(1).GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>());
         Assert.Contains("failed", summary);
     }
 
@@ -535,9 +558,9 @@ public class ImageCacheTaskTests
         // Its local source still exists (not the sourceless-poster case covered by a dedicated
         // test below), so the poster row must not be pruned as stale.
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
-        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())
+        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(("thumb-path", "full-path"));
-        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>())
+        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(((string?)null, (string?)null));
 
         var task = CreateTask(factory, cache, movieImageCacheService: movieImageCacheService);
@@ -648,9 +671,9 @@ public class ImageCacheTaskTests
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "stale poster bytes");
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
-        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())
+        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(((string?)null, (string?)null)); // no local source: poster.jpg is gone
-        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>())
+        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RoleFanart, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(((string?)null, (string?)null));
 
         var task = CreateTask(factory, cache, movieImageCacheService: movieImageCacheService);
@@ -758,7 +781,7 @@ public class ImageCacheTaskTests
 
         await localLibraryClient.Received(1).ListExtraFanartFileNamesAsync("ABC-123", Arg.Any<CancellationToken>());
         await movieService.Received(1).GetOrCreateBothFromSourceAsync("ABC-123", LocalImageCacheService.RoleExtraFanart, 2,
-            Path.Combine("/lib/ABC-123", "extrafanart", "c.jpg"), Arg.Any<CancellationToken>());
+            Path.Combine("/lib/ABC-123", "extrafanart", "c.jpg"), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>());
     }
 
     [Fact]
@@ -805,7 +828,7 @@ public class ImageCacheTaskTests
         await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom cropped poster bytes");
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
-        movieImageCacheService.GetOrCreateBothAsync("MISSING-001", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())
+        movieImageCacheService.GetOrCreateBothAsync("MISSING-001", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(((string?)null, (string?)null)); // no local source: Missing movie
 
         var task = CreateTask(factory, cache, movieImageCacheService: movieImageCacheService);
@@ -843,7 +866,7 @@ public class ImageCacheTaskTests
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(false);
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
-        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())
+        movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>())
             .Returns(((string?)null, (string?)null)); // offline share -> returns null
 
         var task = CreateTask(factory, cache, movieImageCacheService: movieImageCacheService, localLibraryClient: localLibraryClient);
@@ -886,7 +909,7 @@ public class ImageCacheTaskTests
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
         library.SetUnreachableFolders("/media/vr");
         var images = Substitute.For<ILocalImageCacheService>();
-        images.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(((string?)null, (string?)null));
+        images.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>()).Returns(((string?)null, (string?)null));
 
         await CreateTask(factory, cache, movieImageCacheService: images, localLibraryClient: library).RunAsync(CancellationToken.None, NoopProgress);
 
@@ -921,7 +944,7 @@ public class ImageCacheTaskTests
             db.SaveChanges();
         }
         var images = Substitute.For<ILocalImageCacheService>();
-        images.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(((string?)null, (string?)null));
+        images.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyCollection<CachedImage>?>()).Returns(((string?)null, (string?)null));
         var actorImages = Substitute.For<IActorImageCacheService>();
         var logger = new ListLogger<ImageCacheTask>();
         var client = TestLocalLibrary.Over(factory, library.Path);

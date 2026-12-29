@@ -102,6 +102,7 @@ string sampleCode, sampleActorRoute;
 int sampleActorId, sampleTagId, clipMovieId, busyActorId, photoActorId, twinActorId, aliasActorId, topTagId;
 string topTagName, topStudio;
 List<int> pageOfMovies;
+List<int> batchOfMovies;
 await using (var db = CreateContext())
 {
     movieCount = await db.Movies.CountAsync();
@@ -115,6 +116,8 @@ await using (var db = CreateContext())
     clipMovieId = await db.MovieHighlights.GroupBy(h => h.MovieId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     busyActorId = await db.MovieActors.GroupBy(ma => ma.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
     pageOfMovies = await db.MovieHighlights.Select(h => h.MovieId).Distinct().OrderBy(id => id).Take(60).ToListAsync();
+    // As many as the trickplay backfill looks at in one go.
+    batchOfMovies = await db.MovieHighlights.Select(h => h.MovieId).Distinct().OrderBy(id => id).Take(500).ToListAsync();
     // The seeder's extremes: the largest photo gallery, an actor entered twice, the actor with the most aliases, and the
     // tag and studio on the most movies.
     photoActorId = await db.ActorPhotos.GroupBy(p => p.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
@@ -234,6 +237,7 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Statistics: watched", () => Statistics().GetWatchedAsync()),
     ("Task: actor names for matching", async () => { await using var db = CreateContext(); await ActorMatching.LoadActorLookupsAsync(db); }),
     ("Task: every movie's main file (trickplay)", async () => { await using var db = CreateContext(); await TrickplayMainFiles.LoadAllWithLocalVideoAsync(db); }),
+    ("Task: missing highlight trickplay, 500 movies", () => highlightTrickplay.EnsureQueuedForMoviesAsync(batchOfMovies)),
 };
 
 var writeCounter = 0;

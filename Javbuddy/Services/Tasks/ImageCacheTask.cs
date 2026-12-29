@@ -54,6 +54,10 @@ public sealed class ImageCacheTask(
     // Under SQLite's bound-parameter limit, so one IN (...) list per statement is always valid.
     private const int DeleteBatchSize = 500;
 
+    // Movies, and actor photos, whose rows the caching passes read in one query.
+    private const int MovieBatchSize = 200;
+    private const int PhotoBatchSize = 500;
+
     // Rows read (and pruned) at a time by the cleanup, so it never holds a whole table.
     private const int CleanupBatchSize = 1000;
 
@@ -211,26 +215,34 @@ public sealed class ImageCacheTask(
         var unreadableFolders = await folderResolver.ListUnreadableFoldersAsync(ct);
         unreadableFolders.ForEach(folder => LogUnreadable(folder, null));
 
-        foreach (var code in codes)
+        ILookup<(string Code, string Role, int Index), CachedImage> cachedImages = null!;
+        // The batch's posters and fanart without a source or, going by the rows read ahead, a cached copy.
+        var unconfirmed = new List<(string Code, string Role)>();
+        foreach (var (position, code) in codes.Index())
         {
             ct.ThrowIfCancellationRequested();
+            if (position % MovieBatchSize == 0) cachedImages = await ReadCachedImagesAsync(codes.GetRange(position, Math.Min(MovieBatchSize, codes.Count - position)), ct);
             scanned++;
             progress.Report(new TaskProgress(scanned, codes.Count, stage));
             // The images this movie has no source for now.
             var sourceless = new List<string>();
 
-            switch (await CacheMovieBothAsync(code, LocalImageCacheService.RolePoster, 0, ct))
+            switch (await CacheMovieBothAsync(code, LocalImageCacheService.RolePoster, 0, cachedImages, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
-                case null: sourceless.Add(LocalImageCacheService.RolePoster); break;
+                case null:
+                    sourceless.Add(LocalImageCacheService.RolePoster);
+                    unconfirmed.Add((code, LocalImageCacheService.RolePoster));
+                    break;
             }
-            switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleFanart, 0, ct))
+            switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleFanart, 0, cachedImages, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
                 case null:
                     sourceless.Add(LocalImageCacheService.RoleFanart);
+                    unconfirmed.Add((code, LocalImageCacheService.RoleFanart));
                     // Built from the fanart, so it's as stale as a cached copy of it.
                     sourceless.Add(DeoVrThumbnailService.CacheRole);
                     break;
@@ -279,16 +291,45 @@ public sealed class ImageCacheTask(
             {
                 ct.ThrowIfCancellationRequested();
 
-                switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleExtraFanart, i, ct, Path.Combine(extraFolder, "extrafanart", extraNames[i])))
+                switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleExtraFanart, i, cachedImages, ct, Path.Combine(extraFolder, "extrafanart", extraNames[i])))
                 {
                     case true: processed += 2; break;
                     case false: failed += 2; break;
                 }
             }
+
+            // Being sourceless gets an image's rows pruned, so the rows as they are now have to say so too.
+            if (unconfirmed.Count > 0 && ((position + 1) % MovieBatchSize == 0 || position + 1 == codes.Count))
+            {
+                foreach (var image in await movieImageCacheService.FindCachedWithoutSourceAsync(unconfirmed, ct))
+                {
+                    processed += 2;
+                    sourcelessRoles.Remove(image);
+                    if (image.Role == LocalImageCacheService.RoleFanart) sourcelessRoles.Remove((image.Code, DeoVrThumbnailService.CacheRole));
+                }
+                unconfirmed.Clear();
+            }
         }
 
         return (codes, processed, failed, sourcelessRoles, offlineCodes, extraFanartCounts);
     }
+
+    /// <summary>The rows of these movies' own images, by image, so that one already cached costs no query of its own. They are
+    /// out of date as soon as something else touches the cache, so they only go to <see cref="ILocalImageCacheService"/>, which
+    /// reads an image's rows again before it converts it; one found missing is confirmed at the end of the batch.</summary>
+    private async Task<ILookup<(string Code, string Role, int Index), CachedImage>> ReadCachedImagesAsync(List<string> codes, CancellationToken ct)
+    {
+        string[] roles = [LocalImageCacheService.RolePoster, LocalImageCacheService.RoleFanart, LocalImageCacheService.RoleExtraFanart];
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var rows = await db.CachedImages.AsNoTracking()
+            .Where(c => codes.Contains(c.Code) && roles.Contains(c.Role))
+            .Select(c => new CachedImage { Code = c.Code, Role = c.Role, Index = c.Index, Variant = c.Variant, StorageId = c.StorageId, SourceLength = c.SourceLength, SourceLastWriteUtc = c.SourceLastWriteUtc, UpdatedAt = c.UpdatedAt })
+            .ToListAsync(ct);
+        return rows.ToLookup(row => ImageKey(row.Code, row.Role, row.Index));
+    }
+
+    // A row can have the movie's code in another case.
+    private static (string Code, string Role, int Index) ImageKey(string code, string role, int index) => (code.ToUpperInvariant(), role, index);
 
     /// <summary>Whether finding no image for the movie leaves open that it has some: its folder can't be read, or wasn't found
     /// while others can't be.</summary>
@@ -308,8 +349,9 @@ public sealed class ImageCacheTask(
         CacheEachAsync("Caching actor images", db => db.Actors.Select(a => a.Id), CacheActorBothAsync, progress, ct);
 
     /// <summary>Runs <paramref name="cacheBoth"/> for every id <paramref name="ids"/> selects, reporting progress as
-    /// <paramref name="stage"/>. Each id counts as two images, its thumbnail and its full size.</summary>
-    private async Task<(List<int> Ids, int Processed, int Failed)> CacheEachAsync(string stage, Func<AppDbContext, IQueryable<int>> ids, Func<int, CancellationToken, Task<bool?>> cacheBoth, IProgress<TaskProgress> progress, CancellationToken ct)
+    /// <paramref name="stage"/>. Each id counts as two images, its thumbnail and its full size. <paramref name="readBatch"/>
+    /// gets the ids of each batch of <see cref="PhotoBatchSize"/> before its first one is cached.</summary>
+    private async Task<(List<int> Ids, int Processed, int Failed)> CacheEachAsync(string stage, Func<AppDbContext, IQueryable<int>> ids, Func<int, CancellationToken, Task<bool?>> cacheBoth, IProgress<TaskProgress> progress, CancellationToken ct, Func<List<int>, Task>? readBatch = null)
     {
         progress.Report(new TaskProgress(0, null, stage));
 
@@ -323,9 +365,10 @@ public sealed class ImageCacheTask(
         var processed = 0;
         var failed = 0;
 
-        foreach (var id in found)
+        foreach (var (position, id) in found.Index())
         {
             ct.ThrowIfCancellationRequested();
+            if (readBatch is not null && position % PhotoBatchSize == 0) await readBatch(found.GetRange(position, Math.Min(PhotoBatchSize, found.Count - position)));
             scanned++;
             progress.Report(new TaskProgress(scanned, found.Count, stage));
 
@@ -360,13 +403,14 @@ public sealed class ImageCacheTask(
 
     /// <summary>Converts/caches both Thumb and Full images in a single decode pass if a local source exists
     /// (GetOrCreateBothAsync skips the work if both cached copies are already fresh).</summary>
-    private Task<bool?> CacheMovieBothAsync(string code, string role, int index, CancellationToken ct, string? knownSourcePath = null) =>
+    private Task<bool?> CacheMovieBothAsync(string code, string role, int index, ILookup<(string Code, string Role, int Index), CachedImage> cachedImages, CancellationToken ct, string? knownSourcePath = null) =>
         TryCacheAsync(
             async () =>
             {
+                List<CachedImage> known = [.. cachedImages[ImageKey(code, role, index)]];
                 var (thumb, full) = knownSourcePath is null
-                    ? await movieImageCacheService.GetOrCreateBothAsync(code, role, index, ct)
-                    : await movieImageCacheService.GetOrCreateBothFromSourceAsync(code, role, index, knownSourcePath, ct);
+                    ? await movieImageCacheService.GetOrCreateBothAsync(code, role, index, ct, known)
+                    : await movieImageCacheService.GetOrCreateBothFromSourceAsync(code, role, index, knownSourcePath, ct, known);
                 return thumb is not null || full is not null ? true : null;
             },
             ex => logger.LogWarning(ex, "Failed to cache image for movie {Code} ({Role} index {Index}) — skipping", code, role, index));
@@ -390,14 +434,25 @@ public sealed class ImageCacheTask(
             },
             ex => logger.LogWarning(ex, "Failed to cache image for actor {ActorId} — skipping", actorId));
 
-    private Task<(List<int> Ids, int Processed, int Failed)> CacheActorPhotosAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
-        CacheEachAsync("Caching actor photos", db => db.ActorPhotos.Select(p => p.Id), CacheActorPhotoBothAsync, progress, ct);
+    private Task<(List<int> Ids, int Processed, int Failed)> CacheActorPhotosAsync(IProgress<TaskProgress> progress, CancellationToken ct)
+    {
+        // As ReadCachedImagesAsync: only for IActorPhotoService, which reads a photo's row again before it changes anything.
+        Dictionary<int, ActorPhoto> photos = [];
+        return CacheEachAsync("Caching actor photos", db => db.ActorPhotos.Select(p => p.Id), (id, token) => CacheActorPhotoBothAsync(id, photos.GetValueOrDefault(id), token), progress, ct, readBatch: async ids =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            photos = await db.ActorPhotos.AsNoTracking()
+                .Where(p => ids.Contains(p.Id))
+                .Select(p => new ActorPhoto { Id = p.Id, ThumbStorageId = p.ThumbStorageId, FullStorageId = p.FullStorageId, AspectRatio = p.AspectRatio })
+                .ToDictionaryAsync(p => p.Id, ct);
+        });
+    }
 
-    private Task<bool?> CacheActorPhotoBothAsync(int photoId, CancellationToken ct) =>
+    private Task<bool?> CacheActorPhotoBothAsync(int photoId, ActorPhoto? known, CancellationToken ct) =>
         TryCacheAsync(
             async () =>
             {
-                var (thumb, full) = await actorPhotoService.GetOrRepairBothAsync(photoId, ct);
+                var (thumb, full) = await actorPhotoService.GetOrRepairBothAsync(photoId, ct, known);
                 return thumb is not null || full is not null ? true : null;
             },
             ex => logger.LogWarning(ex, "Failed to cache photo {PhotoId} — skipping", photoId));

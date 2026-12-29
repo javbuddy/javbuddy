@@ -24,6 +24,9 @@ public sealed class TrickplayBackfillTask(
     TrickplayQueue queue,
     IHighlightTrickplayService highlightTrickplay) : IScheduledTask
 {
+    // Movies whose highlights are looked at in one go.
+    private const int HighlightBatchSize = 500;
+
     private static readonly TimeSpan OrphanMaxAge = TimeSpan.FromDays(1);
 
     public string Name => "Trickplay Backfill";
@@ -52,6 +55,7 @@ public sealed class TrickplayBackfillTask(
 
         int leftOut = 0;
         int queued = 0, current = 0, notProbed = 0, failedBefore = 0, highlightsQueued = 0, checkedCount = 0;
+        var probedWithHighlights = new List<int>();
         foreach (var main in mains)
         {
             ct.ThrowIfCancellationRequested();
@@ -77,9 +81,14 @@ public sealed class TrickplayBackfillTask(
             }
             if (main.Identity is not null && withHighlights.Contains(main.MovieId))
             {
-                highlightsQueued += await highlightTrickplay.EnsureQueuedAsync(main.MovieId, ct);
+                probedWithHighlights.Add(main.MovieId);
             }
             progress.Report(new TaskProgress(++checkedCount, mains.Count, "Checking movies"));
+        }
+        foreach (var movieIds in probedWithHighlights.Chunk(HighlightBatchSize))
+        {
+            ct.ThrowIfCancellationRequested();
+            highlightsQueued += await highlightTrickplay.EnsureQueuedForMoviesAsync(movieIds, ct);
         }
 
         var deleted = await DeleteUnusedSetsAsync(ct);

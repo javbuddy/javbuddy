@@ -46,13 +46,16 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
     }
 
     // The service's loop and the tasks it starts use the database while a test reads it.
-    private readonly TestDbContextFactory factory = TestDbContextFactory.WithConnectionPerContext();
+    private readonly TestDbContextFactory factory;
+    private readonly SelectCommandCounter selects = new();
     private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly SignalingFakeTimeProvider time = new();
     private readonly ScheduledTaskRunTracker tracker = new(TimeProvider.System);
     private readonly ListLogger<ScheduledTaskHostedService> logger = new();
     private ServiceProvider? provider;
     private ScheduledTaskHostedService? service;
+
+    public ScheduledTaskHostedServiceTests() => factory = TestDbContextFactory.WithConnectionPerContext(selects);
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -341,6 +344,70 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
         await task.WaitForRunAsync();
 
         Assert.Equal(2, task.Runs);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    public async Task ATick_ReadsTheRunHistoryOfAllTasksInOneQuery(int taskCount)
+    {
+        await StartAsync([.. Enumerable.Range(0, taskCount).Select(i => new CountingTask($"Waiting {i}", TimeSpan.FromHours(6), runImmediately: false))]);
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.WaitForTimerAsync(); // the first tick also stores when it saw the tasks, and prunes
+        selects.Reset();
+
+        time.Advance(Minute);
+        await time.WaitForTimerAsync();
+
+        Assert.Equal(1, selects.Count);
+    }
+
+    [Fact]
+    public async Task ATaskThatRanWhileTheTickWasDecidingAboutAnother_IsNotRunAgain()
+    {
+        // Run from System > Tasks, say, after the tick read the run history and before it got to the task.
+        var first = new CountingTask("First", Minute, onInterval: () =>
+        {
+            if (tracker.TryBegin("Second"))
+            {
+                var now = DateTime.UtcNow;
+                tracker.End("Second", new ScheduledTaskCompletion(now, now, ScheduledTaskOutcome.Succeeded));
+            }
+            return 0;
+        });
+        var second = new CountingTask("Second", TimeSpan.FromHours(6));
+        await StartAsync(first, second);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.WaitForTimerAsync(); // the tick has decided about every task
+
+        await first.WaitForRunAsync();
+        await tracker.WaitUntilIdleAsync("Second");
+        Assert.Equal(0, second.Runs);
+    }
+
+    [Fact]
+    public async Task ATaskWhoseRunEndsWhileTheTickIsDecidingAboutAnother_IsNotJudgedWithoutItsHistory()
+    {
+        var hourAgo = time.GetUtcNow().UtcDateTime.AddHours(-1);
+        await factory.AddAsync(new ScheduledTaskRun { TaskName = "Second", QueuedAt = hourAgo, StartedAt = hourAgo, EndedAt = hourAgo, Success = true, Outcome = ScheduledTaskOutcome.Succeeded });
+        Assert.True(tracker.TryBegin("Second"));
+        var first = new CountingTask("First", Minute, onInterval: () =>
+        {
+            var now = DateTime.UtcNow;
+            if (tracker.IsRunning("Second")) tracker.End("Second", new ScheduledTaskCompletion(now, now, ScheduledTaskOutcome.Interrupted));
+            return 0;
+        });
+        var second = new CountingTask("Second", TimeSpan.FromHours(6));
+        await StartAsync(first, second);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.WaitForTimerAsync(); // two ticks are over
+
+        await first.WaitForRunAsync();
+        await tracker.WaitUntilIdleAsync("Second");
+        Assert.Equal(0, second.Runs);
     }
 
     [Fact]

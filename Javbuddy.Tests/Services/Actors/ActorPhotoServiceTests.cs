@@ -1146,6 +1146,62 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.Equal(truncated, await File.ReadAllBytesAsync(path));
     }
 
+    // #671: the Image Cache task hands in rows it read a while ago.
+    [Fact]
+    public async Task GetOrRepairBothAsync_GivenAnOutdatedRow_ConvertsIntoTheFilesOfTheCurrentOne()
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, _, known) = await UploadOneAsync(factory);
+        var (thumb, full) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.ActorPhotos.ExecuteUpdateAsync(set => set.SetProperty(p => p.ThumbStorageId, thumb).SetProperty(p => p.FullStorageId, full));
+        }
+
+        Assert.Equal((StoragePath(thumb), StoragePath(full)), await service.GetOrRepairBothAsync(known.Id, known: known));
+
+        Assert.True(File.Exists(StoragePath(thumb)) && File.Exists(StoragePath(full)));
+        Assert.False(File.Exists(StoragePath(known.ThumbStorageId)) || File.Exists(StoragePath(known.FullStorageId)));
+    }
+
+    [Fact]
+    public async Task GetOrRepairBothAsync_GivenTheRowOfAPhotoDeletedSince_WritesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, store, known) = await UploadOneAsync(factory);
+        await using (var db = await factory.CreateDbContextAsync()) await db.ActorPhotos.ExecuteDeleteAsync();
+
+        Assert.Equal((null, null), await service.GetOrRepairBothAsync(known.Id, known: known));
+
+        Assert.False(File.Exists(StoragePath(known.ThumbStorageId)) || File.Exists(StoragePath(known.FullStorageId)));
+        Assert.Equal(0, store.Reads);
+    }
+
+    [Theory]
+    [InlineData(true)] // a file cut off while it was written
+    [InlineData(false)] // no aspect ratio stored yet
+    public async Task GetOrRepairBothAsync_GivenARowThatNeedsWork_StillDoesIt(bool truncated)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, _, known) = await UploadOneAsync(factory);
+        await service.GetOrCreateBothAsync(known.Id);
+        var path = StoragePath(known.FullStorageId);
+        var whole = await File.ReadAllBytesAsync(path);
+        if (truncated) await File.WriteAllBytesAsync(path, whole[..40]);
+        else
+        {
+            known.AspectRatio = null;
+            await using var db = await factory.CreateDbContextAsync();
+            await db.ActorPhotos.ExecuteUpdateAsync(set => set.SetProperty(p => p.AspectRatio, (double?)null));
+        }
+
+        await service.GetOrRepairBothAsync(known.Id, known: known);
+
+        Assert.Equal(whole, await File.ReadAllBytesAsync(path));
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(1.5, (await verify.ActorPhotos.SingleAsync()).AspectRatio);
+    }
+
     // API-8 and API-12 (#293): the API checks and answers with these instead of reading the whole gallery.
     [Fact]
     public async Task UploadAsync_AnswersTheIdsItAdded_WhichGetPhotosAsyncReadsBackNewestFirst()

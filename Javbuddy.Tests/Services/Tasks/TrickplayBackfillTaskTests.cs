@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
@@ -14,7 +15,8 @@ namespace Javbuddy.Tests.Services.Tasks;
 public class TrickplayBackfillTaskTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("javbuddy-trickplay-backfill-test-").FullName;
-    private readonly TestDbContextFactory dbFactory = new();
+    private readonly SelectCommandCounter selects = new();
+    private readonly TestDbContextFactory dbFactory;
     private readonly TrickplayStore store;
     private readonly TrickplayQueue queue = new(
         new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
@@ -25,6 +27,7 @@ public class TrickplayBackfillTaskTests : IDisposable
 
     public TrickplayBackfillTaskTests()
     {
+        dbFactory = new TestDbContextFactory(selects);
         store = new TrickplayStore(dbFactory, new ObjectStoreProvider(new FileSystemObjectStore(root), root), TimeProvider.System);
     }
 
@@ -115,21 +118,13 @@ public class TrickplayBackfillTaskTests : IDisposable
         var (running, activities) = RunningQueue();
         using var _ = running;
         await running.StartAsync(CancellationToken.None);
-        var first = await AddMovieAsync("NEW-1", 60);
+        await AddMovieAsync("NEW-1", 60);
         await AddMovieAsync("NEW-2", 60);
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            db.MovieHighlights.Add(new MovieHighlight { MovieId = first, StartSeconds = 10, EndSeconds = 40 });
-            await db.SaveChangesAsync();
-        }
         // Between the first movie and the second.
-        highlightTrickplay.EnsureQueuedAsync(first, Arg.Any<CancellationToken>()).Returns(async _ =>
-        {
-            await CancelAsync(activities);
-            return 0;
-        });
+        var progress = Substitute.For<IProgress<TaskProgress>>();
+        progress.When(p => p.Report(Arg.Is<TaskProgress>(t => t.Current == 1))).Do(_ => Task.Run(() => CancelAsync(activities)).Wait());
 
-        var summary = await new TrickplayBackfillTask(dbFactory, store, running, highlightTrickplay).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await new TrickplayBackfillTask(dbFactory, store, running, highlightTrickplay).RunAsync(CancellationToken.None, progress);
 
         Assert.Equal("queued 1 movie, 0 already had trickplay, 1 not queued because trickplay was stopped", summary);
         await running.StopAsync(CancellationToken.None);
@@ -173,13 +168,33 @@ public class TrickplayBackfillTaskTests : IDisposable
             }
             await db.SaveChangesAsync();
         }
-        highlightTrickplay.EnsureQueuedAsync(withHighlight, Arg.Any<CancellationToken>()).Returns(1);
+        highlightTrickplay.EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { withHighlight })), Arg.Any<CancellationToken>()).Returns(1);
 
         var summary = await RunAsync();
 
-        await highlightTrickplay.Received(1).EnsureQueuedAsync(withHighlight, Arg.Any<CancellationToken>());
-        await highlightTrickplay.ReceivedWithAnyArgs(1).EnsureQueuedAsync(default, default);
+        await highlightTrickplay.ReceivedWithAnyArgs(1).EnsureQueuedForMoviesAsync(default!, default);
         Assert.Equal("queued 2 movies, 0 already had trickplay, 1 not probed yet, queued 1 highlight", summary);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public async Task LooksForHighlightsWithoutASet_InAFixedNumberOfReads(int movieCount)
+    {
+        for (var i = 0; i < movieCount; i++)
+        {
+            var movieId = await AddMovieAsync($"HL-{i}", 3600);
+            await dbFactory.AddAsync(new MovieHighlight { MovieId = movieId, StartSeconds = 100, EndSeconds = 130 });
+        }
+        using var clips = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        var highlights = new HighlightTrickplayService(dbFactory, store, Substitute.For<ITrickplayGenerator>(), clips);
+        selects.Reset();
+
+        var summary = await new TrickplayBackfillTask(dbFactory, store, queue, highlights).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.EndsWith(movieCount == 1 ? "queued 1 highlight" : $"queued {movieCount} highlights", summary);
+        // Three of them for the highlights: these, their movies' main files and the stored sets.
+        Assert.Equal(7, selects.Count);
     }
 
     [Fact]
