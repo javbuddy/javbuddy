@@ -11,8 +11,8 @@ namespace Javbuddy.Services.Images;
 /// hit a network-mounted volume; committing writes the staged bytes to the store. Each instance stages
 /// in a folder of its own, since the temp directory is shared with every other process on the host.
 /// Writing and staging return the extension the bytes are kept under; callers record it next to the
-/// storage id and pass it back so each access is a single request against the exact key
-///. A null extension (rows from before it was recorded) falls back to listing
+/// storage id and pass it back so each access is a single request against the exact key.
+/// A null extension (rows from before it was recorded) falls back to listing
 /// the key's prefix.</summary>
 public interface IActorImageDataStore
 {
@@ -48,8 +48,8 @@ public interface IActorImageDataStore
 
     Task DeleteAsync(Guid storageId, string? extension, CancellationToken ct = default);
 
-    /// <summary>Every stored original, in no particular order, for finding ones no row references
-    ///. Keys that aren't a storage id are skipped.</summary>
+    /// <summary>Every stored original, in no particular order, for finding ones no row references.
+    /// Keys that aren't a storage id are skipped.</summary>
     IAsyncEnumerable<StoredActorImageSource> ListAsync(CancellationToken ct = default);
 }
 

@@ -39,7 +39,7 @@ public static class HighlightRanges
     public static IReadOnlyDictionary<int, int> CountStartsByScene(IReadOnlyList<SceneItem> scenes, IEnumerable<HighlightItem> highlights) =>
         CountStartsByScene(scenes, highlights.Select(h => h.StartSeconds));
 
-    /// <summary>How many of the given start times (a highlight's start, an apex's time —)
+    /// <summary>How many of the given start times (a highlight's start, an apex's time)
     /// fall inside each scene, keyed by scene id; scenes with none are left out. A scene covers
     /// [start, effective end), or runs on without an end when that's unknown, so each time counts for
     /// one scene at most and one in a gap between scenes counts for none.</summary>
@@ -55,8 +55,8 @@ public static class HighlightRanges
         return counts;
     }
 
-    /// <summary>The highlights a clip of [start, end) overlaps, for the clip player's track
-    /// Shifted so the clip starts at 0, cut to the clip, and given lanes of their
+    /// <summary>The highlights a clip of [start, end) overlaps, for the clip player's track,
+    /// shifted so the clip starts at 0, cut to the clip, and given lanes of their
     /// own so a highlight isn't left in a lane that only a highlight outside the clip needed.
     /// Expects them in start order, as GetHighlightsAsync returns them.</summary>
     public static IReadOnlyList<HighlightItem> WithinClip(IReadOnlyList<HighlightItem> highlights, double startSeconds, double endSeconds)

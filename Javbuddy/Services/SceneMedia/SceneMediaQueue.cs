@@ -12,7 +12,7 @@ public enum MediaKind { Scene, Highlight, HighlightTrickplay, Apex }
 
 /// <summary>Background generation of scene and highlight screenshots and hover previews, and of highlights' own trickplay sets. A single consumer works through the queue one scene or highlight at a time: each job is an ffmpeg decode of a
 /// possibly 8K VR file, so running them serially is the throttle (the same concern as
-/// ImageConversionGate,, but for ffmpeg processes rather than SkiaSharp bitmaps).
+/// ImageConversionGate, but for ffmpeg processes rather than SkiaSharp bitmaps).
 /// A job already queued isn't queued twice, and one whose generation failed isn't retried for the same
 /// range until the app restarts, or for a few minutes when its file wasn't found (FailureMemory); both are tracked per
 /// kind, so scene 5 and highlight 5 are separate jobs. A job for a movie whose scenes or highlights

@@ -83,8 +83,8 @@ public sealed class SceneDetectionService(
             return VideoRepairResult.Failed("The movie's video file couldn't be read.");
         }
 
-        // A new scan replaces the pending suggestions up front, since its own arrive while it runs
-        //; dismissed ones stay and keep suppressing their points.
+        // A new scan replaces the pending suggestions up front, since its own arrive while it runs;
+        // dismissed ones stay and keep suppressing their points.
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             await db.SceneSuggestions.Where(s => s.MovieId == movieId && !s.Dismissed).ExecuteDeleteAsync(ct);

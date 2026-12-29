@@ -15,8 +15,8 @@ namespace Javbuddy.Services.Scenes;
 /// apex's its own and inherited); the filters combine with AND. Text
 /// matches the scene title, movie code or movie title. Scenes hidden from the overview
 /// are left out unless IncludeHidden. ApexOnly keeps clips whose range contains an apex of their movie;
-/// ApexTagIds keeps those containing an apex with one of the tags (or a subtag), implying ApexOnly
-///. ActorTagIds keeps clips where an actor has one of the actor tags (Tag.IsActorTag), own, inherited or rolled
+/// ApexTagIds keeps those containing an apex with one of the tags (or a subtag), implying ApexOnly.
+/// ActorTagIds keeps clips where an actor has one of the actor tags (Tag.IsActorTag), own, inherited or rolled
 /// up; with ActorIds, it must be one of those actors who has it ("Mei, brunette"). MatchAllTags, MatchAllActorTags and
 /// MatchAllApexTags make a clip need every selected tag of that kind (each with its subtags) instead of any; for apex
 /// tags, one apex must carry them all, and for actor tags one actor (one of ActorIds, if set). MovieIds keeps the clips

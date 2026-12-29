@@ -8,8 +8,8 @@ using SkiaSharp;
 
 namespace Javbuddy.Services.Movies;
 
-/// <summary>Adds images to and deletes images from a movie's local "extrafanart" folder
-///. The movie folder stays the source of truth: files are written straight to disk,
+/// <summary>Adds images to and deletes images from a movie's local "extrafanart" folder.
+/// The movie folder stays the source of truth: files are written straight to disk,
 /// then the index-keyed extrafanart cache rows that may now describe a different file are dropped.</summary>
 public interface IMovieExtraFanartService
 {

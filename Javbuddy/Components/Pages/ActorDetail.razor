@@ -48,7 +48,7 @@ else
         <span class="page-toolbar-sep"></span>
         @if (!actor.IsPlaceholder)
         {
-            <button class="page-toolbar-btn @(actor.IsFavorite ? "page-toolbar-btn-favorite active" : "")" @onclick="ToggleFavorite" title="@(actor.IsFavorite ? "Remove from favorites" : "Add to favorites")">
+            <button class="page-toolbar-btn @(actor.IsFavorite ? "page-toolbar-btn-favorite active" : "")" @onclick="ToggleFavorite" disabled="@(savingFavoriteOf == actor.Id)" title="@(actor.IsFavorite ? "Remove from favorites" : "Add to favorites")">
                 <FavoriteHeartIcon Filled="actor.IsFavorite" Size="15" />
                 @(actor.IsFavorite ? "Favorited" : "Favorite")
             </button>
@@ -233,6 +233,8 @@ else
     private ActorDetailDialog openDialog;
     private bool deleting;
     private string? actionError;
+    // The actor whose favorite mark is being saved, which can wait for a merge: until then further clicks are ignored.
+    private int? savingFavoriteOf;
     private bool refreshing;
     private ActorImageUploadModal.InitialImageSource? galleryPortrait;
     private long imageVersion;
@@ -450,13 +452,23 @@ else
 
     private async Task ToggleFavorite()
     {
-        if (actor is null) return;
+        if (actor is null || savingFavoriteOf == actor.Id) return;
         var actorId = actor.Id;
-        bool newStatus = false;
-        if (!await UiGuard.RunAsync(async () => newStatus = await ActorService.ToggleFavoriteAsync(actorId),
-            Logger, e => actionError = e, "Could not update the favorite")) return;
+        var newStatus = !actor.IsFavorite;
+        actionError = null;
+        savingFavoriteOf = actorId;
+        OperationResult? result = null;
+        string? error = null;
+        await UiGuard.RunAsync(async () => result = await ActorService.SetFavoriteAsync(actorId, newStatus),
+            Logger, e => error = e, "Could not update the favorite");
+        if (savingFavoriteOf == actorId) savingFavoriteOf = null;
         // Another actor was opened meanwhile.
         if (actor?.Id != actorId) return;
+        if (result is not { Success: true })
+        {
+            actionError = error ?? result?.ErrorMessage ?? "Could not update the favorite.";
+            return;
+        }
         actor.IsFavorite = newStatus;
         actor.FavoritedAt = newStatus ? TimeProvider.GetUtcNow().UtcDateTime : null;
 

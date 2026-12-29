@@ -72,7 +72,7 @@ public static class MediaEndpoints
             return tile is null ? Results.NotFound() : StoredImage(http, tile, "private, max-age=86400");
         });
 
-        // A scene's generated screenshot ("thumb") or hover preview video ("preview"),.
+        // A scene's generated screenshot ("thumb") or hover preview video ("preview").
         // 404 while it's missing or stale; that request also queues its (re)generation.
         images.MapGet("/scene-image/{sceneId:int}/{variant}", (
             HttpContext http, int sceneId, string variant, ISceneMediaService sceneMedia, CancellationToken ct) =>

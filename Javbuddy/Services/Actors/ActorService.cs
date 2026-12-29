@@ -57,6 +57,69 @@ public sealed class ActorUpdateModel
             .Select(p => new ActorCupSizePeriodModel { EffectiveFrom = p.EffectiveFrom, CupSize = p.CupSize })
             .ToList()
     };
+
+    /// <summary>This form's edits put over the actor as they are now, for <see cref="IActorService.UpdateAsync"/>: a field that
+    /// still has the value the form started from takes the actor's, which something else may have changed meanwhile. Each date
+    /// of the dated cup sizes counts as a field.</summary>
+    /// <param name="startedFrom">The values the form was opened with.</param>
+    /// <param name="actor">Read with its <see cref="Actor.CupSizePeriods"/>.</param>
+    public ActorUpdateModel EditsOver(ActorUpdateModel startedFrom, Actor actor)
+    {
+        var now = From(actor);
+        return new ActorUpdateModel
+        {
+            Id = Id,
+            FirstName = PickText(m => m.FirstName) ?? string.Empty,
+            LastName = PickText(m => m.LastName),
+            JapaneseNameKanji = PickText(m => m.JapaneseNameKanji),
+            JapaneseNameKana = PickText(m => m.JapaneseNameKana),
+            R18DevName = PickText(m => m.R18DevName),
+            JellyfinPersonId = PickText(m => m.JellyfinPersonId),
+            R18DevId = Pick(m => m.R18DevId),
+            HeightCm = Pick(m => m.HeightCm),
+            CupSize = PickText(m => m.CupSize),
+            Bust = Pick(m => m.Bust),
+            Waist = Pick(m => m.Waist),
+            Hips = Pick(m => m.Hips),
+            BirthDate = Pick(m => m.BirthDate),
+            IsRetired = Pick(m => m.IsRetired),
+            IsTransgender = Pick(m => m.IsTransgender),
+            CupSizePeriods = CupSizeEditsOver(startedFrom.CupSizePeriods, actor),
+        };
+
+        T Pick<T>(Func<ActorUpdateModel, T> field) =>
+            EqualityComparer<T>.Default.Equals(field(this), field(startedFrom)) ? field(now) : field(this);
+
+        // An input that was typed in and emptied again holds "" where it started with null.
+        string? PickText(Func<ActorUpdateModel, string?> field) => Pick(m => field(m).TrimToNull());
+    }
+
+    /// <summary>The dated cup sizes of <see cref="EditsOver"/>, for a form whose list started as <paramref name="startedFrom"/>.</summary>
+    public List<ActorCupSizePeriodModel> CupSizeEditsOver(IReadOnlyCollection<ActorCupSizePeriodModel> startedFrom, Actor actor)
+    {
+        var before = startedFrom.Select(p => (p.EffectiveFrom, p.CupSize)).ToHashSet();
+        // Rows without a date, or two with the same one, stay in for the validation to refuse.
+        var edited = CupSizePeriods.Where(p => !before.Contains((p.EffectiveFrom, p.CupSize))).ToList();
+        var kept = CupSizePeriods.Except(edited).Select(p => p.EffectiveFrom).ToHashSet();
+        var editedOrRemoved = edited.Concat(startedFrom).Select(p => p.EffectiveFrom).ToHashSet();
+        return [.. From(actor).CupSizePeriods.Where(p => kept.Contains(p.EffectiveFrom) || !editedOrRemoved.Contains(p.EffectiveFrom)), .. edited];
+    }
+
+    /// <summary>A copy in which a text field that was typed in and emptied again has the blank it started with, so that comparing
+    /// the two finds no edit.</summary>
+    public ActorUpdateModel WithBlanksOf(ActorUpdateModel startedFrom)
+    {
+        var copy = (ActorUpdateModel)MemberwiseClone();
+        copy.LastName = Blank(LastName, startedFrom.LastName);
+        copy.JapaneseNameKanji = Blank(JapaneseNameKanji, startedFrom.JapaneseNameKanji);
+        copy.JapaneseNameKana = Blank(JapaneseNameKana, startedFrom.JapaneseNameKana);
+        copy.R18DevName = Blank(R18DevName, startedFrom.R18DevName);
+        copy.JellyfinPersonId = Blank(JellyfinPersonId, startedFrom.JellyfinPersonId);
+        copy.CupSize = Blank(CupSize, startedFrom.CupSize);
+        return copy;
+
+        static string? Blank(string? text, string? before) => string.IsNullOrWhiteSpace(text) && string.IsNullOrWhiteSpace(before) ? before : text;
+    }
 }
 
 /// <summary>One row of Actor Edit's dated cup size list.</summary>
@@ -150,7 +213,11 @@ public interface IActorService
 
     /// <summary>Those of <paramref name="ids"/> no actor has, once each, in the order given.</summary>
     Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
-    Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default);
+
+    /// <summary>Changes an actor's names and profile. <paramref name="edit"/> gets the actor as they are when it is this edit's
+    /// turn, which a merge or another edit may have changed since the caller read them, and returns the values to save. It
+    /// can be called again when the save loses to another one, and must not change the actor itself.</summary>
+    Task<ActorOperationResult> UpdateAsync(int actorId, Func<Actor, ActorUpdateModel> edit, CancellationToken ct = default);
 
     /// <summary>What <see cref="SetR18DevNameAsync"/> would do with this name, without saving anything.</summary>
     Task<R18DevNamePreview> PreviewR18DevNameAsync(int actorId, string? r18DevName, CancellationToken ct = default);
@@ -179,7 +246,6 @@ public interface IActorService
 
     /// <summary>The Actors list's counts that don't depend on its filters (see <see cref="ActorListFacets"/>).</summary>
     Task<ActorListFacets> GetActorListFacetsAsync(bool includeUnidentified, CancellationToken ct = default);
-    Task<bool> ToggleFavoriteAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>Sets an actor's favorite flag (idempotent: favoriting a favorite keeps its <c>FavoritedAt</c>). Fails
     /// when the actor doesn't exist, or for an unidentified performer, who can't be a favorite (unfavoriting one is
@@ -201,7 +267,8 @@ public interface IActorService
 
 /// <remarks>An edit of an actor's names, aliases or existence saves the actor first and what the movies credit and link
 /// second. From the first save on it isn't cancelled (both take <see cref="CancellationToken.None"/>): a dropped
-/// request in between would leave the movies with the old names.</remarks>
+/// request in between would leave the movies with the old names. Each holds the <see cref="ActorEditLock"/> from its first read
+/// to that first save.</remarks>
 public sealed class ActorService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
@@ -210,6 +277,7 @@ public sealed class ActorService(
     IActorImageDataStore dataStore,
     IJellyfinClient jellyfinClient,
     MovieChangeNotifier movieChangeNotifier,
+    ActorEditLock actorLock,
     TimeProvider timeProvider) : IActorService
 {
     public async Task<Actor?> GetByRouteNameAsync(string routeName, CancellationToken ct = default)
@@ -266,11 +334,24 @@ public sealed class ActorService(
             .FirstOrDefaultAsync(a => a.Id == id, ct);
     }
 
-    public Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default) =>
-        ActorEdits.RunAsync(() => UpdateCoreAsync(model, ct));
+    public Task<ActorOperationResult> UpdateAsync(int actorId, Func<Actor, ActorUpdateModel> edit, CancellationToken ct = default) =>
+        ActorEdits.RunAsync(() => UpdateCoreAsync(actorId, edit, ct));
 
-    private async Task<ActorOperationResult> UpdateCoreAsync(ActorUpdateModel model, CancellationToken ct)
+    private async Task<ActorOperationResult> UpdateCoreAsync(int actorId, Func<Actor, ActorUpdateModel> edit, CancellationToken ct)
     {
+        using var held = await actorLock.TakeAsync(ct);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        var actor = await db.Actors
+            .Include(a => a.Aliases)
+            .Include(a => a.CupSizePeriods)
+            .FirstOrDefaultAsync(a => a.Id == actorId, ct);
+        if (actor is null)
+        {
+            return ActorOperationResult.Fail("Actor not found.");
+        }
+
+        var model = edit(actor);
         if (string.IsNullOrWhiteSpace(model.FirstName))
         {
             return ActorOperationResult.Fail("First name is required.");
@@ -284,17 +365,6 @@ public sealed class ActorService(
 
         var firstName = model.FirstName.Trim();
         var lastName = model.LastName.TrimToNull();
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        var actor = await db.Actors
-            .Include(a => a.Aliases)
-            .Include(a => a.CupSizePeriods)
-            .FirstOrDefaultAsync(a => a.Id == model.Id, ct);
-        if (actor is null)
-        {
-            return ActorOperationResult.Fail("Actor not found.");
-        }
 
         // An unidentified placeholder's last name is its movie's code: only the label can change.
         if (actor.IsPlaceholder)
@@ -317,7 +387,7 @@ public sealed class ActorService(
         }
 
         var duplicateId = await db.Actors
-            .Where(a => a.Id != model.Id && a.FirstName == firstName && a.LastName == lastName)
+            .Where(a => a.Id != actorId && a.FirstName == firstName && a.LastName == lastName)
             .Select(a => (int?)a.Id)
             .FirstOrDefaultAsync(ct);
 
@@ -468,6 +538,7 @@ public sealed class ActorService(
         ApplyCupSizePeriods(actor, model.CupSizePeriods);
 
         await db.SaveChangesAsync(CancellationToken.None);
+        held.Dispose();
 
         // A placeholder's label is never matched against cast text, so renaming one changes no movie's cast.
         if (namesChanged && !actor.IsPlaceholder)
@@ -506,6 +577,7 @@ public sealed class ActorService(
 
     private async Task<ActorOperationResult> SetR18DevNameCoreAsync(int actorId, string? r18DevName, CancellationToken ct)
     {
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var actor = await db.Actors.Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == actorId, ct);
         if (actor is null) return ActorOperationResult.Fail("Actor not found.");
@@ -522,6 +594,7 @@ public sealed class ActorService(
         if (syncs) actor.JellyfinRetryAt = null; // a new name for the link sync to look up
         actor.R18DevName = r18DevName;
         await db.SaveChangesAsync(CancellationToken.None);
+        held.Dispose();
 
         if (syncs) await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, CancellationToken.None);
         return ActorOperationResult.Ok(actor);
@@ -690,6 +763,7 @@ public sealed class ActorService(
             return ActorOperationResult.Fail("Alias name cannot exceed 200 characters.");
         }
 
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var actor = await db.Actors
@@ -758,6 +832,7 @@ public sealed class ActorService(
         actor.Aliases.Add(newAlias);
         db.ActorAliases.Add(newAlias);
         await db.SaveChangesAsync(CancellationToken.None);
+        held.Dispose();
 
         // 5. Synchronize movie associations so movie matching reflects the new alias
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: CancellationToken.None);
@@ -770,6 +845,7 @@ public sealed class ActorService(
 
     private async Task<ActorOperationResult> RemoveAliasCoreAsync(int actorId, int aliasId, CancellationToken ct)
     {
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var actor = await db.Actors
@@ -792,6 +868,7 @@ public sealed class ActorService(
         actor.Aliases.Remove(alias);
         db.ActorAliases.Remove(alias);
         await db.SaveChangesAsync(CancellationToken.None);
+        held.Dispose();
 
         // Synchronize movie associations so unlinked movies reflect the removed alias
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, CancellationToken.None);
@@ -804,6 +881,7 @@ public sealed class ActorService(
 
     private async Task DeleteCoreAsync(int id, CancellationToken ct)
     {
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.Actors.FindAsync([id], ct);
         if (tracked is not null)
@@ -816,6 +894,7 @@ public sealed class ActorService(
             var portraits = await imageCacheService.RemoveAllForActorAsync(db, id, ct);
             db.Actors.Remove(tracked);
             await db.SaveChangesAsync(CancellationToken.None);
+            held.Dispose();
 
             // Only once the actor is gone, so a delete that fails leaves them their images.
             await actorPhotoService.DeleteFilesAsync(photos);
@@ -1045,20 +1124,10 @@ public sealed class ActorService(
         return await jellyfinClient.IsEnabledAsync(ct);
     }
 
-    public async Task<bool> ToggleFavoriteAsync(int actorId, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var actor = await db.Actors.FindAsync([actorId], ct);
-        // An unidentified performer isn't someone to follow: favorites drive the "favorite actor" filters and Cleanup.
-        if (actor is null || actor.IsPlaceholder) return false;
-
-        ApplyFavorite(actor, !actor.IsFavorite, timeProvider.GetUtcNow().UtcDateTime);
-        await db.SaveChangesAsync(ct);
-        return actor.IsFavorite;
-    }
-
     public async Task<OperationResult> SetFavoriteAsync(int actorId, bool isFavorite, CancellationToken ct = default)
     {
+        // A merge hands on the favorite mark it read, so one set on the merged actor after that would go with them.
+        using var held = await actorLock.TakeAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var actor = await db.Actors.FindAsync([actorId], ct);
         if (actor is null) return OperationResult.Fail("Actor not found.");

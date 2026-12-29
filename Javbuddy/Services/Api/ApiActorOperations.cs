@@ -49,7 +49,8 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.SetFavoriteAsync(id, value, ct);
-        return result.Success ? await GetDetailAsync(id, actors, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        if (result.Success) return await GetDetailAsync(id, actors, ct);
+        return await FindGoneAsync([id], actors, ct) ?? ApiError.Unprocessable(result.ErrorMessage);
     }
 
     /// <summary>One page of the library's movies the actor is in.</summary>
@@ -126,16 +127,30 @@ public static class ApiActorOperations
             ? ApiError.Conflict(result.ErrorMessage ?? "Another actor has that name.", new Dictionary<string, object?> { ["actorId"] = existingId })
             : ApiError.Refused(new OperationResult(false, result.ErrorMessage) { IsConflict = result.IsConflict });
 
-    /// <summary>Overlays a PATCH /actors/{id} body (<see cref="ActorPatch"/>) onto <paramref name="current"/>, which the
-    /// caller has already found: only the fields sent change, null or "" clears one.</summary>
+    /// <summary><see cref="Refused"/>, or not found when one of <paramref name="ids"/> was deleted or merged away while the
+    /// request waited for another edit.</summary>
+    private static async Task<ApiError> RefusedAsync(ActorOperationResult result, int[] ids, IActorService actors, CancellationToken ct) =>
+        result.DuplicateOfId is null && !result.IsConflict && await FindGoneAsync(ids, actors, ct) is { } gone ? gone : Refused(result);
+
+    private static async Task<ApiError?> FindGoneAsync(int[] ids, IActorService actors, CancellationToken ct) =>
+        await actors.GetUnknownIdsAsync(ids, ct) is [var id, ..] ? ApiError.ActorNotFound(id) : null;
+
+    /// <summary>Changes the actor <paramref name="current"/>, which the caller has already found, by a PATCH /actors/{id} body
+    /// (<see cref="ActorPatch"/>): only the fields sent change, null or "" clears one. The others keep what they have when it
+    /// is saved, not what <paramref name="current"/> holds.</summary>
     public static async Task<ApiOutcome<ActorDetail>> PatchAsync(Actor current, JsonElement body, IActorService actors, CancellationToken ct)
     {
-        if (!ApiMappers.TryReadActorPatch(body, current, out var update, out var errors))
+        // Whether the body is valid doesn't depend on the actor, so it is refused before anything is changed or waited for.
+        if (!ApiMappers.TryReadActorPatch(body, current, out _, out var errors))
         {
             return ApiError.Invalid(errors);
         }
-        var result = await actors.UpdateAsync(update, ct);
-        return result.Success ? await GetDetailAsync(current.Id, actors, ct) : Refused(result);
+        var result = await actors.UpdateAsync(current.Id, actor =>
+        {
+            ApiMappers.TryReadActorPatch(body, actor, out var update, out _);
+            return update;
+        }, ct);
+        return result.Success ? await GetDetailAsync(current.Id, actors, ct) : await RefusedAsync(result, [current.Id], actors, ct);
     }
 
     /// <summary>Gives the actor another name they're credited under.</summary>
@@ -154,7 +169,7 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.AddAliasAsync(id, name, ct);
-        return result.Success ? await GetDetailAsync(id, actors, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(id, actors, ct) : await RefusedAsync(result, [id], actors, ct);
     }
 
     /// <summary>Takes one of the actor's aliases off, by the id the actor lists it with; another actor's alias is
@@ -170,7 +185,7 @@ public static class ApiActorOperations
             return ApiError.NotFound($"Actor {id} has no alias with the id {aliasId}.");
         }
         var result = await actors.RemoveAliasAsync(id, aliasId, ct);
-        return result.Success ? await GetDetailAsync(id, actors, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(id, actors, ct) : await RefusedAsync(result, [id], actors, ct);
     }
 
     /// <summary>Deletes the actor, as Delete on their page does: their links to movies and the pictures Javbuddy stored
@@ -206,6 +221,6 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(targetId);
         }
         var result = await merges.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
-        return result.Success ? await GetDetailAsync(targetId, actors, ct) : Refused(result);
+        return result.Success ? await GetDetailAsync(targetId, actors, ct) : await RefusedAsync(result, [id, targetId], actors, ct);
     }
 }

@@ -4,8 +4,8 @@ namespace Javbuddy.Services.Trickplay;
 /// <see cref="Width"/>x<see cref="Height"/> px laid out <see cref="TileWidth"/>x<see cref="TileHeight"/>
 /// per tile sheet, one every <see cref="IntervalMs"/> ms. <see cref="TileUrlTemplate"/> is a
 /// browser-reachable URL with an <c>{index}</c> placeholder for the zero-based tile sheet. The first
-/// thumbnail is at <see cref="StartSeconds"/> into the video: 0, except for a highlight's own set
-///, which covers <see cref="DurationSeconds"/> from the highlight's start.</summary>
+/// thumbnail is at <see cref="StartSeconds"/> into the video: 0, except for a highlight's own set,
+/// which covers <see cref="DurationSeconds"/> from the highlight's start.</summary>
 public sealed record TrickplayLayout(
     int Width,
     int Height,

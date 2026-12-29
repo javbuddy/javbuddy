@@ -1592,4 +1592,104 @@ public class MovieScenesTests : BunitContext
         wall.Received().GetPageAsync(Arg.Is<SceneWallFilter>(f => f.FavoritesOnly && f.ActorIds!.Count == actors.Count),
             Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
+
+    // Every property as saved by 0.21: renaming one would drop that part of everyone's remembered filters.
+    private const string FullCookie = """{"TagIds":[5,6],"ActorIds":[7],"Studios":["S1"],"FavoritesOnly":false,"Text":"bath","Sort":1,"ShowHidden":true,"ActorAttributes":{"CupSizes":["E"],"Height":{"Min":150,"Max":null},"Bust":{"Min":null,"Max":null},"Waist":{"Min":null,"Max":null},"Hips":{"Min":null,"Max":null},"Age":{"Min":null,"Max":null},"Transgender":0},"ApexOnly":true,"ApexTagIds":[9,10],"ActorTagIds":[11,12],"MatchAllTags":true,"MatchAllActorTags":true,"MatchAllApexTags":true,"ContentTypes":[1],"NeverWatched":true,"Watched":{"Plays":{"Min":3,"Max":null},"Time":{"Min":null,"Max":null},"Last":1}}""";
+
+    [Fact]
+    public void TheRememberedState_KeepsItsFormat_AndIsSavedBackWhole()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        RememberedState(FullCookie);
+        var cut = Render<MovieScenes>();
+        cut.WaitForElement(".scene-wall-empty");
+
+        ClickButton(cut, "Filter");
+        ClickButton(cut, "Favorites only");
+
+        Assert.Equal(FullCookie.Replace("\"FavoritesOnly\":false", "\"FavoritesOnly\":true"), LastCookie(this));
+    }
+
+    [Theory]
+    [InlineData("[5]", false)]
+    [InlineData("[5,6]", true)]
+    public void ARememberedMatchAll_IsDroppedForALoneSelection(string tagIds, bool kept)
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        RememberedState($$"""{"TagIds":{{tagIds}},"MatchAllTags":true}""");
+
+        var cut = Render<MovieScenes>();
+
+        cut.WaitForAssertion(() => wall.Received(1).GetPageAsync(Arg.Is<SceneWallFilter>(f => f.MatchAllTags == kept),
+            Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()));
+    }
+
+    [Fact]
+    public void ARememberedUnknownContentTypeAndNullText_AreIgnored()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        RememberedState("""{"ContentTypes":[999],"Text":null}""");
+
+        var cut = Render<MovieScenes>();
+
+        cut.WaitForAssertion(() => wall.Received(1).GetPageAsync(Arg.Is<SceneWallFilter>(f => f.ContentTypes == null && f.Text == null),
+            Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()));
+        Assert.Contains("No scenes yet", cut.Markup);
+    }
+
+    [Fact]
+    public void ApexesView_Reset_KeepsContainsAnApexAndShowHidden()
+    {
+        wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([], 0));
+        RememberedState("""{"TagIds":[5,6],"MatchAllTags":true,"ApexTagIds":[9],"ApexOnly":true,"ShowHidden":true}""");
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/movies/scenes?view=apexes");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("Filter (1)", cut.Markup));
+
+        cut.Find(".dropdown-clear-btn").Click();
+
+        var saved = LastCookie(this);
+        Assert.Contains("\"TagIds\":[5,6]", saved);
+        Assert.Contains("\"MatchAllTags\":true", saved);
+        Assert.Contains("\"ApexTagIds\":[]", saved);
+        Assert.Contains("\"ApexOnly\":true", saved);
+        Assert.Contains("\"ShowHidden\":true", saved);
+    }
+
+    [Fact]
+    public async Task ResetWhileTyping_DropsTheTypedText()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        RememberedState("""{"FavoritesOnly":true}""");
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Contains("Filter (1)", cut.Markup));
+
+        var typing = cut.Find(".scene-wall-search").InputAsync("intro");
+        cut.Find(".dropdown-clear-btn").Click();
+        await typing;
+
+        Assert.Equal("", cut.Find(".scene-wall-search").GetAttribute("value") ?? "");
+        await wall.DidNotReceive().GetPageAsync(Arg.Is<SceneWallFilter>(f => f.Text != null),
+            Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ATextTooLongForTheCookie_IsLeftOut_AndTheListsStay()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([], 0));
+        // Random, or the compression would make it fit.
+        var random = new Random(1);
+        var text = string.Concat(Enumerable.Range(0, 10000).Select(_ => (char)random.Next('a', 'z' + 1)));
+        RememberedState($$"""{"TagIds":[5],"Text":"{{text}}"}""");
+        var cut = Render<MovieScenes>();
+        cut.WaitForElement(".scene-wall-empty");
+
+        ClickButton(cut, "Filter");
+        ClickButton(cut, "Favorites only");
+
+        Assert.Contains("\"TagIds\":[5]", LastCookie(this));
+        Assert.Contains("\"Text\":\"\"", LastCookie(this));
+        wall.Received().GetPageAsync(Arg.Is<SceneWallFilter>(f => f.FavoritesOnly && f.Text == text),
+            Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
 }

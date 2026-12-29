@@ -131,6 +131,7 @@ public sealed class ActorPhotoService(
     IFfmpegClient ffmpeg,
     InFlightImageConversions inFlightConversions,
     ILogger<ActorPhotoService> logger,
+    ActorEditLock actorLock,
     TimeProvider timeProvider) : IActorPhotoService
 {
     public const string VariantOriginal = "original";
@@ -353,7 +354,11 @@ public sealed class ActorPhotoService(
             }
 
             db.ActorPhotos.AddRange(photos);
-            await db.SaveChangesAsync(ct);
+            // Not while the actor is being merged: rows its merge didn't see would be deleted with the actor.
+            using (await actorLock.TakeAsync(ct))
+            {
+                await db.SaveChangesAsync(ct);
+            }
 
             foreach (var photo in photos)
             {
@@ -383,6 +388,11 @@ public sealed class ActorPhotoService(
             if (ct.IsCancellationRequested || ex is OperationCanceledException or DatabaseMaintenanceException)
             {
                 throw;
+            }
+
+            if (ex is DbUpdateException failure && DbConstraintErrors.IsMissingReference(failure))
+            {
+                return ActorPhotoUploadResult.Fail("The actor or the album was deleted or merged in the meantime, so nothing was saved.");
             }
 
             // Never the file names: they can say what the photos show.

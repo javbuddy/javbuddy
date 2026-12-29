@@ -66,8 +66,8 @@
     }
 
     /* Only the overlay's own controls take clicks; the rest of it lets them through to the
-       thumbnail underneath, so hovering a thumbnail with actions still opens the viewer
-. The controls come from the caller's markup, hence ::deep. */
+       thumbnail underneath, so hovering a thumbnail with actions still opens the viewer.
+       The controls come from the caller's markup, hence ::deep. */
     .fanart-thumb-cell:hover ::deep .fanart-thumb-overlay > *,
     .fanart-thumb-cell:has(:focus-visible:not([data-focus-returned])) ::deep .fanart-thumb-overlay > * {
         pointer-events: auto;

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
@@ -38,7 +39,8 @@ public interface IActorImageCacheService
     Task<bool> HasCustomImageAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>Saves and converts an uploaded custom image for this actor into WebP variants
-    /// (thumb and full) in the cache, optionally applying a normalized crop rectangle.</summary>
+    /// (thumb and full) in the cache, optionally applying a normalized crop rectangle. Two nulls when nothing was saved
+    /// because the actor doesn't exist, or was deleted or merged into another one meanwhile.</summary>
     Task<(string? ThumbPath, string? FullPath)> SaveCustomImageAsync(
         int actorId,
         byte[] imageBytes,
@@ -55,7 +57,7 @@ public interface IActorImageCacheService
 
     /// <summary>Moves the images of a source actor to a target canonical actor during a merge, on <paramref name="db"/>, and
     /// marks the rows of conflicting or redundant ones as deleted. As with <see cref="RemoveAllForActorAsync"/>, the caller
-    /// saves, and then deletes the files.</summary>
+    /// saves, and then deletes the files; it has to hold the <see cref="ActorEditLock"/> until it has saved.</summary>
     Task<DiscardedActorImages> TransferImagesAsync(AppDbContext db, int sourceActorId, int targetActorId, CancellationToken ct = default);
 
     /// <summary>Deletes the files of images whose rows are gone. Only call it after that was saved: a stored original can't
@@ -92,6 +94,7 @@ public sealed class ActorImageCacheService(
     InFlightImageConversions inFlightConversions,
     MissingActorPortraits missingPortraits,
     DatabaseMaintenanceGate maintenanceGate,
+    ActorEditLock actorLock,
     TimeProvider timeProvider) : IActorImageCacheService
 {
     public const string VariantThumb = "thumb";
@@ -223,8 +226,9 @@ public sealed class ActorImageCacheService(
                     var (restoredThumbBytes, restoredFullBytes) = await ImageConversionGate.RunAsync(() => cropRect is null
                         ? ImageConverter.ConvertBytesToBothWebP(sourceBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb)
                         : ImageConverter.CropAndConvertToBothWebP(sourceBytes, cropRect, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
-                    await WriteCacheVariantsAsync(customThumb.StorageId, customFull.StorageId, restoredThumbBytes, restoredFullBytes, ct);
-                    return (imageCache.GetStoragePath(customThumb.StorageId), imageCache.GetStoragePath(customFull.StorageId));
+                    return await TryWriteRestoredAsync(db, customFull, () => WriteCacheVariantsAsync(customThumb.StorageId, customFull.StorageId, restoredThumbBytes, restoredFullBytes, ct), ct)
+                        ? (imageCache.GetStoragePath(customThumb.StorageId), imageCache.GetStoragePath(customFull.StorageId))
+                        : await FindStoredPairAsync(db, actorId, ct);
                 }
             }
         }
@@ -296,15 +300,20 @@ public sealed class ActorImageCacheService(
                             sourceBytes, fullMaxEdge: FullVariantMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
                         if (ThumbnailsOnly)
                         {
-                            Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
-                            await ILocalImageCache.WriteFileAtomicallyAsync(thumbPath, restoredThumbBytes, ct);
-                            cacheMaintenance.ReportWritten(restoredThumbBytes.Length);
-                            return (thumbPath, thumbPath);
+                            return await TryWriteRestoredAsync(db, remoteThumb, async () =>
+                            {
+                                Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
+                                await ILocalImageCache.WriteFileAtomicallyAsync(thumbPath, restoredThumbBytes, ct);
+                                cacheMaintenance.ReportWritten(restoredThumbBytes.Length);
+                            }, ct)
+                                ? (thumbPath, thumbPath)
+                                : await FindStoredPairAsync(db, actorId, ct);
                         }
 
                         var restoredFullStorageId = remoteFull?.StorageId ?? remoteThumb.StorageId;
-                        await WriteCacheVariantsAsync(remoteThumb.StorageId, restoredFullStorageId, restoredThumbBytes, restoredFullBytes, ct);
-                        return (imageCache.GetStoragePath(remoteThumb.StorageId), imageCache.GetStoragePath(restoredFullStorageId));
+                        return await TryWriteRestoredAsync(db, remoteThumb, () => WriteCacheVariantsAsync(remoteThumb.StorageId, restoredFullStorageId, restoredThumbBytes, restoredFullBytes, ct), ct)
+                            ? (imageCache.GetStoragePath(remoteThumb.StorageId), imageCache.GetStoragePath(restoredFullStorageId))
+                            : await FindStoredPairAsync(db, actorId, ct);
                     }
                 }
             }
@@ -338,32 +347,25 @@ public sealed class ActorImageCacheService(
         var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(
             () => ImageConverter.ConvertToBothWebP(srcPath, fullMaxEdge: FullVariantMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
 
-        var thumbStorageId = thumbExisting?.StorageId ?? Guid.NewGuid();
-        var fullStorageId = fullExisting?.StorageId ?? Guid.NewGuid();
         var sourceStorageId = Guid.NewGuid();
         var sourceExtension = await dataStore.WriteAsync(sourceStorageId, await File.ReadAllBytesAsync(srcPath, ct), ct);
 
-        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
-            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
-            upsertRows: async () =>
-            {
-                var updatedAt = timeProvider.GetUtcNow().UtcDateTime;
-                await db.UpsertActorImagePairAsync(
-                    actorId: actorId,
-                    sourceMovieCode: sourceCode,
-                    thumbStorageId: thumbStorageId,
-                    fullStorageId: fullStorageId,
-                    sourceStorageId: sourceStorageId,
-                    sourceExtension: sourceExtension,
-                    sourceLength: srcInfo.Length,
-                    sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
-                    updatedAt: updatedAt,
-                    ct: ct);
-
-                await DeletePreviousSourcesAsync(existingList, sourceStorageId);
-            },
+        var stored = await StoreAsync(db, actorId, existingList, sourceStorageId, sourceExtension, thumbBytes, fullBytes,
+            findReused: (current, variant) => current.FirstOrDefault(a => a.Variant == variant),
+            upsertRows: (thumbStorageId, fullStorageId) => db.UpsertActorImagePairAsync(
+                actorId: actorId,
+                sourceMovieCode: sourceCode,
+                thumbStorageId: thumbStorageId,
+                fullStorageId: fullStorageId,
+                sourceStorageId: sourceStorageId,
+                sourceExtension: sourceExtension,
+                sourceLength: srcInfo.Length,
+                sourceLastWriteUtc: srcInfo.LastWriteTimeUtc,
+                updatedAt: timeProvider.GetUtcNow().UtcDateTime,
+                ct: ct),
             deleteFullRow: ThumbnailsOnly ? () => DeleteFullRowsAsync(db, actorId, ct) : null,
             ct);
+        if (stored is not var (destThumbPath, destFullPath)) return await FindStoredPairAsync(db, actorId, ct);
 
         return (destThumbPath, ThumbnailsOnly ? srcPath : destFullPath);
     }
@@ -477,8 +479,7 @@ public sealed class ActorImageCacheService(
         using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var actor = await db.Actors.FindAsync([actorId], ct);
-        if (actor is null) return (null, null);
+        if (!await db.Actors.AnyAsync(a => a.Id == actorId, ct)) return (null, null);
 
         var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => cropRect is not null
             ? ImageConverter.CropAndConvertToBothWebP(imageBytes, cropRect, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb)
@@ -487,19 +488,12 @@ public sealed class ActorImageCacheService(
         var sourceStorageId = Guid.NewGuid();
         var sourceExtension = await dataStore.WriteAsync(sourceStorageId, imageBytes, ct);
 
-        var existingList = await db.ActorImages.AsNoTracking().Where(a => a.ActorId == actorId).ToListAsync(ct);
-        var thumbExisting = existingList.FirstOrDefault(a => a.Variant == VariantThumb);
-        var fullExisting = existingList.FirstOrDefault(a => a.Variant == VariantFull);
-
-        var thumbStorageId = thumbExisting?.StorageId ?? Guid.NewGuid();
-        var fullStorageId = fullExisting?.StorageId ?? Guid.NewGuid();
-
-        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
-            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
-            upsertRows: async () =>
+        var stored = await StoreAsync(db, actorId, replaces: null, sourceStorageId, sourceExtension, thumbBytes, fullBytes,
+            findReused: (current, variant) => current.FirstOrDefault(a => a.Variant == variant),
+            upsertRows: (thumbStorageId, fullStorageId) =>
             {
                 var updatedAt = timeProvider.GetUtcNow().UtcDateTime;
-                await db.UpsertActorImagePairAsync(
+                return db.UpsertActorImagePairAsync(
                     actorId: actorId,
                     sourceMovieCode: SourceMovieCodeCustom,
                     thumbStorageId: thumbStorageId,
@@ -514,26 +508,28 @@ public sealed class ActorImageCacheService(
                     sourceLastWriteUtc: updatedAt,
                     updatedAt: updatedAt,
                     ct: ct);
-
-                await DeletePreviousSourcesAsync(existingList, sourceStorageId);
             },
             deleteFullRow: null,
             ct);
 
-        return (destThumbPath, destFullPath);
+        return stored is var (thumbPath, fullPath) ? (thumbPath, fullPath) : (null, null);
     }
 
     public async Task<bool> DeleteCustomImageAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var customImages = await db.ActorImages
-            .Where(a => a.ActorId == actorId && a.SourceMovieCode == SourceMovieCodeCustom)
-            .ToListAsync(ct);
+        DiscardedActorImages discarded;
+        using (await actorLock.TakeAsync(ct))
+        {
+            var customImages = await db.ActorImages
+                .Where(a => a.ActorId == actorId && a.SourceMovieCode == SourceMovieCodeCustom)
+                .ToListAsync(ct);
 
-        if (customImages.Count == 0) return false;
+            if (customImages.Count == 0) return false;
 
-        var discarded = await DiscardAsync(db, customImages, ct);
-        await db.SaveChangesAsync(ct);
+            discarded = await DiscardAsync(db, customImages, ct);
+            await db.SaveChangesAsync(ct);
+        }
         await DeleteFilesAsync(discarded);
         return true;
     }
@@ -699,17 +695,15 @@ public sealed class ActorImageCacheService(
             return (null, null);
         }
 
-        var thumbStorageId = remoteThumb?.StorageId ?? Guid.NewGuid();
-        var fullStorageId = remoteFull?.StorageId ?? Guid.NewGuid();
         var sourceStorageId = Guid.NewGuid();
         var sourceExtension = await dataStore.WriteAsync(sourceStorageId, sourceBytes, ct);
 
-        var (destThumbPath, destFullPath) = await ImagePairWriter.WriteAsync(
-            imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
-            upsertRows: async () =>
+        var stored = await StoreAsync(db, actorId, existingList, sourceStorageId, sourceExtension, thumbBytes, fullBytes,
+            findReused: (current, variant) => current.FirstOrDefault(a => a.Variant == variant && a.SourceMovieCode == SourceMovieCodeRemote),
+            upsertRows: (thumbStorageId, fullStorageId) =>
             {
                 var updatedAt = timeProvider.GetUtcNow().UtcDateTime;
-                await db.UpsertActorImagePairAsync(
+                return db.UpsertActorImagePairAsync(
                     actorId: actorId,
                     sourceMovieCode: SourceMovieCodeRemote,
                     thumbStorageId: thumbStorageId,
@@ -721,11 +715,10 @@ public sealed class ActorImageCacheService(
                     sourceUrl: remoteImageUrl,
                     updatedAt: updatedAt,
                     ct: ct);
-
-                await DeletePreviousSourcesAsync(existingList, sourceStorageId);
             },
             deleteFullRow: ThumbnailsOnly ? () => DeleteFullRowsAsync(db, actorId, ct) : null,
             ct);
+        if (stored is not var (destThumbPath, destFullPath)) return await FindStoredPairAsync(db, actorId, ct);
 
         return (destThumbPath, ThumbnailsOnly ? destThumbPath : destFullPath);
     }
@@ -783,6 +776,70 @@ public sealed class ActorImageCacheService(
         }
 
         return new(true, Bytes: imageBytes, ContentType: contentType);
+    }
+
+    /// <summary>Stores a new portrait whose original is already in the store, replacing the ones the actor has now. Null, with that
+    /// original deleted again, when the actor is gone (deleted, or merged into another one) or got an upload meanwhile that
+    /// this mustn't replace.</summary>
+    /// <param name="replaces">The rows this picture was chosen over: an uploaded one that isn't among them came later and
+    /// stays. Null for an upload, which replaces anything.</param>
+    /// <param name="findReused">The row whose storage id (and with it, its file) the new one takes over.</param>
+    private async Task<(string ThumbPath, string FullPath)?> StoreAsync(
+        AppDbContext db,
+        int actorId,
+        IReadOnlyCollection<ActorImage>? replaces,
+        Guid sourceStorageId,
+        string sourceExtension,
+        byte[] thumbBytes,
+        byte[] fullBytes,
+        Func<List<ActorImage>, string, ActorImage?> findReused,
+        Func<Guid, Guid, Task> upsertRows,
+        Func<Task>? deleteFullRow,
+        CancellationToken ct)
+    {
+        List<ActorImage> current;
+        (string, string)? paths = null;
+        using (await actorLock.TakeAsync(ct))
+        {
+            // Read again: until here a merge could move or delete these rows, or another picture replace them.
+            current = await db.ActorImages.AsNoTracking().Where(a => a.ActorId == actorId).ToListAsync(ct);
+            var uploadedMeanwhile = replaces is not null && current.Any(now =>
+                string.Equals(now.SourceMovieCode, SourceMovieCodeCustom, StringComparison.OrdinalIgnoreCase)
+                && !replaces.Any(before => before.StorageId == now.StorageId && before.SourceStorageId == now.SourceStorageId));
+            if (!uploadedMeanwhile && await db.Actors.AnyAsync(a => a.Id == actorId, ct))
+            {
+                var thumbStorageId = findReused(current, VariantThumb)?.StorageId ?? Guid.NewGuid();
+                var fullStorageId = findReused(current, VariantFull)?.StorageId ?? Guid.NewGuid();
+                paths = await ImagePairWriter.WriteAsync(
+                    imageCache, cacheMaintenance, thumbStorageId, fullStorageId, thumbBytes, fullBytes,
+                    upsertRows: () => upsertRows(thumbStorageId, fullStorageId), deleteFullRow, ct);
+            }
+        }
+
+        if (paths is null) await DeleteSourceAsync(sourceStorageId, sourceExtension);
+        else await DeletePreviousSourcesAsync(current, sourceStorageId);
+        return paths;
+    }
+
+    /// <summary>Writes the cached files of a portrait converted again from its original, unless that portrait was replaced or
+    /// deleted meanwhile: a new one can have the same storage ids. A merge only moves it to another actor.</summary>
+    private async Task<bool> TryWriteRestoredAsync(AppDbContext db, ActorImage portrait, Func<Task> write, CancellationToken ct)
+    {
+        using var held = await actorLock.TakeAsync(ct);
+        if (!await db.ActorImages.AnyAsync(a => a.StorageId == portrait.StorageId && a.SourceStorageId == portrait.SourceStorageId, ct)) return false;
+
+        await write();
+        return true;
+    }
+
+    /// <summary>The cached files of the portrait the actor has now, for a caller whose own picture lost to it.</summary>
+    private async Task<(string? ThumbPath, string? FullPath)> FindStoredPairAsync(AppDbContext db, int actorId, CancellationToken ct)
+    {
+        var rows = await db.ActorImages.AsNoTracking().Where(a => a.ActorId == actorId).Select(a => new { a.Variant, a.StorageId }).ToListAsync(ct);
+        string? Find(string variant) =>
+            rows.FirstOrDefault(a => a.Variant == variant) is { } row && imageCache.GetStoragePath(row.StorageId) is var path && File.Exists(path) ? path : null;
+        var thumbPath = Find(VariantThumb);
+        return (thumbPath, Find(VariantFull) ?? thumbPath);
     }
 
     private static Task DeleteFullRowsAsync(AppDbContext db, int actorId, CancellationToken ct) =>

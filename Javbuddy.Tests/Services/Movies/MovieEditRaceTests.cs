@@ -315,7 +315,7 @@ public sealed class MovieEditRaceTests : IDisposable
     }
 
     [Fact]
-    public async Task AnUnidentifiedPerformerForAMovieDeletedMeanwhile_IsNotReportedAsANameInUse()
+    public async Task AnUnidentifiedPerformerForAMovieDeletedMeanwhile_FailsBecauseTheMovieIsGone()
     {
         var movie = await SeedAsync(new Movie { Code = "RACE-001" });
         before.Do(async () =>
@@ -324,9 +324,9 @@ public sealed class MovieEditRaceTests : IDisposable
             await db.Movies.Where(m => m.Id == movie.Id).ExecuteDeleteAsync();
         });
 
-        var failure = await Assert.ThrowsAsync<DbUpdateException>(() => TestServices.ActorService(factory).CreatePlaceholderAsync(movie.Id));
+        var result = await TestServices.ActorService(factory).CreatePlaceholderAsync(movie.Id);
 
         Assert.True(before.Ran);
-        Assert.False(DbConstraintErrors.IsDuplicateKey(failure));
+        Assert.Equal((false, "Movie not found."), (result.Success, result.ErrorMessage));
     }
 }

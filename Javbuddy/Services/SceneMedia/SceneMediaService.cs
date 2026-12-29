@@ -15,8 +15,7 @@ public interface ISceneMediaService
     Task<string?> GetFilePathAsync(int sceneId, string variant, CancellationToken ct = default);
 
     /// <summary>Whether the current ImageCache:Mode serves this variant at all (Disabled: none;
-    /// Thumbnails: screenshots only), regardless of cache rows left from an earlier mode
-    ///.</summary>
+    /// Thumbnails: screenshots only), regardless of cache rows left from an earlier mode.</summary>
     bool ServesVariant(string variant);
 
     /// <summary>Whether a cache row is one GetFilePathAsync would serve for the window: sampled for

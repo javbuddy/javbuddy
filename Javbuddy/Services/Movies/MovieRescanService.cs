@@ -291,14 +291,15 @@ public sealed class MovieRescanService(
                     jellyfinLinkCleared = await ClearWrongJellyfinLinkAsync(movieId, code, link, ct);
                 }
 
-                await using var db = await dbFactory.CreateDbContextAsync(ct);
-                var movie = await db.Movies.FindAsync([movieId], ct);
-                if (movie is not null)
+                jellyfinLinked = await MovieConcurrency.RetryAsync(async () =>
                 {
+                    await using var db = await dbFactory.CreateDbContextAsync(ct);
+                    var movie = await db.Movies.FindAsync([movieId], ct);
+                    if (movie is null) return false;
+
                     if (match is not null)
                     {
                         JellyfinMetadataMapper.ApplyMatch(movie, match, timeProvider.GetUtcNow().UtcDateTime);
-                        jellyfinLinked = true;
                     }
                     else if (lookupResult.Success)
                     {
@@ -307,7 +308,8 @@ public sealed class MovieRescanService(
                         movie.JellyfinRetryAt = null;
                     }
                     await db.SaveChangesAsync(ct);
-                }
+                    return match is not null;
+                });
             }
 
             movieChangeNotifier.NotifyChanged();
@@ -358,7 +360,10 @@ public sealed class MovieRescanService(
             logger.LogError(ex, "Rescan failed for movie {Code} (id {MovieId})", code, movieId);
             activities.Complete(activityId, "Rescan failed.", failed: true);
             isCompleted = true;
-            return new MovieRescanResult(false, $"Rescan failed: {ex.Message}");
+            var reason = ex is DbUpdateException failure && MovieVersioning.MayBeLostRace(failure)
+                ? "the movie, or an actor or tag of it, was changed or deleted in the meantime. Try again."
+                : ex.Message;
+            return new MovieRescanResult(false, $"Rescan failed: {reason}");
         }
         finally
         {

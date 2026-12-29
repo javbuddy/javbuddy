@@ -409,6 +409,17 @@ public class ActorImageUploadModalTests : BunitContext
         initCropper.SetVoidResult();
     }
 
+    [Fact]
+    public async Task ActorImageUploadModal_ActorMergedMeanwhile_SaysThePhotoWasNotSaved()
+    {
+        var cut = await RenderWithImageAsync(SetUpCropperModule());
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Contains("Upload Full")).Click());
+
+        cut.WaitForAssertion(() => Assert.Contains("deleted or merged", cut.Find(".alert-danger").TextContent));
+        Assert.NotEmpty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
     private static AngleSharp.Dom.IElement SavePhotoButton(IRenderedComponent<ActorImageUploadModal> cut) =>
         cut.FindAll("button").Single(b => b.TextContent.Contains("Save Photo"));
 
@@ -617,6 +628,7 @@ public class ActorImageUploadModalTests : BunitContext
     {
         var cropRect = SetUpCropperModule().Setup<CropRectDto>("getCropRect");
         var cacheService = Substitute.For<IActorImageCacheService>();
+        cacheService.SaveCustomImageAsync(default, default!, default, default).ReturnsForAnyArgs(("thumb.webp", "full.webp"));
         Services.AddSingleton(cacheService);
         var cut = RenderHosted(new ActorImageUploadModal.InitialImageSource([1, 2, 3, 4], "image/png"));
         cut.WaitForAssertion(() => Assert.False(SavePhotoButton(cut).HasAttribute("disabled")));

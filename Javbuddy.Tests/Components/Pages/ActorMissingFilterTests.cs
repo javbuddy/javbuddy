@@ -15,9 +15,8 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-/// <summary>Comprehensive coverage for ActorMissing.razor's filter/sort/dedup pipeline
-/// (ApplyFiltersAndSort and friends). These are private to the component (FilmographyRow, the
-/// filter fields) so there's no pure-function seam to unit test directly — every case here
+/// <summary>Comprehensive coverage for ActorMissing.razor's filter/sort/dedup pipeline through the page
+/// (ActorMissingFilterStateTests has the filter state on its own). Every case here
 /// drives the real component end to end: seed IR18DevDumpStore with a curated
 /// R18DevFilmographyEntry list (and, where relevant, local Movie rows), render, click/change the
 /// actual filter controls, and assert on the rendered PosterCard titles and summary counts.</summary>
@@ -868,5 +867,59 @@ public class ActorMissingFilterTests : InteractiveBunitContext
 
         Assert.Contains("No movies match the selected filters", cut.Markup);
         Assert.DoesNotContain("Reset filters", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ResetWhileTyping_DropsTheTypedText()
+    {
+        using var factory = SetUpServices([
+            new R18DevFilmographyEntry("ABCD-100", "Title", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
+        ]);
+        var cut = RenderPage();
+        ClickFilterToggle(cut, "Only with posters");
+        Assert.Empty(DisplayedCodes(cut));
+
+        var typing = SetTextFilterAsync(cut, "zzz");
+        cut.FindAll("button").Single(b => b.TextContent == "Reset filters").Click();
+        await typing;
+
+        Assert.Equal(["ABCD-100"], DisplayedCodes(cut));
+        Assert.Equal("", cut.Find("input[type=search]").GetAttribute("value") ?? "");
+    }
+
+    [Fact]
+    public void SwitchingTheSortField_StartsWithThatFieldsOwnDirection()
+    {
+        using var factory = SetUpServices([
+            new R18DevFilmographyEntry("ABCD-100", "B", null, new DateOnly(2026, 1, 1), null, null, ActressCount: 1),
+            new R18DevFilmographyEntry("ABCD-200", "A", null, new DateOnly(2026, 2, 1), null, null, ActressCount: 1),
+        ]);
+        var cut = RenderPage();
+
+        ClickSortField(cut, "Release Code");
+        Assert.Equal(["ABCD-100", "ABCD-200"], DisplayedCodes(cut));
+        ClickSortField(cut, "Release Date");
+        Assert.Equal(["ABCD-200", "ABCD-100"], DisplayedCodes(cut));
+    }
+
+    [Fact]
+    public async Task TheNextActor_KeepsTheFiltersAndSort()
+    {
+        using var factory = SetUpServices([
+            new R18DevFilmographyEntry("ABCD-100", "Solo", null, new DateOnly(2026, 1, 1), null, null, ActressCount: 1),
+            new R18DevFilmographyEntry("ABCD-200", "Group", null, new DateOnly(2026, 2, 1), null, null, ActressCount: 2),
+        ]);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Other", LastName = "Test" });
+            await db.SaveChangesAsync();
+        }
+        var cut = RenderPage();
+        ClickFilterToggle(cut, "Solo works only");
+
+        cut.Render(p => p.Add(x => x.RouteName, "Test Other"));
+
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-100"], DisplayedCodes(cut)));
+        Assert.Contains("Filter (5)", cut.Markup);
     }
 }

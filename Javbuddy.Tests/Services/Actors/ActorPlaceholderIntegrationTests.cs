@@ -276,18 +276,6 @@ public class ActorPlaceholderIntegrationTests
     }
 
     [Fact]
-    public async Task ToggleFavoriteAsync_IgnoresAPlaceholder()
-    {
-        using var factory = new TestDbContextFactory();
-        var (_, placeholderId) = await SeedAsync(factory);
-
-        Assert.False(await TestServices.ActorService(factory).ToggleFavoriteAsync(placeholderId));
-
-        await using var db = await factory.CreateDbContextAsync();
-        Assert.False((await db.Actors.SingleAsync()).IsFavorite);
-    }
-
-    [Fact]
     public async Task GetMergeCandidatesAsync_ForAPlaceholder_SuggestsNobody()
     {
         using var factory = new TestDbContextFactory();

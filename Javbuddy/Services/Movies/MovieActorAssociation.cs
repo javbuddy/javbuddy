@@ -140,8 +140,14 @@ public static class MovieActorAssociation
         }
         movieIds.UnionWith(await MoviesNamingAnyAsync(db, names, ct));
 
+        // Only the first try may use the index read above: a later one can be due to an actor deleted since.
+        var firstTry = true;
         await db.SaveDerivedAsync(async again =>
-            await ResolveMoviesAsync(db, again is null ? actors : await LoadActorIndexAsync(db, ct), again ?? movieIds, ct), ct);
+        {
+            var index = firstTry ? actors : await LoadActorIndexAsync(db, ct);
+            firstTry = false;
+            await ResolveMoviesAsync(db, index, again ?? movieIds, ct);
+        }, ct);
     }
 
     /// <summary>The movies whose cast text contains one of the names, ignoring case and spaces: read once and looked through

@@ -33,8 +33,8 @@
    .movie-detail-layout's comment).
    Grid placement on an absolutely positioned grid child sets its containing block to that grid
    area, so this spans only the poster/details row (auto = the layout's padding edge) and stops
-   above .movie-detail-wide instead of stretching over the whole page as Scenes/Images grow
-; the negative bottom carries it through the row gap to the Scenes heading. The
+   above .movie-detail-wide instead of stretching over the whole page as Scenes/Images grow;
+   the negative bottom carries it through the row gap to the Scenes heading. The
    eased mask fades its bottom edge gradually into the panel background, which also hides the
    blur's soft edge there now that overflow: hidden no longer clips it. */
 .movie-detail-backdrop {

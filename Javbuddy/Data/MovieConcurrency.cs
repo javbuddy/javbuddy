@@ -95,8 +95,10 @@ internal static class MovieVersioning
         }
     }
 
-    /// <summary>A row this save updates or deletes was changed, or one it adds was added by another save first.</summary>
-    public static bool MayBeLostRace(DbUpdateException ex) => ex is DbUpdateConcurrencyException || DbConstraintErrors.IsDuplicateKey(ex);
+    /// <summary>A row this save updates or deletes was changed, one it adds was added by another save first, or one it refers
+    /// to (a movie, an actor, a tag) was deleted.</summary>
+    public static bool MayBeLostRace(DbUpdateException ex) =>
+        ex is DbUpdateConcurrencyException || DbConstraintErrors.IsDuplicateKey(ex) || DbConstraintErrors.IsMissingReference(ex);
 
     /// <summary>After a save that may have lost to another one (<see cref="MayBeLostRace"/>): puts its movie changes on top of what's
     /// stored now, so it can be tried again. False when no movie changed, so the failure was about another table's row.</summary>
@@ -235,7 +237,8 @@ public static class MovieConcurrency
             {
                 return await attempt();
             }
-            // Also a cast or tag link both added or removed: read again, there's nothing left to do.
+            // Also a cast or tag link both added or removed: read again, there's nothing left to do. And a link to something
+            // deleted since: read again, it isn't there to link to.
             catch (DbUpdateException ex) when (tries < maxAttempts && MovieVersioning.MayBeLostRace(ex))
             {
             }

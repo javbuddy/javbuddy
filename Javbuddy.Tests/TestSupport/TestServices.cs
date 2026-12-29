@@ -92,7 +92,8 @@ public static class TestServices
         ImageUploadSettings? uploadSettings = null,
         InFlightImageConversions? inFlightConversions = null,
         DatabaseMaintenanceGate? maintenanceGate = null,
-        MissingActorPortraits? missingPortraits = null) =>
+        MissingActorPortraits? missingPortraits = null,
+        ActorEditLock? actorLock = null) =>
         new(
             localLibraryClient,
             imageCache,
@@ -105,23 +106,26 @@ public static class TestServices
             inFlightConversions ?? new InFlightImageConversions(),
             missingPortraits ?? new MissingActorPortraits(TimeProvider.System),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
+            actorLock ?? new ActorEditLock(),
             TimeProvider.System);
 
-    public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null) =>
-        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), TimeProvider.System, NullLogger<ActorImportService>.Instance);
+    public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null, ActorEditLock? actorLock = null) =>
+        new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>(), actorLock ?? new ActorEditLock(), TimeProvider.System, NullLogger<ActorImportService>.Instance);
 
     public static ActorMergeService ActorMergeService(
         IDbContextFactory<AppDbContext> dbFactory,
         IActorImageCacheService? imageCacheService = null,
         INfoSyncService? nfoSyncService = null,
         MovieChangeNotifier? movieChangeNotifier = null,
-        DatabaseMaintenanceGate? maintenanceGate = null) =>
+        DatabaseMaintenanceGate? maintenanceGate = null,
+        ActorEditLock? actorLock = null) =>
         new(
             dbFactory,
             imageCacheService ?? Substitute.For<IActorImageCacheService>(),
             nfoSyncService ?? StandIns.NfoSync(),
             movieChangeNotifier ?? MovieChangeNotifier(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
+            actorLock ?? new ActorEditLock(),
             TimeProvider.System);
 
     public static ActorPhotoService ActorPhotoService(
@@ -132,7 +136,8 @@ public static class TestServices
         IImageCacheMaintenanceService? cacheMaintenance = null,
         IFfmpegClient? ffmpeg = null,
         ILogger<ActorPhotoService>? logger = null,
-        InFlightImageConversions? inFlightConversions = null) =>
+        InFlightImageConversions? inFlightConversions = null,
+        ActorEditLock? actorLock = null) =>
         new(
             dbFactory,
             imageCache,
@@ -142,6 +147,7 @@ public static class TestServices
             ffmpeg ?? StandIns.NoFfmpeg(),
             inFlightConversions ?? new InFlightImageConversions(),
             logger ?? NullLogger<ActorPhotoService>.Instance,
+            actorLock ?? new ActorEditLock(),
             TimeProvider.System);
 
     public static ActorService ActorService(
@@ -151,7 +157,8 @@ public static class TestServices
         IActorPhotoService? actorPhotoService = null,
         IActorImageDataStore? dataStore = null,
         IJellyfinClient? jellyfinClient = null,
-        MovieChangeNotifier? movieChangeNotifier = null) =>
+        MovieChangeNotifier? movieChangeNotifier = null,
+        ActorEditLock? actorLock = null) =>
         new(
             dbFactory,
             imageCacheService ?? Substitute.For<IActorImageCacheService>(),
@@ -160,6 +167,7 @@ public static class TestServices
             dataStore ?? ActorImageDataStore(),
             jellyfinClient ?? Substitute.For<IJellyfinClient>(),
             movieChangeNotifier ?? MovieChangeNotifier(),
+            actorLock ?? new ActorEditLock(),
             TimeProvider.System);
 
     public static ActorTagService ActorTagService(

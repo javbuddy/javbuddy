@@ -257,10 +257,10 @@ public class MovieCastSectionTests : InteractiveBunitContext
         }
         else
         {
-            await cut.InvokeAsync(() => save.SetResult((null, null)));
+            await cut.InvokeAsync(() => save.SetResult(("thumb.webp", "full.webp")));
         }
         await OpenCropDialogAsync(1);
-        await cut.InvokeAsync(() => save.TrySetResult((null, null)));
+        await cut.InvokeAsync(() => save.TrySetResult(("thumb.webp", "full.webp")));
         await cut.InvokeAsync(reload.SetResult);
         await saving;
 

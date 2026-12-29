@@ -43,7 +43,7 @@ public interface IPathMappingService
     Task<string> TranslateAsync(string path, CancellationToken ct = default);
 
     /// <summary>Rewrites path using the longest matching configured prefix (qBittorrent-side →
-    /// Javbuddy's own process view), for callers that need to open the file directly (see the VR
+    /// Javbuddy's own process view), for callers that need to open the file directly (see the
     /// VR merge), with the same category-parent fallback as TranslateAsync. Returns path
     /// unchanged if no configured mapping has an AppPrefix.</summary>
     Task<string> TranslateToAppPathAsync(string path, CancellationToken ct = default);

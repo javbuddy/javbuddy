@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
@@ -9,7 +10,9 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SkiaSharp;
@@ -1050,6 +1053,70 @@ public class MovieRescanServiceTests
         Assert.Equal("jf-123", updated.JellyfinItemId);
         Assert.Equal("srv-456", updated.JellyfinServerId);
         Assert.NotNull(updated.JellyfinCheckedAt);
+    }
+
+    [Theory]
+    [InlineData("movie", "tags")]
+    [InlineData("actor", "tags")]
+    [InlineData("movie", "jellyfin")]
+    public async Task RescanAsync_SomethingDeletedJustBeforeASave_IsLeftOut(string deleted, string step)
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yui", LastName = "Hatano" });
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaActresses = "Hatano Yui", MetaGenres = "Drama" });
+        before.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            if (deleted == "movie") await db.Movies.ExecuteDeleteAsync();
+            else await db.Actors.ExecuteDeleteAsync();
+        }, db => step == "tags"
+            ? db.ChangeTracker.Entries<MovieActor>().Any(link => link.State == EntityState.Added)
+            : db.ChangeTracker.Entries<Movie>().Any(entry => entry.Property(m => m.JellyfinItemId).IsModified));
+        var jellyfin = Substitute.For<IJellyfinClient>();
+        jellyfin.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
+        jellyfin.LookupMovieAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new MediaServerLookupResult(true, [new JellyfinItemDto { Id = "jf-123", ServerId = "srv-456", Name = "ABC-123" }], null));
+
+        var result = await CreateService(factory, jellyfinClient: jellyfin).RescanAsync(movie.Id);
+
+        Assert.True(before.Ran);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(deleted == "actor", result.JellyfinLinked);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.False(await verifyDb.MovieActors.AnyAsync());
+        if (deleted == "movie") return;
+        var rescanned = await verifyDb.Movies.Include(m => m.MovieTags).SingleAsync();
+        Assert.Equal(("Hatano Yui", 1), (rescanned.UnmatchedActorNames, rescanned.MovieTags.Count));
+    }
+
+    [Fact]
+    public async Task RescanAsync_ASaveThatKeepsMissingARow_FailsWithAClearMessage()
+    {
+        var failing = new MissingReferenceSaves();
+        using var factory = new TestDbContextFactory(failing);
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaGenres = "Drama" });
+        failing.On = true;
+
+        var result = await CreateService(factory).RescanAsync(movie.Id);
+
+        Assert.False(result.Success);
+        Assert.Equal("Rescan failed: the movie, or an actor or tag of it, was changed or deleted in the meantime. Try again.", result.Message);
+        Assert.Equal(MovieConcurrency.MaxAttempts, failing.Count);
+    }
+
+    private sealed class MissingReferenceSaves : SaveChangesInterceptor
+    {
+        public bool On { get; set; }
+
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!On) return ValueTask.FromResult(result);
+            Count++;
+            throw new DbUpdateException("See the inner exception.", new SqliteException("FOREIGN KEY constraint failed", 19, 787));
+        }
     }
 
     [Theory]

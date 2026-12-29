@@ -57,8 +57,8 @@ public sealed class DeoVrService(
         // isn't another one.
         if (IsFormatKnown(primary)) files.RemoveAll(f => IsFormatKnown(f) && DeoVrProjection.FromVrType(f.VrType, f.FileName) != projection);
 
-        // DeoVR takes one timeline per video, so every version shares the main file's trickplay
-        //; only a locally generated set has sheets to build it from.
+        // DeoVR takes one timeline per video, so every version shares the main file's trickplay;
+        // only a locally generated set has sheets to build it from.
         var identity = TrickplayIdentity.For(primary.FileName, primary.DurationSeconds, primary.Width, primary.Height);
         var timeline = identity is not null && !string.IsNullOrWhiteSpace(movie.Code) && await trickplayStore.GetSetAsync(movie.Code, identity, ct) is not null
             ? DeoVrUrls.Timeline(baseUrl, movie.Id, identity)

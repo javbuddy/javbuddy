@@ -21,8 +21,8 @@ public sealed record ClipActorsResult(
 /// never stored. A scene has its own actors, else the cast (new scenes start inheriting it, so
 /// actors are picked rather than unpicked). A highlight has its own, else those of the scene it starts in, else
 /// the cast; an apex its own, else its parent highlight's (<see cref="ParentHighlight"/>), else its enclosing
-/// scene's, else the cast — a scene without actors passes the cast on, as inheritance did before
-///. Own actors replace inherited ones, so a clip can be narrowed to a subset; an empty own set
+/// scene's, else the cast — a scene without actors passes the cast on, as inheritance did before.
+/// Own actors replace inherited ones, so a clip can be narrowed to a subset; an empty own set
 /// means "inherit". Tags go the other way (<see cref="ClipRollup"/>). ClipRollupQueries mirrors these rules
 /// in SQL for the wall.</summary>
 public static class ClipActors

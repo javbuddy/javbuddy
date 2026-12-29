@@ -119,11 +119,12 @@ public class ActorServiceTests
     public async Task UpdateAsync_RejectsEmptyFirstName()
     {
         using var factory = new TestDbContextFactory();
+        var actor = await factory.AddAsync(new Actor { FirstName = "Yua" });
         var service = TestServices.ActorService(factory);
 
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
-            Id = 1,
+            Id = actor.Id,
             FirstName = "   "
         });
 
@@ -979,49 +980,6 @@ public class ActorServiceTests
         Assert.Equal(0, ai.ImageCount);
         Assert.True(ai.HasImage);
         Assert.NotNull(ai.ImageVersion);
-    }
-
-    [Fact]
-    public async Task ToggleFavoriteAsync_TogglesIsFavorite_AndSetsFavoritedAt()
-    {
-        using var factory = new TestDbContextFactory();
-        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami", IsFavorite = false })).Id;
-
-        var service = TestServices.ActorService(factory);
-
-        // Toggle from false -> true
-        var status1 = await service.ToggleFavoriteAsync(actorId);
-        Assert.True(status1);
-
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = await db.Actors.FindAsync(actorId);
-            Assert.NotNull(actor);
-            Assert.True(actor.IsFavorite);
-            Assert.NotNull(actor.FavoritedAt);
-        }
-
-        // Toggle from true -> false
-        var status2 = await service.ToggleFavoriteAsync(actorId);
-        Assert.False(status2);
-
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = await db.Actors.FindAsync(actorId);
-            Assert.NotNull(actor);
-            Assert.False(actor.IsFavorite);
-            Assert.Null(actor.FavoritedAt);
-        }
-    }
-
-    [Fact]
-    public async Task ToggleFavoriteAsync_ReturnsFalse_WhenActorNotFound()
-    {
-        using var factory = new TestDbContextFactory();
-        var service = TestServices.ActorService(factory);
-
-        var result = await service.ToggleFavoriteAsync(9999);
-        Assert.False(result);
     }
 
     [Fact]

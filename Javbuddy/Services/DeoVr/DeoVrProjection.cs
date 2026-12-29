@@ -6,8 +6,8 @@ namespace Javbuddy.Services.DeoVr;
 /// <summary>How DeoVR should project a video: its <c>screenType</c> and <c>stereoMode</c>.</summary>
 public sealed record DeoVrProjectionInfo(string ScreenType, string StereoMode);
 
-/// <summary>Maps a version's VR / 3D format (see VrFormat) to DeoVR's projection
-///. The file name only picks a fisheye format's lens (MKX200, RF52), which VrFormat
+/// <summary>Maps a version's VR / 3D format (see VrFormat) to DeoVR's projection.
+/// The file name only picks a fisheye format's lens (MKX200, RF52), which VrFormat
 /// doesn't tell apart.</summary>
 public static partial class DeoVrProjection
 {
