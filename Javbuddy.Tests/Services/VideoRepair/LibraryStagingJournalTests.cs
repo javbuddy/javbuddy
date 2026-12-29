@@ -393,4 +393,150 @@ public sealed class LibraryStagingJournalTests : IDisposable
         Assert.Empty(JournalEntries());
         Assert.Equal(parts.Order(), Directory.GetFiles(library).Order());
     }
+
+    // --- The journal itself fails.
+
+    /// <summary>A file where the journal's folder should be, so nothing can be recorded in it.</summary>
+    private LibraryStagingJournal JournalThatCantBeWritten()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(journalDir)!);
+        File.WriteAllText(journalDir, "in the way");
+        return TestServices.LibraryStagingJournal(journalDir);
+    }
+
+    [Fact]
+    public async Task VideoFileReplacer_RunCantBeRecorded_WritesNothing()
+    {
+        Write(target, "original");
+        var ffmpeg = Substitute.For<IFfmpegClient>();
+        ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoStreamCount = 1 });
+        var produced = false;
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            target,
+            ffmpeg,
+            async (staging, _) =>
+            {
+                produced = true;
+                await File.WriteAllTextAsync(staging, "rewritten");
+                return FfmpegRunResult.Ok();
+            },
+            _ => null,
+            NullLogger.Instance,
+            JournalThatCantBeWritten(),
+            CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Contains("the file was left unchanged", result.ErrorMessage);
+        Assert.False(produced);
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.Equal([target], Directory.GetFiles(library));
+    }
+
+    [Fact]
+    public async Task VrMergeService_RunCantBeRecorded_WritesNothing()
+    {
+        string[] parts = [Write(Path.Combine(library, "ABC-123_1.mp4"), "one"), Write(Path.Combine(library, "ABC-123_2.mp4"), "two")];
+        var ffmpeg = Substitute.For<IFfmpegClient>();
+
+        var result = await TestServices.VrMergeService(ffmpeg, JournalThatCantBeWritten()).MergeAsync(
+            new VrMergeRequest
+            {
+                FolderPath = library,
+                CodeBase = "ABC-123",
+                OrderedParts = [.. parts.Select(p => new VrMergeCandidatePart { Path = p, Name = Path.GetFileName(p), SizeBytes = 3, DurationSeconds = 10, ChapterTitle = "x", MediaStreams = [new MediaStream(0, "video", "hevc")] })],
+            },
+            progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains("nothing was written", result.ErrorMessage);
+        await ffmpeg.DidNotReceiveWithAnyArgs().ConcatWithChaptersAsync(default!, default, default);
+        Assert.Equal(["one", "two"], parts.Select(File.ReadAllText));
+        Assert.Equal(parts, Directory.GetFiles(library).Order());
+    }
+
+    [Fact]
+    public async Task VideoFileReplacer_CommitFails_KeepsTheOriginal()
+    {
+        // Without the committed length on record, a crash right after the swap would leave two files nobody can tell apart.
+        Write(target, "original");
+        var ffmpeg = Substitute.For<IFfmpegClient>();
+        ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoStreamCount = 1 });
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            target,
+            ffmpeg,
+            async (staging, _) =>
+            {
+                await File.WriteAllTextAsync(staging, "rewritten");
+                return FfmpegRunResult.Ok();
+            },
+            _ =>
+            {
+                Directory.Delete(journalDir, recursive: true);
+                return null;
+            },
+            NullLogger.Instance,
+            TestServices.LibraryStagingJournal(journalDir),
+            CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Contains("Replacing the video file failed", result.ErrorMessage);
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.Equal([target], Directory.GetFiles(library));
+    }
+
+    [Fact]
+    public void Commit_CantBeWritten_LeavesTheRecordAsItWas()
+    {
+        var record = TestServices.LibraryStagingJournal(journalDir).Begin(new LibraryStagingEntry(target, Staging(), VideoFileReplacer.BackupPath(target)));
+        var entry = Assert.Single(JournalEntries());
+        var before = File.ReadAllText(entry);
+        // A folder where the new version of the record is written first.
+        Directory.CreateDirectory(Path.ChangeExtension(entry, ".tmp"));
+
+        Assert.ThrowsAny<Exception>(() => record.Commit(10));
+
+        Assert.Equal(before, File.ReadAllText(entry));
+    }
+
+    [Fact]
+    public async Task Recover_UnreadableEntry_IsKept_AndTheOthersStillRecover()
+    {
+        var backup = VideoFileReplacer.BackupPath(target);
+        Interrupted(new LibraryStagingEntry(target, Staging(), backup));
+        Write(backup, "original");
+        // On either side of the good one, in whatever order the folder lists them.
+        string[] unreadable = [Write(Path.Combine(journalDir, "0.json"), """{"TargetPath":"/mov"""), Write(Path.Combine(journalDir, "z.json"), "")];
+
+        Assert.Equal(1, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.Equal([target], Directory.GetFiles(library));
+        Assert.Equal(unreadable, JournalEntries().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Recover_OriginalCantBeMovedBack_KeepsEverything_AndRestoresItOnALaterStart()
+    {
+        var backup = VideoFileReplacer.BackupPath(target);
+        var staging = Staging();
+        Interrupted(new LibraryStagingEntry(target, staging, backup));
+        Write(backup, "original");
+        Write(staging, "rewritten");
+        Directory.CreateDirectory(target); // in the way
+
+        Assert.Equal(0, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(backup));
+        Assert.Equal("rewritten", File.ReadAllText(staging));
+        Assert.Single(JournalEntries());
+
+        Directory.Delete(target);
+        Assert.Equal(1, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.Equal([target], Directory.GetFiles(library));
+        Assert.Empty(JournalEntries());
+    }
 }
