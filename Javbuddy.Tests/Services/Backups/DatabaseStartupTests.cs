@@ -262,6 +262,7 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Contains((typeof(MovieTag), nameof(MovieTag.PropagatesDown)), schema.MissingColumns);
         await using (var old = schema.OpenSqlite(env.Location.ConnectionString))
         {
+            await OlderDatabase.DefaultRemovedColumnsAsync(old);
             var tag = new Tag { Name = "Older schema" };
             var movie = new Movie { Code = "ABC-123", Title = "Before the upgrade" };
             old.MovieTags.Add(new MovieTag { Movie = movie, Tag = tag });
@@ -377,6 +378,7 @@ public sealed class DatabaseStartupTests : IDisposable
     private static async Task AddPlaybackAsync(Func<OlderSchema, AppDbContext> open)
     {
         await using var old = await OpenAtItsSchemaAsync(open);
+        await OlderDatabase.DefaultRemovedColumnsAsync(old);
         old.MoviePlaybacks.Add(new MoviePlayback { Movie = new Movie { Code = "ABC-123" }, SecondsPlayed = 400 });
         await old.SaveChangesAsync();
     }

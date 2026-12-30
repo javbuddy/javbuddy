@@ -6,6 +6,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -392,6 +393,33 @@ public class MovieServiceTests
         Assert.True(File.Exists(Path.Combine(folder, "ABC-123.mp4")));
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.False(await readDb.Movies.AnyAsync());
+    }
+
+    [Theory]
+    [InlineData(VideoFileJobKind.Repair, true, true)]
+    [InlineData(VideoFileJobKind.SceneRemoval, true, true)]
+    [InlineData(VideoFileJobKind.Chapters, true, true)]
+    [InlineData(VideoFileJobKind.Detection, true, false)] // only reads
+    [InlineData(VideoFileJobKind.Repair, false, false)] // the files stay
+    public async Task DeleteAsync_WhileAJobRewritesTheVideo_KeepsTheFilesAndTheRecord(VideoFileJobKind kind, bool deleteFiles, bool refused)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempDirectory();
+        var folder = root.AddMovieFolder("ABC-123");
+        File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        var jobs = Substitute.For<IVideoRepairJobTracker>();
+        jobs.IsRunning(movieId).Returns(true);
+        jobs.Get(movieId).Returns(new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = movieId, FileName = "ABC-123.mp4", Kind = kind });
+        var localLibrary = TestLocalLibrary.Over(factory, root.Path);
+
+        var result = await TestServices.MovieService(factory, folderResolver: localLibrary, nfoStore: localLibrary, videoJobs: jobs).DeleteAsync(movieId, deleteFiles);
+
+        Assert.Equal(!refused, result.Success);
+        Assert.Equal(refused, result.ErrorMessage?.Contains("still running") == true);
+        Assert.Equal(refused || !deleteFiles, Directory.Exists(folder));
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.Equal(refused, await readDb.Movies.AnyAsync());
     }
 
     [Fact]

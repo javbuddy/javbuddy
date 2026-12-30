@@ -58,14 +58,6 @@ public static class MovieWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        movies.MapPut("/{id:int}/broken-bframes", SetBrokenBFramesAsync)
-            .WithSummary("Flag or unflag the movie's video as having broken B-frames")
-            .Produces<MovieDetail>()
-            .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
-
         movies.MapPatch("/{id:int}/metadata", PatchMetadataAsync)
             .WithSummary("Change some of the movie's metadata: only the fields sent change, null clears one")
             .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync). A movie folder with no .nfo gets one, as when saving in the app. A 409 means a field sent was changed elsewhere while this was saved: read the movie again, then retry.")
@@ -233,9 +225,6 @@ public static class MovieWriteApiEndpoints
 
     public static Task<IResult> SetFavoriteAsync(int id, FlagRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetFavoriteAsync(id, request?.Value, movies, details, ct).ToResultAsync(TypedResults.Ok);
-
-    public static Task<IResult> SetBrokenBFramesAsync(int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetBrokenBFramesAsync(id, request?.Value, cleanup, details, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> SetBlacklistedAsync(int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, ct).ToResultAsync(TypedResults.Ok);

@@ -221,6 +221,7 @@ public sealed class MovieGridFilterState
         MatchAllGenres = state.MatchAllGenres;
         MatchAllActorTags = state.MatchAllActorTags;
         DropLoneMatchAll();
+        MovieGridFilterMigrations.DropRetired(Features);
         MovieFilterOptions.MigrateLegacyNfoFeatures(Features, NfoDriftKinds);
         Counts = MovieFilterOptions.MigrateLegacyHasScenes(Features, Counts);
         Text = state.TextFilter;

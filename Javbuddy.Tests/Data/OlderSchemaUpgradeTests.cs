@@ -103,35 +103,24 @@ public sealed class OlderSchemaUpgradeTests : IDisposable
         return [.. db.Database.GetMigrations().SkipWhile(m => m != OldestReleasedPostgresMigration).SkipLast(1)];
     }
 
-    [Fact]
-    public async Task AddMovieFileContentType_GivesExistingFilesTheirMoviesContentType()
+    [Theory]
+    [MemberData(nameof(ContentTypes))]
+    public async Task AddMovieFileContentType_GivesExistingFilesTheirMoviesContentType(MovieContentType type)
     {
-        await using (var db = factory.CreateDbContext())
+        await using (var old = factory.CreateDbContext())
         {
-            await db.GetService<IMigrator>().MigrateAsync("20261116070502_AddActorJellyfinServerId");
-        }
-        OlderSchema schema;
-        await using (var probe = factory.CreateDbContext())
-        {
-            schema = await OlderSchema.OfAsync(probe);
-        }
-        await using (var old = schema.OpenSqlite(location.ConnectionString))
-        {
-            foreach (var type in Enum.GetValues<MovieContentType>())
-            {
-                old.Movies.Add(new Movie { Code = $"ABC-{(int)type}", ContentType = type, MovieFiles = { new MovieFile { FileName = $"{type}.mp4" } } });
-            }
-            await old.SaveChangesAsync();
+            await old.GetService<IMigrator>().MigrateAsync("20261116070502_AddActorJellyfinServerId");
+            await OlderDatabase.SeedEveryTableAsync(old);
+            await old.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.ContentType, type));
         }
 
         await using var upgraded = factory.CreateDbContext();
         await upgraded.Database.MigrateAsync();
 
-        var files = await upgraded.MovieFiles.AsNoTracking().Include(f => f.Movie).ToListAsync();
-        Assert.Equal(Enum.GetValues<MovieContentType>().Length, files.Count);
-        Assert.All(files, f => Assert.Equal(f.FileName, $"{f.ContentType}.mp4"));
-        Assert.All(files, f => Assert.Equal(f.Movie!.ContentType, f.ContentType));
+        Assert.Equal(type, Assert.Single(await upgraded.MovieFiles.AsNoTracking().ToListAsync()).ContentType);
     }
+
+    public static TheoryData<MovieContentType> ContentTypes() => [.. Enum.GetValues<MovieContentType>()];
 
     /// <summary>The pre-upgrade backup on Postgres writes a new column's default itself (see <see cref="OlderSchema.ForWritingInto"/>),
     /// so without one it would fail at a user's upgrade.</summary>

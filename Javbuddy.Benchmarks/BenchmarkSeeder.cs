@@ -267,7 +267,6 @@ public static class BenchmarkSeeder
                     MediaDurationSeconds = got ? (runtime ?? 120) * 60 : null,
                     MediaVideoFileLastWriteUtc = got ? added : null,
                     MediaHasSubtitleFile = got && random.Next(50) == 0,
-                    HasBrokenBFrames = got && random.Next(200) == 0,
                     NfoDriftKind = !got ? NfoDriftKind.None : random.Next(100) switch
                     {
                         < 60 => NfoDriftKind.None,

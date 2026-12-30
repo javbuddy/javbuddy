@@ -9,7 +9,15 @@ public sealed record VideoRepairResult
     public string? OutputPath { get; init; }
     public string? ErrorMessage { get; init; }
 
+    /// <summary>A repair that found no broken frame times, so it left every file as it was.</summary>
+    public bool NothingToRepair { get; init; }
+
+    /// <summary>For a repair of all versions that rewrote only some: how many, and how many it left because their frame times
+    /// aren't broken. Null when it rewrote every file it was asked to.</summary>
+    public (int Repaired, int LeftAlone)? SomeRepaired { get; init; }
+
     public static VideoRepairResult Ok(string path) => new() { Success = true, OutputPath = path };
+    public static VideoRepairResult Unneeded() => new() { Success = true, NothingToRepair = true };
     public static VideoRepairResult Failed(string message) => new() { Success = false, ErrorMessage = message };
 }
 
@@ -32,7 +40,6 @@ public sealed record VideoRepairCandidate
     public double DurationSeconds { get; init; }
     public string? ResolutionDisplay { get; init; }
     public bool IsPrimary { get; init; }
-    public bool HasBrokenBFrames { get; init; }
 }
 
 /// <summary>What a tracked job does to the movie's video file. Both kinds share one remux slot.</summary>
@@ -74,4 +81,11 @@ public static class VideoFileJobs
         VideoFileJobKind.SceneRemoval => "scene removal",
         _ => "video repair",
     };
+
+    /// <summary>Why the movie's files can't be deleted now: a job is writing a new video into their folder. Null when they can;
+    /// scene detection only reads.</summary>
+    public static string? BlocksDelete(IVideoRepairJobTracker jobs, int movieId) =>
+        jobs.IsRunning(movieId) && jobs.Get(movieId) is { Kind: not VideoFileJobKind.Detection } job
+            ? $"The {Describe(job.Kind)} of {job.FileName} is still running. Wait for it to finish, or cancel it, before you delete the movie."
+            : null;
 }

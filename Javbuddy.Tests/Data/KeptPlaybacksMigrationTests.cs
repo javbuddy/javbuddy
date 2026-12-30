@@ -42,6 +42,7 @@ public sealed class KeptPlaybacksMigrationTests : IDisposable
         await migrator.MigrateAsync(migrations[before]);
         await using (var older = await OpenAtItsSchemaAsync(open))
         {
+            await OlderDatabase.DefaultRemovedColumnsAsync(older);
             var titled = new Movie { Code = "OLD-001", MetaTitle = "A title", Title = "Another", MediaDurationSeconds = 7200 };
             var playback = new MoviePlayback { SecondsPlayed = 400 };
             foreach (var seconds in new[] { 100, 200 })

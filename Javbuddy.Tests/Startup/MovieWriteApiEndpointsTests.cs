@@ -79,7 +79,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await (await factory.CreateApiClient().PostAsync("/api/v1/movies", Body(json))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
-    // ---- PUT status / favorite / broken-bframes ----
+    // ---- PUT status / favorite ----
 
     [Fact]
     public async Task SetStatus_SetsIt_AndSettingItAgainIsTheSame()
@@ -124,21 +124,9 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await (await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
     }
 
-    [Fact]
-    public async Task SetBrokenBFrames_FlagsAndUnflags()
-    {
-        var movie = await SeedAsync(new Movie { Code = "APIBF-1" });
-        var client = factory.CreateApiClient();
-
-        Assert.True((await (await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("""{"value":true}"""))).JsonAsync()).GetProperty("hasBrokenBFrames").GetBoolean());
-        Assert.False((await (await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("""{"value":false}"""))).JsonAsync()).GetProperty("hasBrokenBFrames").GetBoolean());
-        await (await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("{}"))).ProblemAsync(HttpStatusCode.BadRequest);
-    }
-
     // API-4 (#279): every on/off setter takes the same body, {"value": bool}; the old {"isFavorite": …} field is a 400.
     [Theory]
     [InlineData("movies", "/favorite", "isFavorite")]
-    [InlineData("movies", "/broken-bframes", "hasBrokenBFrames")]
     [InlineData("actors", "/favorite", "isFavorite")]
     public async Task FlagSetters_TakeValue_AndRefuseTheOldFieldName(string area, string path, string property)
     {
@@ -157,7 +145,6 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [Theory]
     [InlineData("PUT", "/status", """{"status":"got"}""")]
     [InlineData("PUT", "/favorite", """{"value":true}""")]
-    [InlineData("PUT", "/broken-bframes", """{"value":true}""")]
     [InlineData("PATCH", "/metadata", """{"title":"x"}""")]
     [InlineData("PATCH", "/files/1", """{"isPrimary":true}""")]
     [InlineData("POST", "/review/snooze", "")]

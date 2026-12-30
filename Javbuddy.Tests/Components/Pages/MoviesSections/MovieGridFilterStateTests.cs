@@ -36,6 +36,19 @@ public class MovieGridFilterStateTests
         Assert.Equal(("abc", new IntRange(2, 5), new IntRange(150, null)), (state.Text, state.Ranges.FileSizeGb, state.ActorAttributes.Height));
     }
 
+    // A view-state cookie from before the broken B-frames mark was removed (#739); the cookie stores numbers.
+    [Fact]
+    public void ACookieWithTheRemovedBrokenBFramesFilter_KeepsItsOtherFeatures()
+    {
+        var saved = new MovieGridFilterState();
+        saved.Features.UnionWith([(MovieFeatureFilterOption)6, MovieFeatureFilterOption.Favorites]);
+        var state = new MovieGridFilterState();
+
+        state.Apply(saved.ToViewState());
+
+        Assert.Equal([MovieFeatureFilterOption.Favorites], state.Features);
+    }
+
     [Fact]
     public void ContentTypes_ReachTheQueryFilter_CountAsActive_AndClear()
     {

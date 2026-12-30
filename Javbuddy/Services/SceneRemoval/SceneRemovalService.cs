@@ -129,6 +129,17 @@ public sealed class SceneRemovalService(
         if (CheckSelection(parts, overview) is { } changed) return VideoRepairResult.Failed(changed);
 
         var duration = overview.DurationSeconds;
+        // Here and not in the overview: it takes seconds on a large file, which the dialog would open late by.
+        progress.Report(new FfmpegProgress(0, TimeSpan.Zero, Checking: true));
+        switch (await FrameTimesCheck.IsBrokenAsync(ffmpegClient, file.Path, info, ct))
+        {
+            case true:
+                return VideoRepairResult.Failed("Nothing was removed: this video's frame times are broken, and a cut goes by them. Use Tools > Repair Video first; after a cut, the video might not be repairable anymore.");
+            case null:
+                return VideoRepairResult.Failed("Nothing was removed: the video's frames couldn't be read to check their times, and a cut goes by them.");
+        }
+        progress.Report(new FfmpegProgress(0, TimeSpan.Zero));
+
         var (cuts, error) = await LocateCutsAsync(file.Path, info, SceneRemovalPlan.Ranges(overview.Parts, parts, duration), duration, ct);
         if (error is not null) return VideoRepairResult.Failed(error);
 
@@ -332,7 +343,7 @@ public sealed class SceneRemovalService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.AsNoTracking()
             .Where(m => m.Id == movieId)
-            .Select(m => new { m.HasBrokenBFrames, Versions = m.MovieFiles.Count })
+            .Select(m => new { Versions = m.MovieFiles.Count })
             .FirstOrDefaultAsync(ct);
         if (movie is null) return No("Movie not found.");
 
@@ -349,7 +360,6 @@ public sealed class SceneRemovalService(
             return No($"Scenes can only be removed from MP4, MOV, MKV and WebM files, not from {Path.GetFileName(file.Path)}.");
         }
         if (VideoFileReplacer.RefuseSymbolicLink(file.Path) is { } isLink) return No(isLink);
-        if (movie.HasBrokenBFrames) return No("This video is marked as having broken frame times, which a cut goes by. Use Repair Video first.");
 
         var info = await ffmpegClient.ProbeAsync(file.Path, ct);
         if (info is null || info.DurationSeconds <= 0) return No("The movie's video file couldn't be read. Removing scenes needs ffmpeg and ffprobe.");

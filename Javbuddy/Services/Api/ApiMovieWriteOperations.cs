@@ -153,20 +153,6 @@ public static class ApiMovieWriteOperations
         return found ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.MovieNotFound(id);
     }
 
-    public static async Task<ApiOutcome<MovieDetail>> SetBrokenBFramesAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
-    {
-        if (value is not { } flag)
-        {
-            return ApiError.FlagRequired();
-        }
-        if (!await details.ExistsAsync(id, ct))
-        {
-            return ApiError.MovieNotFound(id);
-        }
-        var result = flag ? await cleanup.MarkBrokenBFrameAsync(id, ct) : await cleanup.UnmarkBrokenBFrameAsync(id, ct);
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, ct) : ApiError.Refused(result);
-    }
-
     /// <summary>Leaves the movie out of the Cleanup queue for good (<paramref name="value"/> true) or puts it back
     /// (false), as blacklist and unblacklist in <see cref="ReviewActions"/> do.</summary>
     public static async Task<ApiOutcome<MovieDetail>> SetBlacklistedAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)

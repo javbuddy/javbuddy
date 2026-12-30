@@ -6,6 +6,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Tags;
+using Javbuddy.Services.VideoRepair;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -90,18 +91,6 @@ public interface IMovieCleanupService
     /// Next in Review mode. Idempotent: re-stamps with a fresh timestamp on repeat.</summary>
     Task<OperationResult> StampReviewedAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary>Marks a movie as having broken B-frames.</summary>
-    Task<OperationResult> MarkBrokenBFrameAsync(int movieId, CancellationToken ct = default);
-
-    /// <summary>Unmarks a movie as having broken B-frames.</summary>
-    Task<OperationResult> UnmarkBrokenBFrameAsync(int movieId, CancellationToken ct = default);
-
-    /// <summary>Gets the count of movies flagged with broken B-frames.</summary>
-    Task<int> GetBrokenBFrameCountAsync(CancellationToken ct = default);
-
-    /// <summary>Gets all movie IDs currently flagged with broken B-frames.</summary>
-    Task<List<int>> GetBrokenBFrameMovieIdsAsync(CancellationToken ct = default);
-
     /// <summary>Gets the current active cleanup session, if one exists.</summary>
     MovieCleanupSession? ActiveSession { get; }
 
@@ -144,6 +133,7 @@ public sealed class MovieCleanupService(
     IActorPhotoService actorPhotos,
     IMovieCoverCropCache coverCrops,
     DatabaseMaintenanceGate maintenanceGate,
+    IVideoRepairJobTracker videoJobs,
     TimeProvider timeProvider) : IMovieCleanupService
 {
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
@@ -367,7 +357,7 @@ public sealed class MovieCleanupService(
     }
 
     public Task<OperationResult> DeleteAsync(int movieId, CancellationToken ct = default) =>
-        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles: true, whenGone: OperationResult.Fail("Movie not found."), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
+        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles: true, whenGone: OperationResult.Fail("Movie not found."), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, videoJobs, timeProvider, ct);
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90), ct);
@@ -380,28 +370,6 @@ public sealed class MovieCleanupService(
 
     public Task<OperationResult> StampReviewedAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.LastReviewedAt = timeProvider.GetUtcNow().UtcDateTime, ct);
-
-    public Task<OperationResult> MarkBrokenBFrameAsync(int movieId, CancellationToken ct = default) =>
-        SetFlagAsync(movieId, movie => movie.HasBrokenBFrames = true, ct);
-
-    public Task<OperationResult> UnmarkBrokenBFrameAsync(int movieId, CancellationToken ct = default) =>
-        SetFlagAsync(movieId, movie => movie.HasBrokenBFrames = false, ct);
-
-    public async Task<int> GetBrokenBFrameCountAsync(CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.Movies.CountAsync(m => m.HasBrokenBFrames && m.Status == MovieStatus.Got, ct);
-    }
-
-    public async Task<List<int>> GetBrokenBFrameMovieIdsAsync(CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.Movies
-            .AsNoTracking()
-            .Where(m => m.HasBrokenBFrames && m.Status == MovieStatus.Got)
-            .Select(m => m.Id)
-            .ToListAsync(ct);
-    }
 
     private Task<OperationResult> SetFlagAsync(int movieId, Action<Movie> apply, CancellationToken ct) =>
         MovieConcurrency.RunAsync(() => SetFlagCoreAsync(movieId, apply, ct));
