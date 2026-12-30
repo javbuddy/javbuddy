@@ -86,6 +86,12 @@
     touch-action: none;
 }
 
+/* A flat 3D film in VR 2D has no view to drag. */
+.video-player-flat {
+    cursor: auto;
+    touch-action: auto;
+}
+
 /* Hide native fullscreen button in VR mode so fullscreen requests use the player container (which
    includes the unwarped canvas and the player's controls) instead of full-screening
    the raw <video> element. Blink/WebKit only. */

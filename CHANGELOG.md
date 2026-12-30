@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **VR 2D plays full-size 3D films.** Movies in the format **3D FTAB** or **3D FSBS** open with one eye as a normal, flat picture instead of both at once. The **VR** button's menu has them as **3D full top-bottom** and **3D full side-by-side**, for films tagged only **3D TAB** or **3D SBS** too. As in the other VR 2D views, subtitles show only with the view off. (#776)
+
 ### Fixed
 
 - **Thumbnails of VR and 3D videos show one eye in more formats.** Seek-bar thumbnails, scene, highlight and apex pictures and hover previews were cropped by the frame's shape alone, so top-bottom video and half-size 3D showed both eyes, and 360° video with one picture for both eyes only its left half. They now follow the version's VR / 3D format, and changing the format of the main version by hand replaces them. Pictures that were already right are kept. The others are made again as they're needed, except seek-bar thumbnails: those come back with the next trickplay generation, and until then the seek bar of these movies has none. (#777)

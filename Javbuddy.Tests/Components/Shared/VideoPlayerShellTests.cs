@@ -325,6 +325,8 @@ public class VideoPlayerShellTests : BunitContext
     [InlineData("VR180 SBS", "equirect")]
     [InlineData("Fisheye SBS", "fisheye")]
     [InlineData("VR360 TB", "equirect360-tb")]
+    [InlineData("3D FTAB", "flat-tb")]
+    [InlineData("3D FSBS", "flat-sbs")]
     public void AVideoTheViewerSupports_OpensInTheVr2dViewer_WithItsProjection(string vrType, string projection)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
@@ -333,12 +335,17 @@ public class VideoPlayerShellTests : BunitContext
 
         Assert.Equal(projection, cut.Find(".vr-viewer").GetAttribute("data-projection"));
         Assert.Equal(projection, cut.FindComponent<VrViewMenu>().Instance.View);
+        // A flat picture shows no grab cursor.
+        Assert.Equal(projection.StartsWith("flat", StringComparison.Ordinal), cut.Find("video").ClassList.Contains("video-player-flat"));
     }
 
     [Theory]
     [InlineData("VR180 TB")]
     [InlineData("VR360 SBS")]
     [InlineData("VR")]
+    [InlineData("3D TAB")]
+    [InlineData("3D SBS")]
+    [InlineData("3D")]
     public void AVrVideoTheViewerDoesNotOpenItself_PlaysFlat_WithTheViewOff(string? vrType)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
@@ -350,9 +357,11 @@ public class VideoPlayerShellTests : BunitContext
     }
 
     [Theory]
-    [InlineData("3D SBS")]
+    [InlineData("3D HSBS")]
+    [InlineData("3D HTAB")]
+    [InlineData("3D MVC")]
     [InlineData(null)]
-    public void AVideoThatIsNotVr_HasNoVrMenu(string? vrType)
+    public void AVideoTheViewerHasNoViewFor_HasNoVrMenu(string? vrType)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
 
