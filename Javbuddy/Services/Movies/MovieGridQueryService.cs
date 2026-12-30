@@ -58,8 +58,9 @@ public sealed record MovieGridSort(string Field, bool Descending, int RandomSeed
 
 public sealed record MissingMoviesPage(IReadOnlyList<Movie> Movies, int TotalCount);
 
-/// <summary>The All / Missing / Got counts, narrowed by the grid's other active filters (everything but status itself).</summary>
-public sealed record MovieStatusCounts(int TotalCount, int MissingCount, int GotCount);
+/// <summary>The All / Missing / Got counts, narrowed by the grid's other active filters (everything but status itself), with
+/// the video files of the same movies: every version counts, in the number and in the size.</summary>
+public sealed record MovieStatusCounts(int TotalCount, int MissingCount, int GotCount, int FilesCount = 0, long TotalFileSizeBytes = 0);
 
 /// <summary>Library-wide totals and filter options that deliberately ignore every active filter.</summary>
 public sealed record MovieLibraryOptions(
@@ -96,9 +97,12 @@ public interface IMovieGridQueryService
 {
     Task<int> CountAsync(MovieGridFilter filter, CancellationToken ct = default);
 
-    /// <summary>The All / Missing / Got counts under <paramref name="filter"/>'s other filters — the only part of the
-    /// grid's header that changes with a filter, so it's all a filter change needs to re-read.</summary>
+    /// <summary>The All / Missing / Got counts and the files under <paramref name="filter"/>'s other filters.</summary>
     Task<MovieStatusCounts> GetStatusCountsAsync(MovieGridFilter filter, CancellationToken ct = default);
+
+    /// <summary>How many of the movies <see cref="GetStatusCountsAsync"/> counts for <paramref name="filter"/> (its status is
+    /// ignored here too) are in <see cref="GetDownloadingCodesAsync"/>.</summary>
+    Task<int> GetDownloadingCountAsync(MovieGridFilter filter, CancellationToken ct = default);
 
     /// <summary>The library-wide totals and filter options. They don't depend on any filter, so a caller reads them
     /// once and again only when the library changes.</summary>
@@ -180,9 +184,29 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         var query = await BuildFilterQueryAsync(db, filter with { Status = null }, ct);
         var counts = await query
             .GroupBy(m => m.Status)
-            .Select(g => new { Status = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Status, g => g.Count, ct);
-        return new MovieStatusCounts(counts.Values.Sum(), counts.GetValueOrDefault(MovieStatus.Missing), counts.GetValueOrDefault(MovieStatus.Got));
+            .Select(g => new
+            {
+                Status = g.Key,
+                Count = g.Count(),
+                // A movie that has a file but wasn't scanned since versions are tracked has no FileCount yet.
+                Files = g.Sum(m => m.FileCount > 0 ? m.FileCount : m.LocalFileSizeBytes != null ? 1 : 0),
+                Bytes = g.Sum(m => m.LocalFileSizeBytes ?? 0),
+            })
+            .ToDictionaryAsync(g => g.Status, ct);
+        return new MovieStatusCounts(
+            counts.Values.Sum(g => g.Count),
+            counts.GetValueOrDefault(MovieStatus.Missing)?.Count ?? 0,
+            counts.GetValueOrDefault(MovieStatus.Got)?.Count ?? 0,
+            counts.Values.Sum(g => g.Files),
+            counts.Values.Sum(g => g.Bytes));
+    }
+
+    public async Task<int> GetDownloadingCountAsync(MovieGridFilter filter, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // By code, like the posters' Downloading colour.
+        var codes = Downloading(db).Select(t => t.MovieCode);
+        return await (await BuildFilterQueryAsync(db, filter with { Status = null }, ct)).CountAsync(m => codes.Contains(m.Code), ct);
     }
 
     /// <summary>Served from <see cref="MovieLibraryOptionsCache"/>: the lists are shared between callers,

@@ -1,8 +1,10 @@
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Components.Pages.MoviesSections;
+using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
@@ -134,7 +136,7 @@ public class MoviesTests : InteractiveBunitContext
 
     private static MoviesPersistedState StaleState(bool fromCircuit) => new(
         [new MoviesPersistedState.PersistedMovie(1, "OLD-001", MovieStatus.Missing, null, null, null, null, null, null, null)], WindowStart: 60, FilteredCount: 61,
-        TotalCount: 61, MissingCount: 61, GotCount: 0, FilesCount: 0, TotalFileSizeBytes: 0, LibraryNames: [], DownloadingCodes: [], AvailableCodecs: [],
+        TotalCount: 61, MissingCount: 61, GotCount: 0, DownloadingCount: 0, FilesCount: 0, TotalFileSizeBytes: 0, LibraryNames: [], DownloadingCodes: [], AvailableCodecs: [],
         ActorAttributeOptions.None, MovieCountOptions.None, new MoviesViewState(SortField: "code", SortDescending: false), RandomSortSeed: 1, MovieRangeOptions.None, WatchedOptions.None,
         FromCircuit: fromCircuit);
 
@@ -1544,10 +1546,10 @@ public class MoviesTests : InteractiveBunitContext
         await Task.WhenAll(keystrokes);
         Assert.Equal(new[] { "AAB-002" }, RenderedCodes(cut));
 
-        // ResetAndLoadAsync opens exactly three DbContexts per call (the filtered-count query,
-        // the summary query, and the window fetch) — one settled reload, not one per keystroke, means
-        // exactly 3 more here regardless of how many keystrokes preceded it.
-        Assert.Equal(baseline + 3, counting.CreateCount);
+        // ResetAndLoadAsync opens exactly four DbContexts per call (the filtered-count query,
+        // the summary query, the downloading count and the window fetch) — one settled reload, not one per
+        // keystroke, means exactly 4 more here regardless of how many keystrokes preceded it.
+        Assert.Equal(baseline + 4, counting.CreateCount);
     }
 
     [Fact]
@@ -2048,6 +2050,136 @@ public class MoviesTests : InteractiveBunitContext
         Assert.Contains("All (2)", cut.Markup);
     }
 
+    private static string FooterNumber(IRenderedComponent<Movies> cut, string label) =>
+        cut.FindAll(".movies-stats-row").Single(r => r.QuerySelector("strong")!.TextContent == label).QuerySelector("span")!.TextContent.Trim();
+
+    private static string[] Footer(IRenderedComponent<Movies> cut) =>
+        [.. new[] { "Movies", "Wanted", "Got", "Downloading", "Files", "Total File Size" }.Select(label => FooterNumber(cut, label))];
+
+    private static void AddFooterMovies(TestDbContextFactory factory)
+    {
+        var wanted = new Movie { Code = "AAA-002", Status = MovieStatus.Missing };
+        var other = new Movie { Code = "BBB-001", Status = MovieStatus.Missing };
+        factory.AddRange(
+            new Movie { Code = "AAA-001", Status = MovieStatus.Got, FileCount = 2, LocalFileSizeBytes = 3L << 30 },
+            wanted,
+            other,
+            new Movie { Code = "BBB-002", Status = MovieStatus.Got, FileCount = 1, LocalFileSizeBytes = 1L << 30 },
+            new TorrentDownload { Movie = wanted, MovieCode = "AAA-002", Status = TorrentDownloadStatus.Downloading },
+            new TorrentDownload { Movie = other, MovieCode = "BBB-001", Status = TorrentDownloadStatus.Downloading });
+    }
+
+    [Fact]
+    public async Task Footer_FollowsTheFilterButNotTheStatus_AndReturnsToTheLibraryAfterAReset()
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        var cut = RenderLoaded();
+        string[] library = ["4", "2", "2", "2", "3", ByteSizeFormatter.Format(4L << 30)];
+        string[] filtered = ["2", "1", "1", "1", "2", ByteSizeFormatter.Format(3L << 30)];
+        Assert.Equal(library, Footer(cut));
+
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=AAA"));
+        cut.WaitForAssertion(() => Assert.Equal(filtered, Footer(cut)));
+
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
+        cut.WaitForAssertion(() => Assert.Equal(new[] { "AAA-002" }, RenderedCodes(cut)));
+        Assert.Equal(filtered, Footer(cut));
+
+        await cut.InvokeAsync(() => cut.FindComponent<MovieFilterToolbar>().Instance.OnResetFilters.InvokeAsync());
+        cut.WaitForAssertion(() => Assert.Equal(library, Footer(cut)));
+    }
+
+    [Fact]
+    public async Task Footer_DownloadingFollowsStartedAndFinishedDownloads_WithAFilterOn()
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        var cut = RenderLoaded();
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=AAA"));
+        cut.WaitForAssertion(() => Assert.Equal("1", FooterNumber(cut, "Downloading")));
+
+        using (var db = factory.CreateDbContext())
+        {
+            foreach (var movie in db.Movies.Where(m => m.Code == "AAA-001" || m.Code == "BBB-002").ToList())
+            {
+                db.TorrentDownloads.Add(new TorrentDownload { MovieId = movie.Id, MovieCode = movie.Code, Status = TorrentDownloadStatus.Queued });
+            }
+            db.SaveChanges();
+        }
+        Services.GetRequiredService<TorrentChangeNotifier>().NotifyChanged();
+        cut.WaitForAssertion(() => Assert.Equal("2", FooterNumber(cut, "Downloading")));
+
+        using (var db = factory.CreateDbContext())
+        {
+            foreach (var download in db.TorrentDownloads.ToList()) download.SortedAt = DateTime.UtcNow;
+            db.SaveChanges();
+        }
+        Services.GetRequiredService<TorrentChangeNotifier>().NotifyChanged();
+        cut.WaitForAssertion(() => Assert.Equal("0", FooterNumber(cut, "Downloading")));
+    }
+
+    [Theory]
+    [InlineData("GetStatusCountsAsync")]
+    [InlineData("GetDownloadingCountAsync")]
+    public async Task Footer_AFilterChangeDuringALibraryReload_ShowsTheNewFiltersNumbers(string held)
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        var grid = CountGridQueries(factory);
+        var cut = RenderLoaded();
+
+        // The reload has read the numbers without the filter, then the filter change waits for its movie count.
+        var reload = grid.HoldNext(held);
+        Services.GetRequiredService<MovieChangeNotifier>().NotifyChanged();
+        await cut.InvokeAsync(() => { });
+        var filterChange = grid.HoldNext("CountAsync");
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=AAA"));
+        await cut.InvokeAsync(reload.SetResult);
+        await cut.InvokeAsync(filterChange.SetResult);
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(new[] { "AAA-001", "AAA-002" }, RenderedCodes(cut).Order());
+            Assert.Equal(["2", "1", "1", "1", "2", ByteSizeFormatter.Format(3L << 30)], Footer(cut));
+        });
+    }
+
+    [Theory]
+    [InlineData("GetStatusCountsAsync")]
+    [InlineData("GetDownloadingCountAsync")]
+    public async Task Footer_AnOlderReadThatFinishesLast_DoesNotReplaceTheNewerOne(string held)
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        var grid = CountGridQueries(factory);
+        var cut = RenderLoaded();
+        string[] expected = ["1", "0", "1", "0", "2", ByteSizeFormatter.Format(3L << 30)];
+
+        var older = grid.HoldNext(held);
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=BBB"));
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=AAA-001"));
+        cut.WaitForAssertion(() => Assert.Equal(expected, Footer(cut)));
+        await cut.InvokeAsync(older.SetResult);
+        await cut.InvokeAsync(() => { });
+        cut.Render();
+
+        Assert.Equal(expected, Footer(cut));
+    }
+
+    [Fact]
+    public void Footer_RestoredFromThePrerenderedState_ShowsItsNumbers()
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        AddBunitPersistentComponentState().Persist(MoviesPersistedState.Key,
+            (StaleState(fromCircuit: false) with { DownloadingCount = 5, FilesCount = 7, TotalFileSizeBytes = 2L << 30 }).ToBytes());
+
+        var cut = RenderLoaded();
+
+        Assert.Equal(["61", "61", "0", "5", "7", ByteSizeFormatter.Format(2L << 30)], Footer(cut));
+    }
+
     [Fact]
     public void MovieChangeNotifier_NotifyChanged_ReloadsLibraryOptions()
     {
@@ -2116,7 +2248,26 @@ public class MoviesTests : InteractiveBunitContext
         protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
         {
             calls.AddOrUpdate(targetMethod!.Name, 1, (_, n) => n + 1);
-            return targetMethod.Invoke(Inner, args);
+            var result = targetMethod.Invoke(Inner, args);
+            if (!holds.TryRemove(targetMethod.Name, out var release)) return result;
+            return result switch
+            {
+                Task<int> count => HoldAsync(count, release.Task),
+                Task<MovieStatusCounts> counts => HoldAsync(counts, release.Task),
+                _ => throw new NotSupportedException(targetMethod.Name),
+            };
+        }
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource> holds = new();
+
+        /// <summary>The next call of <paramref name="method"/> reads at once, but only returns once the result is set.</summary>
+        public TaskCompletionSource HoldNext(string method) => holds[method] = new TaskCompletionSource();
+
+        private static async Task<T> HoldAsync<T>(Task<T> read, Task release)
+        {
+            var value = await read;
+            await release;
+            return value;
         }
     }
 

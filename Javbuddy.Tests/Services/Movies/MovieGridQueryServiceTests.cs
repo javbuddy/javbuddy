@@ -361,6 +361,59 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StatusCounts_CountEveryVersionOfTheMatchingMovies_WhateverTheStatusFilter()
+    {
+        var versions = new Movie { Code = "ABC-001", Status = MovieStatus.Got, MetaStudio = "S1", FileCount = 2, LocalFileSizeBytes = 5_000_000_000 };
+        versions.MovieFiles.Add(new MovieFile { FileName = "ABC-001.mp4", IsPrimary = true, FileSizeBytes = 3_000_000_000 });
+        versions.MovieFiles.Add(new MovieFile { FileName = "ABC-001-4k.mp4", FileSizeBytes = 2_000_000_000 });
+        var single = new Movie { Code = "ABC-004", Status = MovieStatus.Got, MetaStudio = "S2", FileCount = 1, LocalFileSizeBytes = 50 };
+        single.MovieFiles.Add(new MovieFile { FileName = "ABC-004.mp4", IsPrimary = true, FileSizeBytes = 50 });
+        await factory.AddRangeAsync(
+            versions,
+            new Movie { Code = "ABC-002", Status = MovieStatus.Got, MetaStudio = "S1" },
+            new Movie { Code = "ABC-003", Status = MovieStatus.Missing, MetaStudio = "S1" },
+            single);
+
+        Assert.Equal(new MovieStatusCounts(3, 1, 2, 2, 5_000_000_000), await service.GetStatusCountsAsync(new(Studios: ["S1"])));
+        Assert.Equal(new MovieStatusCounts(3, 1, 2, 2, 5_000_000_000), await service.GetStatusCountsAsync(new(Status: MovieStatus.Missing, Studios: ["S1"])));
+
+        // Without a filter, the same totals as the library's.
+        var all = await service.GetStatusCountsAsync(new());
+        var library = await service.GetLibraryOptionsAsync();
+        Assert.Equal((3, 5_000_000_050), (all.FilesCount, all.TotalFileSizeBytes));
+        Assert.Equal((library.FilesCount, library.TotalFileSizeBytes), (all.FilesCount, all.TotalFileSizeBytes));
+    }
+
+    [Fact]
+    public async Task StatusCounts_CountAFileThatHasNoVersionRowYet()
+    {
+        await factory.AddAsync(new Movie { Code = "ABC-001", Status = MovieStatus.Got, LocalFileSizeBytes = 100 });
+
+        Assert.Equal(new MovieStatusCounts(1, 0, 1, 1, 100), await service.GetStatusCountsAsync(new()));
+    }
+
+    [Fact]
+    public async Task DownloadingCount_CountsMatchingMoviesWithAnActiveDownload_WhateverTheStatusFilter()
+    {
+        var twice = new Movie { Code = "ABC-001", Status = MovieStatus.Missing, MetaStudio = "S1" };
+        var sorted = new Movie { Code = "ABC-002", Status = MovieStatus.Got, MetaStudio = "S1" };
+        var other = new Movie { Code = "ABC-003", Status = MovieStatus.Got, MetaStudio = "S2" };
+        await factory.AddRangeAsync(
+            twice, sorted, other,
+            new TorrentDownload { Movie = twice, MovieCode = "abc-001", Status = TorrentDownloadStatus.Downloading },
+            new TorrentDownload { Movie = twice, MovieCode = "ABC-001", Status = TorrentDownloadStatus.Queued },
+            new TorrentDownload { Movie = sorted, MovieCode = "ABC-002", Status = TorrentDownloadStatus.Seeding, SortedAt = DateTime.UtcNow },
+            new TorrentDownload { Movie = other, MovieCode = "ABC-003", Status = TorrentDownloadStatus.Completed },
+            // No movie in the library has this code.
+            new TorrentDownload { Movie = other, MovieCode = "XYZ-999", Status = TorrentDownloadStatus.Downloading });
+
+        Assert.Equal(2, await service.GetDownloadingCountAsync(new()));
+        Assert.Equal(1, await service.GetDownloadingCountAsync(new(Studios: ["S1"])));
+        Assert.Equal(1, await service.GetDownloadingCountAsync(new(Status: MovieStatus.Got, Studios: ["S1"])));
+        Assert.Equal(0, await service.GetDownloadingCountAsync(new(Text: "nothing matches this")));
+    }
+
+    [Fact]
     public async Task Range_WindowsPartitionTheOrderedResultWithoutGapsOrDuplicates()
     {
         using (var db = factory.CreateDbContext())

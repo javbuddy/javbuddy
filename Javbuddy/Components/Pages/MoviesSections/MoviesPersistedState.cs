@@ -27,6 +27,7 @@ public sealed record MoviesPersistedState(
     int TotalCount,
     int MissingCount,
     int GotCount,
+    int DownloadingCount,
     int FilesCount,
     long TotalFileSizeBytes,
     List<string> LibraryNames,
