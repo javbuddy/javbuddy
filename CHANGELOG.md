@@ -11,6 +11,24 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Repair Video checks the video first.** If its frame times aren't broken, the file is left as it is instead of being rewritten for nothing; with several versions, only the broken ones are repaired. The check looks at a few places in the video, so you can still choose **Repair Anyway**. (#739)
+- **Repair Video is also on the Review and Cleanup pages.** It runs in the background, so you can go on with the next movie. (#739)
+- **A movie's files can't be deleted while its video is being rewritten.** During a repair, a scene removal or while chapters are written, deleting the movie with its files is refused, on Cleanup, on Movie Detail and through the API. Before, the job could go on writing into the deleted folder. (#739)
+- **Player and Review shortcuts are off behind an open dialog.** Pressing **N** in the Repair Video dialog, for example, doesn't go on to the next movie. (#739)
+- **Remove scenes checks for broken frame times before it cuts.** It leaves such a video unchanged and asks you to repair it first, since a repair after the cut can fail. A video it can't read well enough to check isn't cut either. (#739)
+
+### Removed
+
+- **The "Broken B-Frames" mark on movies is gone.** With it go its button and **Repair Broken B-Frames** on the Review and Cleanup pages, its badge, and its entry in the **Filter** menu and the DeoVR groups. **Repair Video** still repairs a movie, now on those two pages as well (see *Changed*). The upgrade deletes the marks you have set: to repair those movies later, filter the Movies page by **Broken B-Frames** and note them down before you upgrade. A DeoVR group that filtered by nothing else now shows every movie. **Remove scenes** no longer goes by the mark: it checks the video itself (see *Changed*). (#739)
+- **Breaking (API): `PUT /movies/{id}/broken-bframes`, the field `hasBrokenBFrames` of a movie and the filter feature `brokenBFrames` are gone.** The address answers 404, and `POST /movies/query` and `POST /nfo/push` refuse the feature with a 400. Remove them from your script. (#739)
+- **Breaking (MCP): the tool `set_broken_bframes` and the field `hasBrokenBFrames` are gone.** Remove them from saved prompts. (#739)
+
+## [0.22.0] - 2026-12-30
+
+**Updating from 0.21.0:** if you open Javbuddy under your own host name, such as `jav.example.com` or a `.ts.net` name, set `AllowedHosts` before you restart; IP addresses and local names need nothing (first entry under **Changed**). If you use the API or the MCP server, read the other entries marked **Breaking**. Movies can no longer be sorted by title. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Coming from 0.18.0 or earlier, also read the [0.19.0 note](#0190---2026-12-25).
+
 ### Added
 
 - **A staged restore can be cancelled.** After **Restore** on **System > Backups**, the notice about the staged restore has a **Cancel restore** button. The next start then keeps the current database. Until now a backup restored by mistake replaced the database at the next start, and nothing in the app could stop that. (#639)
@@ -43,6 +61,7 @@ Conventions:
 - **Breaking (API, MCP): a rescan no longer replaces metadata.** `POST /api/v1/movies/{id}/rescan` and the MCP tool `rescan_movie` only fill in empty fields too. A script that rescans to get fresh values has to call `POST /api/v1/movies/{id}/metadata/javinizer/fetch` and then `POST /api/v1/movies/{id}/metadata/javinizer/apply` with the `fetchId` and the `fields` to replace; in MCP these are `fetch_movie_metadata` and `apply_movie_metadata`. In the rescan's answer, `externalMetadataApplied: false` used to mean that nothing came from javinizer-go; now it means that nothing was filled in, also when the lookup worked. To find out whether javinizer-go finds the movie, use the fetch, which answers with an error if it doesn't. (#636)
 - **`:latest`, `:X` and `:X.Y` now point at the highest version.** They followed whichever release was published last, so a patch for an older version would have moved `:latest` back to a Javbuddy that refuses your newer database. From this release on, running a release again no longer replaces its `:X.Y.Z` either. (#648)
 - **System > Status shows the version as `0.21.0` with the commit it was built from**, instead of `0.21.0.0`. Builds of `:edge` can now be told apart. The API and MCP tools still report just the version. (#648)
+- **Repair Broken B-Frames asks before it rewrites files.** (#637) On the Review and Cleanup pages, one click started rewriting the video files of every marked movie. It now says how many movies that is and waits for you to confirm, and then shows how many repairs were started.
 - **Videos that are symbolic links are no longer rewritten.** (#637) Repairing such a video, writing chapters into it or removing scenes from it replaced the link with a second full-size file and left the linked video as it was, so removing scenes freed no space. Javbuddy now refuses and says why. To rewrite the video, put the file itself in the movie's folder.
 - **minnano-av.com lookups say when they failed.** An error from the site, no answer in time or a page Javbuddy doesn't understand used to look like "No matching performers found". The search on an actor's page now shows what went wrong, and **Enrich all actors now** goes on with the next actor and counts in its summary how many it couldn't look up. (#641)
 - **An actor's Missing page finds the right performer more often, and says when its list is a guess.** When their movies have several performers, Javbuddy now also compares the actor's Japanese name and aliases with r18.dev. If no name fits, or a name fits several performers, it lists the releases of the one credited on most of the actor's movies, not those of every co-star, unless several are credited equally often. A note then names whose releases you see, so you can enter the right r18.dev name. The API's and MCP's missing releases of an actor use the same list, without the note. (#641)
@@ -61,17 +80,6 @@ Conventions:
 - **The Scenes page is faster in a large library.** For every page of cards it sorted all your clips; by release date (the default) and by date added, it can now go through the movies in order and stop once the page is full. The upgrade changes the database indexes for this. With SQLite, scenes and apexes only get faster once the weekly **Database Maintenance** task has run; start it yourself under **System > Tasks** if you don't want to wait. (#667)
 - **The Scenes page remembers its filter lists for up to 30 seconds** instead of loading them again on every visit and every switch between scenes, highlights and apexes, and opening the page loads only the lists of the view you see. A change you make in Javbuddy to tags, actors or clips still shows at once. (#667)
 - **Play all and Shuffle on clips start faster with thousands of clips.** Javbuddy now reads the clips 50 at a time, the next ones while you watch, instead of all of them before the first one plays. A clip deleted in the meantime is skipped. (#667)
-- **Repair Video checks the video first.** If its frame times aren't broken, the file is left as it is instead of being rewritten for nothing; with several versions, only the broken ones are repaired. The check looks at a few places in the video, so you can still choose **Repair Anyway**. (#739)
-- **Repair Video is also on the Review and Cleanup pages.** It runs in the background, so you can go on with the next movie. (#739)
-- **A movie's files can't be deleted while its video is being rewritten.** During a repair, a scene removal or while chapters are written, deleting the movie with its files is refused, on Cleanup, on Movie Detail and through the API. Before, the job could go on writing into the deleted folder. (#739)
-- **Player and Review shortcuts are off behind an open dialog.** Pressing **N** in the Repair Video dialog, for example, doesn't go on to the next movie. (#739)
-- **Remove scenes checks for broken frame times before it cuts.** It leaves such a video unchanged and asks you to repair it first, since a repair after the cut can fail. A video it can't read well enough to check isn't cut either. (#739)
-
-### Removed
-
-- **The "Broken B-Frames" mark on movies is gone.** With it go its button and **Repair Broken B-Frames** on the Review and Cleanup pages, its badge, and its entry in the **Filter** menu and the DeoVR groups. **Repair Video** still repairs a movie, now on those two pages as well (see *Changed*). The upgrade deletes the marks you have set: to repair those movies later, filter the Movies page by **Broken B-Frames** and note them down before you upgrade. A DeoVR group that filtered by nothing else now shows every movie. **Remove scenes** no longer goes by the mark: it checks the video itself (see *Changed*). (#739)
-- **Breaking (API): `PUT /movies/{id}/broken-bframes`, the field `hasBrokenBFrames` of a movie and the filter feature `brokenBFrames` are gone.** The address answers 404, and `POST /movies/query` and `POST /nfo/push` refuse the feature with a 400. Remove them from your script. (#739)
-- **Breaking (MCP): the tool `set_broken_bframes` and the field `hasBrokenBFrames` are gone.** Remove them from saved prompts. (#739)
 
 ### Fixed
 
@@ -1582,7 +1590,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...v0.20.0
