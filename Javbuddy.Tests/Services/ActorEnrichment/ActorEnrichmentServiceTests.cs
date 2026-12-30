@@ -243,6 +243,25 @@ public class ActorEnrichmentServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("person-2", null)]
+    [InlineData("person-1", "old-server")]
+    public async Task EnrichActorAsync_ChangingTheJellyfinPersonId_ClearsTheOldServerId(string foundPersonId, string? expectedServerId)
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", JellyfinPersonId = "person-1", JellyfinServerId = "old-server" })).Id;
+        var source = Source("Local", 10);
+        source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ActorMetadataResult { SourceName = "Local", JellyfinPersonId = foundPersonId, HeightCm = 160 });
+
+        var result = await TestServices.ActorEnrichmentService([source], factory).EnrichActorAsync(actorId, new ActorEnrichmentOptions { OverwriteExisting = true });
+
+        Assert.True(result.Success);
+        await using var db = await factory.CreateDbContextAsync();
+        var actor = await db.Actors.SingleAsync();
+        Assert.Equal((foundPersonId, expectedServerId), (actor.JellyfinPersonId, actor.JellyfinServerId));
+    }
+
     [Fact]
     public async Task EnrichActorAsync_EvaluatesSourcesInPriorityOrder()
     {

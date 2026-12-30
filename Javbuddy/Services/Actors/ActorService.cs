@@ -520,6 +520,11 @@ public sealed class ActorService(
             // Whatever the link sync didn't find was under the old names (or link), so it looks again at its next run.
             actor.JellyfinRetryAt = null;
         }
+        if (!string.Equals(actor.JellyfinPersonId, jellyfinPersonId, StringComparison.Ordinal))
+        {
+            // It belongs to the old person id; the link sync fills in the configured server's.
+            actor.JellyfinServerId = null;
+        }
         actor.FirstName = firstName;
         actor.LastName = lastName;
         actor.JapaneseNameKanji = kanji;
