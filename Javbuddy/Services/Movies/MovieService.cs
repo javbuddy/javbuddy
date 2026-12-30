@@ -42,6 +42,14 @@ public sealed record MovieMetadataUpdate(
     /// <summary>The newer values this edit may replace: those a refused save showed (<see cref="MovieMetadataConflict"/>)
     /// and the user chose to save over. A field that holds yet another value by now is refused again.</summary>
     public IReadOnlyList<NewerMovieField> Replaces { get; init; } = [];
+
+    /// <summary>Whether Cleanup and Review leave the movie out for good; null leaves it unchanged. Like the content type,
+    /// this and <see cref="CleanupSnoozed"/> are Javbuddy's own and have no .nfo counterpart.</summary>
+    public bool? CleanupBlacklisted { get; init; }
+
+    /// <summary>True snoozes the movie as Cleanup's button does, unless a snooze is still running; false ends the snooze;
+    /// null leaves it unchanged.</summary>
+    public bool? CleanupSnoozed { get; init; }
 }
 
 /// <summary>A field that was edited, but holds a newer value somebody else saved. <paramref name="Value"/> is that value as
@@ -79,11 +87,19 @@ public sealed record MovieFileEdit(bool SetPrimary = false, bool SetVrType = fal
 /// <see cref="IsShortened"/>: scenes were removed from the movie's video, so the scraped runtime isn't its own.</summary>
 public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed, bool IsShortened = false);
 
-/// <summary>The rules a movie's status and favorite flag follow however they're set (a toggle, a setter, a bulk
-/// edit). Each returns whether anything changed.</summary>
+/// <summary>The rules a movie's status, favorite flag and Cleanup snooze follow however they're set (a toggle, a setter, a bulk
+/// edit).</summary>
 public static class MovieFlags
 {
-    /// <summary>A changed status also ends the Jellyfin link sync's back-off, so a movie that becomes Got is looked up at
+    public const int SnoozeDays = 90;
+
+    /// <summary>Leaves the movie out of Cleanup and Review for <see cref="SnoozeDays"/> from now.</summary>
+    public static void Snooze(Movie movie, DateTime utcNow) => movie.CleanupSnoozedUntil = utcNow.AddDays(SnoozeDays);
+
+    /// <summary>Whether the movie's snooze is still running.</summary>
+    public static bool IsSnoozed(Movie movie, DateTime utcNow) => movie.CleanupSnoozedUntil > utcNow;
+
+    /// <summary>Returns whether anything changed. A changed status also ends the Jellyfin link sync's back-off, so a movie that becomes Got is looked up at
     /// the next run; an unchanged one keeps it.</summary>
     public static bool SetStatus(Movie movie, MovieStatus status)
     {
@@ -93,7 +109,7 @@ public static class MovieFlags
         return true;
     }
 
-    /// <summary>Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it when it stops being one; an
+    /// <summary>Returns whether anything changed. Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it when it stops being one; an
     /// unchanged flag keeps its stamp.</summary>
     public static bool SetFavorite(Movie movie, bool isFavorite, DateTime utcNow)
     {
@@ -541,7 +557,7 @@ public sealed class MovieService(
                 return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Set its content type and VR format back to what they were to save the rest.");
             }
 
-            var changedElsewhere = ApplyMetadata(movie, update, loaded, versions);
+            var changedElsewhere = ApplyMetadata(movie, update, loaded, versions, timeProvider.GetUtcNow().UtcDateTime);
             if (changedElsewhere.Count > 0)
             {
                 return new MovieMetadataConflict(
@@ -582,7 +598,7 @@ public sealed class MovieService(
     /// <summary>Sets the fields the edit changed from <paramref name="loaded"/> (every field without it), and returns the
     /// ones among them that hold neither the loaded value, the new one nor one the edit may replace: somebody else changed those.
     /// <paramref name="versions"/> are the version pickers to apply, all of versions the movie has.</summary>
-    private static List<NewerMovieField> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions)
+    private static List<NewerMovieField> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions, DateTime utcNow)
     {
         var changedElsewhere = new List<NewerMovieField>();
         void Apply<T>(string name, Func<MovieMetadataUpdate, T> read, T stored, Action<T> set, Func<T, string?> text, int? fileId = null)
@@ -621,6 +637,20 @@ public sealed class MovieService(
                 // With local versions the primary one is the source of truth (it is mirrored onto the movie on refresh).
                 var primary = movie.MovieFiles.FirstOrDefault(f => f.IsPrimary);
                 if (primary is not null) primary.ContentType = v.Value;
+            }, v => v?.ToString());
+        }
+        if (update.CleanupBlacklisted is not null)
+        {
+            Apply("Cleanup blacklist", u => u.CleanupBlacklisted, movie.CleanupBlacklisted, v => movie.CleanupBlacklisted = v!.Value, v => v?.ToString());
+        }
+        if (update.CleanupSnoozed is not null)
+        {
+            var snoozed = MovieFlags.IsSnoozed(movie, utcNow);
+            Apply("Cleanup snooze", u => u.CleanupSnoozed, snoozed, v =>
+            {
+                if (v == snoozed) return;
+                if (v!.Value) MovieFlags.Snooze(movie, utcNow);
+                else movie.CleanupSnoozedUntil = null;
             }, v => v?.ToString());
         }
         foreach (var fileId in versions.Select(v => v.FileId))

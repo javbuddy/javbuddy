@@ -454,6 +454,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/metadata", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/review/snooze", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/review/unsnooze", "post", "200")]
     [InlineData("/api/v1/movies/{id}/review/blacklisted", "put", "200")]
     [InlineData("/api/v1/movies/{id}/review/reviewed", "post", "200")]
     [InlineData("/api/v1/movies/{id}/actors", "post", "200")]
@@ -628,7 +629,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("ApiDiscoverStatus", new[] { "new", "dismissed", "added" })]
     [InlineData("TaskRunStatus", new[] { "queued", "running", "succeeded", "failed" })]
     [InlineData("StatusFilter", new[] { "wanted", "got" })]
-    [InlineData("FeatureFilter", new[] { "hasSubtitles", "hasTrailers", "multipleVersions", "unmatchedActors", "missingCast", "favorites", "hasFavoriteScene", "vr", "hasFavoriteActor", "hasRetiredActor", "metadataIncomplete", "hasUnidentifiedActor", "hasTrickplay", "unplayableInBrowser" })]
+    [InlineData("FeatureFilter", new[] { "hasSubtitles", "hasTrailers", "multipleVersions", "unmatchedActors", "missingCast", "favorites", "hasFavoriteScene", "vr", "hasFavoriteActor", "hasRetiredActor", "metadataIncomplete", "hasUnidentifiedActor", "hasTrickplay", "unplayableInBrowser", "blacklistedFromCleanup", "snoozedInCleanup" })]
     public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
     {
         var document = await (await factory.CreateApiClient(key: null).GetAsync("/api/v1/openapi.json")).JsonAsync();

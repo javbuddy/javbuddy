@@ -148,6 +148,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [InlineData("PATCH", "/metadata", """{"title":"x"}""")]
     [InlineData("PATCH", "/files/1", """{"isPrimary":true}""")]
     [InlineData("POST", "/review/snooze", "")]
+    [InlineData("POST", "/review/unsnooze", "")]
     [InlineData("PUT", "/review/blacklisted", """{"value":true}""")]
     [InlineData("POST", "/review/reviewed", "")]
     [InlineData("POST", "/actors", """{"actorId":1}""")]
@@ -331,6 +332,10 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal(movie.Id, snoozed.GetProperty("id").GetInt32());
         Assert.Equal(JsonValueKind.String, snoozed.GetProperty("review").GetProperty("snoozedUntil").ValueKind);
         Assert.Equal(JsonValueKind.String, reviewed.GetProperty("review").GetProperty("lastReviewedAt").ValueKind);
+
+        var unsnoozed = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/unsnooze", null)).JsonAsync();
+        Assert.Equal(JsonValueKind.Null, unsnoozed.GetProperty("review").GetProperty("snoozedUntil").ValueKind);
+        Assert.Null((await ReadMovieAsync(movie.Id)).CleanupSnoozedUntil);
 
         var cleared = await (await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("""{"value":false}"""))).JsonAsync();
         Assert.False(cleared.GetProperty("review").GetProperty("blacklisted").GetBoolean());

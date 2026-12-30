@@ -227,6 +227,8 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.HasUnidentifiedActor => "Has unidentified actor",
         MovieFeatureFilterOption.HasTrickplay => "Has trickplay",
         MovieFeatureFilterOption.UnplayableInBrowser => BrowserPlayback.Label,
+        MovieFeatureFilterOption.BlacklistedFromCleanup => "Blacklisted from Cleanup",
+        MovieFeatureFilterOption.SnoozedInCleanup => "Snoozed in Cleanup",
         _ => option.ToString(),
     };
 

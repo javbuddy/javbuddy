@@ -181,8 +181,9 @@ public static class MovieFilterPredicates
     }
 
     /// <summary>Every selected Features option must hold (AND across the group).</summary>
+    /// <param name="now">The current UTC time, for <see cref="MovieFeatureFilterOption.SnoozedInCleanup"/>.</param>
     /// <param name="trickplaySets">The stored trickplay sets, for <see cref="MovieFeatureFilterOption.HasTrickplay"/>.</param>
-    public static IQueryable<Movie> WhereFeatures(IQueryable<Movie> query, IReadOnlyCollection<MovieFeatureFilterOption>? features, IQueryable<TrickplaySet>? trickplaySets = null)
+    public static IQueryable<Movie> WhereFeatures(IQueryable<Movie> query, IReadOnlyCollection<MovieFeatureFilterOption>? features, DateTime now, IQueryable<TrickplaySet>? trickplaySets = null)
     {
         if (features is not { Count: > 0 }) return query;
 
@@ -253,6 +254,14 @@ public static class MovieFilterPredicates
         if (features.Contains(MovieFeatureFilterOption.UnplayableInBrowser))
         {
             query = BrowserPlayback.WhereUnplayable(query);
+        }
+        if (features.Contains(MovieFeatureFilterOption.BlacklistedFromCleanup))
+        {
+            query = query.Where(m => m.CleanupBlacklisted);
+        }
+        if (features.Contains(MovieFeatureFilterOption.SnoozedInCleanup))
+        {
+            query = query.Where(m => m.CleanupSnoozedUntil > now);
         }
         return query;
     }

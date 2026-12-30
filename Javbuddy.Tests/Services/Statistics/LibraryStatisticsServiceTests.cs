@@ -482,7 +482,7 @@ public class LibraryStatisticsServiceTests
         Assert.Equal(Utc(2025, 12, 31), stats.Since);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(["WAT-004", "WAT-005", "WAT-006"],
-            await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched]).Select(m => m.Code).Order().ToListAsync());
+            await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched], DateTime.UtcNow).Select(m => m.Code).Order().ToListAsync());
     }
 
     [Fact]
@@ -527,7 +527,7 @@ public class LibraryStatisticsServiceTests
         Assert.Equal([new(highlight.Id, "WAT-001", "Best", 700, 1)], stats.Clips.Highlights);
         Assert.Equal([new(apexes[0].Id, "WAT-001", "Apex", 715, 1), new(apexes[1].Id, "WAT-001", "Apex", 720, 1)], stats.Clips.Apexes);
         await using var db = await factory.CreateDbContextAsync();
-        Assert.Equal(1, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched]).CountAsync());
+        Assert.Equal(1, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.NeverWatched], DateTime.UtcNow).CountAsync());
     }
 
     [Fact]
@@ -806,7 +806,7 @@ public class LibraryStatisticsServiceTests
 
         Assert.Equal([new("Subtitle file", 2), new("Inside the video", 2), new("None", 2)], stats.Subtitles);
         await using var db = await factory.CreateDbContextAsync();
-        Assert.Equal(stats.LocalMovies - 2, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.HasSubtitles]).CountAsync());
+        Assert.Equal(stats.LocalMovies - 2, await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.HasSubtitles], DateTime.UtcNow).CountAsync());
     }
 
     [Fact]

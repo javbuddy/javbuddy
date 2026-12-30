@@ -79,6 +79,7 @@ public static class MovieWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         MapReview(movies, "snooze", "Leave the movie out of the Cleanup queue for 90 days");
+        MapReview(movies, "unsnooze", "End the movie's snooze, so it can come up in the Cleanup queue again");
         MapReview(movies, "reviewed", "Stamp the movie as reviewed now, as Review mode's Next does");
 
         movies.MapPut("/{id:int}/review/blacklisted", SetBlacklistedAsync)

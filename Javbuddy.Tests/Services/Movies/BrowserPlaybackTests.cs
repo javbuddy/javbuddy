@@ -46,12 +46,12 @@ public class BrowserPlaybackTests
         await using var db = await factory.CreateDbContextAsync();
         var movies = await db.Movies.AsNoTracking().OrderBy(m => m.Code).ToListAsync();
 
-        var found = await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.UnplayableInBrowser])
+        var found = await MovieFilterPredicates.WhereFeatures(db.Movies, [MovieFeatureFilterOption.UnplayableInBrowser], DateTime.UtcNow)
             .OrderBy(m => m.Code).Select(m => m.Code).ToListAsync();
 
         Assert.Equal(8, found.Count);
         Assert.Equal(movies.Where(m => BrowserPlayback.UnplayableFormat(m) is not null).Select(m => m.Code), found);
         // Actor Detail filters in memory.
-        Assert.Equal(found, MovieFilterPredicates.WhereFeatures(movies.AsQueryable(), [MovieFeatureFilterOption.UnplayableInBrowser]).Select(m => m.Code));
+        Assert.Equal(found, MovieFilterPredicates.WhereFeatures(movies.AsQueryable(), [MovieFeatureFilterOption.UnplayableInBrowser], DateTime.UtcNow).Select(m => m.Code));
     }
 }

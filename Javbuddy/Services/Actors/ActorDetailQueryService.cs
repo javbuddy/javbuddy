@@ -91,6 +91,8 @@ public sealed class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFa
                     NfoDriftKind = m.NfoDriftKind,
                     IsFavorite = m.IsFavorite,
                     FavoritedAt = m.FavoritedAt,
+                    CleanupBlacklisted = m.CleanupBlacklisted,
+                    CleanupSnoozedUntil = m.CleanupSnoozedUntil,
                 },
                 TagIds = m.MovieTags.Select(mt => mt.TagId).ToList(),
                 Scenes = m.Scenes.Select(sc => sc.IsFavorite).ToList(),

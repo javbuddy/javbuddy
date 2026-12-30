@@ -1008,6 +1008,23 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CleanupFeatures_FindBlacklistedAndStillSnoozedMovies_AloneAndCombined()
+    {
+        var now = DateTime.UtcNow;
+        await factory.AddRangeAsync(
+            new Movie { Code = "CLN-001", CleanupBlacklisted = true, IsFavorite = true },
+            new Movie { Code = "CLN-002", CleanupSnoozedUntil = now.AddDays(30), IsFavorite = true },
+            new Movie { Code = "CLN-003", CleanupSnoozedUntil = now.AddMinutes(-1), IsFavorite = true },
+            new Movie { Code = "CLN-004", CleanupBlacklisted = true, CleanupSnoozedUntil = now.AddDays(30) },
+            new Movie { Code = "CLN-005" });
+
+        Assert.Equal(["CLN-001", "CLN-004"], (await FilteredCodes(new(Features: [MovieFeatureFilterOption.BlacklistedFromCleanup]))).Order());
+        Assert.Equal(["CLN-002", "CLN-004"], (await FilteredCodes(new(Features: [MovieFeatureFilterOption.SnoozedInCleanup]))).Order());
+        Assert.Equal(["CLN-004"], await FilteredCodes(new(Features: [MovieFeatureFilterOption.BlacklistedFromCleanup, MovieFeatureFilterOption.SnoozedInCleanup])));
+        Assert.Equal(["CLN-002"], await FilteredCodes(new(Features: [MovieFeatureFilterOption.SnoozedInCleanup, MovieFeatureFilterOption.Favorites])));
+    }
+
+    [Fact]
     public async Task RangeFilters_AtTheLimitsOfTheirTypes_StillFilterRight()
     {
         await factory.AddRangeAsync(

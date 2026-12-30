@@ -143,7 +143,7 @@ public sealed record GenreItem(string Name, string? ParentName, string Value);
 
 /// <summary>The movie's Cleanup review state, as the review actions (/movies/{id}/review/…) set it. <c>blacklisted</c>:
 /// left out of the Cleanup queue for good. <c>snoozedUntil</c>: left out until then; a past time is a snooze that has
-/// lapsed, and null means it was never snoozed. <c>lastReviewedAt</c>: when it was last stamped reviewed, null when
+/// lapsed, and null means it was never snoozed or the snooze was ended. <c>lastReviewedAt</c>: when it was last stamped reviewed, null when
 /// never.</summary>
 public sealed record MovieReviewState(bool Blacklisted, DateTime? SnoozedUntil, DateTime? LastReviewedAt);
 
@@ -287,6 +287,8 @@ public enum FeatureFilter
     [JsonStringEnumMemberName("hasUnidentifiedActor")] HasUnidentifiedActor,
     [JsonStringEnumMemberName("hasTrickplay")] HasTrickplay,
     [JsonStringEnumMemberName("unplayableInBrowser")] UnplayableInBrowser,
+    [JsonStringEnumMemberName("blacklistedFromCleanup")] BlacklistedFromCleanup,
+    [JsonStringEnumMemberName("snoozedInCleanup")] SnoozedInCleanup,
 }
 
 [JsonConverter(typeof(ApiEnumConverter<ContentTypeFilter>))]

@@ -254,7 +254,7 @@
         // loaded movies (MovieTags → Tag → ParentTag, Scenes, Highlights, Apexes and MovieActors → Actor are included above).
         query = MovieFilterPredicates.WhereGenres(query.AsQueryable(), filters.Genres);
         query = MovieFilterPredicates.WhereNotGenres(query.AsQueryable(), filters.ExcludedGenres);
-        query = MovieFilterPredicates.WhereFeatures(query.AsQueryable(), filters.Features);
+        query = MovieFilterPredicates.WhereFeatures(query.AsQueryable(), filters.Features, TimeProvider.GetUtcNow().UtcDateTime);
         query = MovieFilterPredicates.WhereCounts(query.AsQueryable(), filters.Counts);
         query = MovieFilterPredicates.WhereRanges(query.AsQueryable(), filters.Ranges);
 

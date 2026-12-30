@@ -48,7 +48,7 @@ public class ActorDetailQueryServiceTests
         {
             var actor = new Actor { FirstName = "Yua" };
             var costar = new Actor { FirstName = "Remu", IsFavorite = true, IsRetired = true };
-            var movie = new Movie { Code = "ABC-1", Status = MovieStatus.Got, MediaVideoCodec = "hevc", LocalRootPath = "/lib", MetaDescription = "Long text" };
+            var movie = new Movie { Code = "ABC-1", Status = MovieStatus.Got, MediaVideoCodec = "hevc", LocalRootPath = "/lib", MetaDescription = "Long text", CleanupBlacklisted = true, CleanupSnoozedUntil = new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
             movie.Scenes.Add(new Scene { StartSeconds = 0 });
             movie.Scenes.Add(new Scene { StartSeconds = 60, IsFavorite = true });
             movie.Highlights.Add(new MovieHighlight { StartSeconds = 0, EndSeconds = 5 });
@@ -67,6 +67,7 @@ public class ActorDetailQueryServiceTests
         Assert.Equal((2, 1, 2), (loaded.Scenes.Count, loaded.Highlights.Count, loaded.Apexes.Count));
         Assert.Single(loaded.Scenes, s => s.IsFavorite);
         Assert.Equal(("hevc", "/lib"), (loaded.MediaVideoCodec, loaded.LocalRootPath));
+        Assert.Equal((true, 2099), (loaded.CleanupBlacklisted, loaded.CleanupSnoozedUntil?.Year));
         Assert.Null(loaded.MetaDescription);
         var remu = Assert.Single(loaded.MovieActors, ma => ma.Actor.FirstName == "Remu").Actor;
         Assert.True(remu.IsFavorite && remu.IsRetired);

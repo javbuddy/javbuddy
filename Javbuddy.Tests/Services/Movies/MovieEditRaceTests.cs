@@ -104,6 +104,46 @@ public sealed class MovieEditRaceTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingTheMetadataForm_SetsAndEndsTheBlacklistAndSnooze()
+    {
+        var movie = await SeedAsync(new Movie { Code = "RACE-001" });
+        var service = TestServices.MovieService(factory);
+        var off = Form() with { CleanupBlacklisted = false, CleanupSnoozed = false };
+        var on = Form() with { CleanupBlacklisted = true, CleanupSnoozed = true };
+
+        Assert.True((await service.UpdateMetadataAsync(movie.Id, on, loaded: off)).Success);
+        var stored = await ReadAsync(movie.Id);
+        Assert.True(stored.CleanupBlacklisted);
+        Assert.InRange(stored.CleanupSnoozedUntil!.Value, DateTime.UtcNow.AddDays(89), DateTime.UtcNow.AddDays(90));
+
+        Assert.True((await service.UpdateMetadataAsync(movie.Id, off, loaded: on)).Success);
+        stored = await ReadAsync(movie.Id);
+        Assert.Equal((false, null), (stored.CleanupBlacklisted, stored.CleanupSnoozedUntil));
+    }
+
+    [Fact]
+    public async Task SavingTheMetadataForm_LeavesAnUntouchedBlacklistAndARunningSnoozeAlone()
+    {
+        var until = new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var movie = await SeedAsync(new Movie { Code = "RACE-001", CleanupBlacklisted = true, CleanupSnoozedUntil = until });
+        var service = TestServices.MovieService(factory);
+        async Task AssertUntouchedAsync()
+        {
+            var stored = await ReadAsync(movie.Id);
+            Assert.Equal((true, until), (stored.CleanupBlacklisted, stored.CleanupSnoozedUntil!.Value));
+        }
+
+        // Without the choices (the API, a wanted movie), unedited, and ticked in a form opened before Cleanup snoozed it.
+        Assert.True((await service.UpdateMetadataAsync(movie.Id, Form("A"))).Success);
+        await AssertUntouchedAsync();
+        var off = Form("A") with { CleanupBlacklisted = false, CleanupSnoozed = false };
+        Assert.True((await service.UpdateMetadataAsync(movie.Id, off with { MetaTitle = "B" }, loaded: off)).Success);
+        await AssertUntouchedAsync();
+        Assert.True((await service.UpdateMetadataAsync(movie.Id, off with { MetaTitle = "B", CleanupSnoozed = true }, loaded: off with { MetaTitle = "B" })).Success);
+        await AssertUntouchedAsync();
+    }
+
+    [Fact]
     public async Task SavingTheMetadataForm_OverAFieldChangedElsewhere_IsRefusedAndNamesIt()
     {
         var movie = await SeedAsync(new Movie { Code = "RACE-001", MetaTitle = "Old" });

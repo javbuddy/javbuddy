@@ -64,6 +64,10 @@ public enum MovieFeatureFilterOption
     NeverWatched,
     // Appended for the same cookie reason. A movie whose primary version no browser can play (BrowserPlayback).
     UnplayableInBrowser,
+    // Appended for the same cookie reason. What keeps a movie out of Cleanup and Review: Movie.CleanupBlacklisted, or a
+    // snooze that is still running (MovieFlags.IsSnoozed).
+    BlacklistedFromCleanup,
+    SnoozedInCleanup,
 }
 
 /// <summary>The sort fields <see cref="MovieGridSort.Field"/> takes, in the order the sort menu offers them; the first is the default.</summary>

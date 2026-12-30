@@ -339,6 +339,8 @@ public static partial class ApiMappers
         FeatureFilter.HasUnidentifiedActor => MovieFeatureFilterOption.HasUnidentifiedActor,
         FeatureFilter.HasTrickplay => MovieFeatureFilterOption.HasTrickplay,
         FeatureFilter.UnplayableInBrowser => MovieFeatureFilterOption.UnplayableInBrowser,
+        FeatureFilter.BlacklistedFromCleanup => MovieFeatureFilterOption.BlacklistedFromCleanup,
+        FeatureFilter.SnoozedInCleanup => MovieFeatureFilterOption.SnoozedInCleanup,
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, null),
     };
 

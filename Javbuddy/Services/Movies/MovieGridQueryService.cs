@@ -561,7 +561,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         if (filter.Directors is { Count: > 0 } directors) query = query.Where(m => m.MetaDirector != null && directors.Contains(m.MetaDirector));
         query = MovieFilterPredicates.WhereGenres(query, filter.Genres, filter.MatchAllGenres);
         query = MovieFilterPredicates.WhereNotGenres(query, filter.ExcludedGenres);
-        query = MovieFilterPredicates.WhereFeatures(query, filter.Features, db.TrickplaySets);
+        query = MovieFilterPredicates.WhereFeatures(query, filter.Features, timeProvider.GetUtcNow().UtcDateTime, db.TrickplaySets);
         if (filter.NonFavoritesOnly)
         {
             query = query.Where(m => !m.IsFavorite);

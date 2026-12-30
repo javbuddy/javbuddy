@@ -17,6 +17,10 @@ Conventions:
 - **API: the movie filter has the feature `unplayableInBrowser`,** in `POST /movies/query` and `POST /nfo/push`. (#738)
 - **The icons of the collapsed sidebar reach every page.** Clicking the icon of the section you are in opens the section's next page, in the order of its submenu, and after the last one its main page again. The icon's tooltip names the page a click opens. (#737)
 - **Javbuddy can look for releases of your wanted movies and show which ones you can grab.** Turn on **Search for wanted movies regularly** under **Settings > Connections > Prowlarr**, or set `Prowlarr__SearchWantedMovies=true`. Every hour it then checks your indexers' newest releases and searches up to 10 wanted movies one by one, a movie less often the longer nothing is found. **Missing** gets an **Available** column and filter, and the sidebar counts the movies with new releases. It only tells you: you still pick the release. It is off by default because the searches count towards your indexers' limits. (#735)
+- **The Movies page can show what you blacklisted or snoozed in Cleanup.** **Features** in the **Filter** menu has **Blacklisted from Cleanup** and **Snoozed in Cleanup**; the second only finds movies whose 90 days are still running. (#749)
+- **A snooze can be seen and ended early.** **Edit metadata** on an owned movie's page has a **Cleanup** section with **Blacklisted** and **Snoozed until** the date. Untick one and save, and the movie can come up in Cleanup and Review again; tick it to blacklist the movie or snooze it for 90 days. (#749)
+- **API: the movie filter has the features `blacklistedFromCleanup` and `snoozedInCleanup`,** in `POST /movies/query` and `POST /nfo/push`, and `POST /movies/{id}/review/unsnooze` ends a snooze. (#749)
+- **MCP: `review_movie` has the action `unsnooze`,** which ends a snooze. (#749)
 
 ### Changed
 
@@ -29,6 +33,7 @@ Conventions:
 
 ### Removed
 
+- **The yellow "Blacklisted from Cleanup" badge on Movie Detail is gone.** It looked like a warning, although nothing was wrong. The blacklisting is now undone in **Edit metadata** (see *Added*). (#749)
 - **The "Broken B-Frames" mark on movies is gone.** With it go its button and **Repair Broken B-Frames** on the Review and Cleanup pages, its badge, and its entry in the **Filter** menu and the DeoVR groups. **Repair Video** still repairs a movie, now on those two pages as well (see *Changed*). The upgrade deletes the marks you have set: to repair those movies later, filter the Movies page by **Broken B-Frames** and note them down before you upgrade. A DeoVR group that filtered by nothing else now shows every movie. **Remove scenes** no longer goes by the mark: it checks the video itself (see *Changed*). (#739)
 - **Breaking (API): `PUT /movies/{id}/broken-bframes`, the field `hasBrokenBFrames` of a movie and the filter feature `brokenBFrames` are gone.** The address answers 404, and `POST /movies/query` and `POST /nfo/push` refuse the feature with a 400. Remove them from your script. (#739)
 - **Breaking (MCP): the tool `set_broken_bframes` and the field `hasBrokenBFrames` are gone.** Remove them from saved prompts. (#739)
@@ -36,7 +41,7 @@ Conventions:
 ### Fixed
 
 - **All numbers at the bottom of the Movies page follow the filters.** Downloading, Files and Total File Size always showed the whole library. Like the other three, they ignore the All / Wanted / Got buttons. Downloading now counts movies in the library, so without a filter it can be smaller than before, and Files also counts a file whose versions have not been scanned yet. (#750)
-- **The yellow badges on Movie Detail are readable again.** "Blacklisted from Cleanup" and the badge for a conflict with the `.nfo` file showed black text on the dark background instead of on yellow.
+- **The yellow badge on Movie Detail for a conflict with the `.nfo` file is readable again.** It showed black text on the dark background instead of on yellow.
 
 ## [0.22.0] - 2026-12-30
 
