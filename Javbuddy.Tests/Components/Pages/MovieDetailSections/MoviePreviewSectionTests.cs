@@ -10,7 +10,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
-public class MoviePreviewSectionTests : BunitContext
+public class MoviePreviewSectionTests : InteractiveBunitContext
 {
     private readonly IMovieAddService addService = Substitute.For<IMovieAddService>();
     private readonly MovieFilterNavigationState filterState = TestServices.MovieFilterNavigationState();

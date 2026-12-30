@@ -3,6 +3,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Jellyfin
 @using Javbuddy.Services.Playback
+@using Javbuddy.Services.Prowlarr
 @using Javbuddy.Services.R18Dev
 @using Javbuddy.Components.Pages.MovieDetailSections
 @inject IMovieDetailQueryService MovieDetailQuery
@@ -13,6 +14,7 @@
 @inject IMovieClipService ClipService
 @inject IActorTagService ActorTagService
 @inject IPlaybackHistoryService PlaybackHistory
+@inject IWantedReleaseService WantedReleases
 @inject ILogger<MovieDetail> Logger
 @inject IServiceProvider ServiceProvider
 @inject Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService ClipMediaQueue
@@ -314,6 +316,7 @@ else
             ApplyFirstScreen(prerendered);
             if (PrerenderedActorTags is { } prerenderedTags) actorTags = prerenderedTags;
             else await ReloadActorTagsAsync();
+            await MarkReleasesSeenAsync();
             return;
         }
         var code = RouteCode;
@@ -322,6 +325,7 @@ else
         var foundRelated = await ReleaseBrowseService.GetRelatedAsync(code, RelatedReleaseCount);
         if (code != RouteCode) return;
         related = foundRelated;
+        await MarkReleasesSeenAsync();
         if (!RendererInfo.IsInteractive)
         {
             var screen = new MovieDetailFirstScreen(
@@ -329,6 +333,21 @@ else
             var screenBytes = JsonBytes(screen);
             PrerenderedFirstScreen = screenBytes <= FirstScreenBudgetBytes ? screen : null;
             PrerenderedActorTags = screenBytes + JsonBytes(actorTags) <= FirstScreenBudgetBytes ? actorTags : null;
+        }
+    }
+
+    // Opening a wanted movie takes its new releases off the sidebar's count. Not while prerendering, which may be of a page
+    // nobody looks at; and a failure only leaves the count as it was.
+    private async Task MarkReleasesSeenAsync()
+    {
+        if (!RendererInfo.IsInteractive || movie is not { Status: MovieStatus.Missing } wanted) return;
+        try
+        {
+            await WantedReleases.MarkSeenAsync(wanted.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Marking the releases of {Code} as seen failed", wanted.Code);
         }
     }
 

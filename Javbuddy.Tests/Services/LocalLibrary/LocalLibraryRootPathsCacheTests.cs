@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
-using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -58,7 +57,7 @@ public class LocalLibraryRootPathsCacheTests
             using var factory = new TestDbContextFactory(failure);
             var roots = new LocalLibraryRootPathsCache();
             var indexes = TestServices.LibraryFolderIndexCache();
-            var settings = new ConnectionSettingsSaveService(factory, roots, indexes);
+            var settings = TestServices.ConnectionSettingsSaveService(factory, roots, indexes);
             var saved = new LocalLibrarySettings { RootPaths = root.FullName };
             await settings.SaveLocalLibraryAsync(saved);
             var client = Client(factory, roots, folderIndexes: indexes);

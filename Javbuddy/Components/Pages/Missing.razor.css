@@ -7,6 +7,40 @@
     grid-template-columns: 1fr 2fr 1.2fr minmax(9rem, 1fr) 4.5rem;
 }
 
+.missing-table-available {
+    max-width: 1300px;
+}
+
+    .missing-table-available .missing-row {
+        grid-template-columns: 1fr 2fr 1.2fr minmax(9rem, 1fr) minmax(14rem, 1.3fr) 4.5rem;
+    }
+
+.missing-filter {
+    margin-bottom: 0.75rem;
+}
+
+.missing-available {
+    color: var(--jb-muted);
+}
+
+:root[data-theme="dark"] .missing-available {
+    color: var(--jb-dark-muted);
+}
+
+.missing-available.missing-available-yes {
+    color: inherit;
+    font-weight: 600;
+}
+
+.missing-new {
+    background-color: var(--jb-info-strong);
+    border-radius: 10px;
+    color: #ffffff;
+    font-size: 0.7rem;
+    margin-right: 0.25rem;
+    padding: 0.1rem 0.45rem;
+}
+
 .missing-table-hidden {
     display: none;
 }
@@ -90,8 +124,14 @@
     }
 
 @media (max-width: 900px) {
-    .missing-row {
+    .missing-row,
+    .missing-table-available .missing-row {
         grid-template-columns: 1fr;
+    }
+
+    /* The releases go right under the title. */
+    .missing-table-available .missing-secondary {
+        order: 1;
     }
 
     .missing-status {

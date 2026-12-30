@@ -53,7 +53,7 @@ public interface IScheduledTask
 
     /// <summary>The exact summary <see cref="RunAsync"/> returns when it did nothing because the task's feature is off;
     /// null for a task that can't be off. After such a run the task is due again within a day
-    /// (<see cref="ScheduledTaskSchedule.OffRecheckInterval"/>) rather than a full interval later, so turning the feature
+    /// (<see cref="ScheduledTaskSchedule.OffRecheckInterval"/>) whatever its interval, so turning the feature
     /// on takes effect within a day.</summary>
     string? OffSummary => null;
 

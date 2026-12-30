@@ -12,7 +12,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 
-public class ProwlarrConnectionSectionConnectionTests : BunitContext
+public class ProwlarrConnectionSectionConnectionTests : InteractiveBunitContext
 {
     private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
 
@@ -145,5 +145,51 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
         try { cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection").Click(); } catch (InvalidOperationException) { }
 
         Assert.DoesNotContain("Testing…", cut.Markup);
+    }
+
+    [Fact]
+    public async Task TheSearchForWantedMovies_IsOffAtFirst_AndSavedWhenTicked()
+    {
+        SetUpServices();
+        var cut = Render<ProwlarrConnectionSection>();
+        Assert.False(cut.Find("#prowlarr-search-wanted").HasAttribute("checked"));
+
+        cut.Find("#prowlarr-search-wanted").Change(true);
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var db = await dbFactory.CreateDbContextAsync();
+        Assert.True((await db.ProwlarrSettings.SingleAsync()).SearchWantedMovies);
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task TurningTheSearchOn_StartsItAtOnce(bool wasOn, bool isOn, bool started)
+    {
+        SetUpServices();
+        var wanted = Substitute.For<IWantedReleaseService>();
+        wanted.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(wasOn, isOn);
+        Services.AddSingleton(wanted);
+        // A queued run looks its task up by name.
+        var task = Substitute.For<Javbuddy.Services.Tasks.IScheduledTask>();
+        var lookedUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        task.Name.Returns(_ =>
+        {
+            lookedUp.TrySetResult();
+            return "";
+        });
+        Services.AddSingleton(task);
+        var cut = Render<ProwlarrConnectionSection>();
+
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        // The run starts in the background, without a render for WaitForAssertion to look again on. One that doesn't start
+        // would have been queued by now, before "Saved.": waiting for the queue to stop makes sure it had its chance.
+        if (started) await lookedUp.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Services.GetRequiredService<BackgroundJobRunner>().StopAsync(CancellationToken.None);
+        Assert.Equal(started, lookedUp.Task.IsCompleted);
     }
 }

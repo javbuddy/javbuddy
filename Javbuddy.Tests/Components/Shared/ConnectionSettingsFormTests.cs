@@ -63,7 +63,7 @@ public class ConnectionSettingsFormTests
     public async Task Test_WithEveryFieldFromTheEnvironment_SavesNothing()
     {
         var (connection, _) = await LoadedAsync(TestConfig.Of(
-            ("Prowlarr:BaseUrl", "http://env:9696"), ("Prowlarr:ExternalUrl", "http://env:9696"), ("Prowlarr:ApiKey", "key")));
+            ("Prowlarr:BaseUrl", "http://env:9696"), ("Prowlarr:ExternalUrl", "http://env:9696"), ("Prowlarr:SearchWantedMovies", "false"), ("Prowlarr:ApiKey", "key")));
 
         await connection.TestAsync();
 

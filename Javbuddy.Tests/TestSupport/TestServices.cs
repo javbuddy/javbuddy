@@ -17,6 +17,7 @@ using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.SceneMedia;
@@ -221,11 +222,28 @@ public static class TestServices
     public static ConnectionSettingsSaveService ConnectionSettingsSaveService(
         IDbContextFactory<AppDbContext> dbFactory,
         LocalLibraryRootPathsCache? rootPathsCache = null,
-        LibraryFolderIndexCache? folderIndexes = null) =>
+        LibraryFolderIndexCache? folderIndexes = null,
+        WantedReleaseEnabledCache? wantedReleasesEnabled = null) =>
         new(
             dbFactory,
             rootPathsCache ?? new LocalLibraryRootPathsCache(),
-            folderIndexes ?? LibraryFolderIndexCache());
+            folderIndexes ?? LibraryFolderIndexCache(),
+            wantedReleasesEnabled ?? new WantedReleaseEnabledCache(),
+            WantedReleaseNotifier());
+
+    public static WantedReleaseNotifier WantedReleaseNotifier() => new(NullLogger<WantedReleaseNotifier>.Instance);
+
+    /// <summary>With the search for wanted movies on unless <paramref name="enabled"/> is false.</summary>
+    public static WantedReleaseService WantedReleaseService(IDbContextFactory<AppDbContext> dbFactory, TimeProvider? timeProvider = null, bool enabled = true, WantedReleaseNotifier? notifier = null) =>
+        new(
+            dbFactory,
+            TestConfig.Of(("Prowlarr:BaseUrl", "http://prowlarr.test"), ("Prowlarr:ApiKey", "key"), ("Prowlarr:SearchWantedMovies", enabled ? "true" : "false")),
+            new WantedReleaseEnabledCache(),
+            notifier ?? WantedReleaseNotifier(),
+            timeProvider ?? TimeProvider.System);
+
+    public static ReleaseSearchService ReleaseSearchService(IProwlarrClient prowlarr, IWantedReleaseService? wantedReleases = null) =>
+        new(prowlarr, wantedReleases ?? Substitute.For<IWantedReleaseService>(), NullLogger<ReleaseSearchService>.Instance);
 
     public static DatabaseMaintenanceTask DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory, DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(dbFactory, maintenanceGate ?? new DatabaseMaintenanceGate());

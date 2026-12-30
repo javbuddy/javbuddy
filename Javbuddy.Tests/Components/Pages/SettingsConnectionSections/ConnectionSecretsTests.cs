@@ -18,7 +18,7 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 
 /// <summary>Stored and environment API keys are write-only in Settings › Connections: never rendered, kept on a blank
 /// save, replaced by a typed value, removable.</summary>
-public class ConnectionSecretsTests : BunitContext
+public class ConnectionSecretsTests : InteractiveBunitContext
 {
     private const string StoredSecret = "stored-secret-123";
     private const string EnvSecret = "env-secret-456";

@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Prowlarr;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Settings;
@@ -27,7 +28,7 @@ public interface IConnectionSettingsSaveService
 /// single-row upsert onto its own settings table (see <see cref="SingleRowSettingsRepository{TSettings}"/>).
 /// Also serves each section's current row (or unsaved defaults) and Jellyfin's separate
 /// library-selection save, which only touches that one field.</summary>
-public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes) : IConnectionSettingsSaveService
+public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache rootPathsCache, LibraryFolderIndexCache folderIndexes, WantedReleaseEnabledCache wantedReleasesEnabled, WantedReleaseNotifier wantedReleaseNotifier) : IConnectionSettingsSaveService
 {
     private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory,
             (existing, form) =>
@@ -39,6 +40,7 @@ public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext
     private readonly SingleRowSettingsRepository<ProwlarrSettings> prowlarr = new SingleRowSettingsRepository<ProwlarrSettings>(dbFactory,
             (existing, form) =>
             {
+                existing.SearchWantedMovies = form.SearchWantedMovies;
                 existing.BaseUrl = form.BaseUrl;
                 existing.ExternalUrl = form.ExternalUrl;
                 existing.ApiKey = form.ApiKey;
@@ -70,7 +72,19 @@ public sealed class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext
             });
 
     public Task SaveJavinizerAsync(JavinizerSettings settings, CancellationToken ct = default) => javinizer.SaveAsync(settings, ct);
-    public Task SaveProwlarrAsync(ProwlarrSettings settings, CancellationToken ct = default) => prowlarr.SaveAsync(settings, ct);
+    public async Task SaveProwlarrAsync(ProwlarrSettings settings, CancellationToken ct = default)
+    {
+        try
+        {
+            await prowlarr.SaveAsync(settings, ct);
+        }
+        finally
+        {
+            // Also when it throws, as for the local library below.
+            wantedReleasesEnabled.Invalidate();
+            wantedReleaseNotifier.NotifyChanged();
+        }
+    }
     public Task SaveJellyfinConnectionAsync(JellyfinSettings settings, CancellationToken ct = default) => jellyfin.SaveAsync(settings, ct);
     public async Task SaveLocalLibraryAsync(LocalLibrarySettings settings, CancellationToken ct = default)
     {

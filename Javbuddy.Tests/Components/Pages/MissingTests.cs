@@ -74,7 +74,7 @@ public class MissingTests : InteractiveBunitContext
         using var factory = SetUpServices();
         var pending = new TaskCompletionSource<MissingMoviesPage>();
         var query = Substitute.For<IMovieGridQueryService>();
-        query.GetMissingPageAsync(Arg.Any<bool>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        query.GetMissingPageAsync(Arg.Any<bool>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
         Services.AddSingleton(query);
 
         var cut = Render<Missing>();
@@ -165,9 +165,9 @@ public class MissingTests : InteractiveBunitContext
     {
         using var factory = SetUpServices();
         var query = Substitute.For<IMovieGridQueryService>();
-        query.GetMissingPageAsync(true, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        query.GetMissingPageAsync(Arg.Is(true), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new MissingMoviesPage([new Movie { Id = 1, Code = "NEW-001", Status = MovieStatus.Missing }], 200));
-        query.GetMissingPageAsync(false, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        query.GetMissingPageAsync(Arg.Is(false), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("database is locked"));
         Services.AddSingleton(query);
         var cut = Render<Missing>();
@@ -183,10 +183,10 @@ public class MissingTests : InteractiveBunitContext
         // Scrolling still loads the order the header shows.
         query.ClearReceivedCalls();
         await cut.InvokeAsync(() => cut.FindComponent<VirtualizedGrid>().Instance.SetVisibleRange(100, 40, 1));
-        await query.Received(1).GetMissingPageAsync(true, Arg.Is(100), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await query.Received(1).GetMissingPageAsync(Arg.Is(true), Arg.Is(100), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
 
         // The second click asks for the order that failed again.
-        query.GetMissingPageAsync(false, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        query.GetMissingPageAsync(Arg.Is(false), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new MissingMoviesPage([new Movie { Id = 2, Code = "OLD-001", Status = MovieStatus.Missing }], 200));
         await cut.Find(".missing-sortable").ClickAsync();
 
@@ -203,10 +203,10 @@ public class MissingTests : InteractiveBunitContext
         using var factory = SetUpServices();
         var scrolled = new TaskCompletionSource<MissingMoviesPage>();
         var query = Substitute.For<IMovieGridQueryService>();
-        query.GetMissingPageAsync(true, Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        query.GetMissingPageAsync(Arg.Is(true), Arg.Is(0), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new MissingMoviesPage([new Movie { Id = 1, Code = "NEW-001", Status = MovieStatus.Missing }], 200));
-        query.GetMissingPageAsync(true, Arg.Is(100), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(scrolled.Task);
-        query.GetMissingPageAsync(false, Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>())
+        query.GetMissingPageAsync(Arg.Is(true), Arg.Is(100), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(scrolled.Task);
+        query.GetMissingPageAsync(Arg.Is(false), Arg.Is(0), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new MissingMoviesPage([new Movie { Id = 2, Code = "OLD-001", Status = MovieStatus.Missing }], 200));
         Services.AddSingleton(query);
         var cut = Render<Missing>();
@@ -306,5 +306,101 @@ public class MissingTests : InteractiveBunitContext
         Assert.Contains("oldest first", cut.Find(".missing-sortable").GetAttribute("aria-label"));
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.Empty(query.ReceivedCalls());
+    }
+
+    private WantedReleaseService SearchForWantedMoviesOn(TestDbContextFactory factory)
+    {
+        var wanted = TestServices.WantedReleaseService(factory, notifier: Services.BuildServiceProvider().GetRequiredService<WantedReleaseNotifier>());
+        Services.AddSingleton<IWantedReleaseService>(wanted);
+        return wanted;
+    }
+
+    private static List<string> AvailableTexts(IRenderedComponent<Missing> cut) =>
+        cut.FindAll(".missing-row-item .missing-available").Select(e => string.Join(' ', e.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).ToList();
+
+    [Fact]
+    public void WhileTheSearchForWantedMoviesIsOff_HasNoAvailableColumnOrFilter()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 2);
+
+        var cut = Render<Missing>();
+
+        Assert.Empty(cut.FindAll(".missing-available, .missing-filter"));
+        Assert.DoesNotContain("Available", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ShowsWhatIsAvailable_AndFiltersByIt()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 3);
+        var wanted = SearchForWantedMoviesOn(factory);
+        await wanted.RecordSearchAsync("MIS-002", [new() { Title = "MIS-002", Seeders = 4 }]);
+        await wanted.RecordSearchAsync("MIS-001", []);
+
+        var cut = Render<Missing>();
+
+        Assert.Equal(["Not searched yet", "New 1 release, 4 seeds", "None, searched just now"], AvailableTexts(cut));
+        Assert.Equal(["All (3)", "Available (1)"], cut.FindAll(".missing-filter button").Select(b => b.TextContent.Trim()));
+
+        await cut.FindAll(".missing-filter button")[1].ClickAsync();
+        cut.WaitForAssertion(() => Assert.Equal(["MIS-002"], Codes(cut)));
+
+        await cut.FindAll(".missing-filter button")[0].ClickAsync();
+        cut.WaitForAssertion(() => Assert.Equal(3, Codes(cut).Count));
+    }
+
+    [Fact]
+    public async Task TheAvailableFilter_WithNothingAvailable_SaysSo_AndKeepsTheWayBack()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 1);
+        SearchForWantedMoviesOn(factory);
+        var cut = Render<Missing>();
+
+        await cut.FindAll(".missing-filter button")[1].ClickAsync();
+
+        cut.WaitForAssertion(() => Assert.Contains("None of your wanted movies has a release right now.", cut.Markup));
+        Assert.DoesNotContain("No wanted movies", cut.Markup);
+        Assert.Equal(2, cut.FindAll(".missing-filter button").Count);
+    }
+
+    [Fact]
+    public async Task AReleaseFoundElsewhere_ShowsWithoutAReload()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 1);
+        var wanted = SearchForWantedMoviesOn(factory);
+        var cut = Render<Missing>();
+        Assert.Equal(["Not searched yet"], AvailableTexts(cut));
+
+        await wanted.RecordSearchAsync("MIS-001", [new() { Title = "MIS-001", Seeders = 4 }]);
+
+        cut.WaitForAssertion(() => Assert.Equal(["New 1 release, 4 seeds"], AvailableTexts(cut)));
+    }
+
+    [Fact]
+    public async Task TurningTheSearchOffElsewhere_TakesTheFilterAway_AndShowsEveryMovie()
+    {
+        using var factory = SetUpServices();
+        AddDatedMissingMovies(factory, 2);
+        var on = SearchForWantedMoviesOn(factory);
+        await on.RecordSearchAsync("MIS-001", [new() { Title = "MIS-001", Seeders = 4 }]);
+        var enabled = true;
+        var wanted = Substitute.For<IWantedReleaseService>();
+        wanted.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(_ => enabled);
+        wanted.GetOverviewAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => enabled ? on.GetOverviewAsync(call.Arg<IReadOnlyCollection<int>>()) : Task.FromResult<WantedReleaseOverview?>(null));
+        Services.AddSingleton(wanted);
+        var cut = Render<Missing>();
+        await cut.FindAll(".missing-filter button")[1].ClickAsync();
+        cut.WaitForAssertion(() => Assert.Equal(["MIS-001"], Codes(cut)));
+
+        enabled = false;
+        Services.GetRequiredService<WantedReleaseNotifier>().NotifyChanged();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, Codes(cut).Count));
+        Assert.Empty(cut.FindAll(".missing-available, .missing-filter"));
     }
 }

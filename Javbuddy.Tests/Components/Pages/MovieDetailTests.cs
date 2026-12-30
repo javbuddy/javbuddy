@@ -138,6 +138,25 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Contains("Movie not found", cut.Markup);
     }
 
+    [Theory]
+    [InlineData(MovieStatus.Missing, true, 1)]
+    [InlineData(MovieStatus.Missing, false, 0)]
+    [InlineData(MovieStatus.Got, true, 0)]
+    public async Task OpeningAWantedMovie_MarksItsReleasesSeen_ButNotWhilePrerendering(MovieStatus status, bool interactive, int marked)
+    {
+        Interactive = interactive;
+        using var factory = SetUpServices();
+        var wantedReleases = Substitute.For<IWantedReleaseService>();
+        Services.AddSingleton(wantedReleases);
+        var movie = new Movie { Code = "ABC-123", Status = status };
+        await factory.AddAsync(movie);
+
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".movie-detail-badges")));
+        await wantedReleases.Received(marked).MarkSeenAsync(movie.Id, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task AResumedCircuit_WhoseMovieWasDeleted_DoesNotOpenTheMetadataEditor_OnceItIsAddedAgain()
     {

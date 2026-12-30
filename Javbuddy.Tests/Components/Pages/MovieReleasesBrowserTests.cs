@@ -5,12 +5,13 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class MovieReleasesBrowserTests : BunitContext
+public class MovieReleasesBrowserTests : InteractiveBunitContext
 {
     private const R18DevCatalogAvailability Ready = R18DevCatalogAvailability.Ready;
 

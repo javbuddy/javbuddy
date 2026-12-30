@@ -1,7 +1,10 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.Prowlarr
+@using Javbuddy.Services.Tasks
 @inject IProwlarrClient ProwlarrClient
+@inject IWantedReleaseService WantedReleases
+@inject ScheduledTaskLauncher TaskLauncher
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
 @inject IServiceProvider ServiceProvider
@@ -44,6 +47,21 @@
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
         <SecretInput TSettings="ProwlarrSettings" Form="form" Id="prowlarr-api-key" Label="API key" Placeholder="…" />
+        <div class="mb-3">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="prowlarr-search-wanted"
+                       @bind="form.Settings!.SearchWantedMovies"
+                       disabled="@form.IsLocked(nameof(ProwlarrSettings.SearchWantedMovies))" />
+                <label class="form-check-label" for="prowlarr-search-wanted">
+                    Search for wanted movies regularly
+                </label>
+            </div>
+            <div class="form-text">
+                Every hour, checks your indexers' newest releases and searches up to @WantedReleaseSearchTask.SearchesPerRun wanted
+                movies one by one, then shows on Missing which ones have a release. Nothing is downloaded by itself. These
+                searches count towards your indexers' limits.
+            </div>
+        </div>
     </FormFields>
 </ConnectionSettingsCard>
 
@@ -56,9 +74,17 @@
         form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration, new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
         connection = new ConnectionSettingsForm<ProwlarrSettings, ConnectionTestResult>(ServiceProvider, form,
             () => ConnectionSettingsSaveService.GetProwlarrAsync(),
-            row => ConnectionSettingsSaveService.SaveProwlarrAsync(row),
+            SaveAsync,
             () => ProwlarrClient.TestConnectionAsync());
         await connection.LoadAsync();
+    }
+
+    // Turned on, the first search starts now rather than when the task next looks, up to a day later.
+    private async Task SaveAsync(ProwlarrSettings row)
+    {
+        var wasOn = await WantedReleases.IsEnabledAsync();
+        await ConnectionSettingsSaveService.SaveProwlarrAsync(row);
+        if (!wasOn && await WantedReleases.IsEnabledAsync()) _ = TaskLauncher.Queue(WantedReleaseSearchTask.TaskName);
     }
 
     public void Dispose() => connection.Dispose();
