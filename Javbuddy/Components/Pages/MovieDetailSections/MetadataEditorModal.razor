@@ -136,7 +136,7 @@
                             <small class="text-muted">Auto detects it from the file name and the picture's shape. Only Javbuddy's own data changes; the video file isn't renamed.</small>
                         </div>
                     }
-                    @if (model.Owned)
+                    @if (model.OffersCleanup)
                     {
                         <div class="col-12" role="group" aria-labelledby="metadata-cleanup-label">
                             <span id="metadata-cleanup-label" class="form-label d-block">Cleanup</span>
@@ -188,8 +188,8 @@
         public string? MetaDescription { get; set; }
         public MovieContentType ContentType { get; set; }
 
-        // Not an input: whether the Cleanup choices are offered.
-        public bool Owned { get; set; }
+        // Not an input. Only an owned movie can come up in Cleanup, but a mark left on a wanted one can be undone too.
+        public bool OffersCleanup { get; set; }
         public bool CleanupBlacklisted { get; set; }
         public bool CleanupSnoozed { get; set; }
 
@@ -290,7 +290,7 @@
                 MetaDirector = Movie.MetaDirector,
                 MetaDescription = Movie.MetaDescription,
                 ContentType = Movie.ContentType,
-                Owned = Movie.Status == MovieStatus.Got,
+                OffersCleanup = Movie.Status == MovieStatus.Got || Movie.CleanupBlacklisted || IsSnoozed,
                 CleanupBlacklisted = Movie.CleanupBlacklisted,
                 CleanupSnoozed = IsSnoozed,
                 VrFormats = Movie.MovieFiles
@@ -368,7 +368,7 @@
     private bool IsSnoozed => MovieFlags.IsSnoozed(Movie, TimeProvider.GetUtcNow().UtcDateTime);
 
     private string SnoozeLabel => IsSnoozed
-        ? $"Snoozed until {Movie.CleanupSnoozedUntil!.Value.ToLocalTime():yyyy-MM-dd}"
+        ? $"Snoozed until {DateTimeText.LocalDate(Movie.CleanupSnoozedUntil!.Value)}"
         : $"Snoozed for {MovieFlags.SnoozeDays} days";
 
     private static MovieMetadataUpdate ReadUpdate(EditModel model) => new(
@@ -385,8 +385,8 @@
         model.Versions.Values.Zip(model.VrFormats.Values, (type, vr) => new MovieVersionPick(
             type.FileId, type.VersionLabel, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList())
     {
-        CleanupBlacklisted = model.Owned ? model.CleanupBlacklisted : null,
-        CleanupSnoozed = model.Owned ? model.CleanupSnoozed : null,
+        CleanupBlacklisted = model.OffersCleanup ? model.CleanupBlacklisted : null,
+        CleanupSnoozed = model.OffersCleanup ? model.CleanupSnoozed : null,
     };
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();

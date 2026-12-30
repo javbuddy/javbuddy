@@ -141,7 +141,7 @@ public sealed record MovieDetail(
 /// /movies/query take ("Parent##Name" for a subtag), to send as it is rather than build.</summary>
 public sealed record GenreItem(string Name, string? ParentName, string Value);
 
-/// <summary>The movie's Cleanup review state, as the review actions (/movies/{id}/review/…) set it. <c>blacklisted</c>:
+/// <summary>The movie's Cleanup review state, as the review actions (/movies/{id}/review/…) and the web UI set it. <c>blacklisted</c>:
 /// left out of the Cleanup queue for good. <c>snoozedUntil</c>: left out until then; a past time is a snooze that has
 /// lapsed, and null means it was never snoozed or the snooze was ended. <c>lastReviewedAt</c>: when it was last stamped reviewed, null when
 /// never.</summary>

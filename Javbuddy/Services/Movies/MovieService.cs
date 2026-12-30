@@ -87,8 +87,8 @@ public sealed record MovieFileEdit(bool SetPrimary = false, bool SetVrType = fal
 /// <see cref="IsShortened"/>: scenes were removed from the movie's video, so the scraped runtime isn't its own.</summary>
 public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, JavinizerScrapeFailure Failure = JavinizerScrapeFailure.Failed, bool IsShortened = false);
 
-/// <summary>The rules a movie's status, favorite flag and Cleanup snooze follow however they're set (a toggle, a setter, a bulk
-/// edit).</summary>
+/// <summary>The rules a movie's status, favorite flag and Cleanup snooze follow however they're set (a toggle, a setter,
+/// a bulk edit).</summary>
 public static class MovieFlags
 {
     public const int SnoozeDays = 90;
@@ -99,8 +99,8 @@ public static class MovieFlags
     /// <summary>Whether the movie's snooze is still running.</summary>
     public static bool IsSnoozed(Movie movie, DateTime utcNow) => movie.CleanupSnoozedUntil > utcNow;
 
-    /// <summary>Returns whether anything changed. A changed status also ends the Jellyfin link sync's back-off, so a movie that becomes Got is looked up at
-    /// the next run; an unchanged one keeps it.</summary>
+    /// <summary>Returns whether anything changed. A changed status also ends the Jellyfin link sync's back-off, so a movie
+    /// that becomes Got is looked up at the next run; an unchanged one keeps it.</summary>
     public static bool SetStatus(Movie movie, MovieStatus status)
     {
         if (movie.Status == status) return false;
@@ -109,8 +109,8 @@ public static class MovieFlags
         return true;
     }
 
-    /// <summary>Returns whether anything changed. Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it when it stops being one; an
-    /// unchanged flag keeps its stamp.</summary>
+    /// <summary>Returns whether anything changed. Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it
+    /// when it stops being one; an unchanged flag keeps its stamp.</summary>
     public static bool SetFavorite(Movie movie, bool isFavorite, DateTime utcNow)
     {
         if (movie.IsFavorite == isFavorite) return false;

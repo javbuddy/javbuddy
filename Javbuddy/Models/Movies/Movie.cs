@@ -188,6 +188,7 @@ public sealed class Movie : IMediaTechnicalInfo
 
     /// <summary>Set by MovieCleanupService.SnoozeAsync to UtcNow.AddDays(90) when the user snoozes
     /// this movie in the Cleanup review flow — excluded from the queue until this time passes.
+    /// Movie Detail's metadata editor sets and clears it too.
     /// Null means never snoozed, or the snooze was ended early; a past time is one that has lapsed.</summary>
     public DateTime? CleanupSnoozedUntil { get; set; }
 
