@@ -4,6 +4,7 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,14 @@ public class ActorEditTests : InteractiveBunitContext
     {
         Services.AddSingleton(ImageUploadSettings.Default);
         Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton(R18Dev(enabled: true));
+    }
+
+    private static IR18DevSettingsService R18Dev(bool enabled)
+    {
+        var settings = Substitute.For<IR18DevSettingsService>();
+        settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new R18DevSettings { Enabled = enabled });
+        return settings;
     }
 
     [Fact]
@@ -63,6 +72,7 @@ public class ActorEditTests : InteractiveBunitContext
         var actor = new Actor { Id = 42, FirstName = "Redhead", LastName = "ABC-123", PlaceholderMovieId = 7 };
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Redhead (ABC-123)", Arg.Any<CancellationToken>()).Returns(actor);
+        actorService.IsJellyfinEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
 
@@ -121,6 +131,48 @@ public class ActorEditTests : InteractiveBunitContext
         // Upload button present
         var uploadBtn = cut.FindAll("button").FirstOrDefault(b => b.TextContent.Contains("Upload / Change Photo"));
         Assert.NotNull(uploadBtn);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ExternalIdentifiers_ShowOnlyTheFieldsOfIntegrationsThatAreOn(bool r18Dev, bool jellyfin)
+    {
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Yua Mikami", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 42, FirstName = "Yua", LastName = "Mikami" });
+        actorService.IsJellyfinEnabledAsync(Arg.Any<CancellationToken>()).Returns(jellyfin);
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(Substitute.For<IActorImageCacheService>());
+        Services.AddSingleton(R18Dev(r18Dev));
+
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Yua Mikami"));
+
+        Assert.Equal(r18Dev, cut.FindAll("#actor-r18dev-name").Count == 1);
+        Assert.Equal(r18Dev, cut.FindAll("#actor-r18dev-id").Count == 1);
+        Assert.Equal(jellyfin, cut.FindAll("#actor-jellyfin-id").Count == 1);
+        Assert.Equal(r18Dev || jellyfin, cut.FindAll(".card-header h5").Any(h => h.TextContent == "External Identifiers & Overrides"));
+        Assert.Equal(r18Dev || jellyfin, cut.Find(".actor-edit-header p").TextContent.Contains("external identifiers"));
+    }
+
+    [Fact]
+    public async Task SavingWithTheExternalIdentifiersHidden_KeepsTheirSavedValues()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        await factory.AddAsync(new Actor { FirstName = "Aika", R18DevName = "Aika Override", R18DevId = 9876, JellyfinPersonId = "jelly-guid-5678" });
+        Services.AddSingleton<IActorService>(TestServices.ActorService(factory));
+        Services.AddSingleton(Substitute.For<IActorImageCacheService>());
+        Services.AddSingleton(R18Dev(enabled: false));
+
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Aika"));
+        Assert.Empty(cut.FindAll("#actor-r18dev-name, #actor-r18dev-id, #actor-jellyfin-id"));
+        cut.Find("#actor-height").Change("160");
+        await cut.Find("form").SubmitAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        var saved = await db.Actors.SingleAsync();
+        Assert.Equal((160, "Aika Override", 9876, "jelly-guid-5678"), (saved.HeightCm, saved.R18DevName, saved.R18DevId, saved.JellyfinPersonId));
     }
 
     [Fact]
@@ -543,6 +595,7 @@ public class ActorEditTests : InteractiveBunitContext
             Services.AddSingleton(ImageUploadSettings.Default);
             Services.AddSingleton(TimeProvider.System);
             Services.AddSingleton(actors);
+            Services.AddSingleton(R18Dev(enabled: false));
             Services.AddSingleton(Substitute.For<IActorImageCacheService>());
             PauseAsync = from.Start(this, resumed);
         }
@@ -558,7 +611,7 @@ public class ActorEditTests : InteractiveBunitContext
     [Fact]
     public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
     {
-        var header = new ActorEdit.ActorEditHeader("Mikami Yua", HandoverJson.LinkedActor(), true, true);
+        var header = new ActorEdit.ActorEditHeader("Mikami Yua", HandoverJson.LinkedActor(), true, true, true, true);
 
         var back = HandoverJson.RoundTrip(header);
 

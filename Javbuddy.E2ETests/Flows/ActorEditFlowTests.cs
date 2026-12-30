@@ -21,6 +21,8 @@ public class ActorEditFlowTests
     [Fact]
     public async Task EditActor_ModifiesMetadataAndReturnsToProfile()
     {
+        // The r18.dev fields only show while the integration is on.
+        await DbSeeding.SeedR18DevEnabledAsync(fixture.DbFactory);
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
         {
             db.Actors.Add(new Actor
