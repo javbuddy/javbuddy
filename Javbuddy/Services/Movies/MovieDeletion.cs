@@ -7,6 +7,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Playback;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Services.VideoRepair;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -15,7 +16,8 @@ namespace Javbuddy.Services.Movies;
 public static class MovieDeletion
 {
     /// <summary>Deletes a movie: with <paramref name="deleteFiles"/> its folder first
-    /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
+    /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused, can't be deleted or has a video being rewritten
+    /// in it (<see cref="VideoFileJobs.BlocksDelete"/>) the record stays; then
     /// the deletion history, what its watch history keeps of it (<see cref="PlaybackDetails"/>), the space it freed (<see cref="MovieFileDeletion"/>), the record itself
     /// and, once that is saved, its unidentified performers' images and its stored cover crop. The database deletes the downloads grabbed for the movie with its record, running
     /// ones too, with their place in the sort queue and their pack's other movies; the torrents stay in qBittorrent, untracked.
@@ -32,6 +34,7 @@ public static class MovieDeletion
         IMovieCoverCropCache coverCrops,
         MovieChangeNotifier movieChangeNotifier,
         DatabaseMaintenanceGate maintenanceGate,
+        IVideoRepairJobTracker videoJobs,
         TimeProvider timeProvider,
         CancellationToken ct = default)
     {
@@ -51,6 +54,7 @@ public static class MovieDeletion
             using var access = deleteFiles ? maintenanceGate.EnterSharedOrThrow() : null;
             if (deleteFiles && freedBytes is null)
             {
+                if (VideoFileJobs.BlocksDelete(videoJobs, movie.Id) is { } running) return OperationResult.Fail(running);
                 var (freed, error) = await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct);
                 if (error is not null) return OperationResult.Fail(error);
                 freedBytes = freed;

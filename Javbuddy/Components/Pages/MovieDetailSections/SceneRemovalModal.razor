@@ -15,7 +15,7 @@
 @* Tools > Remove scenes…: pick scenes (or footage outside them) on a timeline or in a list, see what that saves, confirm,
    then follow the background cut. Hovering the timeline previews the movie's trickplay at that moment; that runs in the
    browser (SceneRemovalModal.razor.js), with the thumbnail code of the player's scrub bar. *@
-@if (Show && ready)
+@if (Show && opened)
 {
     <ModalShell Themed="true" MaxWidth="680px" Title="@($"Remove scenes from {Movie.Code}")" OnClose="CloseFromShell">
         <ChildContent>
@@ -35,6 +35,32 @@
             else if (successMessage is not null)
             {
                 <div class="alert alert-success mb-0" role="status">@successMessage</div>
+            }
+            else if (loading)
+            {
+                <div aria-busy="true">
+                    <span class="visually-hidden" role="status">Loading the scenes…</span>
+                    <div class="scene-removal-timeline">
+                        <Skeleton Block="true" Height="30px" />
+                        <div class="scene-removal-axis"><Skeleton Width="2.5rem" /><Skeleton Width="2.5rem" /></div>
+                    </div>
+                    <div class="scene-removal-keep">
+                        <Skeleton Width="7rem" Height="2rem" />
+                        <span class="scene-removal-keep-actions"><Skeleton Width="3rem" /></span>
+                    </div>
+                    <p class="scene-removal-keep-note"></p>
+                    <ul class="scene-removal-list">
+                        @for (var i = 0; i < 4; i++)
+                        {
+                            <li class="scene-removal-row" @key="i">
+                                <Skeleton Width="1rem" Height="1rem" />
+                                <span class="scene-removal-what"><Skeleton Width="60%" /></span>
+                                <Skeleton Width="7rem" />
+                                <Skeleton Width="4.5rem" />
+                            </li>
+                        }
+                    </ul>
+                </div>
             }
             else if (overview.ErrorMessage is not null)
             {
@@ -161,12 +187,19 @@
                     else
                     {
                         <div class="scene-removal-outcome">
-                            <div class="scene-removal-summary" role="status">Frees about <strong>@ByteSizeFormatter.Format(Bytes(RemovedSeconds))</strong> <span class="scene-removal-sizes">· @ByteSizeFormatter.Format(overview.FileSizeBytes) → @ByteSizeFormatter.Format(overview.FileSizeBytes - Bytes(RemovedSeconds))</span></div>
+                            @if (loading)
+                            {
+                                <div class="scene-removal-summary"><Skeleton Width="14rem" /></div>
+                            }
+                            else
+                            {
+                                <div class="scene-removal-summary" role="status">Frees about <strong>@ByteSizeFormatter.Format(Bytes(RemovedSeconds))</strong> <span class="scene-removal-sizes">· @ByteSizeFormatter.Format(overview.FileSizeBytes) → @ByteSizeFormatter.Format(overview.FileSizeBytes - Bytes(RemovedSeconds))</span></div>
+                            }
                             <div class="scene-removal-irreversible">Can't be undone. The original file is deleted.</div>
                         </div>
                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Cancel</button>
                         <button type="button" class="btn btn-sm btn-danger" @onclick="() => confirming = true" disabled="@(selected.Count == 0 || selected.Count == overview.Parts.Count)"
-                                title="@(selected.Count == overview.Parts.Count ? "At least one part has to stay" : null)">
+                                title="@(!loading && selected.Count == overview.Parts.Count ? "At least one part has to stay" : null)">
                             @(selected.Count == 0 ? "Remove…" : $"Remove {Parts(selected.Count)}…")
                         </button>
                     }
@@ -204,7 +237,11 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private bool wasShown;
-    private bool ready;
+    private bool opened;
+    // The dialog is open, but what it lists isn't read yet: skeletons stand in for it.
+    private bool loading;
+    // Counts the openings, so that what an earlier one still loads doesn't end up in the current one.
+    private int opening;
     private bool confirming;
     private bool starting;
     private bool disposed;
@@ -246,7 +283,8 @@
         else if (!Show && wasShown)
         {
             wasShown = false;
-            ready = false;
+            opened = false;
+            opening++;
             confirming = false;
         }
     }
@@ -257,35 +295,54 @@
         successMessage = null;
         keepMenuOpen = false;
         ClearSelection();
+        overview = new SceneRemovalOverview();
+        trickplay = null;
+        generating = null;
         // Started earlier, or in another tab: follow it instead of offering a second one.
         if (SceneRemoval.GetRunningJob(Movie.Id) is { } job)
         {
-            overview = new SceneRemovalOverview();
+            loading = false;
+            opened = true;
             Follow(job);
+            return;
         }
-        else
-        {
-            runningJob = null;
-            overview = await SceneRemoval.GetOverviewAsync(Movie.Id);
-            if (overview.ErrorMessage is null) await LoadTrickplayAsync();
-        }
-        ready = true;
+
+        runningJob = null;
+        loading = true;
+        opened = true;
+        var current = ++opening;
+        // Shows the dialog first: finding and reading the file takes a moment, longer on a network share, and SQLite would hold
+        // up the first render as its queries don't really run asynchronously.
+        await Task.Yield();
+        SceneRemovalOverview loaded = new();
+        await UiGuard.RunAsync(async () => loaded = await SceneRemoval.GetOverviewAsync(Movie.Id), Logger,
+            e => loaded = new SceneRemovalOverview { ErrorMessage = e }, "Could not load the scenes");
+        if (disposed || current != opening) return;
+        overview = loaded;
+        loading = false;
+        if (overview.ErrorMessage is not null) return;
+        // The thumbnails only show on hover, so the list doesn't wait for them.
+        StateHasChanged();
+        await LoadTrickplayAsync();
     }
 
     private async Task LoadTrickplayAsync()
     {
+        var current = opening;
+        TrickplayLayout? loaded = null;
         // Read before loading: a run that ends in between is caught by its Changed event.
         generating = TrickplayGeneration.Get(new TrickplayTarget(Movie.Id));
         try
         {
-            trickplay = await TrickplayService.GetAsync(Movie.Id);
+            loaded = await TrickplayService.GetAsync(Movie.Id);
         }
         catch (Exception ex)
         {
             // Without it the timeline still shows the time and the scene's name.
             Logger.LogWarning(ex, "Loading trickplay for movie #{MovieId} failed", Movie.Id);
-            trickplay = null;
         }
+        if (current != opening) return;
+        trickplay = loaded;
         if (trickplay is not null) generating = null;
     }
 
@@ -294,7 +351,7 @@
         if (target != new TrickplayTarget(Movie.Id)) return;
         UiGuard.Dispatch(InvokeAsync, async () =>
         {
-            if (disposed || !Show || !ready || trickplay is not null) return;
+            if (disposed || !Show || !opened || loading || trickplay is not null) return;
             await LoadTrickplayAsync();
             StateHasChanged();
         }, Logger, "Refreshing the timeline's trickplay");
@@ -302,7 +359,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var shown = Show && ready && runningJob is null && successMessage is null && overview.Parts.Count > 0;
+        var shown = Show && opened && !loading && runningJob is null && successMessage is null && overview.Parts.Count > 0;
         if (!shown)
         {
             timelineInitialisedWith = null;

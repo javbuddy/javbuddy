@@ -54,6 +54,8 @@ public sealed class SceneRemovalServiceTests : IDisposable
                 : Duration,
             VideoStreamCount = 1 + extraVideoTracks,
         });
+        ffmpeg.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns([1, 2, 3]);
         ffmpeg.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -598,7 +600,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
     [InlineData(new[] { 0.0, 3, 1, 2, 6, 4, 5, 9, 7, 8 }, true)]
     [InlineData(new[] { 0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, false)] // no B-frames
     [InlineData(new[] { 5.0, 6, 7, 0, 1, 2, 3, 4, 5, 6 }, false)] // joined there
-    [InlineData(null, false)] // unreadable
+    [InlineData(null, false)] // unreadable there
     public async Task Remove_RefusesAVideoWhoseFramesAreShownInAnotherOrderThanTheirTimes(double[]? shown, bool refused)
     {
         // Only one of the places that are checked, as in a file that is broken in part.
@@ -612,6 +614,58 @@ public sealed class SceneRemovalServiceTests : IDisposable
         Assert.Equal(!refused, result.Success);
         Assert.Equal(refused, result.ErrorMessage?.Contains("Repair Video") == true);
         if (refused) await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_RefusesAVideoWhoseFrameTimesCannotBeChecked()
+    {
+        ffmpeg.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<double>?)null);
+        var movieId = await SeedAsync();
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.Contains("couldn't be read", result.ErrorMessage);
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_CancelledDuringTheCheck_ChangesNothing()
+    {
+        var movieId = await SeedAsync();
+        ffmpeg.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<double>?>(call =>
+            {
+                tracker.Cancel(movieId);
+                call.ArgAt<CancellationToken>(4).ThrowIfCancellationRequested();
+                return null;
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RemoveAsync(movieId, "Two"));
+
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Theory]
+    [InlineData(25, 2.4)]
+    [InlineData(5, 12)]
+    [InlineData(1, 20)]
+    public async Task Remove_ChecksAboutAsManyFrames_WhateverTheFrameRate(int framesPerSecond, double seconds)
+    {
+        ffmpeg.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(call => Enumerable.Range(0, 4 * framesPerSecond).Select(i => new VideoPacket(call.ArgAt<double>(2) + ((double)i / framesPerSecond), i == 0)).ToList());
+        List<double> lengths = [];
+        ffmpeg.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<double>?>(call =>
+            {
+                lengths.Add(call.ArgAt<double>(3) - call.ArgAt<double>(2));
+                return null;
+            });
+
+        await RemoveAsync(await SeedAsync(), "Two");
+
+        Assert.All(lengths, l => Assert.InRange(l, seconds * 0.7, seconds * 1.01));
+        Assert.Equal(4, lengths.Count);
     }
 
     [Fact]

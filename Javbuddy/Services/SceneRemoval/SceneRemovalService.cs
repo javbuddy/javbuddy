@@ -131,9 +131,12 @@ public sealed class SceneRemovalService(
         var duration = overview.DurationSeconds;
         // Here and not in the overview: it takes seconds on a large file, which the dialog would open late by.
         progress.Report(new FfmpegProgress(0, TimeSpan.Zero, Checking: true));
-        if (await FrameTimesCheck.IsBrokenAsync(ffmpegClient, file.Path, info, ct) is true)
+        switch (await FrameTimesCheck.IsBrokenAsync(ffmpegClient, file.Path, info, ct))
         {
-            return VideoRepairResult.Failed("Nothing was removed: this video's frame times are broken, and a cut goes by them. Use Tools > Repair Video first; after a cut, the video might not be repairable anymore.");
+            case true:
+                return VideoRepairResult.Failed("Nothing was removed: this video's frame times are broken, and a cut goes by them. Use Tools > Repair Video first; after a cut, the video might not be repairable anymore.");
+            case null:
+                return VideoRepairResult.Failed("Nothing was removed: the video's frames couldn't be read to check their times, and a cut goes by them.");
         }
         progress.Report(new FfmpegProgress(0, TimeSpan.Zero));
 

@@ -435,12 +435,14 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         {
             var stdout = await RunFfprobeAsync(scope, ffprobePath, BuildShownFrameTimesArguments(path, info, fromSeconds, toSeconds), scope.Token);
             return stdout is null ? null : ParseShownFrameTimes(stdout, info.StartSeconds);
-        }, r => r is not null, timeouts.Probe, path, () => null);
+        }, r => r is not null, timeouts.Probe * 4, path, () => null);
     }
 
-    // pts_time, not best_effort_timestamp_time: that one is ffmpeg's guess, which hides wrong times.
+    // pts_time, not best_effort_timestamp_time: that one is ffmpeg's guess, which hides wrong times. ffprobe decodes on one
+    // thread unless told otherwise.
     public static List<string> BuildShownFrameTimesArguments(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds) =>
     [
+        "-threads", "0",
         "-select_streams", string.Create(CultureInfo.InvariantCulture, $"v:{MainVideoPosition(info)}"),
         "-read_intervals", $"{FormatSeconds(fromSeconds + info.StartSeconds)}%{FormatSeconds(toSeconds + info.StartSeconds)}",
         "-show_entries", "frame=pts_time",

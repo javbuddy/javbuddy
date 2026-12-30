@@ -40,12 +40,13 @@ public sealed class VideoRepairCoverArtTests : IDisposable
         Assert.All(before.Streams.Single(s => s.Codec == "h264").Packets, p => Assert.Equal(p.Dts, p.Pts)); // the broken B-frames
 
         // What Repair Video and Remove scenes tell such a file by.
-        Assert.True(await StepsBackAsync(movie) >= FrameTimesCheck.BrokenStepsBack);
+        Assert.True(await IsBrokenAsync(movie));
+        Assert.False(await IsBrokenAsync(good));
 
         var result = await RepairAsync(movie);
 
         Assert.True(result.Success, result.ErrorMessage);
-        Assert.Equal(0, await StepsBackAsync(movie));
+        Assert.False(await IsBrokenAsync(movie));
         Assert.Equal([movie], Directory.GetFiles(folder, "movie*"));
         var after = await ProbeAsync(movie);
         // Every stream (without the chapter text track, which ffmpeg writes anew) with the same data and flags; an MP4's
@@ -59,6 +60,18 @@ public sealed class VideoRepairCoverArtTests : IDisposable
         // The frames are shown in the order the undamaged video has.
         var goodVideo = (await ProbeAsync(good)).Streams.Single(s => s.Codec == "h264");
         Assert.Equal(DisplayOrder(goodVideo), DisplayOrder(after.Streams.Single(s => s.Codec == "h264")));
+    }
+
+    [Theory]
+    [InlineData("-bf", "0")] // no B-frames, so its times are in stored order and still right
+    [InlineData("-bf", "3")]
+    public async Task FrameTimesCheck_AtFiveFramesASecond_TellsABrokenVideoFromAHealthyOne(string option, string bFrames)
+    {
+        await RunAsync("ffmpeg", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=5:d=60", "-c:v", "libx264", "-preset", "veryfast", option, bFrames, "-threads", "2", PathOf("good.mp4"));
+        await RunAsync("ffmpeg", "-i", PathOf("good.mp4"), "-c", "copy", "-bsf:v", "setts=pts=DTS", PathOf("stored-order.mp4"));
+
+        Assert.False(await IsBrokenAsync(PathOf("good.mp4")));
+        Assert.Equal(bFrames != "0", await IsBrokenAsync(PathOf("stored-order.mp4")));
     }
 
     [Fact]
@@ -127,12 +140,10 @@ public sealed class VideoRepairCoverArtTests : IDisposable
         Assert.Contains(after.Streams, s => s.Codec == "aac" && s.Packets.Count > 0);
     }
 
-    private async Task<int> StepsBackAsync(string path)
+    private async Task<bool?> IsBrokenAsync(string path)
     {
         var client = CreateClient();
-        var shown = await client.ProbeShownFrameTimesAsync(path, (await client.ProbeAsync(path))!, 0.2, 1.2);
-        Assert.NotEmpty(shown!);
-        return FrameTimesCheck.StepsBack(shown!);
+        return await FrameTimesCheck.IsBrokenAsync(client, path, (await client.ProbeAsync(path))!, CancellationToken.None);
     }
 
     private FfmpegClient CreateClient() =>

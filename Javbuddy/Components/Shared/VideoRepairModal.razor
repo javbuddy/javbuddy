@@ -229,13 +229,17 @@
     {
         if (!IsStillFor(job)) return;
         errorMessage = error;
-        if (error is null && (await job.Task!).NothingToRepair)
+        var result = error is null ? await job.Task! : null;
+        if (result?.NothingToRepair == true)
         {
-            nothingToRepair = true;
+            // With the dialog reopened meanwhile, another version may be selected, which this says nothing about.
+            nothingToRepair = job.MovieFileId == selectedCandidate?.MovieFileId;
         }
-        else if (error is null)
+        else if (result is not null)
         {
-            successMessage = "Video repaired successfully! Presentation timestamps and container headers have been fixed.";
+            successMessage = result.SomeRepaired is { } some
+                ? $"{some.Repaired} of {some.Repaired + some.LeftAlone} files repaired. No broken frame times were found in the rest, so they weren't changed."
+                : "Video repaired successfully! Presentation timestamps and container headers have been fixed.";
             // The file is repaired by now, so a page that fails to reload gets a message of its own.
             await UiGuard.RunAsync(() => OnRepaired.InvokeAsync(), Logger, e =>
             {

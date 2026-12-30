@@ -418,6 +418,7 @@
                 return;
             }
             movieToDelete = null;
+            repairMovieId = null;
             showCoverLightbox = false;
             showPlayer = false;
             vrMode = false;
@@ -509,6 +510,7 @@
         sessionEnded = false;
         summary = MovieCleanupSessionSummary.Empty;
         movieToDelete = null;
+        repairMovieId = null;
         showCoverLightbox = false;
         showPlayer = false;
         vrMode = false;
@@ -540,13 +542,9 @@
 
     private void RequestDelete()
     {
-        // Such a job writes a new file into the folder that would be deleted.
-        if (currentMovie is { } movie && VideoJobs.IsRunning(movie.Id) && VideoJobs.Get(movie.Id) is { Kind: not VideoFileJobKind.Detection } job)
-        {
-            actionError = $"The {VideoFileJobs.Describe(job.Kind)} of {job.FileName} is still running. Wait for it to finish, or cancel it, before you delete the movie.";
-            return;
-        }
-        actionError = null;
+        // The delete refuses it too; said here before the user confirms anything.
+        actionError = currentMovie is { } movie ? VideoFileJobs.BlocksDelete(VideoJobs, movie.Id) : null;
+        if (actionError is not null) return;
         movieToDelete = currentMovie;
     }
 
@@ -688,6 +686,7 @@
         summary = MovieCleanupSessionSummary.From(CleanupService.EndSession());
         sessionEnded = true;
         movieToDelete = null;
+        repairMovieId = null;
         showCoverLightbox = false;
         showPlayer = false;
         vrMode = false;
@@ -732,6 +731,7 @@
             EndSession();
             return;
         }
+        repairMovieId = null;
         showPlayer = false;
         vrMode = false;
         showCoverLightbox = false;

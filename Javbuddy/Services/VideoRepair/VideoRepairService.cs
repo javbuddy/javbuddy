@@ -175,6 +175,7 @@ public sealed class VideoRepairService(
             return VideoRepairResult.Failed(isLink);
         }
 
+        var leftAlone = 0;
         if (!evenIfFine)
         {
             progress?.Report(new FfmpegProgress(0, TimeSpan.Zero, Checking: true));
@@ -187,6 +188,7 @@ public sealed class VideoRepairService(
                 if (info is null || await FrameTimesCheck.IsBrokenAsync(ffmpegClient, path, info, ct) is not false) broken.Add(target);
             }
             if (broken.Count == 0) return VideoRepairResult.Unneeded();
+            leftAlone = targets.Count - broken.Count;
             targets = broken;
             progress?.Report(new FfmpegProgress(0, TimeSpan.Zero));
         }
@@ -224,7 +226,7 @@ public sealed class VideoRepairService(
         }
 
         movieChangeNotifier.NotifyChanged();
-        return VideoRepairResult.Ok(lastRepairedPath!);
+        return VideoRepairResult.Ok(lastRepairedPath!) with { SomeRepaired = leftAlone > 0 ? (repairedCount, leftAlone) : null };
     }
 
     private async Task<VideoRepairResult> RepairFileAsync(

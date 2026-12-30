@@ -6,6 +6,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Tags;
+using Javbuddy.Services.VideoRepair;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -132,6 +133,7 @@ public sealed class MovieCleanupService(
     IActorPhotoService actorPhotos,
     IMovieCoverCropCache coverCrops,
     DatabaseMaintenanceGate maintenanceGate,
+    IVideoRepairJobTracker videoJobs,
     TimeProvider timeProvider) : IMovieCleanupService
 {
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
@@ -355,7 +357,7 @@ public sealed class MovieCleanupService(
     }
 
     public Task<OperationResult> DeleteAsync(int movieId, CancellationToken ct = default) =>
-        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles: true, whenGone: OperationResult.Fail("Movie not found."), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
+        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles: true, whenGone: OperationResult.Fail("Movie not found."), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, videoJobs, timeProvider, ct);
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90), ct);

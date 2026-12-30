@@ -331,6 +331,7 @@ public class VideoRepairServiceTests : IDisposable
 
         Assert.True(result.Success, result.ErrorMessage);
         Assert.False(result.NothingToRepair);
+        Assert.Equal(evenIfFine ? null : (1, 1), result.SomeRepaired);
         Assert.Equal(healthyLengthAfter, new FileInfo(Path.Combine(tempFolder, "TWO-001.mp4")).Length);
         Assert.Equal(6, new FileInfo(Path.Combine(tempFolder, "TWO-001-4K.mp4")).Length);
     }
