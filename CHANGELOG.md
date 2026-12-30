@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-30
+
+**Updating from 0.21.0:** if you open Javbuddy under your own host name, such as `jav.example.com` or a `.ts.net` name, set `AllowedHosts` before you restart; IP addresses and local names need nothing (first entry under **Changed**). If you use the API or the MCP server, read the other entries marked **Breaking**. Movies can no longer be sorted by title. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Coming from 0.18.0 or earlier, also read the [0.19.0 note](#0190---2026-12-25).
+
 ### Added
 
 - **A staged restore can be cancelled.** After **Restore** on **System > Backups**, the notice about the staged restore has a **Cancel restore** button. The next start then keeps the current database. Until now a backup restored by mistake replaced the database at the next start, and nothing in the app could stop that. (#639)
@@ -1572,7 +1576,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/javbuddy/javbuddy/compare/v0.19.3...v0.20.0
