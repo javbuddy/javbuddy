@@ -17,7 +17,7 @@
                 <li @key="row.Key" class="active-task-status" title="@row.Title" tabindex="-1" @ref="rowElements[row.Key]">
                     @Icon(row.State)
                     <span class="active-task-text">
-                        <span class="active-task-name">@row.Name</span>
+                        <span class="active-task-name">@WithMovieLink(row.Name, row.MovieCode)</span>
                         @if (!string.IsNullOrWhiteSpace(row.Stage))
                         {
                             <span class="active-task-stage">@row.Stage</span>
@@ -28,7 +28,8 @@
                         }
                         @if (row.Message is not null)
                         {
-                            <span class="active-task-message">@row.Message</span>
+                            @* Linked once per row: under a linked name the message stays text, even when it repeats the code. *@
+                            <span class="active-task-message">@WithMovieLink(row.Message, HasCode(row.Name, row.MovieCode) ? null : row.MovieCode)</span>
                         }
                     </span>
                     @if (row.Cancel is { } cancel)
@@ -73,7 +74,7 @@
 
     private sealed record Row(
         string Key, DateTime Since, string Name, string? Stage, string Progress, string? Message, RowState State, string Title,
-        TaskActivityCancel? Cancel = null);
+        TaskActivityCancel? Cancel = null, string? MovieCode = null);
 
     private IReadOnlyList<ScheduledTaskRun> runs = [];
     private List<Row> rows = [];
@@ -195,7 +196,7 @@
     {
         var activity = tracked.Activity;
         var state = activity.IsRunning ? RowState.Running : activity.Failed ? RowState.Failed : RowState.Succeeded;
-        return new Row($"activity-{tracked.Id}", tracked.StartedUtc, activity.Name, null, "", activity.Message, state, $"{activity.Name}: {activity.Message}", activity.Cancel);
+        return new Row($"activity-{tracked.Id}", tracked.StartedUtc, activity.Name, null, "", activity.Message, state, $"{activity.Name}: {activity.Message}", activity.Cancel, activity.MovieCode);
     }
 
     private static string Announce(List<Row> before, List<Row> after)
@@ -220,6 +221,17 @@
             .Where(old => old.State == RowState.Running && after.All(r => r.Key != old.Key))
             .Select(old => $"{old.Name} ended."));
         return string.Join(" ", news);
+    }
+
+    private static bool HasCode(string text, string? code) =>
+        !string.IsNullOrWhiteSpace(code) && text.Contains(code, StringComparison.Ordinal);
+
+    /// <summary>The text with the movie's code in it as a link to the movie; just the text when it doesn't have the code.</summary>
+    private static RenderFragment WithMovieLink(string text, string? code)
+    {
+        if (!HasCode(text, code)) return @<text>@text</text>;
+        var start = text.IndexOf(code!, StringComparison.Ordinal);
+        return @<text>@text[..start]<a class="active-task-movie-link" href="@($"/movies/{Uri.EscapeDataString(code!)}")">@(code)</a>@text[(start + code!.Length)..]</text>;
     }
 
     private static RenderFragment Icon(RowState state) => state switch

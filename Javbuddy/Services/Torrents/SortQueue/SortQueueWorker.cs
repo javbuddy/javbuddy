@@ -207,7 +207,7 @@ public sealed class SortQueueWorker(
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<ITorrentSortService>();
-        var activity = activities.Start($"Sorting · {download.MovieCode}", "Organizing files…");
+        var activity = activities.Start($"Sorting · {download.MovieCode}", "Organizing files…", download.MovieCode);
         var error = "File organization was interrupted.";
         var done = "Files organized.";
         try

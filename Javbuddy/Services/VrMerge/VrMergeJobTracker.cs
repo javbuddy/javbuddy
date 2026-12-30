@@ -67,7 +67,7 @@ public sealed class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTrack
 
             var job = new VrMergeJob();
             var progress = new ImmediateProgress<FfmpegProgress>(p => job.LatestProgress = p);
-            var activityId = activities.Start($"Sorting · {movieCode}", "Merging VR video parts…");
+            var activityId = activities.Start($"Sorting · {movieCode}", "Merging VR video parts…", movieCode);
             metrics.VrMergeJobStarted();
             job.Task = jobRunner.RunTracked(
                 $"VR merge ({movieCode})",

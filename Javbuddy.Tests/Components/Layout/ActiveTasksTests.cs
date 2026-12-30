@@ -214,6 +214,26 @@ public class ActiveTasksTests : BunitContext
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".active-task-cancel")));
     }
 
+    [Fact]
+    public async Task AMovieCode_LinksToItsMovie_InTheNameOrElseTheMessage()
+    {
+        tracker.Start("Repairing · ABC-123", "Lossless video repair of ABC-123.mp4…", "ABC-123");
+        var id = tracker.Start("Trickplay", "Generating trickplay…");
+        var cut = Render<ActiveTasks>();
+        var link = Assert.Single(cut.FindAll(".active-task-status a"));
+        Assert.Equal("ABC-123", link.TextContent);
+        Assert.Equal("/movies/ABC-123", link.GetAttribute("href"));
+        Assert.Equal("Repairing · ABC-123", Names(cut)[0]);
+
+        await cut.InvokeAsync(() => tracker.Update(id, "Generating trickplay 2 of 9: DEF-456 (48%)", "DEF-456"));
+        cut.WaitForAssertion(() => Assert.Equal("/movies/DEF-456", cut.Find(".active-task-message a").GetAttribute("href")));
+        Assert.Equal("Generating trickplay 2 of 9: DEF-456 (48%)", cut.FindAll(".active-task-message")[1].TextContent);
+
+        // The summary at the end names no movie.
+        await cut.InvokeAsync(() => tracker.Complete(id, "Generated trickplay for 9 of 9 movies"));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".active-task-message a")));
+    }
+
     /// <summary>An activity with two cancel steps, like trickplay's.</summary>
     private long StartWithTwoSteps()
     {

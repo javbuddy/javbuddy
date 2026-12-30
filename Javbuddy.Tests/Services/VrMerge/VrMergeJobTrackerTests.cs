@@ -96,7 +96,7 @@ public class VrMergeJobTrackerTests
         var job = tracker.GetOrStart(1, "DEVR-041", (_, _) => Task.FromResult(VrMergeResult.Ok("/merged.mp4")));
         await job.Task!;
 
-        Assert.Equal(new TaskActivity("Sorting · DEVR-041", "VR video parts merged.", false), activities.Current);
+        Assert.Equal(new TaskActivity("Sorting · DEVR-041", "VR video parts merged.", false, MovieCode: "DEVR-041"), activities.Current);
     }
 
     [Fact]

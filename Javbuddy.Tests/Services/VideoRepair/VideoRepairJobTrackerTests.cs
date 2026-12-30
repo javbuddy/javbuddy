@@ -106,7 +106,7 @@ public class VideoRepairJobTrackerTests
         var result = await job.Task!;
 
         Assert.True(result.Success);
-        Assert.Equal(new TaskActivity("Repairing · HMN-168", "Repaired HMN-168.mp4 (HMN-168).", false), activities.Current);
+        Assert.Equal(new TaskActivity("Repairing · HMN-168", "Repaired HMN-168.mp4 (HMN-168).", false, MovieCode: "HMN-168"), activities.Current);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class VideoRepairJobTrackerTests
         await tracker.GetOrStart(1, null, "HMN-168", "3 files", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/path/HMN-168.mp4") with { SomeRepaired = (1, 2) })).Task!;
 
-        Assert.Equal(new TaskActivity("Repairing · HMN-168", "Repaired 1 of 3 files (HMN-168); found no broken frame times in the rest.", false), activities.Current);
+        Assert.Equal(new TaskActivity("Repairing · HMN-168", "Repaired 1 of 3 files (HMN-168); found no broken frame times in the rest.", false, MovieCode: "HMN-168"), activities.Current);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public class VideoRepairJobTrackerTests
         var result = await job.Task!;
 
         Assert.False(result.Success);
-        Assert.Equal(new TaskActivity("Repairing · HMN-168", "FFmpeg crashed", false, true), activities.Current);
+        Assert.Equal(new TaskActivity("Repairing · HMN-168", "FFmpeg crashed", false, true, MovieCode: "HMN-168"), activities.Current);
     }
 
     [Fact]

@@ -229,6 +229,7 @@ public class TrickplayQueueTests
         clock.Advance(TimeSpan.FromMinutes(11));
         first.SetResult(TrickplayGenerateResult.Generated);
         await Poll.UntilAsync(() => activities.Current?.Message == "Generating trickplay 2 of 2: ABC-2 (about 6 min left)");
+        Assert.Equal("ABC-2", activities.Current?.MovieCode);
 
         second.SetResult(TrickplayGenerateResult.Generated);
         await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
