@@ -197,11 +197,6 @@ public sealed class Movie : IMediaTechnicalInfo
     /// MarkUnreviewedAsync call would (not currently surfaced).</summary>
     public DateTime? LastReviewedAt { get; set; }
 
-    /// <summary>True when the movie has been marked (in the Cleanup review flow) as having broken B-frame timestamps
-    /// causing stuttering or looping browser playback. Cleared when
-    /// the video is repaired via lossless stream copy.</summary>
-    public bool HasBrokenBFrames { get; set; }
-
     /// <summary>True when the user has marked this movie as a favorite — toggled
     /// via MovieService.ToggleFavoriteAsync from the Movies poster card or Movie Detail's toolbar.
     /// Mirrors Actor.IsFavorite/FavoritedAt.</summary>

@@ -36,7 +36,6 @@ public static class McpMappers
         movie.Title,
         movie.Status,
         movie.IsFavorite,
-        movie.HasBrokenBFrames,
         [.. movie.Tags.Select(t => new McpMovieTag(t.Id, t.Label))],
         [.. movie.Cast.Select(c => new McpCastName(c.Name, c.ActorId))],
         movie.Review,

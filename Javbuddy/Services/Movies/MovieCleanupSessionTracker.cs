@@ -21,7 +21,6 @@ public sealed record CleanupDecision(
     string DisplayName,
     bool HasCover,
     long? FileSizeBytes,
-    bool FlaggedBrokenBFrames,
     CleanupOutcome Outcome,
     DateTimeOffset DecidedAt)
 {
@@ -31,7 +30,6 @@ public sealed record CleanupDecision(
         movie.DisplayName,
         !string.IsNullOrWhiteSpace(movie.MetaSourceName) && !string.IsNullOrWhiteSpace(movie.Code),
         movie.LocalFileSizeBytes,
-        movie.HasBrokenBFrames,
         outcome,
         decidedAt);
 }

@@ -35,6 +35,19 @@ public static class OlderDatabase
         }
     }
 
+    /// <summary>Lets this build's model write rows into an older database whose <c>Movies</c> still has the NOT NULL column
+    /// <c>HasBrokenBFrames</c>, which the model no longer names: the column gets a default. Call it before the first row.</summary>
+    public static async Task DefaultRemovedColumnsAsync(AppDbContext db)
+    {
+        // SQLite can't change a column's default, so there the (still empty) column is made anew.
+        await db.Database.ExecuteSqlRawAsync(db.Database.IsSqlite()
+            ? """
+              ALTER TABLE "Movies" DROP COLUMN "HasBrokenBFrames";
+              ALTER TABLE "Movies" ADD COLUMN "HasBrokenBFrames" INTEGER NOT NULL DEFAULT 0;
+              """
+            : """ALTER TABLE "Movies" ALTER COLUMN "HasBrokenBFrames" SET DEFAULT FALSE""");
+    }
+
     private static async Task InsertAsync(
         AppDbContext db, string table, List<(string Name, string Type, int MaxLength)> columns, Dictionary<string, IProperty> properties, int row)
     {
@@ -54,7 +67,7 @@ public static class OlderDatabase
                 // A column a later migration drops.
                 parameter = command.CreateParameter();
                 parameter.ParameterName = $"@p{i}";
-                parameter.Value = columns[i].Type == "INTEGER" ? 1 : "dropped later";
+                parameter.Value = columns[i].Type switch { "INTEGER" => 1, "boolean" => true, _ => "dropped later" };
             }
             command.Parameters.Add(parameter);
         }

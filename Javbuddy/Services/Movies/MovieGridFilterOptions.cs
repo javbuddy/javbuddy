@@ -32,6 +32,8 @@ public enum MovieFeatureFilterOption
     LegacyNfoConflict,
     UnmatchedActors,
     MissingCast,
+    // The former "Broken B-frames" option, whose flag is gone. Kept only so saved filters stay readable; never offered or
+    // queried, and MovieGridFilterMigrations.DropRetired removes it on load.
     BrokenBFrames,
     // Appended last, not listed first: the Movies view-state cookie stores these
     // as their integer values, so inserting earlier would silently remap a saved selection.
@@ -81,6 +83,9 @@ public static class MovieGridSortFields
 /// <summary>Converts filter options an earlier version saved into what replaced them.</summary>
 public static class MovieGridFilterMigrations
 {
+    /// <summary>Removes the saved features that nothing replaced.</summary>
+    public static void DropRetired(ISet<MovieFeatureFilterOption> features) => features.Remove(MovieFeatureFilterOption.BrokenBFrames);
+
     /// <summary>Moves a saved "Has scenes" feature (replaced by the Scenes count range) into that range as "at least 1",
     /// keeping a stricter minimum already set. Returns the selection to use.</summary>
     public static MovieCountSelection MigrateLegacyHasScenes(ISet<MovieFeatureFilterOption> features, MovieCountSelection counts)

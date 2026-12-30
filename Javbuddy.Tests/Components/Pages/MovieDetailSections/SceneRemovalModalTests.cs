@@ -271,6 +271,18 @@ public class SceneRemovalModalTests : BunitContext
     }
 
     [Fact]
+    public void WhileTheVideoIsChecked_SaysSoInsteadOfAPercentage()
+    {
+        var job = Job(new TaskCompletionSource<VideoRepairResult>().Task);
+        job.LatestProgress = new FfmpegProgress(0, TimeSpan.Zero, Checking: true);
+        sceneRemoval.GetRunningJob(1).Returns(job);
+
+        var label = Open().Find(".scene-removal-progress-label").TextContent;
+
+        Assert.Equal("Checking the video…", label);
+    }
+
+    [Fact]
     public void FailedStart_ShowsTheReason_AndKeepsTheSelection()
     {
         sceneRemoval.StartAsync(1, Arg.Any<IReadOnlyList<SceneRemovalPart>>()).ThrowsAsync(new InvalidOperationException("Not enough space."));

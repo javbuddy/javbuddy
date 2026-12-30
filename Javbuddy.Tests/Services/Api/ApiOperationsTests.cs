@@ -235,9 +235,9 @@ public class ApiOperationsTests
         var details = Substitute.For<IMovieDetailQueryService>();
         details.ExistsAsync(5, Arg.Any<CancellationToken>()).Returns(true);
         var cleanup = Substitute.For<IMovieCleanupService>();
-        cleanup.MarkBrokenBFrameAsync(5, Arg.Any<CancellationToken>()).Returns(OperationResult.ChangedElsewhere());
+        cleanup.BlacklistAsync(5, Arg.Any<CancellationToken>()).Returns(OperationResult.ChangedElsewhere());
 
-        var outcome = await ApiMovieWriteOperations.SetBrokenBFramesAsync(5, true, cleanup, details, default);
+        var outcome = await ApiMovieWriteOperations.SetBlacklistedAsync(5, true, cleanup, details, default);
 
         Assert.Equal(409, Assert.IsType<ProblemHttpResult>(outcome.Error!.ToProblem()).StatusCode);
         var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(Javbuddy.Services.Mcp.McpToolResults.Error(outcome.Error!).Content)).Text;

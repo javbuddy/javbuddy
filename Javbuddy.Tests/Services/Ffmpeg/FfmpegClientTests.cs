@@ -546,6 +546,18 @@ public class FfmpegClientTests
             FfmpegClient.ParseVideoPackets("""{"packets":[{"pts_time":"10.000000","flags":"K__"},{"pts_time":"10.500000","flags":"___"},{"flags":"___"}]}""", 1.5));
     }
 
+    [Fact]
+    public void ShownFrameTimes_AreReadFromTheMainVideo_AndCountedFromTheContentsStart()
+    {
+        var info = new FfprobeMediaInfo { VideoStreamCount = 2, CoverStreamPositions = [0], StartSeconds = 1.5 };
+
+        Assert.Equal(
+            ["-threads", "0", "-select_streams", "v:1", "-read_intervals", "11.5%12.5", "-show_entries", "frame=pts_time", "in.mkv"],
+            FfmpegClient.BuildShownFrameTimesArguments("in.mkv", info, 10, 11));
+        Assert.Equal([9, 8.5], FfmpegClient.ParseShownFrameTimes("""{"frames":[{"pts_time":"10.500000"},{"pts_time":"10.000000"},{}]}""", 1.5));
+        Assert.Null(FfmpegClient.ParseShownFrameTimes("""{"frames":[{"pts_""", 1.5));
+    }
+
     /// <summary>A client whose ffmpeg and ffprobe are this shell script, in <paramref name="dir"/>.</summary>
     private static async Task<FfmpegClient> ScriptedClientAsync(TempDirectory dir, string script)
     {

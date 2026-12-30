@@ -173,7 +173,7 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.Favorites,
         MovieFeatureFilterOption.HasFavoriteScene,
         .. Enum.GetValues<MovieFeatureFilterOption>()
-            .Where(f => f is not MovieFeatureFilterOption.Favorites and not MovieFeatureFilterOption.HasScenes and not MovieFeatureFilterOption.HasFavoriteScene and not MovieFeatureFilterOption.NeverWatched && !LegacyNfoFeatures.ContainsKey(f)),
+            .Where(f => f is not MovieFeatureFilterOption.Favorites and not MovieFeatureFilterOption.HasScenes and not MovieFeatureFilterOption.BrokenBFrames and not MovieFeatureFilterOption.HasFavoriteScene and not MovieFeatureFilterOption.NeverWatched && !LegacyNfoFeatures.ContainsKey(f)),
     ];
 
     /// <summary>Moves a saved "Has scenes" feature (replaced by the Scenes count range) into that range as "at least 1",
@@ -218,7 +218,6 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.MultipleVersions => "Multiple versions",
         MovieFeatureFilterOption.UnmatchedActors => "Unmatched actors",
         MovieFeatureFilterOption.MissingCast => "Missing actors / No cast",
-        MovieFeatureFilterOption.BrokenBFrames => "Broken B-frames",
         MovieFeatureFilterOption.Favorites => "Favorites",
         MovieFeatureFilterOption.HasFavoriteScene => "Has favorite scene",
         MovieFeatureFilterOption.Vr => "VR",

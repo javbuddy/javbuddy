@@ -226,10 +226,6 @@ public static class MovieFilterPredicates
         {
             query = query.Where(m => m.MetaSourceName == LocalLibraryMetadataMapper.GeneratedSourceName);
         }
-        if (features.Contains(MovieFeatureFilterOption.BrokenBFrames))
-        {
-            query = query.Where(m => m.HasBrokenBFrames);
-        }
         if (features.Contains(MovieFeatureFilterOption.HasFavoriteScene))
         {
             query = query.Where(m => m.Scenes.Any(s => s.IsFavorite));
