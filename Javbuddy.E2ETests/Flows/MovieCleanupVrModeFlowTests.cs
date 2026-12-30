@@ -134,10 +134,10 @@ public class MovieCleanupVrModeFlowTests
         await page.WaitForFunctionAsync("() => window.vrUploads.at(-1) === 'VideoFrame'");
     }
 
-    private sealed record DrawnFrame(string Source, double WidthShare, string Signature);
+    private sealed record DrawnFrame(IPage Page, string Source, double WidthShare, string Signature);
 
     // Draws the frame at one fixed position, and tells what the viewer uploaded for it.
-    private async Task<DrawnFrame> DrawPausedFrameAsync(string code, string setup)
+    private async Task<DrawnFrame> DrawPausedFrameAsync(string code, string setup, string? view = null)
     {
         var page = await OpenCleanupOnVrMovieAsync(code);
         await page.EvaluateAsync($$"""
@@ -156,11 +156,21 @@ public class MovieCleanupVrModeFlowTests
             """);
         await page.PickVrViewAsync("Equirectangular");
         await WaitForCanvasPixelsAsync(page);
+        if (view is not null)
+        {
+            var before = await CanvasSignatureAsync(page);
+            await page.PickVrViewAsync(view);
+            await WaitForChangedSignatureAsync(page, before);
+        }
         return new(
+            page,
             await page.EvaluateAsync<string>("() => window.vrUpload.source"),
             await page.EvaluateAsync<double>("() => window.vrUpload.widthShare"),
             await CanvasSignatureAsync(page));
     }
+
+    private static void AssertDifferentView(string expected, string actual) =>
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSameView(expected, actual));
 
     // The two uploads may convert colors with slightly different rounding.
     private static void AssertSameView(string expected, string actual)
@@ -169,6 +179,37 @@ public class MovieCleanupVrModeFlowTests
         var (a, b) = (Values(expected), Values(actual));
         Assert.Equal(a.Length, b.Length);
         Assert.All(a.Zip(b), pair => Assert.InRange(pair.Second, pair.First - 12, pair.First + 12));
+    }
+
+    // Same view cropped or not, and a full turn brings the start back: a 360° picture has no sides to stop at.
+    [Fact]
+    public async Task TopBottom360_DrawsTheTopEye_AndTurnsAllTheWayAround()
+    {
+        // The cropped one last: opening a page closes the one before, and this one is dragged below.
+        var whole = await DrawPausedFrameAsync("E2E-VR-360-1", "delete window.VideoFrame;", "360° top-bottom");
+        var cropped = await DrawPausedFrameAsync("E2E-VR-360-2", "", "360° top-bottom");
+
+        Assert.Equal("VideoFrame", cropped.Source);
+        Assert.Equal(1, cropped.WidthShare, 2);
+        Assert.Equal("HTMLVideoElement", whole.Source);
+        AssertSameView(whole.Signature, cropped.Signature);
+
+        // A drag over the canvas's height turns the view by its 75°, so 24 of them are exactly 5 full turns.
+        var page = cropped.Page;
+        var video = await page.Locator("video.cleanup-video").BoundingBoxAsync();
+        var height = await page.EvaluateAsync<int>("() => document.querySelector('.vr-viewer-canvas').clientHeight");
+        Assert.True(video!.Width > height + 2);
+        var (x, y) = ((int)(video.X + (video.Width + height) / 2), (int)(video.Y + video.Height / 3));
+        for (var i = 1; i <= 24; i++)
+        {
+            await page.Mouse.MoveAsync(x, y);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(x - height, y);
+            await page.Mouse.UpAsync();
+            if (i == 2) AssertDifferentView(cropped.Signature, await WaitForChangedSignatureAsync(page, cropped.Signature));
+        }
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        AssertSameView(cropped.Signature, await CanvasSignatureAsync(page));
     }
 
     [Fact]

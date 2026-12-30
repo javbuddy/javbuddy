@@ -11,13 +11,17 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **VR 2D plays top-bottom 360° video.** It opens by itself for movies in the format **VR360 TB**, and you can drag all the way around. The **VR** button's menu has it as **360° top-bottom**. (#770)
+
 ### Changed
 
 - **Movie codes in the sidebar's running tasks are links.** Clicking the code of the movie a task is working on, for example while sorting, repairing or generating trickplay, opens its page. (#766)
 - **API and MCP is higher up on System > Status,** right below **Health**. (#767)
 - **The VR 2D button and the projection picker are one VR button in the player's bar,** beside the volume, in the movie player, the clip player and on the Review and Cleanup pages. Its menu picks the projection or switches the view off, now in fullscreen too. (#768)
 - **Editing an actor only shows the external identifiers of integrations that are on:** the r18.dev name override and actress ID while r18.dev is enabled, the Jellyfin person ID while Jellyfin is. With both off, the whole section is left out. Saved values are kept. (#769)
-- **VR 2D puts less load on the graphics card.** It now sends only the left eye's half of each video frame to the graphics card instead of the whole frame, in browsers that can crop a frame. The picture is the same. (#770)
+- **VR 2D puts less load on the graphics card.** It now sends only the eye it shows, half of each video frame, to the graphics card instead of the whole frame, in browsers that can crop a frame. The picture is the same. (#770)
 
 ## [1.0.0-rc.1] - 2026-12-30
 

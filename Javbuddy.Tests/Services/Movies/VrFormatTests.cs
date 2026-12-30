@@ -103,12 +103,13 @@ public class VrFormatTests
     [Theory]
     [InlineData("VR180 SBS", "equirect")]
     [InlineData("Fisheye SBS", "fisheye")]
+    [InlineData("VR360 TB", "equirect360-tb")]
     [InlineData("VR180 TB", null)]
     [InlineData("VR360 SBS", null)]
     [InlineData("VR180", null)]
     [InlineData("3D SBS", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
-    public void ViewerProjection_IsSetOnlyForSideBySide180(string? vrType, string? expected) =>
+    public void ViewerProjection_IsSetOnlyForFormatsTheViewerUnwarps(string? vrType, string? expected) =>
         Assert.Equal(expected, VrFormat.ViewerProjection(vrType));
 }

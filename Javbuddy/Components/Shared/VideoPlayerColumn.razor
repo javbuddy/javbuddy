@@ -114,8 +114,8 @@
     /// <summary>Whether it's a VR video, which gets the <see cref="VrViewMenu"/>.</summary>
     [Parameter] public bool IsVr { get; set; }
 
-    /// <summary>The projection the VR 2D viewer unwarps the video with ("equirect" or "fisheye"), or null to show the
-    /// video as it is.</summary>
+    /// <summary>The projection the VR 2D viewer unwarps the video with ("equirect", "fisheye" or "equirect360-tb"), or
+    /// null to show the video as it is.</summary>
     [Parameter] public string? VrView { get; set; }
 
     /// <summary>Raised when the user picks another view in the menu.</summary>

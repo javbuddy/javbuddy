@@ -29,13 +29,14 @@ public static partial class VrFormat
     public static readonly string[] All =
         [Vr180Sbs, Vr180Tb, Vr180, Vr360Sbs, Vr360Tb, Vr360, FisheyeSbs, FisheyeTb, Fisheye, Vr, ThreeDHsbs, ThreeDFsbs, ThreeDSbs, ThreeDHtab, ThreeDFtab, ThreeDTab, ThreeDMvc, ThreeD];
 
-    /// <summary>The VR 2D viewer's projection ("equirect" or "fisheye") for a format it can unwarp, or null
-    /// when it can't. The viewer takes only side-by-side 180° video, so top-bottom, 360° and the
-    /// layout-less or 3D formats get none.</summary>
+    /// <summary>The VR 2D viewer's projection ("equirect", "fisheye" or "equirect360-tb") for a format it can
+    /// unwarp, or null when it can't. The viewer takes only side-by-side 180° and top-bottom 360° video, so the
+    /// other layouts and the layout-less or 3D formats get none.</summary>
     public static string? ViewerProjection(string? vrType) => vrType switch
     {
         Vr180Sbs => "equirect",
         FisheyeSbs => "fisheye",
+        Vr360Tb => "equirect360-tb",
         _ => null,
     };
 

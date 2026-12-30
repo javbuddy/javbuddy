@@ -1,11 +1,12 @@
-// Owns the client-side behaviour of the players' VR 2D view: it draws the left eye of a
-// side-by-side (SBS) VR <video> onto a WebGL canvas through a virtual camera, so the
+// Owns the client-side behaviour of the players' VR 2D view: it draws one eye of a
+// VR <video> onto a WebGL canvas through a virtual camera, so the
 // fisheye/equirectangular warp is undone and dragging looks around. It runs entirely in the browser;
 // a redraw per pointer move over SignalR would lag.
 //
-// Assumptions (best-effort by design): the frame is left-eye | right-eye, each eye covers 180°
-// (fisheye: the image circle fills the eye's box; equirectangular: the eye box spans 180° x 180°).
-// Top-bottom layouts and lenses wider than 180° are not handled.
+// Assumptions (best-effort by design): a 180° frame is left-eye | right-eye (fisheye: the image circle
+// fills the eye's box; equirectangular: the eye box spans 180° x 180°), and a 360° one is equirectangular
+// with one eye above the other, each spanning 360° x 180°. Other layouts and fisheye lenses wider than
+// 180° are not handled.
 //
 // The video is Javbuddy's own same-origin stream, so WebGL can sample its frames directly.
 
@@ -17,6 +18,14 @@ const DRAG_THRESHOLD_PX = 4;
 // presses there are left to the browser instead of starting a drag.
 const CONTROLS_STRIP_PX = 56;
 const MAX_DEVICE_PIXEL_RATIO = 2;
+
+// The projections of the VR view menu: how far the eye's picture reaches to each side, and which half of the frame
+// is the eye that's drawn (left, or top).
+const PROJECTIONS = {
+    equirect: { fisheye: false, halfYaw: Math.PI / 2, topBottom: false },
+    fisheye: { fisheye: true, halfYaw: Math.PI / 2, topBottom: false },
+    'equirect360-tb': { fisheye: false, halfYaw: Math.PI, topBottom: true },
+};
 
 // Keyed by a per-component string, not the root element: the component is disposed after its element has left
 // the DOM (e.g. enhanced navigation with the player open), where Blazor can no longer resolve the ElementReference,
@@ -32,7 +41,7 @@ void main() {
 }`;
 
 // For each output pixel: build the camera ray, rotate it by the look direction (pitch, then yaw
-// about the world's up axis), then find where that ray lands in the left eye's image.
+// about the world's up axis), then find where that ray lands in the eye's image.
 const FRAGMENT_SHADER = `
 precision highp float;
 varying vec2 vNdc;
@@ -40,7 +49,8 @@ uniform sampler2D uVideo;
 uniform vec2 uLook;        // yaw, pitch in radians (positive = right, up)
 uniform vec2 uTanHalfFov;  // tan of the half field of view, horizontal and vertical
 uniform float uProjection; // 0 = fisheye, 1 = equirectangular
-uniform float uEyeWidth;   // the left eye's share of the texture's width: 0.5 = the whole frame, 1 = only that eye
+uniform float uHalfYaw;    // how far an equirectangular eye reaches to each side, in radians
+uniform vec2 uEyeSize;     // the eye's share of the texture's width and height: 1 = all of it
 const float PI = 3.14159265359;
 
 void main() {
@@ -50,7 +60,7 @@ void main() {
     float cy = cos(uLook.x), sy = sin(uLook.x);
     ray = vec3(ray.x * cy + ray.z * sy, ray.y, -ray.x * sy + ray.z * cy);
 
-    // e = position within the left eye's box, -1..1 on both axes.
+    // e = position within the eye's box, -1..1 on both axes.
     vec2 e;
     if (uProjection < 0.5) {
         // Equidistant fisheye: distance from the image centre is proportional to the angle off-axis.
@@ -58,15 +68,16 @@ void main() {
         vec2 dir = length(ray.xy) > 0.0 ? normalize(ray.xy) : vec2(0.0);
         e = dir * (theta / (PI * 0.5));
     } else {
-        e = vec2(atan(ray.x, ray.z), asin(clamp(ray.y, -1.0, 1.0))) / (PI * 0.5);
+        e = vec2(atan(ray.x, ray.z) / uHalfYaw, asin(clamp(ray.y, -1.0, 1.0)) / (PI * 0.5));
     }
 
-    if (ray.z <= 0.0 || abs(e.x) > 1.0 || abs(e.y) > 1.0 || (uProjection < 0.5 && length(e) > 1.0)) {
+    // Outside the eye's picture. The margin keeps rounding from drawing a black line where a 360° picture's sides meet.
+    if (abs(e.x) > 1.0001 || abs(e.y) > 1.0001 || (uProjection < 0.5 && length(e) > 1.0)) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    // The left eye starts at the texture's left edge; texture row 0 is the top of the video.
-    gl_FragColor = texture2D(uVideo, vec2((0.5 + e.x * 0.5) * uEyeWidth, 0.5 - e.y * 0.5));
+    // The eye starts at the texture's top left; texture row 0 is the top of the video.
+    gl_FragColor = texture2D(uVideo, (0.5 + vec2(e.x, -e.y) * 0.5) * uEyeSize);
 }`;
 
 export function init(root, videoSelector, key) {
@@ -109,13 +120,16 @@ export function init(root, videoSelector, key) {
     const uLook = gl.getUniformLocation(program, 'uLook');
     const uTanHalfFov = gl.getUniformLocation(program, 'uTanHalfFov');
     const uProjection = gl.getUniformLocation(program, 'uProjection');
-    const uEyeWidth = gl.getUniformLocation(program, 'uEyeWidth');
+    const uHalfYaw = gl.getUniformLocation(program, 'uHalfYaw');
+    const uEyeSize = gl.getUniformLocation(program, 'uEyeSize');
 
     let yaw = 0;
     let pitch = 0;
     let projection = null;
+    let projectionName = null;
     let hasFrame = false;
-    let eyeWidth = 0.5;
+    // The projection the texture was uploaded for, and the eye's share of it.
+    let uploaded = null;
     let canCrop = typeof VideoFrame === 'function';
     // Set whenever the video may have a new frame to upload. `currentTime` is no signal for that: a
     // seek moves it immediately, before the frame at the new position exists.
@@ -127,9 +141,11 @@ export function init(root, videoSelector, key) {
     const tanHalfFovY = Math.tan((VERTICAL_FOV_DEGREES * Math.PI) / 360);
     const aspect = () => (canvas.height > 0 ? canvas.width / canvas.height : 1);
 
-    // Keep the view inside the 180° the eye covers, so a drag can't scroll off into black.
+    // Keep the view inside what the eye covers, so a drag can't scroll off into black. A 360° picture has no
+    // sides: the view turns all the way around.
     const clampLook = () => {
-        const maxYaw = Math.max(0, Math.PI / 2 - Math.atan(tanHalfFovY * aspect()));
+        if (!projection) return;
+        const maxYaw = projection.halfYaw >= Math.PI ? Infinity : Math.max(0, projection.halfYaw - Math.atan(tanHalfFovY * aspect()));
         const maxPitch = Math.max(0, Math.PI / 2 - Math.atan(tanHalfFovY));
         yaw = Math.min(Math.max(yaw, -maxYaw), maxYaw);
         pitch = Math.min(Math.max(pitch, -maxPitch), maxPitch);
@@ -174,12 +190,12 @@ export function init(root, videoSelector, key) {
 
     const upload = (source) => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
-    // Only the left eye is drawn, so only that half is uploaded: an 8K frame is over 100 MB as RGBA. A browser
+    // Only one eye is drawn, so only that half is uploaded: an 8K frame is over 100 MB as RGBA. A browser
     // that can't crop gets the whole frame, from then on.
     const uploadFrame = () => {
         if (canCrop) {
             try {
-                eyeWidth = uploadLeftEye(video, upload);
+                uploaded = { projection, eyeSize: uploadEye(video, projection.topBottom, upload) };
                 return;
             } catch (error) {
                 // InvalidStateError: the video has no frame to crop yet, which passes. Anything else won't.
@@ -187,7 +203,7 @@ export function init(root, videoSelector, key) {
             }
         }
         upload(video);
-        eyeWidth = 0.5;
+        uploaded = { projection, eyeSize: projection.topBottom ? [1, 0.5] : [0.5, 1] };
     };
 
     const render = () => {
@@ -198,6 +214,14 @@ export function init(root, videoSelector, key) {
             return;
         }
         frameRequest = requestAnimationFrame(render);
+
+        if (projectionName !== root.dataset.projection) {
+            projectionName = root.dataset.projection;
+            projection = PROJECTIONS[projectionName] ?? PROJECTIONS.equirect;
+            clampLook();
+            // Another projection may draw another half of the frame, so upload it again, which also redraws.
+            frameStale = true;
+        }
 
         // Without requestVideoFrameCallback, re-upload every animation frame while playing.
         if ((frameStale || (!canTrackFrames && !video.paused)) && video.readyState >= 2 && video.videoWidth > 0) {
@@ -213,17 +237,14 @@ export function init(root, videoSelector, key) {
             dirty = true;
         }
 
-        if (projection !== root.dataset.projection) {
-            projection = root.dataset.projection;
-            dirty = true;
-        }
         if (!dirty || !hasFrame) return;
         dirty = false;
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform2f(uLook, yaw, pitch);
         gl.uniform2f(uTanHalfFov, tanHalfFovY * aspect(), tanHalfFovY);
-        gl.uniform1f(uProjection, projection === 'fisheye' ? 0 : 1);
-        gl.uniform1f(uEyeWidth, eyeWidth);
+        gl.uniform1f(uProjection, uploaded.projection.fisheye ? 0 : 1);
+        gl.uniform1f(uHalfYaw, uploaded.projection.halfYaw);
+        gl.uniform2f(uEyeSize, ...uploaded.eyeSize);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -363,22 +384,23 @@ export function dispose(key) {
     }
 }
 
-// Uploads the left half of the video's current frame and returns the left eye's share of what was uploaded. Throws
-// when the browser can't. The frames are closed right away: an open one holds on to a decoder's buffer.
-function uploadLeftEye(video, upload) {
+// Uploads the left or top half of the video's current frame and returns the eye's share of the width and height of
+// what was uploaded. Throws when the browser can't. The frames are closed right away: an open one holds on to a decoder's buffer.
+function uploadEye(video, topBottom, upload) {
     const frame = new VideoFrame(video);
     try {
         // In the frame's own pixels, which differ from videoWidth when the pixels aren't square.
         const { x, y, width, height } = frame.visibleRect;
-        // An even width, as chroma is stored per two pixels; rounded up, so none of the eye is lost.
-        const cropWidth = Math.ceil(width / 4) * 2;
-        const eye = new VideoFrame(frame, { visibleRect: { x, y, width: cropWidth, height } });
+        // An even size, as chroma is stored per two pixels; rounded up, so none of the eye is lost.
+        const half = (size) => Math.ceil(size / 4) * 2;
+        const crop = topBottom ? { x, y, width, height: half(height) } : { x, y, width: half(width), height };
+        const eye = new VideoFrame(frame, { visibleRect: crop });
         try {
             upload(eye);
         } finally {
             eye.close();
         }
-        return width / 2 / cropWidth;
+        return topBottom ? [1, height / 2 / crop.height] : [width / 2 / crop.width, 1];
     } finally {
         frame.close();
     }

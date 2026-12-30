@@ -16,6 +16,7 @@ public class VrViewMenuTests : BunitContext
     [InlineData(null, 0, "VR view: off")]
     [InlineData("equirect", 1, "VR view: Equirectangular 180°")]
     [InlineData("fisheye", 2, "VR view: Fisheye 180°")]
+    [InlineData("equirect360-tb", 3, "VR view: 360° top-bottom")]
     public void TheMenu_TicksTheView_AndTheButtonNamesIt(string? view, int ticked, string title)
     {
         var cut = Render<VrViewMenu>(p => p.Add(x => x.View, view));
@@ -25,7 +26,7 @@ public class VrViewMenuTests : BunitContext
 
         button.Click();
 
-        Assert.Equal(Enumerable.Range(0, 3).Select(i => i == ticked ? "true" : "false"),
+        Assert.Equal(Enumerable.Range(0, 4).Select(i => i == ticked ? "true" : "false"),
             cut.FindAll(".player-menu-item").Select(i => i.GetAttribute("aria-checked")));
     }
 
@@ -33,6 +34,7 @@ public class VrViewMenuTests : BunitContext
     [InlineData("Off", null)]
     [InlineData("Equirectangular", "equirect")]
     [InlineData("Fisheye", "fisheye")]
+    [InlineData("360° top-bottom", "equirect360-tb")]
     public void Picking_ReportsTheView_AndClosesTheMenu(string label, string? expected)
     {
         var picked = new List<string?>();
