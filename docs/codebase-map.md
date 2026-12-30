@@ -257,6 +257,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `MovieBulkEditService.cs` | One status/favorite/tag edit applied to many movies with a result per movie and one change notification (the API's `POST /movies/bulk`); tested by `MovieBulkEditServiceTests.cs` |
 | `MovieGridFilterOptions.cs` | The filter option enums `MovieGridFilter` uses (resolution, scan type, features), the sort fields and the legacy-option migration; stored formats (cookie integers, DeoVR group names), so members are only ever appended |
 | `MovieFilterPredicates.cs` / `MovieSortOrders.cs` | The Filter menu's predicates and the Sort menu's orders, shared by the Movies grid (as SQL) and Actor Detail (in memory) |
+| `BrowserPlayback.cs` | Which container and codec no common browser can play: the badge, the version lists' mark and the filter |
 | `MovieCounts.cs` / `MovieRanges.cs` / `ActorAttributes.cs` / `ActorAttributeOptionsQuery.cs` | The filter's selections: scene/highlight/apex counts; year, runtime, bitrate, file size and cast size ranges; actress attributes, and the bounds and cup sizes a set of movies offers |
 | `MovieFilterNavigationState.cs` | Carries a filter to the Movies page when another page links to it (a genre, an actor tag, an r18.dev series or label) |
 | `MovieGridQueryService.cs` | Movies grid reads: combined filter/sort query (incl. the actor-name filter), status counts, filter options, scroll windows, downloading codes; the DeoVR lists' Got-with-a-file query; the same query feeds the Movies page's Play all / Shuffle |

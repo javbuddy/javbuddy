@@ -62,6 +62,8 @@ public enum MovieFeatureFilterOption
     HasTrickplay,
     // Appended for the same cookie reason. A movie without a play (PlaybackRules.IsPlay).
     NeverWatched,
+    // Appended for the same cookie reason. A movie whose primary version no browser can play (BrowserPlayback).
+    UnplayableInBrowser,
 }
 
 /// <summary>The sort fields <see cref="MovieGridSort.Field"/> takes, in the order the sort menu offers them; the first is the default.</summary>

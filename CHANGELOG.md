@@ -13,6 +13,8 @@ Conventions:
 
 ### Added
 
+- **Javbuddy shows which videos won't play in a browser.** Movie Detail has the badge **Won't play in a browser** in place of **Play** for a movie whose video no common browser can play, and the Review and Cleanup pages have it too: VC-1 and other Windows Media video, and DivX, Xvid or MPEG-2 in an AVI or MKV file. The version lists mark such a version, so you can make another one the primary version, and the same name under **Features** in the **Filter** menu finds these movies. A format that only some browsers play, like HEVC, gets no badge. (#738)
+- **API: the movie filter has the feature `unplayableInBrowser`,** in `POST /movies/query` and `POST /nfo/push`. (#738)
 - **The icons of the collapsed sidebar reach every page.** Clicking the icon of the section you are in opens the section's next page, in the order of its submenu, and after the last one its main page again. The icon's tooltip names the page a click opens. (#737)
 
 ### Changed

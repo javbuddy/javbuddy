@@ -286,6 +286,7 @@ public enum FeatureFilter
     [JsonStringEnumMemberName("metadataIncomplete")] MetadataIncomplete,
     [JsonStringEnumMemberName("hasUnidentifiedActor")] HasUnidentifiedActor,
     [JsonStringEnumMemberName("hasTrickplay")] HasTrickplay,
+    [JsonStringEnumMemberName("unplayableInBrowser")] UnplayableInBrowser,
 }
 
 [JsonConverter(typeof(ApiEnumConverter<ContentTypeFilter>))]

@@ -359,6 +359,15 @@
     color: var(--jb-muted);
 }
 
+.cleanup-unplayable-badge {
+    background-color: #ffc107;
+    color: #000000;
+    border-radius: 4px;
+    padding: 0.15rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
 .cleanup-action-error {
     color: #c0392b;
     font-size: 0.85rem;

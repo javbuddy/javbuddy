@@ -250,6 +250,10 @@ public static class MovieFilterPredicates
         {
             query = query.Where(m => !m.Playbacks.AsQueryable().Any(PlaybackRules.IsPlay));
         }
+        if (features.Contains(MovieFeatureFilterOption.UnplayableInBrowser))
+        {
+            query = BrowserPlayback.WhereUnplayable(query);
+        }
         return query;
     }
 

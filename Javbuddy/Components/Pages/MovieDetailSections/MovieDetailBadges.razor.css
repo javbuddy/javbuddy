@@ -13,9 +13,10 @@
         color: #000000 !important;
     }
 
-/* Not clickable, unlike the warning badges above: it only explains via its tooltip.
-   Compound selector so it beats the base .movie-detail-badge rule declared further down. */
-.movie-detail-badge.movie-detail-badge-underage {
+/* Not clickable, unlike the warning badges above: they only explain via their tooltip.
+   Compound selectors so they beat the base .movie-detail-badge rule declared further down. */
+.movie-detail-badge.movie-detail-badge-underage,
+.movie-detail-badge.movie-detail-badge-unplayable {
     background-color: #ffc107;
     color: #000000 !important;
     border: none;

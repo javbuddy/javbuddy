@@ -13,7 +13,7 @@
 @* Movie Detail's badge row: status, content type, the NFO drift and Cleanup blacklist flags,
    the cast age warning, runtime, year, code, studio, label and series, the resolution, VR format and file size, the
    Versions picker for the primary version, the Jellyfin link, how often and long it was watched, and
-   last the Play button with its menu of the highlights and apexes. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
+   last the Play button with its menu of the highlights and apexes, or that no browser plays the video. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
 <div class="movie-detail-badges">
     <span class="movie-detail-badge movie-detail-badge-status-@(Movie.Status == MovieStatus.Got ? "got" : "missing")" title="@MovieDetailText.MetaFetchedTooltip(Movie)">@Movie.Status.ToDisplayName()</span>
     <button type="button" class="movie-detail-badge movie-detail-badge-content-type" @onclick="() => FilterByContentType(Movie.ContentType)" disabled="@(!Interactive)" title="Content type: show all @MovieFilterOptions.ContentTypeLabel(Movie.ContentType) movies">@MovieFilterOptions.ContentTypeLabel(Movie.ContentType)</button>
@@ -104,7 +104,7 @@
                                 aria-checked="@(file.IsPrimary ? "true" : "false")" disabled="@settingPrimary" title="@file.FileName"
                                 @onclick="e => SetPrimaryVersionAsync(file.Id, e)">
                             <span class="movie-detail-version-check" aria-hidden="true">@(file.IsPrimary ? "✓" : null)</span>
-                            <span class="movie-detail-version-label">@MovieVersionParser.FormatVersionLabel(file)</span>
+                            <span class="movie-detail-version-label">@MovieVersionParser.FormatVersionLabel(file)@(BrowserPlayback.UnplayableFormat(file.ContainerFormat, file.VideoCodec) is null ? null : $" · {BrowserPlayback.Label}")</span>
                         </button>
                     }
                     @if (versionMenuError is not null)
@@ -126,9 +126,14 @@
     {
         <span class="movie-detail-badge movie-detail-badge-watched" title="@MovieDetailText.WatchedTooltip(Watched)">@MovieDetailText.Watched(Watched)</span>
     }
-    @if (CanPlay)
+    @* Always last: Play, or why there is none. *@
+    @if (BrowserPlayback.UnplayableFormat(Movie) is { } unplayable)
     {
-        @* Always last. Play, with a caret menu for the movie's highlights and apexes when it has any. *@
+        <span class="movie-detail-badge movie-detail-badge-unplayable" title="@BrowserPlayback.Tooltip(unplayable)">@BrowserPlayback.Label</span>
+    }
+    else if (CanPlay)
+    {
+        @* Play, with a caret menu for the movie's highlights and apexes when it has any. *@
         <span class="movie-detail-version-anchor movie-detail-play-split" @onkeydown="OnPlayMenuKeyDown">
             <button type="button" class="movie-detail-badge movie-detail-badge-play @(HasClipMenu ? "movie-detail-split-play-first" : null)" @onclick="OnPlay" title="Play movie">
                 <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" class="me-1">

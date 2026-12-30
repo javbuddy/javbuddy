@@ -212,6 +212,10 @@
                             <span class="cleanup-meta-actresses">@currentMovie.MetaActresses</span>
                         }
                         <div class="cleanup-meta-props">
+                            @if (BrowserPlayback.UnplayableFormat(currentMovie) is { } unplayable)
+                            {
+                                <span class="cleanup-unplayable-badge" title="@BrowserPlayback.Tooltip(unplayable)">@BrowserPlayback.Label</span>
+                            }
                             @if (currentMovie.FileAddedAt is { } addedAt)
                             {
                                 <span>Added @DateTimeText.LocalDate(addedAt)</span>

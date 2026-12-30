@@ -1961,6 +1961,7 @@
           "missingCast",
           "multipleVersions",
           "unmatchedActors",
+          "unplayableInBrowser",
           "vr"
         ],
         "type": "string"
@@ -3313,6 +3314,7 @@
                 "missingCast",
                 "multipleVersions",
                 "unmatchedActors",
+                "unplayableInBrowser",
                 "vr"
               ],
               "type": "string"

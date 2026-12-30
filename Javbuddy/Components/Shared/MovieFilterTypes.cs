@@ -226,6 +226,7 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.MetadataIncomplete => "Metadata incomplete",
         MovieFeatureFilterOption.HasUnidentifiedActor => "Has unidentified actor",
         MovieFeatureFilterOption.HasTrickplay => "Has trickplay",
+        MovieFeatureFilterOption.UnplayableInBrowser => BrowserPlayback.Label,
         _ => option.ToString(),
     };
 
