@@ -82,7 +82,6 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["bulk_update_movies"] = (false, true, true, false),
             ["set_movie_version"] = (false, false, true, false),
             ["review_movie"] = (false, false, false, false),
-            ["set_broken_bframes"] = (false, false, true, false),
             ["approve_tags"] = (false, false, true, false),
             ["update_actor"] = (false, true, true, false),
             ["add_actor_alias"] = (false, false, true, false),
@@ -728,16 +727,15 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         var movie = await SeedBigMovieAsync("MCPSTATE-1");
         await using var client = await ConnectAsync(factory);
-        var expected = new[] { "id", "code", "title", "status", "isFavorite", "hasBrokenBFrames", "tags", "cast", "review", "nfoDrift", "webUrl" };
+        var expected = new[] { "id", "code", "title", "status", "isFavorite", "tags", "cast", "review", "nfoDrift", "webUrl" };
 
-        var result = await CallAsync(client, "set_broken_bframes", new() { ["movieId"] = movie.Id, ["value"] = true });
+        var result = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = "got" });
         var favorite = Structured(await CallAsync(client, "set_movie_favorite", new() { ["movieId"] = movie.Id, ["isFavorite"] = true }));
         var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id }));
 
         var state = Structured(result);
         Assert.Equal(expected.Order(), state.EnumerateObject().Select(p => p.Name).Order());
-        Assert.Equal(expected.Order(), (await OutputPropertiesAsync(client, "set_broken_bframes")).Order());
-        Assert.True(state.GetProperty("hasBrokenBFrames").GetBoolean());
+        Assert.Equal(expected.Order(), (await OutputPropertiesAsync(client, "set_movie_status")).Order());
         Assert.Equal("got", state.GetProperty("status").GetString());
         Assert.Equal("none", state.GetProperty("nfoDrift").GetString());
         Assert.Equal(30, state.GetProperty("tags").GetArrayLength());

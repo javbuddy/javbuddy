@@ -242,7 +242,6 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Actor page: first window of 60", () => filmography.GetWindowAsync(busyActorId, 0, 60)),
     ("Actor page: whole filmography", () => filmography.GetMoviesAsync(busyActorId)),
     ("Cleanup: build the queue", () => cleanup.BuildQueueAsync(CleanupOrder.OldestAdded)),
-    ("Cleanup: broken B-frame count", () => cleanup.GetBrokenBFrameCountAsync()),
     ("Discover: every candidate", () => discovery.GetCandidatesAsync()),
     ("Discover API: first page", () => discovery.GetCandidatePageAsync(null, 0, 50)),
     ("Discover: candidates by studio", () => discovery.GetCandidateSectionsAsync()),

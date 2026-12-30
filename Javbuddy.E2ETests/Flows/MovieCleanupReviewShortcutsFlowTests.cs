@@ -68,6 +68,21 @@ public class MovieCleanupReviewShortcutsFlowTests
     }
 
     [Fact]
+    public async Task N_DoesNothingBehindTheRepairDialog()
+    {
+        var page = await OpenReviewAsync("Shortcut Repair");
+        await page.Locator(".cleanup-repair-btn").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Dialog)).ToContainTextAsync("Start Repair");
+
+        await page.Keyboard.PressAsync("n");
+        await page.Keyboard.PressAsync("Escape");
+
+        await Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+        await Expect(page.Locator(".cleanup-session-count")).ToHaveTextAsync("Session: 0 reviewed");
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
     public async Task N_ClicksNext_WhileFullscreen_AndStaysFullscreen()
     {
         var page = await OpenReviewAsync("Shortcut Fullscreen");

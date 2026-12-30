@@ -32,7 +32,6 @@ public class VideoRepairServiceTests : IDisposable
             Id = 1,
             Code = "ABC-123",
             Status = MovieStatus.Got,
-            HasBrokenBFrames = true,
             MediaDurationSeconds = 7200,
         };
         movie.MovieFiles.Add(new MovieFile
@@ -70,7 +69,6 @@ public class VideoRepairServiceTests : IDisposable
         Assert.Equal("Original", candidates[0].VersionTag);
         Assert.True(candidates[0].IsPrimary);
         Assert.Equal("4K", candidates[1].VersionTag);
-        Assert.True(candidates[0].HasBrokenBFrames);
 
         // Trailing entry repairs every version in one job (MovieFileId null).
         Assert.Equal("All versions", candidates[2].VersionTag);
@@ -98,7 +96,7 @@ public class VideoRepairServiceTests : IDisposable
     {
         if (OperatingSystem.IsWindows()) return; // creating one needs a privilege there
         using var dbFactory = new TestDbContextFactory();
-        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true, MediaDurationSeconds = 10 };
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, MediaDurationSeconds = 10 };
         movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
         movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123-4K.mp4" });
         await dbFactory.AddAsync(movie);
@@ -137,7 +135,7 @@ public class VideoRepairServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RepairAsync_SuccessfulRemux_RotatesFileRefreshesMediaInfoAndClearsBrokenFlag()
+    public async Task RepairAsync_SuccessfulRemux_RotatesFileAndRefreshesMediaInfo()
     {
         using var dbFactory = new TestDbContextFactory();
         var originalFile = Path.Combine(tempFolder, "HMN-168.mp4");
@@ -148,7 +146,6 @@ public class VideoRepairServiceTests : IDisposable
             Id = 1,
             Code = "HMN-168",
             Status = MovieStatus.Got,
-            HasBrokenBFrames = true,
             MediaVideoFileName = "HMN-168.mp4",
             MediaDurationSeconds = 120,
         });
@@ -189,13 +186,6 @@ public class VideoRepairServiceTests : IDisposable
 
         // Refreshed local media info
         await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(1, Arg.Any<CancellationToken>());
-
-        // Cleared HasBrokenBFrames flag
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            var movie = await db.Movies.FindAsync(1);
-            Assert.False(movie!.HasBrokenBFrames);
-        }
     }
 
     [Fact]
@@ -210,7 +200,6 @@ public class VideoRepairServiceTests : IDisposable
             Id = 1,
             Code = "FAIL-001",
             Status = MovieStatus.Got,
-            HasBrokenBFrames = true,
             MediaVideoFileName = "FAIL-001.mp4",
             MediaDurationSeconds = 60,
         });
@@ -241,13 +230,6 @@ public class VideoRepairServiceTests : IDisposable
         Assert.True(File.Exists(originalFile));
         Assert.Equal(3, (await File.ReadAllBytesAsync(originalFile)).Length);
         Assert.Empty(Directory.GetFiles(tempFolder, "*.repairing.*"));
-
-        // HasBrokenBFrames remained unchanged
-        await using (var db = await dbFactory.CreateDbContextAsync())
-        {
-            var movie = await db.Movies.FindAsync(1);
-            Assert.True(movie!.HasBrokenBFrames);
-        }
     }
 
     private async Task<(TestDbContextFactory Factory, ITestLocalLibrary Library, IFfmpegClient Ffmpeg)> SetUpTwoVersionMovieAsync()
@@ -256,7 +238,7 @@ public class VideoRepairServiceTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(tempFolder, "TWO-001.mp4"), [1, 2, 3]);
         await File.WriteAllBytesAsync(Path.Combine(tempFolder, "TWO-001-4K.mp4"), [1, 2, 3, 4]);
 
-        var movie = new Movie { Id = 1, Code = "TWO-001", Status = MovieStatus.Got, HasBrokenBFrames = true, MediaDurationSeconds = 60 };
+        var movie = new Movie { Id = 1, Code = "TWO-001", Status = MovieStatus.Got, MediaDurationSeconds = 60 };
         movie.MovieFiles.Add(new MovieFile { Id = 10, MovieId = 1, FileName = "TWO-001.mp4", VersionTag = "Original", IsPrimary = true });
         movie.MovieFiles.Add(new MovieFile { Id = 11, MovieId = 1, FileName = "TWO-001-4K.mp4", VersionTag = "4K" });
         await dbFactory.AddAsync(movie);
@@ -298,7 +280,7 @@ public class VideoRepairServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RepairAsync_OneVersionOfMultiVersionMovie_KeepsBrokenFlagForUntouchedVersions()
+    public async Task RepairAsync_OneVersionOfMultiVersionMovie_LeavesTheOthers()
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
@@ -309,12 +291,10 @@ public class VideoRepairServiceTests : IDisposable
         Assert.True(result.Success);
         Assert.Equal(6, (await File.ReadAllBytesAsync(Path.Combine(tempFolder, "TWO-001-4K.mp4"))).Length);
         Assert.Equal(3, (await File.ReadAllBytesAsync(Path.Combine(tempFolder, "TWO-001.mp4"))).Length);
-        await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.True((await db.Movies.FindAsync(1))!.HasBrokenBFrames);
     }
 
     [Fact]
-    public async Task RepairAsync_AllVersions_RepairsEveryFileClearsFlagAndRefreshesOnce()
+    public async Task RepairAsync_AllVersions_RepairsEveryFileAndRefreshesOnce()
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
@@ -326,12 +306,53 @@ public class VideoRepairServiceTests : IDisposable
         Assert.Equal(6, (await File.ReadAllBytesAsync(Path.Combine(tempFolder, "TWO-001.mp4"))).Length);
         Assert.Equal(6, (await File.ReadAllBytesAsync(Path.Combine(tempFolder, "TWO-001-4K.mp4"))).Length);
         await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(1, Arg.Any<CancellationToken>());
-        await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.False((await db.Movies.FindAsync(1))!.HasBrokenBFrames);
+    }
+
+    /// <summary>Frame times as in a healthy file for the first version, and in stored order (broken) for the 4K one.</summary>
+    private static void OnlyThe4KVersionIsBroken(IFfmpegClient ffmpegClient)
+    {
+        ffmpegClient.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns([new VideoPacket(0, true), new VideoPacket(1, false), new VideoPacket(2, false)]);
+        ffmpegClient.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<string>(0).Contains("4K") ? [0, 3, 1, 2, 6, 4, 5, 9, 7, 8] : [0, 1, 2, 3]);
+    }
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 6)]
+    public async Task RepairAsync_AllVersions_LeavesHealthyOnesAlone_UnlessAskedTo(bool evenIfFine, int healthyLengthAfter)
+    {
+        var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
+        using var _ = dbFactory;
+        OnlyThe4KVersionIsBroken(ffmpegClient);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+
+        var result = await service.RepairAsync(1, evenIfFine: evenIfFine);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.False(result.NothingToRepair);
+        Assert.Equal(evenIfFine ? null : (1, 1), result.SomeRepaired);
+        Assert.Equal(healthyLengthAfter, new FileInfo(Path.Combine(tempFolder, "TWO-001.mp4")).Length);
+        Assert.Equal(6, new FileInfo(Path.Combine(tempFolder, "TWO-001-4K.mp4")).Length);
     }
 
     [Fact]
-    public async Task RepairAsync_SecondVersionFails_KeepsFlagButStillRefreshesMediaInfo()
+    public async Task RepairAsync_HealthyFile_IsLeftUnchanged()
+    {
+        var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
+        using var _ = dbFactory;
+        OnlyThe4KVersionIsBroken(ffmpegClient);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+
+        var result = await service.RepairAsync(1, movieFileId: 10);
+
+        Assert.True(result is { Success: true, NothingToRepair: true });
+        await ffmpegClient.DidNotReceiveWithAnyArgs().RemuxDts2PtsAsync(default!, default!, default!, default, default, default);
+        await localLibrary.DidNotReceiveWithAnyArgs().RefreshMediaInfoOnlyAsync(default, default);
+    }
+
+    [Fact]
+    public async Task RepairAsync_SecondVersionFails_StillRefreshesMediaInfo()
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
@@ -350,8 +371,6 @@ public class VideoRepairServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Contains("boom", result.ErrorMessage);
         await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(1, Arg.Any<CancellationToken>());
-        await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.True((await db.Movies.FindAsync(1))!.HasBrokenBFrames);
     }
 
     [Fact]
@@ -369,7 +388,7 @@ public class VideoRepairServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RepairAsync_MediaInfoRefreshThrows_StillReportsSuccessAndClearsFlag()
+    public async Task RepairAsync_MediaInfoRefreshThrows_StillReportsSuccess()
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
@@ -380,8 +399,6 @@ public class VideoRepairServiceTests : IDisposable
         var result = await service.RepairAsync(1);
 
         Assert.True(result.Success);
-        await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.False((await db.Movies.FindAsync(1))!.HasBrokenBFrames);
     }
 
     [Fact]
@@ -481,40 +498,6 @@ public class VideoRepairServiceTests : IDisposable
         Assert.Null(tracker.Get(1));
     }
 
-    [Fact]
-    public async Task StartBatchRepairAsync_StartsEachMovieOnce_AndSkipsWhatCantStart()
-    {
-        var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
-        using var _ = dbFactory;
-        foreach (var (id, code) in new[] { (2, "TWO-002"), (3, "TWO-003") })
-        {
-            var folder = Directory.CreateDirectory(Path.Combine(tempFolder, code)).FullName;
-            await File.WriteAllBytesAsync(Path.Combine(folder, code + ".mp4"), [1, 2, 3]);
-            var movie = new Movie { Id = id, Code = code, Status = MovieStatus.Got, HasBrokenBFrames = true, MediaDurationSeconds = 60 };
-            movie.MovieFiles.Add(new MovieFile { FileName = code + ".mp4", IsPrimary = true });
-            await dbFactory.AddAsync(movie);
-            localLibrary.ResolveMovieFolderPathAsync(code, Arg.Any<CancellationToken>()).Returns(folder);
-        }
-        var (service, tracker) = CreateWithJobs(dbFactory, localLibrary, ffmpegClient);
-        // Movie 2 is busy, which also holds back the others: one file is rewritten at a time.
-        var chapters = new TaskCompletionSource<VideoRepairResult>();
-        var running = tracker.GetOrStart(2, null, "TWO-002", "TWO-002.mp4", (_, _) => chapters.Task, VideoFileJobKind.Chapters);
-
-        // 99 doesn't exist, which mustn't keep the ones after it from starting.
-        var started = await service.StartBatchRepairAsync([1, 2, 99, 1, 3]);
-
-        Assert.Equal(2, started);
-        Task[] jobs = [tracker.Get(1)!.Task!, tracker.Get(3)!.Task!];
-        chapters.SetResult(VideoRepairResult.Ok("done"));
-        await running.Task!;
-        await Task.WhenAll(jobs);
-        Assert.Equal((Repaired, Repaired), (Content("TWO-001.mp4"), Content("TWO-001-4K.mp4")));
-        Assert.Equal("010203", Content("TWO-002/TWO-002.mp4"));
-        Assert.Equal(Repaired, Content("TWO-003/TWO-003.mp4"));
-        await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.Equal([2], db.Movies.Where(m => m.HasBrokenBFrames).Select(m => m.Id));
-    }
-
     [Theory]
     [InlineData("TWO-001.mp4", false)] // the one Javbuddy knows, not the first by name
     [InlineData(null, true)] // e.g. put there after a rescan had found the folder empty
@@ -537,15 +520,13 @@ public class VideoRepairServiceTests : IDisposable
         Assert.Equal(knownFile ?? "every video in the folder", job.FileName);
         Assert.Equal((Repaired, rewritesBoth ? Repaired : "01020304"), (Content("TWO-001.mp4"), Content("TWO-001-4K.mp4")));
         Assert.Equal(2, Directory.GetFiles(tempFolder).Length);
-        await using var check = await dbFactory.CreateDbContextAsync();
-        Assert.False((await check.Movies.FindAsync(1))!.HasBrokenBFrames);
     }
 
     [Fact]
-    public async Task StartRepairJobAsync_NoVideoInTheFolder_KeepsTheFlag()
+    public async Task StartRepairJobAsync_NoVideoInTheFolder_Fails()
     {
         using var dbFactory = new TestDbContextFactory();
-        await dbFactory.AddAsync(new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true });
+        await dbFactory.AddAsync(new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got });
         await File.WriteAllTextAsync(Path.Combine(tempFolder, "ABC-123.nfo"), "<movie />");
         var localLibrary = Substitute.For<ITestLocalLibrary>();
         localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(tempFolder);
@@ -555,7 +536,5 @@ public class VideoRepairServiceTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("No video file found", result.ErrorMessage);
-        await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.True((await db.Movies.FindAsync(1))!.HasBrokenBFrames);
     }
 }

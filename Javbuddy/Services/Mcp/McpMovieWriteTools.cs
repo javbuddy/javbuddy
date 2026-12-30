@@ -325,13 +325,4 @@ public sealed class McpMovieWriteTools(
         [Description("snooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.ReviewAsync(movieId, ApiEnum.Name(action), cleanup, details, ct));
-
-    [McpServerTool(Name = "set_broken_bframes", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Flag or unflag a movie's video as having broken B-frames.")]
-    public async Task<CallToolResult> SetBrokenBFrames(
-        [Description("The movie's id (id in movie results).")] int movieId,
-        [Description("true to flag, false to unflag.")] bool value,
-        CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.SetBrokenBFramesAsync(movieId, value, cleanup, details, ct));
 }

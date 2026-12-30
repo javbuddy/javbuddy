@@ -1,7 +1,7 @@
 @* Modal delete confirmation (a ModalShell), shared by the scene editor, the highlight editor and the pages' deletes.
    Render it only while a delete is pending. Esc and backdrop clicks cancel and stop here, so they don't also
-   close a player modal around it; Cancel has the focus on open (autofocus, see InertBackground). The Review
-   shortcut and seek-key guards look for .delete-confirm-backdrop. *@
+   close a player modal around it; Cancel has the focus on open (autofocus, see InertBackground). The players'
+   Esc handler looks for .delete-confirm-backdrop. *@
 <ModalShell Title="@(Title ?? $"Delete \"{ItemName}\"?")" MaxWidth="26rem" Busy="Busy" OnClose="OnCancel" Themed="Themed" ZIndex="1060" StopPropagation="true" BackdropClass="delete-confirm-backdrop">
     <ChildContent>
         @if (Message is not null)

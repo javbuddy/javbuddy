@@ -157,8 +157,6 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
                     new() { ["movieId"] = l.MovieId, ["fileId"] = Unknown, ["isPrimary"] = true });
             case "review_movie":
                 return new(Movie("action", "reviewed"), NoMovie("action", "reviewed"));
-            case "set_broken_bframes":
-                return new(Movie("value", true), NoMovie("value", true));
             case "approve_tags":
                 return new(new() { ["tagIds"] = new[] { l.TagId } }, new() { ["tagIds"] = Array.Empty<int>() }, "Invalid arguments:");
             case "update_actor":
