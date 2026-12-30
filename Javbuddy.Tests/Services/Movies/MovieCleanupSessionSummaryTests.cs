@@ -6,8 +6,8 @@ public class MovieCleanupSessionSummaryTests
 {
     private static readonly DateTimeOffset Start = new(2026, 9, 20, 12, 0, 0, TimeSpan.Zero);
 
-    private static CleanupDecision Decision(int id, CleanupOutcome outcome, long? size = null, bool flagged = false) =>
-        new(id, $"SUM-{id}", $"Movie {id}", true, size, flagged, outcome, Start);
+    private static CleanupDecision Decision(int id, CleanupOutcome outcome, long? size = null) =>
+        new(id, $"SUM-{id}", $"Movie {id}", true, size, outcome, Start);
 
     private static MovieCleanupSession Session(DateTimeOffset? endedAt, params CleanupDecision[] decisions)
     {
@@ -35,16 +35,14 @@ public class MovieCleanupSessionSummaryTests
             Decision(1, CleanupOutcome.Deleted),
             Decision(2, CleanupOutcome.Snoozed),
             Decision(3, CleanupOutcome.Blacklisted),
-            Decision(4, CleanupOutcome.Kept, flagged: true),
-            Decision(5, CleanupOutcome.Kept),
-            Decision(6, CleanupOutcome.Snoozed, flagged: true)));
+            Decision(4, CleanupOutcome.Kept),
+            Decision(5, CleanupOutcome.Snoozed)));
 
         Assert.Equal([1], summary.Deleted.Select(d => d.MovieId));
-        Assert.Equal([2, 6], summary.Snoozed.Select(d => d.MovieId));
+        Assert.Equal([2, 5], summary.Snoozed.Select(d => d.MovieId));
         Assert.Equal([3], summary.Blacklisted.Select(d => d.MovieId));
-        Assert.Equal([4], summary.Flagged.Select(d => d.MovieId));
-        Assert.Equal([5], summary.Kept.Select(d => d.MovieId));
-        Assert.Equal(6, summary.ReviewedCount);
+        Assert.Equal([4], summary.Kept.Select(d => d.MovieId));
+        Assert.Equal(5, summary.ReviewedCount);
     }
 
     [Fact]

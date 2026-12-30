@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229164754_IndexMovieDates";
+    public override string LastMigrationId => "20261229213451_RemoveBrokenBFramesFlag";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1179,9 +1179,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<int>("FileCount")
-                    .HasColumnType("INTEGER");
-
-                b.Property<bool>("HasBrokenBFrames")
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("HasUnmatchedActors")

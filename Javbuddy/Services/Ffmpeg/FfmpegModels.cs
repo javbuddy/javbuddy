@@ -68,7 +68,8 @@ public sealed record FfmpegCutRequest(string InputPath, FfprobeMediaInfo InputIn
 
 /// <param name="Finishing">Everything is copied, but the new file still has to be completed and checked. That can take minutes
 /// on a large file, without a percentage to show for it.</param>
-public sealed record FfmpegProgress(double PercentComplete, TimeSpan Elapsed, bool Finishing = false);
+/// <param name="Checking">The job is still looking at the video, before it writes anything.</param>
+public sealed record FfmpegProgress(double PercentComplete, TimeSpan Elapsed, bool Finishing = false, bool Checking = false);
 
 public sealed record FfmpegRunResult
 {

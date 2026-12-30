@@ -23,8 +23,9 @@
             {
                 var percent = runningJob.LatestProgress?.PercentComplete ?? 0;
                 var finishing = runningJob.LatestProgress?.Finishing == true;
+                var checking = runningJob.LatestProgress?.Checking == true;
                 <div class="scene-removal-progress" role="status">
-                    <div class="scene-removal-progress-label"><span>@(finishing ? "Finishing and checking the new file…" : $"Cutting {runningJob.FileName}…")</span><span>@(finishing ? null : $"{percent:F0}%")</span></div>
+                    <div class="scene-removal-progress-label"><span>@(checking ? "Checking the video…" : finishing ? "Finishing and checking the new file…" : $"Cutting {runningJob.FileName}…")</span><span>@(checking || finishing ? null : $"{percent:F0}%")</span></div>
                     <div class="progress mb-2" style="height: 10px;">
                         <div class="progress-bar @(finishing ? "progress-bar-striped progress-bar-animated" : null)" role="progressbar" style="width: @(FormattableString.Invariant($"{percent:0.#}"))%;" aria-valuenow="@((int)percent)" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>

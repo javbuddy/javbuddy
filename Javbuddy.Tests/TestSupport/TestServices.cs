@@ -440,7 +440,8 @@ public static class TestServices
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
         IMovieCoverCropCache? coverCrops = null,
-        DatabaseMaintenanceGate? maintenanceGate = null) =>
+        DatabaseMaintenanceGate? maintenanceGate = null,
+        IVideoRepairJobTracker? videoJobs = null) =>
         new(
             dbFactory,
             folderResolver,
@@ -450,6 +451,7 @@ public static class TestServices
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
             coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
+            videoJobs ?? Substitute.For<IVideoRepairJobTracker>(),
             TimeProvider.System);
 
     public static MovieCleanupSessionTracker MovieCleanupSessionTracker(TimeProvider? timeProvider = null) =>
@@ -601,7 +603,8 @@ public static class TestServices
         IActorPhotoService? actorPhotos = null,
         IMovieCoverCropCache? coverCrops = null,
         DatabaseMaintenanceGate? maintenanceGate = null,
-        TimeProvider? timeProvider = null) =>
+        TimeProvider? timeProvider = null,
+        IVideoRepairJobTracker? videoJobs = null) =>
         new(
             dbFactory,
             movieChangeNotifier ?? MovieChangeNotifier(),
@@ -614,6 +617,7 @@ public static class TestServices
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
             coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
             maintenanceGate ?? new DatabaseMaintenanceGate(),
+            videoJobs ?? Substitute.For<IVideoRepairJobTracker>(),
             timeProvider ?? TimeProvider.System);
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(

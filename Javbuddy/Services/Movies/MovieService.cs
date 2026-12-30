@@ -12,6 +12,7 @@ using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents.SortQueue;
+using Javbuddy.Services.VideoRepair;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -233,6 +234,7 @@ public sealed class MovieService(
     IActorPhotoService actorPhotos,
     IMovieCoverCropCache coverCrops,
     DatabaseMaintenanceGate maintenanceGate,
+    IVideoRepairJobTracker videoJobs,
     TimeProvider timeProvider) : IMovieService
 {
     public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
@@ -356,7 +358,7 @@ public sealed class MovieService(
     }
 
     public Task<OperationResult> DeleteAsync(int movieId, bool deleteFiles = false, CancellationToken ct = default) =>
-        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles, whenGone: OperationResult.Ok(), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, timeProvider, ct);
+        MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles, whenGone: OperationResult.Ok(), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, videoJobs, timeProvider, ct);
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)
     {

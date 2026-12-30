@@ -79,6 +79,16 @@ public class DeoVrGroupFilterTests
         Assert.Equal(new IntRange(1, null), read.Counts!.Scenes);
     }
 
+    [Fact]
+    public void AGroupWithTheRemovedBrokenBFrames_KeepsItsOtherFilters()
+    {
+        var read = DeoVrGroupFilter.Deserialize("""{"v":1,"Studios":["S1"],"Features":["BrokenBFrames","Favorites"]}""");
+
+        Assert.Equal([MovieFeatureFilterOption.Favorites], read.Features!);
+        Assert.Equal(["S1"], read.Studios!);
+        Assert.Null(read.Counts);
+    }
+
     [Theory]
     [InlineData("[]")]
     [InlineData("null")]

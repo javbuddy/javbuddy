@@ -60,6 +60,11 @@ public interface IFfmpegClient
     /// <paramref name="toSeconds"/>, in file order. Null if ffprobe fails.</summary>
     Task<IReadOnlyList<VideoPacket>?> ProbeVideoPacketsAsync(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds, CancellationToken ct = default);
 
+    /// <summary>Decodes the main video from the keyframe at or before <paramref name="fromSeconds"/> up to
+    /// <paramref name="toSeconds"/> and returns the time the file gives each frame, in the order the frames are really shown.
+    /// Null if ffprobe fails.</summary>
+    Task<IReadOnlyList<double>?> ProbeShownFrameTimesAsync(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds, CancellationToken ct = default);
+
     /// <summary>Stream-copies only the kept stretches of the input, closed up, with every stream but data ones. Each
     /// stretch must start on a keyframe and end where no kept frame needs a later one (SceneRemovalPlan finds both).</summary>
     Task<FfmpegRunResult> CutAsync(FfmpegCutRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
@@ -421,6 +426,43 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         "-show_entries", "packet=pts_time,flags",
         path,
     ];
+
+    public async Task<IReadOnlyList<double>?> ProbeShownFrameTimesAsync(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds, CancellationToken ct = default)
+    {
+        if (binaryResolver.FfprobePath is not { } ffprobePath) return null;
+
+        return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, async scope =>
+        {
+            var stdout = await RunFfprobeAsync(scope, ffprobePath, BuildShownFrameTimesArguments(path, info, fromSeconds, toSeconds), scope.Token);
+            return stdout is null ? null : ParseShownFrameTimes(stdout, info.StartSeconds);
+        }, r => r is not null, timeouts.Probe * 4, path, () => null);
+    }
+
+    // pts_time, not best_effort_timestamp_time: that one is ffmpeg's guess, which hides wrong times. ffprobe decodes on one
+    // thread unless told otherwise.
+    public static List<string> BuildShownFrameTimesArguments(string path, FfprobeMediaInfo info, double fromSeconds, double toSeconds) =>
+    [
+        "-threads", "0",
+        "-select_streams", string.Create(CultureInfo.InvariantCulture, $"v:{MainVideoPosition(info)}"),
+        "-read_intervals", $"{FormatSeconds(fromSeconds + info.StartSeconds)}%{FormatSeconds(toSeconds + info.StartSeconds)}",
+        "-show_entries", "frame=pts_time",
+        path,
+    ];
+
+    public static IReadOnlyList<double>? ParseShownFrameTimes(string json, double startSeconds)
+    {
+        try
+        {
+            return (JsonSerializer.Deserialize<FfprobeOutput>(json, JsonOptions)?.Frames ?? [])
+                .Where(f => f.PtsTime is not null)
+                .Select(f => ParseSeconds(f.PtsTime) - startSeconds)
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     // Cover art can come before the real video.
     private static int MainVideoPosition(FfprobeMediaInfo info) =>
@@ -1164,6 +1206,13 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         public List<FfprobeStream>? Streams { get; set; }
         public List<FfprobeChapter>? Chapters { get; set; }
         public List<FfprobePacket>? Packets { get; set; }
+        public List<FfprobeFrame>? Frames { get; set; }
+    }
+
+    private sealed class FfprobeFrame
+    {
+        [JsonPropertyName("pts_time")]
+        public string? PtsTime { get; set; }
     }
 
     private sealed class FfprobePacket

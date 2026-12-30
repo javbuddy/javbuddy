@@ -149,7 +149,6 @@ How it was measured (#657):
 | Actor page: first window of 60 | 5 | 2.5 / 3.4 | 8.6 / 15.9 | 4.1 / 5.3 | 10.6 / 13.0 |
 | Actor page: whole filmography | 7, 8 | 12.4 / 29.7 | 271.9 / 306.6 | 27.9 / 41.7 | 782.6 / 831.7 |
 | Cleanup: build the queue | 2 | 43.6 / 57.7 | 25.5 / 44.0 | 155.0 / 185.3 | 90.5 / 116.9 |
-| Cleanup: broken B-frame count | 1 | 15.6 / 17.6 | 4.9 / 6.6 | 52.8 / 60.8 | 19.6 / 20.9 |
 | Discover: every candidate | 2 | 51.7 / 70.8 | 65.0 / 87.0 | 175.1 / 206.1 | 193.9 / 241.1 |
 | Discover: candidates by studio | 2 | 52.5 / 79.9 | 67.3 / 99.2 | 170.7 / 225.4 | 197.4 / 257.1 |
 | Activity: torrents in the client | 1 | 0.7 / 1.1 | 1.5 / 2.1 | 1.8 / 3.8 | 2.9 / 4.9 |

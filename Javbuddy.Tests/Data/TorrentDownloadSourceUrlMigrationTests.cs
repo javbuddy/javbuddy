@@ -156,6 +156,7 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
     private static async Task SeedAsync(IDbContextFactory<AppDbContext> factory)
     {
         await using var db = await OpenAtItsSchemaAsync(factory);
+        await OlderDatabase.DefaultRemovedColumnsAsync(db);
         var movie = new Movie { Code = "URL-001" };
         db.Movies.Add(movie);
         await db.SaveChangesAsync();
