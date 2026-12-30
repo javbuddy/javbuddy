@@ -111,6 +111,94 @@ public class TrickplayQueueTests
         queue.Dispose();
     }
 
+    [Theory]
+    [InlineData(null, "Stopped. No trickplay generated for ABC-1")]
+    [InlineData(TrickplayGenerateResult.Generated, "Stopped. Generated trickplay for ABC-1")]
+    [InlineData(TrickplayGenerateResult.Failed, "Stopped. Generating trickplay for ABC-1 failed")]
+    public async Task CancelledWithASingleMovie_NamesIt(TrickplayGenerateResult? result, string expected)
+    {
+        var (queue, generator, activities) = Create();
+        var first = new TaskCompletionSource<TrickplayGenerateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => first.Task.WaitAsync(call.ArgAt<CancellationToken>(3)));
+        queue.Enqueue(1, "ABC-1", "0000000000000001", 60);
+        await queue.StartAsync(CancellationToken.None);
+        await Poll.UntilAsync(() => activities.Current is { Cancel: not null, Message: "Generating trickplay 1 of 1: ABC-1" });
+
+        activities.Current!.Cancel!.Request();
+        if (result is { } finished)
+        {
+            first.SetResult(finished);
+        }
+        else
+        {
+            // Queued since the first cancel, so not part of what was stopped.
+            queue.Enqueue(2, "ABC-2", "0000000000000002", 60);
+            activities.Current!.Cancel!.Request();
+        }
+
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
+        Assert.Equal(expected, activities.Current!.Message);
+        await queue.StopAsync(CancellationToken.None);
+        queue.Dispose();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelledWithASingleMovie_QueuedForTwoFiles_StillNamesIt(bool secondFileRunning)
+    {
+        var (queue, generator, activities) = Create();
+        var first = new TaskCompletionSource<TrickplayGenerateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), "0000000000000001", Arg.Any<CancellationToken>())
+            .Returns(call => first.Task.WaitAsync(call.ArgAt<CancellationToken>(3)));
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), "0000000000000002", Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                secondStarted.SetResult();
+                return new TaskCompletionSource<TrickplayGenerateResult>().Task.WaitAsync(call.ArgAt<CancellationToken>(3));
+            });
+        queue.Enqueue(1, "ABC-1", "0000000000000001", 60);
+        queue.Enqueue(1, "ABC-1", "0000000000000002", 60);
+        await queue.StartAsync(CancellationToken.None);
+        await Poll.UntilAsync(() => activities.Current is { Cancel: not null, Message: "Generating trickplay 1 of 2: ABC-1" });
+        if (secondFileRunning)
+        {
+            first.SetResult(TrickplayGenerateResult.Superseded);
+            await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        activities.Current!.Cancel!.Request();
+        activities.Current!.Cancel!.Request();
+
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
+        Assert.Equal("Stopped. No trickplay generated for ABC-1", activities.Current!.Message);
+        await queue.StopAsync(CancellationToken.None);
+        queue.Dispose();
+    }
+
+    [Fact]
+    public async Task CancelledDuringTheLastOfSeveralMovies_KeepsTheCount()
+    {
+        var (queue, generator, activities) = Create();
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Generated);
+        generator.GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => new TaskCompletionSource<TrickplayGenerateResult>().Task.WaitAsync(call.ArgAt<CancellationToken>(3)));
+        queue.Enqueue(1, "ABC-1", "0000000000000001", 60);
+        queue.Enqueue(2, "ABC-2", "0000000000000002", 60);
+        await queue.StartAsync(CancellationToken.None);
+        await Poll.UntilAsync(() => activities.Current?.Message.StartsWith("Generating trickplay 2 of 2: ABC-2") == true);
+
+        activities.Current!.Cancel!.Request();
+        activities.Current!.Cancel!.Request();
+
+        await Poll.UntilAsync(() => activities.Current is { IsRunning: false });
+        Assert.Equal("Stopped. Generated trickplay for 1 movie", activities.Current!.Message);
+        await queue.StopAsync(CancellationToken.None);
+        queue.Dispose();
+    }
+
     [Fact]
     public async Task TheFirstStepClickedAgain_InAnotherTab_LeavesTheCurrentMovieRunning()
     {

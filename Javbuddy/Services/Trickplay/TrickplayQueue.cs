@@ -54,6 +54,10 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
         public int Generated { get; set; }
         public int Failures { get; set; }
 
+        /// <summary>The movie's code while the batch is about that one movie only; null once another one was started
+        /// or dropped by a cancel. Under the queue's gate.</summary>
+        public string? OnlyCode { get; set; }
+
         // The batch's decode speed so far: the video seconds of its finished generations and the time they took.
         public double DecodedSeconds { get; set; }
         public double DecodingSeconds { get; set; }
@@ -117,11 +121,14 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
         {
             // The batch the button was for is over.
             if (batch != target || (target.Stopping && !stopCurrent)) return;
+            var waiting = pending.Values.Where(j => j != target.Current).ToList();
+            // What was queued since the first cancel isn't part of this batch.
+            if (!target.Stopping && waiting.Any(j => j.Code != target.OnlyCode)) target.OnlyCode = null;
             target.Stopping = true;
             Interlocked.Increment(ref cancelCount);
-            foreach (var key in pending.Where(p => p.Value != target.Current).Select(p => p.Key).ToList())
+            foreach (var job in waiting)
             {
-                pending.Remove(key);
+                pending.Remove(job.Key);
             }
             waitingSeconds = 0;
             refresh = target.Refresh;
@@ -138,12 +145,20 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
     {
         var failures = finished.Failures > 0 ? $", {finished.Failures} failed" : "";
         var summary = finished.Stopping
-            ? $"Stopped. Generated trickplay for {finished.Generated} {(finished.Generated == 1 ? "movie" : "movies")}{failures}"
+            ? finished.OnlyCode is { } code
+                ? StoppedMessage(code, finished.Generated > 0, finished.Failures > 0)
+                : $"Stopped. Generated trickplay for {finished.Generated} {(finished.Generated == 1 ? "movie" : "movies")}{failures}"
             : finished.Done == 0
                 ? "No trickplay left to generate"
                 : $"Generated trickplay for {finished.Generated} of {finished.Done} {(finished.Done == 1 ? "movie" : "movies")}{failures}";
         activities.Complete(finished.ActivityId, summary, failed: finished.Generated == 0 && finished.Failures > 0);
     }
+
+    /// <summary>How a cancelled batch of a single movie ended: the first cancel lets that movie finish.</summary>
+    private static string StoppedMessage(string code, bool generated, bool failed) =>
+        generated ? $"Stopped. Generated trickplay for {code}"
+        : failed ? $"Stopped. Generating trickplay for {code} failed"
+        : $"Stopped. No trickplay generated for {code}";
 
     /// <summary>Starts the job unless a cancel dropped it, in the current batch or a new one. Null when it was dropped.</summary>
     private Batch? TryStart(Job job)
@@ -164,6 +179,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
                 waitingSeconds = Math.Max(0, waitingSeconds - (job.DurationSeconds ?? 0));
                 isNew = batch is null;
                 started = batch ??= new Batch();
+                started.OnlyCode = isNew || started.OnlyCode == job.Code ? job.Code : null;
                 started.Current = job;
             }
         }
