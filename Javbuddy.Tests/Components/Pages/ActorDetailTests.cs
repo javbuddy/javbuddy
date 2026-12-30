@@ -834,7 +834,7 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void ActorDetail_RendersStaticJellyfinBadge_WhenJellyfinPersonIdLinked_ButClientReturnsNull()
+    public void ActorDetail_HasNoJellyfinBadge_WhenLinked_ButJellyfinIsOff()
     {
         var actor = new Actor
         {
@@ -853,13 +853,8 @@ public class ActorDetailTests : InteractiveBunitContext
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
-        // Clickable link is NOT rendered
-        Assert.Empty(cut.FindAll("a.actor-badge-jellyfin"));
-
-        // Static badge IS rendered
-        var badge = cut.FindAll("span.actor-badge").FirstOrDefault(b => b.TextContent.Trim() == "Jellyfin");
-        Assert.NotNull(badge);
-        Assert.Equal("Jellyfin Person ID", badge.GetAttribute("title"));
+        Assert.NotEmpty(cut.FindAll(".actor-hero"));
+        Assert.DoesNotContain("Jellyfin", cut.Find(".actor-hero").TextContent);
     }
 
     [Fact]

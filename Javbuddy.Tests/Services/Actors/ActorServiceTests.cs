@@ -295,6 +295,24 @@ public class ActorServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("person-2", null)]
+    [InlineData("", null)]
+    [InlineData("person-1", "old-server")]
+    public async Task UpdateAsync_ChangingThePersonId_ClearsTheOldServerId(string personId, string? expectedServerId)
+    {
+        using var factory = new TestDbContextFactory();
+        var id = (await factory.AddAsync(new Actor { FirstName = "Yua", JellyfinPersonId = "person-1", JellyfinServerId = "old-server" })).Id;
+
+        var result = await TestServices.ActorService(factory).UpdateAsync(new ActorUpdateModel { Id = id, FirstName = "Yua", JellyfinPersonId = personId, HeightCm = 160 });
+
+        Assert.True(result.Success);
+        await using var db = await factory.CreateDbContextAsync();
+        var updated = await db.Actors.SingleAsync();
+        Assert.Equal(160, updated.HeightCm);
+        Assert.Equal(expectedServerId, updated.JellyfinServerId);
+    }
+
     [Fact]
     public async Task UpdateAsync_RenamingActor_PreservesOldNameAsAlias_AndUpdatesLinkedMovieMetaActresses()
     {

@@ -50,7 +50,7 @@
                     Enable Jellyfin integration
                 </label>
             </div>
-            <div class="form-text">When disabled, no Jellyfin links are looked up and background link sync is skipped.</div>
+            <div class="form-text">When disabled, no Jellyfin links are shown or looked up and background link sync is skipped. The stored links are kept.</div>
         </div>
         <div class="mb-3">
             <label class="form-label" for="jellyfin-base-url">Base URL (internal API)</label>
@@ -84,6 +84,14 @@
                 checked @lastLinkSyncChecked, linked @lastLinkSyncMatched.
             </p>
         }
+        <hr />
+        <h6>Stored links</h6>
+        <p class="text-muted">
+            Remove them when you give up Jellyfin for good or move to another Jellyfin server: the background sync
+            doesn't check existing links again, so they would keep pointing at the old one. For another server, save its address and API key first, then
+            remove the links.
+        </p>
+        <RemoveJellyfinLinksButton />
     </ExtraContent>
 </ConnectionSettingsCard>
 

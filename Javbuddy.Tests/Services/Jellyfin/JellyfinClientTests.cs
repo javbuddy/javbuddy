@@ -184,6 +184,19 @@ public class JellyfinClientTests
         Assert.Equal("http://localhost:8096/web/index.html#!/details?id=item-abc&serverId=server-explicit-123", url);
     }
 
+    [Theory]
+    [InlineData(null, "key")]
+    [InlineData("http://localhost:8096", null)]
+    public async Task EnabledButNotConfigured_CountsAsOff_AndGivesNoWebUrl(string? baseUrl, string? apiKey)
+    {
+        using var factory = new TestDbContextFactory();
+        await factory.AddAsync(new JellyfinSettings { BaseUrl = baseUrl, ApiKey = apiKey, Enabled = true });
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, TestConfig.Empty);
+
+        Assert.False(await client.IsEnabledAsync());
+        Assert.Null(await client.GetWebUrlAsync("item-1", "server-1"));
+    }
+
     [Fact]
     public async Task GetWebUrlAsync_ReturnsNull_WhenDisabled()
     {

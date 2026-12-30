@@ -346,15 +346,24 @@ public static class TestServices
     public static JavbuddyMetrics JavbuddyMetrics(TimeProvider? time = null) =>
         new(time ?? TimeProvider.System);
 
+    public static JellyfinLinkService JellyfinLinkService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        MovieChangeNotifier? movieChangeNotifier = null,
+        ActorEditLock? actorLock = null,
+        JellyfinLinkRemovals? linkRemovals = null) =>
+        new(dbFactory, movieChangeNotifier ?? MovieChangeNotifier(), actorLock ?? new ActorEditLock(), linkRemovals ?? new JellyfinLinkRemovals());
+
     public static JellyfinLinkSyncTask JellyfinLinkSyncTask(
         IJellyfinClient jellyfinClient,
         IDbContextFactory<AppDbContext> dbFactory,
         IConfiguration configuration,
-        MovieChangeNotifier? movieChangeNotifier = null) =>
+        MovieChangeNotifier? movieChangeNotifier = null,
+        JellyfinLinkRemovals? linkRemovals = null) =>
         new(
             jellyfinClient,
             dbFactory,
             configuration,
+            linkRemovals ?? new JellyfinLinkRemovals(),
             movieChangeNotifier ?? MovieChangeNotifier(),
             TimeProvider.System);
 

@@ -57,7 +57,7 @@ else
                 <DropdownToggleItem Label="@filter.ImageFilterLabel" Active="@(filter.Images != ActorImageFilter.All)" OnClick="() => ApplyFilterAsync(filter.CycleImages)" />
                 <DropdownToggleItem Label="@filter.TransgenderFilterLabel" Active="@(filter.Transgender != ActorTransgenderFilter.All)" OnClick="() => ApplyFilterAsync(filter.CycleTransgender)" />
                 <div class="sort-dropdown-divider"></div>
-                @if (jellyfinEnabled)
+                @if (filter.JellyfinEnabled)
                 {
                     <DropdownToggleItem Label="Linked to Jellyfin" Active="@(filter.JellyfinLinkedOnly)" OnClick="() => ApplyFilterAsync(() => filter.JellyfinLinkedOnly = !filter.JellyfinLinkedOnly)" />
                 }
@@ -384,7 +384,6 @@ else
 
     // The list's filter-independent counts; null while the page loads.
     private ActorListFacets? facets;
-    private bool jellyfinEnabled;
     private readonly ActorListFilter filter = new();
     // What the search box holds; it becomes filter.Text once typing pauses.
     private string typedText = "";
@@ -475,7 +474,7 @@ else
 
         if (CompressedJson.FromHandoverBytes<ActorsFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
         {
-            jellyfinEnabled = prerendered.JellyfinEnabled;
+            filter.JellyfinEnabled = prerendered.JellyfinEnabled;
             ApplyFacets(prerendered.Facets with { HeightBounds = prerendered.HeightBounds?.ToBounds() });
             windowStart = prerendered.WindowStart;
             filteredCount = prerendered.FilteredCount;
@@ -483,12 +482,12 @@ else
             return;
         }
 
-        jellyfinEnabled = await ActorService.IsJellyfinEnabledAsync();
+        filter.JellyfinEnabled = await ActorService.IsJellyfinEnabledAsync();
         await ReloadListAsync();
         if (!RendererInfo.IsInteractive && facets is not null)
         {
             PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(new ActorsFirstScreen(
-                jellyfinEnabled, facets, HeightRange.From(facets.HeightBounds), EffectiveWindowStart, filteredCount, visibleActors));
+                filter.JellyfinEnabled, facets, HeightRange.From(facets.HeightBounds), EffectiveWindowStart, filteredCount, visibleActors));
         }
     }
 
@@ -727,7 +726,7 @@ else
 
     private RenderFragment PillsFragment(ActorCardModel actor) => __builder =>
     {
-        if (actor.HasJellyfin)
+        if (filter.JellyfinEnabled && actor.HasJellyfin)
         {
             <span class="actor-pill actor-pill-jellyfin">Jellyfin</span>
         }

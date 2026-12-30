@@ -209,6 +209,8 @@ public static class ServiceRegistration
         services.AddScoped<IWantedReleaseService, WantedReleaseService>();
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();
+        services.AddSingleton<JellyfinLinkRemovals>();
+        services.AddScoped<IJellyfinLinkService, JellyfinLinkService>();
         services.AddScoped<IMediaServerClient>(sp => sp.GetRequiredService<IJellyfinClient>());
         services.AddSingleton<LibraryFolderIndexCache>();
         services.AddSingleton<LocalLibraryRootPathsCache>();

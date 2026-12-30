@@ -175,6 +175,7 @@ public sealed class ActorEnrichmentService(
             && !string.Equals(actor.JellyfinPersonId, result.JellyfinPersonId, StringComparison.Ordinal))
         {
             actor.JellyfinPersonId = result.JellyfinPersonId.Trim();
+            actor.JellyfinServerId = null; // the old person id's; the link sync fills in the configured server's
             updatedFields.Add(nameof(actor.JellyfinPersonId));
         }
 

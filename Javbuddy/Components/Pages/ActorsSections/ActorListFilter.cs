@@ -36,6 +36,13 @@ public sealed class ActorListFilter
         ExcludedContentTypes.Clear();
     }
     public bool JellyfinLinkedOnly { get; set; }
+
+    /// <summary>Whether Jellyfin is on and configured, set by the page. While it isn't, the menu has no entry for
+    /// <see cref="JellyfinLinkedOnly"/>, so one restored from the saved view doesn't filter (but stays saved).</summary>
+    public bool JellyfinEnabled { get; set; } = true;
+
+    private bool JellyfinFilterActive => JellyfinEnabled && JellyfinLinkedOnly;
+
     public bool FavoritesOnly { get; set; }
     public bool NoMetadataOnly { get; set; }
     public bool MissingMoviesOnly { get; set; }
@@ -64,7 +71,7 @@ public sealed class ActorListFilter
         (Photo != ActorPhotoFilter.All ? 1 : 0) +
         (Images != ActorImageFilter.All ? 1 : 0) +
         ContentTypes.Count + ExcludedContentTypes.Count +
-        (JellyfinLinkedOnly ? 1 : 0) +
+        (JellyfinFilterActive ? 1 : 0) +
         (FavoritesOnly ? 1 : 0) +
         (NoMetadataOnly ? 1 : 0) +
         (MissingMoviesOnly ? 1 : 0) +
@@ -239,7 +246,7 @@ public sealed class ActorListFilter
         Transgender = Transgender,
         ContentTypes = [.. ContentTypes],
         ExcludedContentTypes = [.. ExcludedContentTypes],
-        JellyfinLinkedOnly = JellyfinLinkedOnly,
+        JellyfinLinkedOnly = JellyfinFilterActive,
         FavoritesOnly = FavoritesOnly,
         NoMetadataOnly = NoMetadataOnly,
         MissingMoviesOnly = MissingMoviesOnly,
