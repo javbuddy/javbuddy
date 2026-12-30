@@ -25,7 +25,7 @@ Conventions:
 
 ### Fixed
 
-- **A damaged spot in a video file no longer ends playback.** Chrome gives up at the first frame it can't decode, and the player then said that the format may not be supported. The player now skips the damaged part, says so for a few seconds and plays on, in clips too. If it can't get past the damage, the message says that the file is damaged, and what comes before the damage can still be played.
+- **A damaged spot in a video file no longer ends playback.** Chrome gives up at the first frame it can't decode, and the player then said that the format may not be supported. The player now skips the damaged part, says so for a few seconds and plays on, in clips too. If it can't get past the damage, the message says that the file is damaged, and what comes before the damage can still be played. (#771)
 
 ## [1.0.0-rc.1] - 2026-12-30
 
