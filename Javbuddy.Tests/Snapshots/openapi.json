@@ -1949,7 +1949,6 @@
       },
       "FeatureFilter": {
         "enum": [
-          "brokenBFrames",
           "favorites",
           "hasFavoriteActor",
           "hasFavoriteScene",
@@ -2671,9 +2670,6 @@
             },
             "type": "array"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "format": "int32",
             "type": "integer"
@@ -2800,7 +2796,6 @@
           "director",
           "genreItems",
           "genres",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "isVr",
@@ -3306,7 +3301,6 @@
           "features": {
             "items": {
               "enum": [
-                "brokenBFrames",
                 "favorites",
                 "hasFavoriteActor",
                 "hasFavoriteScene",
@@ -9489,105 +9483,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MovieDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKey": []
-          },
-          {
-            "Bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/movies/{id}/broken-bframes": {
-      "put": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "int32",
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FlagRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MovieDetail"
-                }
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
                 }
               }
             }

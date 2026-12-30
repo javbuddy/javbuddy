@@ -180,6 +180,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
 
         var checkedAt = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
         await using var db = open(schema);
+        await OlderDatabase.DefaultRemovedColumnsAsync(db);
         Movie Linked(string number, string item, MovieStatus status = MovieStatus.Got) => new()
         {
             Code = $"ABP-{number}",

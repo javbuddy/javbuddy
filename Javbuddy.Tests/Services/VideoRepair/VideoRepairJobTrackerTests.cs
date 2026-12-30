@@ -110,6 +110,18 @@ public class VideoRepairJobTrackerTests
     }
 
     [Fact]
+    public async Task GetOrStart_OnlySomeFilesRepaired_SaysHowMany()
+    {
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = TestServices.VideoRepairJobTracker(activities);
+
+        await tracker.GetOrStart(1, null, "HMN-168", "3 files", (_, _) =>
+            Task.FromResult(VideoRepairResult.Ok("/path/HMN-168.mp4") with { SomeRepaired = (1, 2) })).Task!;
+
+        Assert.Equal(new TaskActivity("Repairing · HMN-168", "Repaired 1 of 3 files (HMN-168); found no broken frame times in the rest.", false), activities.Current);
+    }
+
+    [Fact]
     public async Task GetOrStart_RepairFails_MarksActivityFailed()
     {
         var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);

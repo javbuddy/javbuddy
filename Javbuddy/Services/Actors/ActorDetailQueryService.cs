@@ -85,7 +85,6 @@ public sealed class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFa
                     MediaSubtitleCount = m.MediaSubtitleCount,
                     MediaHasSubtitleFile = m.MediaHasSubtitleFile,
                     MediaHasTrailerFile = m.MediaHasTrailerFile,
-                    HasBrokenBFrames = m.HasBrokenBFrames,
                     HasUnmatchedActors = m.HasUnmatchedActors,
                     UnmatchedActorNames = m.UnmatchedActorNames,
                     NfoDriftKind = m.NfoDriftKind,

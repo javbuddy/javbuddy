@@ -144,21 +144,6 @@ public class MovieDetailBadgesTests : BunitContext
     }
 
     [Fact]
-    public void BrokenBFrames_OffersTheRepair_ButNotForAMissingMovie()
-    {
-        var movie = GotMovie();
-        movie.HasBrokenBFrames = true;
-        var cut = RenderBadges(movie);
-
-        cut.Find("button.movie-detail-badge-danger").Click();
-
-        Assert.Equal([MovieDetailDialog.VideoRepair], opened);
-
-        movie.Status = MovieStatus.Missing;
-        Assert.Empty(RenderBadges(movie).FindAll("button.movie-detail-badge-danger"));
-    }
-
-    [Fact]
     public async Task TheCleanupBlacklistBadge_RemovesTheMovieFromItAndReloadsTheCore()
     {
         var movie = GotMovie();

@@ -10,7 +10,7 @@
 @inject NavigationManager Nav
 @inject ILogger<MovieDetailBadges> Logger
 
-@* Movie Detail's badge row: status, content type, the NFO drift, Cleanup blacklist and broken B-frame flags,
+@* Movie Detail's badge row: status, content type, the NFO drift and Cleanup blacklist flags,
    the cast age warning, runtime, year, code, studio, label and series, the resolution, VR format and file size, the
    Versions picker for the primary version, the Jellyfin link, how often and long it was watched, and
    last the Play button with its menu of the highlights and apexes. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
@@ -31,16 +31,6 @@
     {
         <button type="button" class="movie-detail-badge movie-detail-badge-warning" @onclick="RemoveFromCleanupBlacklist" disabled="@(!Interactive)" title="Excluded from the Cleanup review queue — click to remove">
             Blacklisted from Cleanup
-        </button>
-    }
-    @if (Movie.HasBrokenBFrames && Movie.Status != MovieStatus.Missing)
-    {
-        <button type="button" class="movie-detail-badge movie-detail-badge-danger" @onclick="() => Open(MovieDetailDialog.VideoRepair)" title="Broken B-frame timestamps detected / marked — click to repair">
-            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" class="me-1">
-                <path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z" />
-                <path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z" />
-            </svg>
-            Broken B-Frames
         </button>
     }
     @if (MovieDetailText.UnderageCastTooltip(CastEntries) is { } underageCastTooltip)

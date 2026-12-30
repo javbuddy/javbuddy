@@ -11,6 +11,20 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Repair Video checks the video first.** If its frame times aren't broken, the file is left as it is instead of being rewritten for nothing; with several versions, only the broken ones are repaired. The check looks at a few places in the video, so you can still choose **Repair Anyway**. (#739)
+- **Repair Video is also on the Review and Cleanup pages.** It runs in the background, so you can go on with the next movie. (#739)
+- **A movie's files can't be deleted while its video is being rewritten.** During a repair, a scene removal or while chapters are written, deleting the movie with its files is refused, on Cleanup, on Movie Detail and through the API. Before, the job could go on writing into the deleted folder. (#739)
+- **Player and Review shortcuts are off behind an open dialog.** Pressing **N** in the Repair Video dialog, for example, doesn't go on to the next movie. (#739)
+- **Remove scenes checks for broken frame times before it cuts.** It leaves such a video unchanged and asks you to repair it first, since a repair after the cut can fail. A video it can't read well enough to check isn't cut either. (#739)
+
+### Removed
+
+- **The "Broken B-Frames" mark on movies is gone.** With it go its button and **Repair Broken B-Frames** on the Review and Cleanup pages, its badge, and its entry in the **Filter** menu and the DeoVR groups. **Repair Video** still repairs a movie, now on those two pages as well (see *Changed*). The upgrade deletes the marks you have set: to repair those movies later, filter the Movies page by **Broken B-Frames** and note them down before you upgrade. A DeoVR group that filtered by nothing else now shows every movie. **Remove scenes** no longer goes by the mark: it checks the video itself (see *Changed*). (#739)
+- **Breaking (API): `PUT /movies/{id}/broken-bframes`, the field `hasBrokenBFrames` of a movie and the filter feature `brokenBFrames` are gone.** The address answers 404, and `POST /movies/query` and `POST /nfo/push` refuse the feature with a 400. Remove them from your script. (#739)
+- **Breaking (MCP): the tool `set_broken_bframes` and the field `hasBrokenBFrames` are gone.** Remove them from saved prompts. (#739)
+
 ## [0.22.0] - 2026-12-30
 
 **Updating from 0.21.0:** if you open Javbuddy under your own host name, such as `jav.example.com` or a `.ts.net` name, set `AllowedHosts` before you restart; IP addresses and local names need nothing (first entry under **Changed**). If you use the API or the MCP server, read the other entries marked **Breaking**. Movies can no longer be sorted by title. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Coming from 0.18.0 or earlier, also read the [0.19.0 note](#0190---2026-12-25).

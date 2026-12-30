@@ -10,19 +10,20 @@ public interface IVideoRepairService
 {
     Task<IReadOnlyList<VideoRepairCandidate>> GetRepairCandidatesAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary>Rewrites the movie's video, or every version when <paramref name="movieFileId"/> is null, but only files whose
+    /// frame times are broken (or can't be checked) unless <paramref name="evenIfFine"/>: the check only takes samples.</summary>
     Task<VideoRepairResult> RepairAsync(
         int movieId,
         int? movieFileId = null,
+        bool evenIfFine = false,
         IProgress<FfmpegProgress>? progress = null,
         CancellationToken ct = default);
 
+    /// <summary>Runs <see cref="RepairAsync"/> as a background job.</summary>
     Task<VideoRepairJob> StartRepairJobAsync(
         int movieId,
         int? movieFileId = null,
-        CancellationToken ct = default);
-
-    Task<int> StartBatchRepairAsync(
-        IReadOnlyList<int> movieIds,
+        bool evenIfFine = false,
         CancellationToken ct = default);
 }
 
@@ -64,13 +65,11 @@ public sealed class VideoRepairService(
                     DurationSeconds = f.DurationSeconds ?? movie.MediaDurationSeconds ?? 0,
                     ResolutionDisplay = f.ResolutionDisplay ?? (movie.MediaWidth is > 0 && movie.MediaHeight is > 0 ? $"{movie.MediaWidth}x{movie.MediaHeight}" : null),
                     IsPrimary = f.IsPrimary,
-                    HasBrokenBFrames = movie.HasBrokenBFrames,
                 })
                 .ToList();
             if (candidates.Count > 1)
             {
-                // HasBrokenBFrames is a movie-level flag, so it can only be cleared once every
-                // version has been repaired: offer repairing them all in one job.
+                // Offer repairing them all in one job.
                 candidates.Add(new VideoRepairCandidate
                 {
                     MovieId = movie.Id,
@@ -80,7 +79,6 @@ public sealed class VideoRepairService(
                     VersionTag = "All versions",
                     FileSizeBytes = candidates.Sum(c => c.FileSizeBytes),
                     DurationSeconds = candidates.Max(c => c.DurationSeconds),
-                    HasBrokenBFrames = movie.HasBrokenBFrames,
                 });
             }
 
@@ -102,7 +100,6 @@ public sealed class VideoRepairService(
                     DurationSeconds = movie.MediaDurationSeconds ?? 0,
                     ResolutionDisplay = movie.MediaWidth is > 0 && movie.MediaHeight is > 0 ? $"{movie.MediaWidth}x{movie.MediaHeight}" : null,
                     IsPrimary = true,
-                    HasBrokenBFrames = movie.HasBrokenBFrames,
                 }
             ];
         }
@@ -113,12 +110,12 @@ public sealed class VideoRepairService(
     public async Task<VideoRepairResult> RepairAsync(
         int movieId,
         int? movieFileId = null,
+        bool evenIfFine = false,
         IProgress<FfmpegProgress>? progress = null,
         CancellationToken ct = default)
     {
         string movieCode;
         List<RepairTarget> targets;
-        bool clearsBrokenFlag;
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -157,10 +154,6 @@ public sealed class VideoRepairService(
                     ? []
                     : [new RepairTarget(movie.MediaVideoFileName, movie.MediaDurationSeconds ?? 0)];
             }
-
-            // HasBrokenBFrames is per movie, not per file: repairing one version of a multi-version
-            // movie must not hide the versions that were left untouched.
-            clearsBrokenFlag = movieFileId is null || movie.MovieFiles.Count <= 1;
         }
 
         var folder = await folderResolver.ResolveMovieFolderPathAsync(movieCode, ct);
@@ -171,16 +164,33 @@ public sealed class VideoRepairService(
 
         if (targets.Count == 0)
         {
-            // No file is known, e.g. because the last rescan found the folder empty. Every video, not just the first: the whole
-            // movie loses its broken flag afterwards.
+            // No file is known, e.g. because the last rescan found the folder empty. Every video, not just the first.
             targets = [.. MovieVersionParser.FindVideoFiles(folder).Select(path => new RepairTarget(Path.GetFileName(path), 0))];
             if (targets.Count == 0) return VideoRepairResult.Failed($"No video file found in {folder}.");
         }
 
-        // Before the first file is rewritten: the movie would stay flagged, and the next try would rewrite that file again.
+        // Before the first file is rewritten: otherwise the next try would rewrite that file again.
         if (targets.Select(t => VideoFileReplacer.RefuseSymbolicLink(Path.Combine(folder, t.FileName))).FirstOrDefault(r => r is not null) is { } isLink)
         {
             return VideoRepairResult.Failed(isLink);
+        }
+
+        var leftAlone = 0;
+        if (!evenIfFine)
+        {
+            progress?.Report(new FfmpegProgress(0, TimeSpan.Zero, Checking: true));
+            List<RepairTarget> broken = [];
+            foreach (var target in targets)
+            {
+                var path = Path.Combine(folder, target.FileName);
+                // One that can't be checked goes on: the repair says what is wrong with it.
+                var info = await ffmpegClient.ProbeAsync(path, ct);
+                if (info is null || await FrameTimesCheck.IsBrokenAsync(ffmpegClient, path, info, ct) is not false) broken.Add(target);
+            }
+            if (broken.Count == 0) return VideoRepairResult.Unneeded();
+            leftAlone = targets.Count - broken.Count;
+            targets = broken;
+            progress?.Report(new FfmpegProgress(0, TimeSpan.Zero));
         }
 
         var repairedCount = 0;
@@ -215,22 +225,8 @@ public sealed class VideoRepairService(
             }
         }
 
-        if (clearsBrokenFlag)
-        {
-            await MovieConcurrency.RetryAsync(async () =>
-            {
-                await using var db = await dbFactory.CreateDbContextAsync(ct);
-                var movie = await db.Movies.FindAsync([movieId], ct);
-                if (movie is not null && movie.HasBrokenBFrames)
-                {
-                    movie.HasBrokenBFrames = false;
-                    await db.SaveChangesAsync(ct);
-                }
-            });
-        }
-
         movieChangeNotifier.NotifyChanged();
-        return VideoRepairResult.Ok(lastRepairedPath!);
+        return VideoRepairResult.Ok(lastRepairedPath!) with { SomeRepaired = leftAlone > 0 ? (repairedCount, leftAlone) : null };
     }
 
     private async Task<VideoRepairResult> RepairFileAsync(
@@ -281,7 +277,7 @@ public sealed class VideoRepairService(
         }
     }
 
-    public async Task<VideoRepairJob> StartRepairJobAsync(int movieId, int? movieFileId = null, CancellationToken ct = default)
+    public async Task<VideoRepairJob> StartRepairJobAsync(int movieId, int? movieFileId = null, bool evenIfFine = false, CancellationToken ct = default)
     {
         string movieCode;
         string fileName;
@@ -325,7 +321,7 @@ public sealed class VideoRepairService(
             movieFileId,
             movieCode,
             fileName,
-            (services, prog, token) => ForJob(services).RepairAsync(movieId, movieFileId, prog, token));
+            (services, prog, token) => ForJob(services).RepairAsync(movieId, movieFileId, evenIfFine, prog, token));
 
         if (job.Kind != VideoFileJobKind.Repair)
         {
@@ -340,25 +336,6 @@ public sealed class VideoRepairService(
         }
 
         return job;
-    }
-
-    public async Task<int> StartBatchRepairAsync(IReadOnlyList<int> movieIds, CancellationToken ct = default)
-    {
-        var startedCount = 0;
-        foreach (var id in movieIds.Distinct())
-        {
-            if (jobTracker.IsRunning(id)) continue;
-            try
-            {
-                await StartRepairJobAsync(id, null, ct);
-                startedCount++;
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                logger.LogWarning(ex, "Failed to start repair job for movie #{MovieId}", id);
-            }
-        }
-        return startedCount;
     }
 
     private sealed record RepairTarget(string FileName, double DurationSeconds);

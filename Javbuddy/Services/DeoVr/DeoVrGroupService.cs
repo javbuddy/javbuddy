@@ -43,7 +43,7 @@ public static class DeoVrGroupFilter
             if (JsonNode.Parse(json) is not JsonObject stored) return new MovieGridFilter();
             // No "v" is a group saved before the format was versioned: the same shape as version 1.
             stored.Remove(VersionProperty);
-            return MigrateLegacyHasScenes(stored.Deserialize<MovieGridFilter>(Options) ?? new MovieGridFilter());
+            return MigrateLegacyFeatures(stored.Deserialize<MovieGridFilter>(Options) ?? new MovieGridFilter());
         }
         catch (JsonException)
         {
@@ -51,14 +51,17 @@ public static class DeoVrGroupFilter
         }
     }
 
-    // A group saved with "Has scenes" (replaced by the Scenes count range) is converted here, so both the
-    // /deovr list and the Settings editor apply it without the group having to be re-saved.
-    private static MovieGridFilter MigrateLegacyHasScenes(MovieGridFilter filter)
+    // A group saved with "Has scenes" (replaced by the Scenes count range) or "Broken B-frames" (gone) is converted here, so
+    // both the /deovr list and the Settings editor apply it without the group having to be re-saved.
+    private static MovieGridFilter MigrateLegacyFeatures(MovieGridFilter filter)
     {
-        if (filter.Features is not { } saved || !saved.Contains(MovieFeatureFilterOption.HasScenes)) return filter;
+        if (filter.Features is not { } saved) return filter;
         var features = new HashSet<MovieFeatureFilterOption>(saved);
-        var counts = MovieGridFilterMigrations.MigrateLegacyHasScenes(features, filter.Counts ?? MovieCountSelection.Empty);
-        return filter with { Features = [.. features], Counts = counts };
+        MovieGridFilterMigrations.DropRetired(features);
+        var counts = features.Contains(MovieFeatureFilterOption.HasScenes)
+            ? MovieGridFilterMigrations.MigrateLegacyHasScenes(features, filter.Counts ?? MovieCountSelection.Empty)
+            : filter.Counts;
+        return features.Count == saved.Count ? filter : filter with { Features = [.. features], Counts = counts };
     }
 }
 

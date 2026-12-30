@@ -1110,9 +1110,6 @@
               "code": {
                 "type": "string"
               },
-              "hasBrokenBFrames": {
-                "type": "boolean"
-              },
               "id": {
                 "type": "integer"
               },
@@ -1194,7 +1191,6 @@
             "required": [
               "cast",
               "code",
-              "hasBrokenBFrames",
               "id",
               "isFavorite",
               "nfoDrift",
@@ -1271,9 +1267,6 @@
               "code": {
                 "type": "string"
               },
-              "hasBrokenBFrames": {
-                "type": "boolean"
-              },
               "id": {
                 "type": "integer"
               },
@@ -1355,7 +1348,6 @@
             "required": [
               "cast",
               "code",
-              "hasBrokenBFrames",
               "id",
               "isFavorite",
               "nfoDrift",
@@ -1450,9 +1442,6 @@
               "code": {
                 "type": "string"
               },
-              "hasBrokenBFrames": {
-                "type": "boolean"
-              },
               "id": {
                 "type": "integer"
               },
@@ -1534,7 +1523,6 @@
             "required": [
               "cast",
               "code",
-              "hasBrokenBFrames",
               "id",
               "isFavorite",
               "nfoDrift",
@@ -3888,9 +3876,6 @@
             },
             "type": "array"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -4165,7 +4150,6 @@
           "director",
           "genreItems",
           "genres",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "isVr",
@@ -4669,9 +4653,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -4753,7 +4734,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -6508,9 +6488,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -6592,7 +6569,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -7501,152 +7477,6 @@
         "type": "object"
       }
     },
-    "set_broken_bframes": {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "inputSchema": {
-        "properties": {
-          "movieId": {
-            "type": "integer"
-          },
-          "value": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "movieId",
-          "value"
-        ],
-        "type": "object"
-      },
-      "name": "set_broken_bframes",
-      "outputSchema": {
-        "properties": {
-          "cast": {
-            "items": {
-              "properties": {
-                "actorId": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "actorId",
-                "name"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "code": {
-            "type": "string"
-          },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "isFavorite": {
-            "type": "boolean"
-          },
-          "nfoDrift": {
-            "enum": [
-              "bothChanged",
-              "externalEdit",
-              "javbuddyChanged",
-              "none",
-              "unreadable"
-            ],
-            "type": "string"
-          },
-          "review": {
-            "properties": {
-              "blacklisted": {
-                "type": "boolean"
-              },
-              "lastReviewedAt": {
-                "format": "date-time",
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "snoozedUntil": {
-                "format": "date-time",
-                "type": [
-                  "null",
-                  "string"
-                ]
-              }
-            },
-            "required": [
-              "blacklisted",
-              "lastReviewedAt",
-              "snoozedUntil"
-            ],
-            "type": "object"
-          },
-          "status": {
-            "enum": [
-              "got",
-              "wanted"
-            ],
-            "type": "string"
-          },
-          "tags": {
-            "items": {
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "label": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "label"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "title": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "webUrl": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "cast",
-          "code",
-          "hasBrokenBFrames",
-          "id",
-          "isFavorite",
-          "nfoDrift",
-          "review",
-          "status",
-          "tags",
-          "title",
-          "webUrl"
-        ],
-        "type": "object"
-      }
-    },
     "set_movie_favorite": {
       "annotations": {
         "destructiveHint": false,
@@ -7696,9 +7526,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -7780,7 +7607,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -7846,9 +7672,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -7930,7 +7753,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -8156,9 +7978,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -8240,7 +8059,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -8434,9 +8252,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -8518,7 +8333,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -8580,9 +8394,6 @@
           "code": {
             "type": "string"
           },
-          "hasBrokenBFrames": {
-            "type": "boolean"
-          },
           "id": {
             "type": "integer"
           },
@@ -8664,7 +8475,6 @@
         "required": [
           "cast",
           "code",
-          "hasBrokenBFrames",
           "id",
           "isFavorite",
           "nfoDrift",
@@ -9070,9 +8880,6 @@
               "code": {
                 "type": "string"
               },
-              "hasBrokenBFrames": {
-                "type": "boolean"
-              },
               "id": {
                 "type": "integer"
               },
@@ -9154,7 +8961,6 @@
             "required": [
               "cast",
               "code",
-              "hasBrokenBFrames",
               "id",
               "isFavorite",
               "nfoDrift",
