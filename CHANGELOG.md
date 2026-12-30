@@ -11,6 +11,12 @@ Conventions:
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-30
+
+This is a release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.1`.
+
+**Updating from 0.22.0** needs no steps, unless a script or a saved prompt uses the Broken B-Frames mark: then read the two entries marked **Breaking** under **Removed**. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. 0.22.0 can't open the upgraded database, so keep that backup if you may want to go back. Coming from 0.21.0 or earlier, also read the notes of the versions in between.
+
 ### Added
 
 - **Javbuddy shows which videos won't play in a browser.** Movie Detail has the badge **Won't play in a browser** in place of **Play** for a movie whose video no common browser can play, and the Review and Cleanup pages have it too: VC-1 and other Windows Media video, and DivX, Xvid or MPEG-2 in an AVI or MKV file. The version lists mark such a version, so you can make another one the primary version, and the same name under **Features** in the **Filter** menu finds these movies. A format that only some browsers play, like HEVC, gets no badge. (#738)
@@ -1614,7 +1620,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...v1.0.0-rc.1
 [0.22.0]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/javbuddy/javbuddy/compare/v0.20.0...v0.20.1
