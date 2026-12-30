@@ -357,4 +357,49 @@ public class NavMenuTests : BunitContext
         Assert.Contains("add/new", cut.Markup);
         Assert.Equal(expectLink, cut.Markup.Contains("movies/discover"));
     }
+
+    // The icon of the collapsed sidebar (CSS shows it only there): each click opens the section's next page.
+    [Theory]
+    [InlineData("Movies", true, "", "add/new", "add/import", "movies/discover", "movies/tags", "movies/scenes", "movies/review")]
+    [InlineData("Movies", false, "", "add/new", "add/import", "movies/tags", "movies/scenes", "movies/review")]
+    [InlineData("Actors", true, "actors", "actors/photos", "actors/add/new", "actors/add/import")]
+    [InlineData("Missing", true, "missing")]
+    [InlineData("Activity", true, "activity/queue", "activity/history", "activity/torrents")]
+    [InlineData("Settings", true, "settings", "settings/connections", "settings/metadata", "settings/automatic-sorting", "settings/deovr", "settings/ui")]
+    [InlineData("System", true, "system/status", "system/tasks", "system/backups", "system/statistics")]
+    public void CollapsedIcon_GoesThroughTheSectionsPages_AndBackToTheFirst(string section, bool discovery, params string[] pages)
+    {
+        discoverySettings.IsAnyEnabledAsync(Arg.Any<CancellationToken>()).Returns(discovery);
+        using var factory = SetUpServices();
+        var nav = Services.GetRequiredService<NavigationManager>();
+        nav.NavigateTo("not-in-any-section");
+        var cut = Render<NavMenu>();
+
+        foreach (var page in pages.Append(pages[0]))
+        {
+            cut.WaitForAssertion(() => Assert.Equal(page, CollapsedIcon(cut, section).GetAttribute("href")));
+            nav.NavigateTo(page);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing", "Movies", "Movies", "")]
+    [InlineData("", "Movies", "Movies, next: Add New", "add/new")]
+    [InlineData("?q=x", "Movies", "Movies, next: Add New", "add/new")]
+    [InlineData("movies/review", "Movies", "Movies", "")]
+    [InlineData("movies/ABC-123", "Movies", "Movies", "")]
+    [InlineData("movies/ABC-123", "Activity", "Activity", "activity/queue")]
+    [InlineData("activity/torrents", "Activity", "Activity, next: Queue", "activity/queue")]
+    public void CollapsedIcon_SaysWhereItLeads(string url, string section, string label, string href)
+    {
+        using var factory = SetUpServices();
+        Services.GetRequiredService<NavigationManager>().NavigateTo(url);
+
+        var icon = CollapsedIcon(Render<NavMenu>(), section);
+
+        Assert.Equal((label, label, href), (icon.GetAttribute("title"), icon.GetAttribute("aria-label"), icon.GetAttribute("href")));
+    }
+
+    private static AngleSharp.Dom.IElement CollapsedIcon(IRenderedComponent<NavMenu> cut, string section) =>
+        cut.Find($".nav-cycle-link[aria-label^='{section}']");
 }
