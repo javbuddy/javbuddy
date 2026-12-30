@@ -418,6 +418,22 @@ public class MovieCleanupServiceTests
     }
 
     [Fact]
+    public async Task UnsnoozeAsync_PutsTheMovieBackInBothQueues()
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, root) = CreateService(factory);
+        using var _ = root;
+        var movieId = (await factory.AddAsync(new Movie { Code = "SNZ-1", Status = MovieStatus.Got })).Id;
+        await service.SnoozeAsync(movieId);
+        Assert.Empty(await service.BuildQueueAsync(CleanupOrder.Random));
+
+        Assert.True((await service.UnsnoozeAsync(movieId)).Success);
+
+        Assert.Equal([movieId], await service.BuildQueueAsync(CleanupOrder.Random));
+        Assert.Equal([movieId], await service.BuildQueueAsync(CleanupOrder.Random, mode: CleanupMode.Review));
+    }
+
+    [Fact]
     public async Task SnoozeAsync_MovieNotFound_ReturnsFailure()
     {
         using var factory = new TestDbContextFactory();
@@ -425,6 +441,7 @@ public class MovieCleanupServiceTests
         using var _ = root;
 
         Assert.False((await service.SnoozeAsync(999)).Success);
+        Assert.False((await service.UnsnoozeAsync(999)).Success);
         Assert.False((await service.BlacklistAsync(999)).Success);
         Assert.False((await service.UnblacklistAsync(999)).Success);
     }

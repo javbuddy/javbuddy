@@ -17,7 +17,6 @@ namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 public class MovieDetailBadgesTests : BunitContext
 {
     private readonly IMovieService movieService = Substitute.For<IMovieService>();
-    private readonly IMovieCleanupService cleanupService = Substitute.For<IMovieCleanupService>();
     private readonly MovieFilterNavigationState filterState = TestServices.MovieFilterNavigationState();
     private readonly List<MovieDetailDialog> opened = [];
     private readonly List<MovieParts> reloaded = [];
@@ -27,7 +26,6 @@ public class MovieDetailBadgesTests : BunitContext
     public MovieDetailBadgesTests()
     {
         Services.AddSingleton(movieService);
-        Services.AddSingleton(cleanupService);
         Services.AddSingleton(filterState);
     }
 
@@ -164,19 +162,6 @@ public class MovieDetailBadgesTests : BunitContext
         var playable = RenderBadges(movie, p => p.Add(x => x.CanPlay, true));
         Assert.Empty(playable.FindAll(".movie-detail-badge-unplayable"));
         Assert.Single(playable.FindAll(".movie-detail-badge-play"));
-    }
-
-    [Fact]
-    public async Task TheCleanupBlacklistBadge_RemovesTheMovieFromItAndReloadsTheCore()
-    {
-        var movie = GotMovie();
-        movie.CleanupBlacklisted = true;
-        var cut = RenderBadges(movie);
-
-        await cut.InvokeAsync(() => cut.FindAll("button.movie-detail-badge-warning").Single(b => b.TextContent.Contains("Blacklisted from Cleanup")).Click());
-
-        await cleanupService.Received(1).UnblacklistAsync(7, Arg.Any<CancellationToken>());
-        Assert.Equal([MovieParts.Core], reloaded);
     }
 
     [Fact]

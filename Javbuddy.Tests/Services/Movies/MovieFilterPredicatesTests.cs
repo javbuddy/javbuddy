@@ -77,6 +77,8 @@ public class MovieFilterPredicatesTests
     [InlineData(MovieFeatureFilterOption.UnmatchedActors, "F-UNMATCHED")]
     [InlineData(MovieFeatureFilterOption.MissingCast, "F-NOCAST")]
     [InlineData(MovieFeatureFilterOption.Vr, "F-VR")]
+    [InlineData(MovieFeatureFilterOption.BlacklistedFromCleanup, "F-BLACKLISTED")]
+    [InlineData(MovieFeatureFilterOption.SnoozedInCleanup, "F-SNOOZED")]
     public void WhereFeatures_AppliesEachOption(MovieFeatureFilterOption feature, string expectedCodes)
     {
         var fetched = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -92,13 +94,16 @@ public class MovieFilterPredicatesTests
             new Movie { Code = "F-UNMATCHED", HasUnmatchedActors = true, MetaFetchedAt = fetched, MetaActresses = "Yua" },
             new Movie { Code = "F-NOCAST", MetaFetchedAt = fetched, MetaActresses = "" },
             new Movie { Code = "F-VR", VrType = "VR180 SBS", MetaFetchedAt = fetched, MetaActresses = "Yua" },
+            new Movie { Code = "F-BLACKLISTED", CleanupBlacklisted = true },
+            new Movie { Code = "F-SNOOZED", CleanupSnoozedUntil = DateTime.UtcNow.AddDays(1) },
+            new Movie { Code = "F-LAPSED", CleanupSnoozedUntil = DateTime.UtcNow.AddDays(-1) },
             // Not fetched yet, so an empty cast doesn't count as "no cast".
             new Movie { Code = "F-UNFETCHED" },
         }.AsQueryable();
 
         Assert.Equal(
             expectedCodes.Split(',').Order().ToList(),
-            Codes(MovieFilterPredicates.WhereFeatures(movies, [feature])));
+            Codes(MovieFilterPredicates.WhereFeatures(movies, [feature], DateTime.UtcNow)));
     }
 
     [Fact]
@@ -379,7 +384,7 @@ public class MovieFilterPredicatesTests
         Assert.Equal(["R-001"], Codes(MovieFilterPredicates.WhereRanges(movies, new() { ReleaseYear = new(null, 2020) })));
         Assert.Equal(["R-001"], Codes(MovieFilterPredicates.WhereRanges(movies, new() { BitrateMbps = new(5, 5) })));
         Assert.Equal(["R-002", "R-003"], Codes(MovieFilterPredicates.WhereRanges(movies, new() { CastSize = new(null, 0) })));
-        Assert.Equal(["R-001"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.HasFavoriteActor])));
+        Assert.Equal(["R-001"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.HasFavoriteActor], DateTime.UtcNow)));
     }
 
     [Theory]
@@ -425,8 +430,8 @@ public class MovieFilterPredicatesTests
         var empty = new Movie { Code = "U-003", MetaFetchedAt = DateTime.UtcNow };
         var movies = new[] { unidentified, named, empty }.AsQueryable();
 
-        Assert.Equal(["U-001"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.HasUnidentifiedActor])));
-        Assert.Equal(["U-003"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.MissingCast])));
+        Assert.Equal(["U-001"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.HasUnidentifiedActor], DateTime.UtcNow)));
+        Assert.Equal(["U-003"], Codes(MovieFilterPredicates.WhereFeatures(movies, [MovieFeatureFilterOption.MissingCast], DateTime.UtcNow)));
     }
 
     [Fact]

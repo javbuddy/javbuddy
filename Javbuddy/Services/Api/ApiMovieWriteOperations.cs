@@ -32,6 +32,7 @@ public static class ApiMovieWriteOperations
         new Dictionary<string, Func<IMovieCleanupService, int, CancellationToken, Task<OperationResult>>>(StringComparer.Ordinal)
         {
             ["snooze"] = (cleanup, id, ct) => cleanup.SnoozeAsync(id, ct),
+            ["unsnooze"] = (cleanup, id, ct) => cleanup.UnsnoozeAsync(id, ct),
             ["blacklist"] = (cleanup, id, ct) => cleanup.BlacklistAsync(id, ct),
             ["unblacklist"] = (cleanup, id, ct) => cleanup.UnblacklistAsync(id, ct),
             ["reviewed"] = (cleanup, id, ct) => cleanup.StampReviewedAsync(id, ct),

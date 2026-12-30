@@ -81,10 +81,13 @@ public interface IMovieCleanupService
     /// <summary>Excludes the movie from the Cleanup queue for 90 days.</summary>
     Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary>Ends the movie's snooze, so it is eligible again now.</summary>
+    Task<OperationResult> UnsnoozeAsync(int movieId, CancellationToken ct = default);
+
     /// <summary>Permanently excludes the movie from the Cleanup queue.</summary>
     Task<OperationResult> BlacklistAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary>Reverses BlacklistAsync — surfaced as Movie Detail's "Remove from blacklist" action.</summary>
+    /// <summary>Reverses <see cref="BlacklistAsync"/>.</summary>
     Task<OperationResult> UnblacklistAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Stamps <c>LastReviewedAt</c> on the movie to UtcNow — called when the user clicks
@@ -360,7 +363,10 @@ public sealed class MovieCleanupService(
         MovieDeletion.DeleteAsync(dbFactory, movieId, deleteFiles: true, whenGone: OperationResult.Fail("Movie not found."), folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, videoJobs, timeProvider, ct);
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
-        SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = timeProvider.GetUtcNow().UtcDateTime.AddDays(90), ct);
+        SetFlagAsync(movieId, movie => MovieFlags.Snooze(movie, timeProvider.GetUtcNow().UtcDateTime), ct);
+
+    public Task<OperationResult> UnsnoozeAsync(int movieId, CancellationToken ct = default) =>
+        SetFlagAsync(movieId, movie => movie.CleanupSnoozedUntil = null, ct);
 
     public Task<OperationResult> BlacklistAsync(int movieId, CancellationToken ct = default) =>
         SetFlagAsync(movieId, movie => movie.CleanupBlacklisted = true, ct);

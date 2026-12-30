@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject IMovieService MovieService
+@inject TimeProvider TimeProvider
 @inject ILogger<MetadataEditorModal> Logger
 @inject IServiceProvider ServiceProvider
 @implements IDisposable
@@ -135,6 +136,21 @@
                             <small class="text-muted">Auto detects it from the file name and the picture's shape. Only Javbuddy's own data changes; the video file isn't renamed.</small>
                         </div>
                     }
+                    @if (model.OffersCleanup)
+                    {
+                        <div class="col-12" role="group" aria-labelledby="metadata-cleanup-label">
+                            <span id="metadata-cleanup-label" class="form-label d-block">Cleanup</span>
+                            <div class="form-check">
+                                <InputCheckbox id="metadata-cleanup-blacklisted" class="form-check-input" @bind-Value="model.CleanupBlacklisted" disabled="@saving" />
+                                <label class="form-check-label" for="metadata-cleanup-blacklisted">Blacklisted: never show in Cleanup or Review</label>
+                            </div>
+                            <div class="form-check">
+                                <InputCheckbox id="metadata-cleanup-snoozed" class="form-check-input" @bind-Value="model.CleanupSnoozed" disabled="@saving" />
+                                <label class="form-check-label" for="metadata-cleanup-snoozed">@SnoozeLabel</label>
+                            </div>
+                            <small class="text-muted">A snoozed movie stays out of Cleanup and Review for that time. Both settings stay in Javbuddy; not written to the .nfo.</small>
+                        </div>
+                    }
                 </div>
             </EditForm>
         </ChildContent>
@@ -171,6 +187,11 @@
         public string? MetaDirector { get; set; }
         public string? MetaDescription { get; set; }
         public MovieContentType ContentType { get; set; }
+
+        // Not an input. Only an owned movie can come up in Cleanup, but a mark left on a wanted one can be undone too.
+        public bool OffersCleanup { get; set; }
+        public bool CleanupBlacklisted { get; set; }
+        public bool CleanupSnoozed { get; set; }
 
         // By file id, in the versions' order.
         public Dictionary<int, VrChoice> VrFormats { get; set; } = [];
@@ -269,6 +290,9 @@
                 MetaDirector = Movie.MetaDirector,
                 MetaDescription = Movie.MetaDescription,
                 ContentType = Movie.ContentType,
+                OffersCleanup = Movie.Status == MovieStatus.Got || Movie.CleanupBlacklisted || IsSnoozed,
+                CleanupBlacklisted = Movie.CleanupBlacklisted,
+                CleanupSnoozed = IsSnoozed,
                 VrFormats = Movie.MovieFiles
                     .MainFirst()
                     .Select(VrChoice.From)
@@ -333,8 +357,19 @@
                     || from.Versions?.FirstOrDefault(v => v.FileId == version.FileId) is not { } fromVersion) return version;
                 var (pinned, vrType) = Pick((version.VrPinned, version.VrType), (editedVersion.VrPinned, editedVersion.VrType), (fromVersion.VrPinned, fromVersion.VrType));
                 return version with { ContentType = Pick(version.ContentType, editedVersion.ContentType, fromVersion.ContentType), VrPinned = pinned, VrType = vrType };
-            }).ToList());
+            }).ToList())
+        {
+            // On or off: an edited one differs from the stored value, so there is no newer value to refuse.
+            CleanupBlacklisted = stored.CleanupBlacklisted,
+            CleanupSnoozed = stored.CleanupSnoozed,
+        };
     }
+
+    private bool IsSnoozed => MovieFlags.IsSnoozed(Movie, TimeProvider.GetUtcNow().UtcDateTime);
+
+    private string SnoozeLabel => IsSnoozed
+        ? $"Snoozed until {DateTimeText.LocalDate(Movie.CleanupSnoozedUntil!.Value)}"
+        : $"Snoozed for {MovieFlags.SnoozeDays} days";
 
     private static MovieMetadataUpdate ReadUpdate(EditModel model) => new(
         model.Title,
@@ -348,7 +383,11 @@
         model.MetaDescription,
         model.Versions.Count == 0 ? model.ContentType : null,
         model.Versions.Values.Zip(model.VrFormats.Values, (type, vr) => new MovieVersionPick(
-            type.FileId, type.VersionLabel, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList());
+            type.FileId, type.VersionLabel, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList())
+    {
+        CleanupBlacklisted = model.OffersCleanup ? model.CleanupBlacklisted : null,
+        CleanupSnoozed = model.OffersCleanup ? model.CleanupSnoozed : null,
+    };
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();
 

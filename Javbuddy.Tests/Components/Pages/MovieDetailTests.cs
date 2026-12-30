@@ -5,7 +5,6 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
@@ -1043,30 +1042,15 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void BlacklistedMovie_ShowsIndicator_AndRemovingItCallsUnblacklistAsync()
-    {
-        var cleanupService = Substitute.For<IMovieCleanupService>();
-        cleanupService.UnblacklistAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
-        using var factory = SetUpServices(cleanupService);
-        var movieId = factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = true }).Id;
-
-        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
-        Assert.Contains("Blacklisted from Cleanup", cut.Markup);
-
-        cut.Find("button.movie-detail-badge-warning").Click();
-
-        _ = cleanupService.Received(1).UnblacklistAsync(movieId, Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void NonBlacklistedMovie_ShowsNoIndicator()
+    public void ABlacklistedMovie_HasNoBadge()
     {
         using var factory = SetUpServices();
-        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = false });
+        factory.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = true });
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
-        Assert.DoesNotContain("Blacklisted from Cleanup", cut.Markup);
+        Assert.NotEmpty(cut.FindAll(".movie-detail-badge"));
+        Assert.DoesNotContain("Blacklisted", cut.Markup);
     }
 
     [Fact]

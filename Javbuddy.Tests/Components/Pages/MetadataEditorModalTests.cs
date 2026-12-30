@@ -12,7 +12,11 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class MetadataEditorModalTests : BunitContext
 {
-    public MetadataEditorModalTests() => JSInterop.AllowModalShell();
+    public MetadataEditorModalTests()
+    {
+        JSInterop.AllowModalShell();
+        Services.AddSingleton(TimeProvider.System);
+    }
 
     private IMovieService SetUpMovieService()
     {
@@ -155,6 +159,121 @@ public class MetadataEditorModalTests : BunitContext
             5,
             Arg.Is<MovieMetadataUpdate>(u => u.ContentType == MovieContentType.Decensored),
             Arg.Any<bool>(), Arg.Any<MovieMetadataUpdate?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Cleanup_ShowsAndUndoesTheBlacklistAndSnooze_OnlyOnSave()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
+        var until = DateTime.UtcNow.AddDays(30);
+        var movie = await factory.AddAsync(new Movie { Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = true, CleanupSnoozedUntil = until });
+        async Task<(bool, bool)> StoredAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var stored = await db.Movies.SingleAsync();
+            return (stored.CleanupBlacklisted, stored.CleanupSnoozedUntil is not null);
+        }
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true));
+
+        Assert.True(cut.Find("#metadata-cleanup-blacklisted").HasAttribute("checked"));
+        Assert.True(cut.Find("#metadata-cleanup-snoozed").HasAttribute("checked"));
+        Assert.Equal($"Snoozed until {DateTimeText.LocalDate(until)}", cut.Find("label[for=metadata-cleanup-snoozed]").TextContent);
+
+        cut.Find("#metadata-cleanup-blacklisted").Change(false);
+        cut.Find("#metadata-cleanup-snoozed").Change(false);
+        Assert.Equal((true, true), await StoredAsync());
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+        await cut.WaitForAssertionAsync(() => Assert.Contains(">Save<", cut.Markup));
+        Assert.Equal((false, false), await StoredAsync());
+    }
+
+    [Fact]
+    public void Cleanup_IsNotOfferedForAnUnmarkedWantedMovie_AndALapsedSnoozeIsOff()
+    {
+        SetUpMovieService();
+        var lapsed = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(-1) };
+
+        var owned = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, lapsed).Add(x => x.Show, true));
+        Assert.False(owned.Find("#metadata-cleanup-snoozed").HasAttribute("checked"));
+        Assert.Equal("Snoozed for 90 days", owned.Find("label[for=metadata-cleanup-snoozed]").TextContent);
+
+        var wanted = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, new Movie { Id = 2, Code = "ABC-124", Status = MovieStatus.Missing }).Add(x => x.Show, true));
+        Assert.Empty(wanted.FindAll("#metadata-cleanup-blacklisted, #metadata-cleanup-snoozed"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cleanup_AMarkedMovieThatIsWantedAgain_CanBeUnmarked(bool blacklisted)
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
+        var movie = await factory.AddAsync(new Movie
+        {
+            Code = "ABC-123",
+            Status = MovieStatus.Missing,
+            CleanupBlacklisted = blacklisted,
+            CleanupSnoozedUntil = blacklisted ? null : DateTime.UtcNow.AddDays(30),
+        });
+        var closeRequests = 0;
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true).Add(x => x.OnClose, () => closeRequests++));
+
+        cut.Find(blacklisted ? "#metadata-cleanup-blacklisted" : "#metadata-cleanup-snoozed").Change(false);
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, closeRequests));
+        await using var db = await factory.CreateDbContextAsync();
+        var stored = await db.Movies.SingleAsync();
+        Assert.Equal((false, null), (stored.CleanupBlacklisted, stored.CleanupSnoozedUntil));
+    }
+
+    [Fact]
+    public async Task Cleanup_CancelDiscardsTheChoices()
+    {
+        var movieService = SetUpMovieService();
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, CleanupBlacklisted = true };
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true));
+        cut.Find("#metadata-cleanup-blacklisted").Change(false);
+        cut.Find("#metadata-cleanup-snoozed").Change(true);
+
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent == "Cancel").Click());
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        Assert.True(cut.Find("#metadata-cleanup-blacklisted").HasAttribute("checked"));
+        Assert.False(cut.Find("#metadata-cleanup-snoozed").HasAttribute("checked"));
+        await movieService.DidNotReceiveWithAnyArgs().UpdateMetadataAsync(default, default!);
+    }
+
+    [Fact]
+    public async Task AResumedCircuit_KeepsAnEditedSnoozeAndBlacklist()
+    {
+        static Movie Snoozed() => new() { Id = 5, Code = "ABC-123", Status = MovieStatus.Got, CleanupSnoozedUntil = DateTime.UtcNow.AddDays(30) };
+        CircuitSnapshot snapshot;
+        await using (var before = new BunitContext())
+        {
+            before.JSInterop.AllowModalShell();
+            before.Services.AddSingleton(Substitute.For<IMovieService>());
+            before.Services.AddSingleton(TimeProvider.System);
+            var pause = new CircuitSnapshot().Start(before, resumed: false);
+            var editor = before.Render<MetadataEditorModal>(p => p.Add(x => x.Movie, Snoozed()).Add(x => x.Show, true));
+            editor.Find("#metadata-cleanup-blacklisted").Change(true);
+            editor.Find("#metadata-cleanup-snoozed").Change(false);
+            snapshot = await pause();
+        }
+        snapshot.Start(this);
+        var movieService = SetUpMovieService();
+        movieService.UpdateMetadataAsync(default, default!).ReturnsForAnyArgs(OperationResult.Ok());
+
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, Snoozed()).Add(x => x.Show, true));
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        var call = movieService.ReceivedCalls().Single(c => c.GetMethodInfo().Name == nameof(IMovieService.UpdateMetadataAsync)).GetArguments();
+        var (update, loaded) = ((MovieMetadataUpdate)call[1]!, (MovieMetadataUpdate)call[3]!);
+        Assert.Equal((true, false), (update.CleanupBlacklisted, update.CleanupSnoozed));
+        Assert.Equal((false, true), (loaded.CleanupBlacklisted, loaded.CleanupSnoozed));
     }
 
     [Fact]
@@ -505,6 +624,7 @@ public class MetadataEditorModalTests : BunitContext
         {
             before.JSInterop.AllowModalShell();
             before.Services.AddSingleton(Substitute.For<IMovieService>());
+            before.Services.AddSingleton(TimeProvider.System);
             var pause = new CircuitSnapshot().Start(before, resumed: false);
             var opened = new Movie { Id = 5, Code = "ABC-123", MetaTitle = "Opened", MetaStudio = "Opened", MovieFiles = { File(1, MovieContentType.Censored), File(2, MovieContentType.Censored), File(3, MovieContentType.Censored) } };
             var editor = before.Render<MetadataEditorModal>(p => p.Add(x => x.Movie, opened).Add(x => x.Show, true));

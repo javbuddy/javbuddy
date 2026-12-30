@@ -410,7 +410,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("browse_catalog", "compilation", "any", "only", "exclude")]
     [InlineData("update_movie_metadata", "contentType", "censored", "uncensored", "decensored")]
     [InlineData("set_movie_version", "contentType", "censored", "uncensored", "decensored")]
-    [InlineData("review_movie", "action", "snooze", "blacklist", "unblacklist", "reviewed")]
+    [InlineData("review_movie", "action", "snooze", "unsnooze", "blacklist", "unblacklist", "reviewed")]
     [InlineData("list_client_torrents", "status", "all", "downloading", "finished", "paused", "error")]
     public async Task ToolsList_ClosedSetArguments_ListTheirValuesAsAnEnum(string tool, string argument, params string[] values)
     {
@@ -757,6 +757,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var snoozed = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "snooze" })).GetProperty("review");
         var reviewed = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "reviewed" })).GetProperty("review");
         var unblacklisted = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "unblacklist" })).GetProperty("review");
+        var unsnoozed = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "unsnooze" })).GetProperty("review");
         var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id })).GetProperty("review");
 
         Assert.True(blacklisted.GetProperty("blacklisted").GetBoolean());
@@ -765,7 +766,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(JsonValueKind.Null, snoozed.GetProperty("lastReviewedAt").ValueKind);
         Assert.Equal(JsonValueKind.String, reviewed.GetProperty("lastReviewedAt").ValueKind);
         Assert.False(unblacklisted.GetProperty("blacklisted").GetBoolean());
-        Assert.Equal(unblacklisted.GetRawText(), detail.GetRawText());
+        Assert.Equal(JsonValueKind.Null, unsnoozed.GetProperty("snoozedUntil").ValueKind);
+        Assert.Equal(unsnoozed.GetRawText(), detail.GetRawText());
     }
 
     [Fact]

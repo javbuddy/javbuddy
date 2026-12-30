@@ -24,13 +24,21 @@ public sealed class ShutdownTests : IDisposable
         using var client = factory.CreateClient();
         using var response = await client.GetAsync(StreamingAppFactory.Path, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var working = new TaskCompletionSource();
-        var cancelled = new TaskCompletionSource();
+        var working = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = factory.Services.GetRequiredService<BackgroundJobRunner>().Enqueue("long job", async (_, ct) =>
         {
-            using var registration = ct.Register(cancelled.SetResult);
             working.SetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            finally
+            {
+                // Not from a callback on the token: the delay's own runs first and wakes this job, which could then end
+                // and dispose the registration before its callback ran.
+                cancelled.SetResult();
+            }
         });
         await working.Task.WaitAsync(TimeSpan.FromSeconds(30));
 

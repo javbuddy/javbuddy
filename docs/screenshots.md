@@ -94,7 +94,7 @@ Step through the library one movie at a time in the built-in player: check its c
 
 ## Cleanup
 
-The same walk through the library, for making room: delete a movie, snooze it for 90 days, or blacklist it so it no longer comes up here.
+The same walk through the library, for making room: delete a movie, snooze it for 90 days, or blacklist it so it no longer comes up here. Both can be undone under **Edit metadata** on the movie's page.
 
 ![Cleanup](assets/cleanup.png)
 

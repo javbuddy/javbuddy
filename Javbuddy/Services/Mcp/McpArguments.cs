@@ -71,6 +71,7 @@ public enum McpCatalogFlag
 public enum McpReviewAction
 {
     [JsonStringEnumMemberName("snooze")] Snooze,
+    [JsonStringEnumMemberName("unsnooze")] Unsnooze,
     [JsonStringEnumMemberName("blacklist")] Blacklist,
     [JsonStringEnumMemberName("unblacklist")] Unblacklist,
     [JsonStringEnumMemberName("reviewed")] Reviewed,

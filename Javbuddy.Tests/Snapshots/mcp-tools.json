@@ -6447,7 +6447,8 @@
               "blacklist",
               "reviewed",
               "snooze",
-              "unblacklist"
+              "unblacklist",
+              "unsnooze"
             ],
             "type": "string"
           },

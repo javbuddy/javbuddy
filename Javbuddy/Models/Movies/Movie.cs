@@ -183,12 +183,13 @@ public sealed class Movie : IMediaTechnicalInfo
 
     /// <summary>True once the user has blacklisted this movie from the Cleanup review flow
     /// — "never show this again." Set via MovieCleanupService.BlacklistAsync,
-    /// cleared via UnblacklistAsync (surfaced as a reversible indicator on Movie Detail).</summary>
+    /// cleared via UnblacklistAsync; Movie Detail's metadata editor sets and clears it too.</summary>
     public bool CleanupBlacklisted { get; set; }
 
     /// <summary>Set by MovieCleanupService.SnoozeAsync to UtcNow.AddDays(90) when the user snoozes
     /// this movie in the Cleanup review flow — excluded from the queue until this time passes.
-    /// Null means never snoozed, or a past snooze has already lapsed back to eligible.</summary>
+    /// Movie Detail's metadata editor sets and clears it too.
+    /// Null means never snoozed, or the snooze was ended early; a past time is one that has lapsed.</summary>
     public DateTime? CleanupSnoozedUntil { get; set; }
 
     /// <summary>Set by MovieCleanupService.StampReviewedAsync to UtcNow when the user clicks Next in
