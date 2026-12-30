@@ -8,6 +8,9 @@ namespace Javbuddy.Services.Torrents.SortWizard;
 /// <summary>A planned merge as the user sees and changes it.</summary>
 public sealed class ResultMerge(string outputPath, string chapterName, IReadOnlyList<VrFileEntry> parts, bool isMerged)
 {
+    /// <summary>Null when the user had named the merge before.</summary>
+    private string? suggestedName = SortPlanService.HasDefaultName(outputPath, chapterName) ? chapterName : null;
+
     public string OutputPath { get; } = outputPath;
     public string ChapterName { get; set; } = chapterName;
     public IReadOnlyList<VrFileEntry> Parts { get; private set; } = parts;
@@ -20,6 +23,14 @@ public sealed class ResultMerge(string outputPath, string chapterName, IReadOnly
 
     public double? DurationOf(VrFileEntry part) =>
         Check?.Parts.FirstOrDefault(p => p.Path == part.Path)?.DurationSeconds is > 0 and var seconds ? seconds : null;
+
+    /// <summary>Names the merge after the movie that was found, unless the user has named it.</summary>
+    public void SuggestName(string code)
+    {
+        if (IsMerged) return;
+        if (ChapterName == suggestedName) ChapterName = code;
+        suggestedName = code;
+    }
 
     public void Move(int from, int to)
     {
@@ -149,6 +160,7 @@ public sealed class ResultStep(
         AddError = null;
         await LoadMergesAsync(ct);
         if (turn != load) return;
+        SuggestMergeNames();
 
         session.Tracked = await planService.FindTrackedAsync([.. session.Matches.Select(m => m.Code).OfType<string>()], ct);
         if (turn != load) return;
@@ -289,6 +301,15 @@ public sealed class ResultStep(
     private IEnumerable<SortMergeRequest> MergeRequests(SortMatch match) => MergesOf(match).Select(m =>
         new SortMergeRequest(m.OutputPath, string.IsNullOrWhiteSpace(m.ChapterName) ? match.Code ?? Path.GetFileNameWithoutExtension(m.OutputPath) : m.ChapterName.Trim(), m.Parts));
 
+    private void SuggestMergeNames()
+    {
+        foreach (var match in session.Matches)
+        {
+            if (match.Code is not { } code) continue;
+            foreach (var merge in MergesOf(match)) merge.SuggestName(code);
+        }
+    }
+
     private async Task LoadMergesAsync(CancellationToken ct)
     {
         // Also of files that were left out, whose parts then don't keep the download from being deleted.
@@ -304,6 +325,7 @@ public sealed class ResultStep(
         Merges = planned.ToDictionary(p => p.Key, p => new ResultMerge(p.Value.OutputPath, p.Value.ChapterName,
             [.. p.Value.Parts.OrderBy(part => part.Position).Select(part => new VrFileEntry(part.Path, Path.GetFileName(part.Path), part.Size))],
             p.Value.MergedAt is not null && File.Exists(p.Value.OutputPath))).Concat(unsaved).ToDictionary();
+        SuggestMergeNames();
         session.NotifyStateChanged();
 
         foreach (var merge in Merges.Values.Where(m => !m.IsMerged))

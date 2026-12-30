@@ -1,5 +1,6 @@
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.VrMerge;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
@@ -28,6 +29,9 @@ public sealed class SortSelection
 
     /// <summary>Why Javbuddy can't merge these files; null when it can.</summary>
     public string? MergeUnavailableReason { get; set; }
+
+    /// <summary>The code of the movie that was downloaded, which names its merge even when the files write it differently.</summary>
+    public string? DownloadCode { get; set; }
 
     public IReadOnlyCollection<FileInfoDto> Videos => videos.Values;
     public int Count => selected.Count;
@@ -181,7 +185,8 @@ public sealed class SortSelection
     public IReadOnlyList<SortPlanMovie> ToPlan() =>
     [
         .. Movies.Select(m => new SortPlanMovie(m.Code, m.Files.Any(f => usersCodes.ContainsKey(f.Path!)), m.Files,
-            m.Merge == true ? m.ChapterName.Trim() : null)),
+            // Without a name from the user it stays the scanned code, which the lookup replaces with the code it finds.
+            m.Merge == true ? chapterNames.GetValueOrDefault(m.Code!, m.Code!).Trim() : null)),
     ];
 
     private SelectedMovie ToMovie(string? code, List<FileInfoDto> files)
@@ -193,8 +198,11 @@ public sealed class SortSelection
 
         bool? merge = mergeChoices.TryGetValue(code, out var choice) ? choice : numbered is not null ? true : null;
         if (MergeUnavailableReason is not null) merge = false;
-        return new SelectedMovie(code, files, merge, chapterNames.GetValueOrDefault(code, code));
+        return new SelectedMovie(code, files, merge, chapterNames.GetValueOrDefault(code, SuggestedName(code)));
     }
+
+    private string SuggestedName(string code) =>
+        !string.IsNullOrWhiteSpace(DownloadCode) && CodeNormalization.GetCanonicalKey(DownloadCode) == CodeNormalization.GetCanonicalKey(code) ? DownloadCode : code;
 
     private static VrFileEntry Entry(FileInfoDto file) => new(file.Path!, file.Name ?? "", file.Size);
 }

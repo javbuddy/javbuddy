@@ -44,6 +44,25 @@ public sealed class SortSelectionTests
     }
 
     [Fact]
+    public void AMerge_IsNamedAfterTheDownloadedMovie_HoweverTheFilesWriteIt()
+    {
+        selection.DownloadCode = "ABCD-123";
+        Suggest(Video("abcd00123_1_8k.mp4", code: "ABCD00123"), Video("abcd00123_2_8k.mp4", code: "ABCD00123"));
+
+        Assert.Equal("ABCD-123", Assert.Single(selection.Movies).ChapterName);
+        // The scanned code, so the name can follow what the lookup finds.
+        Assert.Equal("ABCD00123", Assert.Single(selection.ToPlan()).ChapterName);
+
+        selection.SetChapterName("ABCD00123", "DEMO-305");
+        Assert.Equal("DEMO-305", Assert.Single(selection.ToPlan()).ChapterName);
+
+        selection.DownloadCode = "WXYZ-001";
+        selection.Forget();
+        Suggest(Video("abcd00123_1_8k.mp4", code: "ABCD00123"), Video("abcd00123_2_8k.mp4", code: "ABCD00123"));
+        Assert.Equal("ABCD00123", Assert.Single(selection.Movies).ChapterName);
+    }
+
+    [Fact]
     public void AVideoTheLibraryDoesntRecognize_StaysSelected_ButIsLeftToTheUser()
     {
         Suggest(Video("ABCD-123.flv"));

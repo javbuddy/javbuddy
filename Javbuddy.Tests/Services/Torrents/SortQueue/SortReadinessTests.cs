@@ -189,6 +189,47 @@ public sealed class SortReadinessTests : IDisposable
         Assert.Equal("Different codecs.", await QuestionAsync());
     }
 
+    [Theory]
+    [InlineData("ABCD00123.mp4", "ABCD00123", "ABCD-123")]
+    [InlineData("ABCD00123-merged.mp4", "ABCD00123", "ABCD-123")]
+    [InlineData("ABCD00123.mp4", "DEMO-305", "DEMO-305")]
+    // Queued as another movie before the match was corrected.
+    [InlineData("WXYZ00001.mp4", "WXYZ-001", "ABCD-123")]
+    public async Task APlannedMerge_IsNamedAfterTheMovieFound_UnlessTheUserNamedIt(string file, string planned, string expected)
+    {
+        var result = SortPageFixture.Result("r1", Movie(), "/dl/ABCD-123/" + file);
+        page.SetJob(JavinizerJobStatus.Completed, result);
+        page.PlanService.GetPlannedMergesAsync(default, default!, default).ReturnsForAnyArgs(new Dictionary<string, TorrentMerge>
+        {
+            [result.FilePath!] = new() { OutputPath = result.FilePath!, ChapterName = planned, Parts = [new() { Position = 0, Path = Part1, Size = 20 }, new() { Position = 1, Path = Part2, Size = 10 }] },
+        });
+
+        Assert.Equal(expected, Assert.Single((await service.CheckAsync(page.TorrentId)).Merges).ChapterName);
+    }
+
+    [Fact]
+    public async Task AMergeAlreadyMade_KeepsItsName_SoItIsntMadeAgain()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var output = Path.Combine(folder.FullName, "ABCD00123.mp4");
+            await File.WriteAllTextAsync(output, "x");
+            var result = SortPageFixture.Result("r1", Movie());
+            page.SetJob(JavinizerJobStatus.Completed, result);
+            page.PlanService.GetPlannedMergesAsync(default, default!, default).ReturnsForAnyArgs(new Dictionary<string, TorrentMerge>
+            {
+                [result.FilePath!] = new() { OutputPath = output, ChapterName = "ABCD00123", MergedAt = DateTime.UtcNow, MergedSize = 1, Parts = [new() { Position = 0, Path = Part1, Size = 20 }, new() { Position = 1, Path = Part2, Size = 10 }] },
+            });
+
+            Assert.Equal("ABCD00123", Assert.Single((await service.CheckAsync(page.TorrentId)).Merges).ChapterName);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task APackWithAMerge_NeedsRoomForTheOtherMoviesToo()
     {

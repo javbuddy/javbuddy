@@ -49,6 +49,8 @@ public sealed class SortPlanService(
     IFfmpegBinaryResolver ffmpeg,
     ILibraryCodeMatcher codeMatcher) : ISortPlanService
 {
+    private const string MergedSuffix = "-merged";
+
     public async Task<string?> GetMergeUnavailableReasonAsync(string folder, CancellationToken ct = default)
     {
         if (!ffmpeg.IsAvailable) return "ffmpeg isn't available, so Javbuddy can't merge videos.";
@@ -146,6 +148,16 @@ public sealed class SortPlanService(
         return OperationResult.Ok();
     }
 
+    /// <summary>Whether a saved merge has the name Javbuddy gave it: the code its files were scanned with ("ABCD00123"), or
+    /// once it has been queued, the movie's own way to write it ("ABCD-123").</summary>
+    public static bool HasDefaultName(string outputPath, string chapterName)
+    {
+        var scanned = Path.GetFileNameWithoutExtension(outputPath);
+        if (scanned.EndsWith(MergedSuffix, StringComparison.Ordinal)) scanned = scanned[..^MergedSuffix.Length];
+        return chapterName == scanned
+            || (CodeNormalization.GetZeroPaddingToleranceKey(scanned) is { } key && key == CodeNormalization.GetZeroPaddingToleranceKey(chapterName));
+    }
+
     private async Task<(TorrentMerge? Merge, string? Error)> PlanMergeAsync(int torrentDownloadId, SortPlanMovie movie, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(movie.ChapterName)) return (null, $"Enter a merge name for {movie.Code}.");
@@ -161,7 +173,7 @@ public sealed class SortPlanService(
 
         var outputPath = Path.Combine(Path.GetDirectoryName(parts[0].Path)!, movie.Code + ".mp4");
         // The first part can be called that, next to "ABCD-123-2.mp4".
-        if (parts.Any(p => p.Path == outputPath)) outputPath = Path.Combine(Path.GetDirectoryName(outputPath)!, movie.Code + "-merged.mp4");
+        if (parts.Any(p => p.Path == outputPath)) outputPath = Path.Combine(Path.GetDirectoryName(outputPath)!, movie.Code + MergedSuffix + ".mp4");
         return File.Exists(outputPath)
             ? (null, $"\"{Path.GetFileName(outputPath)}\" already exists in the download's folder. Select it instead of the parts, or remove or rename it.")
             : (new TorrentMerge { TorrentDownloadId = torrentDownloadId, OutputPath = outputPath, ChapterName = movie.ChapterName, Parts = parts }, null);

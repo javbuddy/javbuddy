@@ -307,6 +307,48 @@ public sealed class TorrentSortResultTests : BunitContext
         cut.WaitForAssertion(() => page.SortService.Received(1).PreviewAsync(page.TorrentId, "a", "/media/vr", Arg.Any<CancellationToken>()));
     }
 
+    [Theory]
+    [InlineData("ABCD00123", "ABCD00123", "ABCD-123")]
+    [InlineData("ABCD00123", "DEMO-305", "DEMO-305")]
+    // Queued as another movie before the match was corrected.
+    [InlineData("WXYZ00001", "WXYZ-001", "ABCD-123")]
+    public void PlannedMerge_IsNamedAfterTheMovieFound_UnlessTheUserNamedIt(string scanned, string planned, string expected)
+    {
+        var result = SortPageFixture.Result("a", Movie, $"/dl/ABCD-123/{scanned}.mp4");
+        page.SetJob(JavinizerJobStatus.Completed, result);
+        page.PlanService.GetPlannedMergesAsync(page.TorrentId, Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<string, TorrentMerge>
+        {
+            [result.FilePath!] = new()
+            {
+                OutputPath = $"/app/{scanned}.mp4",
+                ChapterName = planned,
+                Parts = [new() { Position = 0, Path = "/app/p1.mp4", Size = 10 }, new() { Position = 1, Path = "/app/p2.mp4", Size = 10 }]
+            }
+        });
+
+        var cut = page.Render(this);
+
+        cut.WaitForAssertion(() => Assert.Equal(expected, cut.Find(".sort-merge-name input").GetAttribute("value")));
+        Assert.Equal([expected + "-A", expected + "-B"], cut.FindAll(".sort-merge-chapter").Select(c => c.TextContent));
+    }
+
+    [Fact]
+    public void ResultMerge_FollowsAnotherMatch_UntilTheUserNamesIt()
+    {
+        var merge = new ResultMerge("/app/ABCD00123.mp4", "ABCD00123", [], isMerged: false);
+        merge.SuggestName("ABCD-123");
+        merge.SuggestName("WXYZ-001");
+        Assert.Equal("WXYZ-001", merge.ChapterName);
+
+        merge.ChapterName = "DEMO-305";
+        merge.SuggestName("ABCD-123");
+        Assert.Equal("DEMO-305", merge.ChapterName);
+
+        var merged = new ResultMerge("/app/ABCD00123.mp4", "ABCD00123", [], isMerged: true);
+        merged.SuggestName("ABCD-123");
+        Assert.Equal("ABCD00123", merged.ChapterName);
+    }
+
     [Fact]
     public void PlannedMerge_CanBeRenamedAndReordered_BeforeSorting()
     {
