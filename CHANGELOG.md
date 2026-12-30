@@ -29,6 +29,7 @@ Conventions:
 
 - **A damaged spot in a video file no longer ends playback.** Chrome gives up at the first frame it can't decode, and the player then said that the format may not be supported. The player now skips the damaged part, says so for a few seconds and plays on, in clips too. If it can't get past the damage, the message says that the file is damaged, and what comes before the damage can still be played. (#771)
 - **Cancelling trickplay for a single movie names that movie.** The sidebar said **Stopped. Generated trickplay for 0 movies**; it now says **Stopped. No trickplay generated for** and the movie's code. (#773)
+- **The merge name on the sort page is the movie's code.** Files that write it differently, such as `abcd00123_1.mp4` for ABCD-123, no longer name the chapters `ABCD00123-A`. A different name you typed yourself is kept. (#774)
 
 ## [1.0.0-rc.1] - 2026-12-30
 

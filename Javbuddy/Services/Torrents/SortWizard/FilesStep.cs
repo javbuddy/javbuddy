@@ -316,6 +316,7 @@ public sealed class FilesStep(
         if (files is null) return false;
 
         Selection.MergeUnavailableReason = await planService.GetMergeUnavailableReasonAsync(folder, ct);
+        Selection.DownloadCode = session.Torrent?.MovieCode;
         Selection.SuggestDownload(DownloadPath, files);
         if (!IsSingleFile) scannedTrees.Add(folder);
         Scanned = true;

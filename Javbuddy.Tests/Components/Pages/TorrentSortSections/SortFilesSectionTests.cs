@@ -158,6 +158,17 @@ public sealed class SortFilesSectionTests : BunitContext
     }
 
     [Fact]
+    public async Task Parts_AreNamedAfterTheDownloadedMovie_HoweverTheFilesWriteIt()
+    {
+        page.State.Session.Torrent = new TorrentDownload { MovieCode = "ABCD-123" };
+        var cut = await RenderAsync(Video("abcd00123_1.mp4", 100, "ABCD00123"), Video("abcd00123_2.mp4", 100, "ABCD00123"));
+
+        Assert.Equal("ABCD-123", cut.Find(".sort-selected-movie input:not([type=checkbox])").GetAttribute("value"));
+        Assert.Contains("Chapters ABCD-123-A to ABCD-123-B", cut.Markup);
+        await page.State.CloseAsync();
+    }
+
+    [Fact]
     public async Task UnclearParts_AskWhetherToMerge_BeforeTheyCanBeUsed()
     {
         var cut = await RenderAsync(Video("ABCD-123.mp4", 100), Video("ABCD-123-4k.mp4", 100));

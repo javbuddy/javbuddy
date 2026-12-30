@@ -173,12 +173,14 @@ public sealed class SortReadinessService(
     {
         List<string> questions = [];
         var files = matches.SelectMany(m => m.Results).Select(r => r.FilePath).OfType<string>().ToList();
-        foreach (var merge in (await planService.GetPlannedMergesAsync(download.Id, files, ct)).Values)
+        foreach (var (file, merge) in await planService.GetPlannedMergesAsync(download.Id, files, ct))
         {
             List<VrFileEntry> parts = [.. merge.Parts.OrderBy(p => p.Position).Select(p => new VrFileEntry(p.Path, Path.GetFileName(p.Path), p.Size))];
-            merges.Add(new SortMergeRequest(merge.OutputPath, merge.ChapterName, parts));
-            if (merge.MergedAt is not null && File.Exists(merge.OutputPath)) continue;
-            questions.AddRange((await planService.CheckMergeAsync(merge.OutputPath, merge.ChapterName, parts, ct)).Warnings);
+            var planned = new ResultMerge(merge.OutputPath, merge.ChapterName, parts, merge.MergedAt is not null && File.Exists(merge.OutputPath));
+            if (matches.First(m => m.Results.Any(r => r.FilePath == file)).Code is { } code) planned.SuggestName(code);
+            merges.Add(new SortMergeRequest(planned.OutputPath, planned.ChapterName, parts));
+            if (planned.IsMerged) continue;
+            questions.AddRange((await planService.CheckMergeAsync(planned.OutputPath, planned.ChapterName, parts, ct)).Warnings);
         }
 
         // The movies that aren't merged are known only by the size of the whole download, which has the parts too.
