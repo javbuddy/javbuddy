@@ -10,11 +10,11 @@
       },
       "MediaInfo.Wrapper.Core": {
         "type": "Direct",
-        "requested": "[26.10.0, )",
-        "resolved": "26.10.0",
-        "contentHash": "vlAUg0BnGQYJBXrshhTxq9lxSWxsghR6I2J0c20ksh4bbCUHN2D2ThJ766MVypyaKpw/c0j5LFQ8NVJx/RsLNA==",
+        "requested": "[26.12.0, )",
+        "resolved": "26.12.0",
+        "contentHash": "gO265Io10C2PBqfSt/C/Onag8Io/WbCXl8XdMiaTGpyMdxHby1TntKp7u8EBgzk9H5nwQv2UC6PhqS4weUi/Bg==",
         "dependencies": {
-          "MediaInfo.Core.Native": "26.10.0"
+          "MediaInfo.Core.Native": "26.12.0"
         }
       },
       "Microsoft.AspNetCore.App.Internal.Assets": {
@@ -181,8 +181,8 @@
       },
       "MediaInfo.Core.Native": {
         "type": "Transitive",
-        "resolved": "26.10.0",
-        "contentHash": "xU/ImtjXZocRPmRzVhfzHuBZuWukGQbwr7xSK0jS09u+Radk7R/XWGljQj5+g7NIesd8E08kRaR6JuRUKFeneQ=="
+        "resolved": "26.12.0",
+        "contentHash": "3MtzM9FjOyBfOgn5ZCnYPyU8fseHo+QfTwIisk7OLoLE0E1UiQqes76TGxoMAruPG2JeQavnNOYm6WNAEeyspw=="
       },
       "Microsoft.Build.Framework": {
         "type": "Transitive",
@@ -480,8 +480,8 @@
       },
       "MediaInfo.Core.Native": {
         "type": "Transitive",
-        "resolved": "26.10.0",
-        "contentHash": "xU/ImtjXZocRPmRzVhfzHuBZuWukGQbwr7xSK0jS09u+Radk7R/XWGljQj5+g7NIesd8E08kRaR6JuRUKFeneQ=="
+        "resolved": "26.12.0",
+        "contentHash": "3MtzM9FjOyBfOgn5ZCnYPyU8fseHo+QfTwIisk7OLoLE0E1UiQqes76TGxoMAruPG2JeQavnNOYm6WNAEeyspw=="
       },
       "SkiaSharp.NativeAssets.macOS": {
         "type": "Transitive",
@@ -508,8 +508,8 @@
       },
       "MediaInfo.Core.Native": {
         "type": "Transitive",
-        "resolved": "26.10.0",
-        "contentHash": "xU/ImtjXZocRPmRzVhfzHuBZuWukGQbwr7xSK0jS09u+Radk7R/XWGljQj5+g7NIesd8E08kRaR6JuRUKFeneQ=="
+        "resolved": "26.12.0",
+        "contentHash": "3MtzM9FjOyBfOgn5ZCnYPyU8fseHo+QfTwIisk7OLoLE0E1UiQqes76TGxoMAruPG2JeQavnNOYm6WNAEeyspw=="
       },
       "SkiaSharp.NativeAssets.macOS": {
         "type": "Transitive",
