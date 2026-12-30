@@ -151,7 +151,7 @@ else
                     <div class="movies-stats-row"><strong>Got</strong><span>@gotCount</span></div>
                 </div>
                 <div class="movies-stats-group">
-                    <div class="movies-stats-row"><strong>Downloading</strong><span>@downloadingCodes.Count</span></div>
+                    <div class="movies-stats-row"><strong>Downloading</strong><span>@downloadingCount</span></div>
                 </div>
                 <div class="movies-stats-group">
                     <div class="movies-stats-row"><strong>Files</strong><span>@filesCount</span></div>
@@ -230,6 +230,8 @@ else
     private int totalCount;
     private int missingCount;
     private int gotCount;
+    private int downloadingCount;
+    private int downloadingCountRequest;
     private int filesCount;
     private long totalFileSizeBytes;
     private List<string> libraryNames = new();
@@ -364,7 +366,7 @@ else
     {
         applicationState!.PersistAsJson(MoviesPersistedState.Key, new MoviesPersistedState(
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
-            totalCount, missingCount, gotCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
+            totalCount, missingCount, gotCount, downloadingCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
             availableCodecs, actorAttributeOptions, countOptions,
             ViewState, filters.RandomSortSeed, rangeOptions, watchedOptions, FromCircuit: RendererInfo.IsInteractive, AddressText: Q).ToBytes());
         return Task.CompletedTask;
@@ -377,6 +379,7 @@ else
         totalCount = state.TotalCount;
         missingCount = state.MissingCount;
         gotCount = state.GotCount;
+        downloadingCount = state.DownloadingCount;
         filesCount = state.FilesCount;
         totalFileSizeBytes = state.TotalFileSizeBytes;
         libraryNames = state.LibraryNames;
@@ -416,16 +419,26 @@ else
         : JsonCookieState.SaveAsync(JS, MoviesViewState.CookieName, JsonCookieState.Fits(ViewState) ? ViewState : ViewState.WithoutNames());
 
     // Raised by TorrentChangeNotifier whenever a torrent is grabbed, its status changes, or it's
-    // removed — refreshes just the downloading-indicator set, not the whole movie list.
+    // removed — refreshes just the downloading-indicator set and its count, not the whole movie list.
     private void OnTorrentsChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         await LoadDownloadingCodesAsync();
+        await LoadDownloadingCountAsync();
         StateHasChanged();
     }, Logger, "Refreshing the downloading indicators");
 
     private async Task LoadDownloadingCodesAsync()
     {
         downloadingCodes = await GridQueries.GetDownloadingCodesAsync();
+    }
+
+    // Not downloadingCodes.Count: that set colours the posters, so it holds every download whatever the filter.
+    private async Task LoadDownloadingCountAsync()
+    {
+        // A torrent notification and a filter change can overlap: only the read that started last has the current filter.
+        var request = ++downloadingCountRequest;
+        var count = await GridQueries.GetDownloadingCountAsync(filters.ToFilter());
+        if (request == downloadingCountRequest) downloadingCount = count;
     }
 
     // Flips the heart immediately from the returned value. The service's MovieChangeNotifier call
@@ -705,13 +718,11 @@ else
         }
     }
 
-    // The library totals and filter options are library-wide, so they load on init and when the library changes,
+    // The filter options are library-wide, so they load on init and when the library changes,
     // not on every filter change.
     private async Task LoadLibraryOptionsAsync()
     {
         var options = await GridQueries.GetLibraryOptionsAsync();
-        filesCount = options.FilesCount;
-        totalFileSizeBytes = options.TotalFileSizeBytes;
         libraryNames = options.LibraryNames;
         availableCodecs = options.Codecs;
         availableStudios = options.Studios;
@@ -726,13 +737,17 @@ else
         libraryListsLoaded = true;
     }
 
-    // Status counts reflect whatever other filters are active (so "All (N)" matches what the grid is showing).
+    // Every number in the footer: they reflect whatever other filters are active (so "All (N)" matches what the grid is
+    // showing), but not the status filter, so all six describe the same movies.
     private async Task LoadStatusCountsAsync()
     {
         var counts = await GridQueries.GetStatusCountsAsync(filters.ToFilter());
         totalCount = counts.TotalCount;
         missingCount = counts.MissingCount;
         gotCount = counts.GotCount;
+        filesCount = counts.FilesCount;
+        totalFileSizeBytes = counts.TotalFileSizeBytes;
+        await LoadDownloadingCountAsync();
     }
 
     /// <summary>Drops saved filter selections the (cached) library options no longer offer. Returns true when

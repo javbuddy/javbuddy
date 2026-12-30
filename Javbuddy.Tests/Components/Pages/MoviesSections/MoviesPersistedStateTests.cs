@@ -32,7 +32,7 @@ public class MoviesPersistedStateTests
             PosterBlurHash: new string([.. Enumerable.Range(0, 28).Select(_ => (char)random.Next('0', 'z' + 1))]),
             HasPlaceholderActors: true)).ToList();
         var state = new MoviesPersistedState(
-            visible, WindowStart: 29_940, FilteredCount: 30_000, TotalCount: 30_000, MissingCount: 10_000, GotCount: 20_000,
+            visible, WindowStart: 29_940, FilteredCount: 30_000, TotalCount: 30_000, MissingCount: 10_000, GotCount: 20_000, DownloadingCount: 200,
             FilesCount: 25_000, TotalFileSizeBytes: 300_000_000_000_000,
             LibraryNames: Enumerable.Range(1, 20).Select(i => $"/mnt/media/ライブラリ{i}").ToList(),
             DownloadingCodes: Enumerable.Range(1, 200).Select(i => $"ABCDE-{i:000}").ToList(),
@@ -74,7 +74,7 @@ public class MoviesPersistedStateTests
         var movie = new MoviesPersistedState.PersistedMovie(7, "ABC-001", MovieStatus.Got, "dmm", "美少女の休日", "Holiday", 42, 1920, 1080, "Progressive",
             FileCount: 2, MetaActresses: "三上悠亜", MetaFetchedAt: new DateTime(2026, 12, 21, 1, 2, 3, DateTimeKind.Utc), HasUnmatchedActors: true,
             UnmatchedActorNames: "河北彩花", IsFavorite: true, VrType: "sbs", PosterVersion: "abc", PosterBlurHash: "LEHV6n", HasPlaceholderActors: true);
-        var state = new MoviesPersistedState([movie], 120, 900, 1000, 300, 700, 650, 1L << 40, ["/mnt/ライブラリ"], ["ABC-001"], ["hevc"],
+        var state = new MoviesPersistedState([movie], 120, 900, 1000, 300, 700, 12, 650, 1L << 40, ["/mnt/ライブラリ"], ["ABC-001"], ["hevc"],
             new ActorAttributeOptions { CupSizes = ["C", "E"], Height = new RangeBounds(140, 180), Age = new RangeBounds(18, 45), Transgender = true },
             MovieCountOptions.FromMaximums(5, 3, 0),
             new MoviesViewState(
