@@ -301,7 +301,7 @@ public sealed class MovieService(
         if (!saved.Success) return saved;
 
         movieChangeNotifier.NotifyChanged();
-        if (previousMain is { } replaced) await mainVideoChanged.OnMovieFilesChangedAsync(movieId, replaced, pickedByUser: edit.SetPrimary, ct);
+        if (previousMain is { } replaced) await mainVideoChanged.OnMovieFilesChangedAsync(movieId, replaced, pickedByUser: edit.SetPrimary && replaced.FileId != fileId, ct);
         return saved;
     }
 

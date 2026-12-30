@@ -26,6 +26,13 @@ public static class EyeCrops
     // A top-bottom frame that is wider than this holds half-height eyes: 1920x1080, where full ones are 1920x2160.
     private const double MinHalfHeightAspect = 1.3;
 
+    // Two full-size pictures side by side are at least this wide (3840x1080 is 3.6); two half-width ones stay below it, even
+    // of a cinemascope film (1920x800 is 2.4).
+    private const double MinFullWidthAspect = 2.5;
+
+    // VR frames are 2:1, and some are tagged as plain 3D.
+    private const double MaxVrAspect = 2.1;
+
     public static EyeCrop For(MovieFile file) => For(file.VrType, file.VrTypePinned, file.Width, file.Height);
 
     /// <summary>The crop for a video's VrFormat. A format that doesn't tell the layout, or none, goes by the frame's shape,
@@ -36,12 +43,23 @@ public static class EyeCrops
         VrFormat.Vr180Tb or VrFormat.Vr360Tb or VrFormat.FisheyeTb or VrFormat.ThreeDFtab => EyeCrop.Top,
         VrFormat.ThreeDHsbs => EyeCrop.LeftHalfWidth,
         VrFormat.ThreeDHtab => EyeCrop.TopHalfHeight,
-        VrFormat.ThreeDSbs => SideBySideVideo.IsSideBySide(width, height) ? EyeCrop.Left : EyeCrop.LeftHalfWidth,
-        VrFormat.ThreeDTab => width is > 0 && height is > 0 && (double)width.Value / height.Value < MinHalfHeightAspect ? EyeCrop.Top : EyeCrop.TopHalfHeight,
+        VrFormat.ThreeDSbs => Aspect(width, height) is >= MinFullWidthAspect or (>= SideBySideVideo.MinAspect and <= MaxVrAspect) ? EyeCrop.Left : EyeCrop.LeftHalfWidth,
+        VrFormat.ThreeDTab => Aspect(width, height) < MinHalfHeightAspect ? EyeCrop.Top : EyeCrop.TopHalfHeight,
         VrFormat.Vr180 or VrFormat.Vr360 or VrFormat.Fisheye or VrFormat.ThreeDMvc => EyeCrop.None,
         null when vrTypePinned => EyeCrop.None,
         _ => FromShape(width, height),
     };
+
+    /// <summary>The crop a format names whatever the frame's shape, for a file whose size isn't known; null where the shape
+    /// decides, or would come to the same: the left half.</summary>
+    public static EyeCrop? NamedBy(string? vrType, bool vrTypePinned)
+    {
+        if (vrType is VrFormat.Vr or VrFormat.ThreeD || (vrType is null && !vrTypePinned)) return null;
+        var crop = For(vrType, vrTypePinned, null, null);
+        return crop == EyeCrop.Left ? null : crop;
+    }
+
+    private static double? Aspect(int? width, int? height) => width is > 0 && height is > 0 ? (double)width.Value / height.Value : null;
 
     /// <summary>The crop by the frame's shape alone, which every picture was made with before formats were looked at.</summary>
     public static EyeCrop FromShape(int? width, int? height) =>

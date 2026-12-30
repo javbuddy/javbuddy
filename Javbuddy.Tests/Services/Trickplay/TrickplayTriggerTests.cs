@@ -1,8 +1,8 @@
-using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;

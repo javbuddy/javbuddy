@@ -1,5 +1,5 @@
-using Javbuddy.Services.Movies;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 

@@ -1,11 +1,12 @@
-using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -216,6 +217,23 @@ public class TrickplayBackfillTaskTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(root, "trickplay", "GONE-1")));
         Assert.True(Directory.Exists(offline));
         Assert.EndsWith("deleted 2 unused trickplay sets", summary);
+    }
+
+    [Fact]
+    public async Task KeepsTheSetOfTheEyeTheVrFormatNames_AndDeletesTheOneOfTheWholeFrame()
+    {
+        var movieId = await AddMovieAsync("VR-1", 60);
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            await db.MovieFiles.Where(f => f.MovieId == movieId).ExecuteUpdateAsync(u => u.SetProperty(f => f.VrType, "3D HTAB"));
+        }
+        var current = await WriteSetAsync("VR-1", TrickplayIdentity.For("VR-1.mp4", 60, 1920, 1080, EyeCrop.TopHalfHeight)!);
+        var wholeFrame = await WriteSetAsync("VR-1", TrickplayIdentity.For("VR-1.mp4", 60, 1920, 1080, EyeCrop.None)!);
+
+        await RunAsync();
+
+        Assert.True(Directory.Exists(current));
+        Assert.False(Directory.Exists(wholeFrame));
     }
 
     [Fact]

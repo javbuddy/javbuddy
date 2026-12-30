@@ -1,7 +1,7 @@
-using Javbuddy.Services.Movies;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Settings;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;

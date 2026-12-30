@@ -1981,6 +1981,21 @@ public class MovieServiceTests
             Arg.Is<Javbuddy.Services.SceneMedia.ClipMediaSource>(s => s.VrType == "VR180 SBS"), false, Arg.Any<CancellationToken>());
     }
 
+    // Naming the main version again along with a new format isn't picking another version, which generates its timeline
+    // even with "Generate trickplay for new movie files" off.
+    [Fact]
+    public async Task UpdateFileAsync_TheMainVersionAgainWithAnotherFormat_IsNotAPickedVersion()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
+        var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
+
+        await TestServices.MovieService(factory, mainVideoChanged: handler)
+            .UpdateFileAsync(movieId, primaryId, new MovieFileEdit(SetPrimary: true, SetVrType: true, VrType: "VR360 TB"));
+
+        await handler.Received(1).OnMovieFilesChangedAsync(movieId, Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), false, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task UpdateFileAsync_VrFormat_Detect_UnpinsAndDetectsAgain()
     {
