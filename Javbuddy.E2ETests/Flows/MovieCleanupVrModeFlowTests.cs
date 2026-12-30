@@ -88,6 +88,157 @@ public class MovieCleanupVrModeFlowTests
         Assert.Null(await page.Locator("video.cleanup-video").GetAttributeAsync("crossorigin"));
     }
 
+    // Only the left eye goes to the GPU; a browser without VideoFrame, or one that can't crop, gets the whole frame.
+    // Either way the same view must be drawn.
+    [Fact]
+    public async Task LeftEyeUpload_DrawsTheSameViewAsTheWholeFrame()
+    {
+        var cropped = await DrawPausedFrameAsync("E2E-VR-CROP-1", "");
+        var withoutVideoFrame = await DrawPausedFrameAsync("E2E-VR-CROP-2", "delete window.VideoFrame;");
+        var cropFails = await DrawPausedFrameAsync("E2E-VR-CROP-3", "window.VideoFrame = class { constructor() { throw new Error('no crop'); } };");
+        // As in Safari: the crop is reported, but the whole frame is uploaded, without an error.
+        var cropIgnored = await DrawPausedFrameAsync("E2E-VR-CROP-5", """
+            const upload = WebGLRenderingContext.prototype.texImage2D;
+            const Original = window.VideoFrame;
+            window.VideoFrame = function (source, init) {
+                const frame = new Original(source, init);
+                if (init?.visibleRect) frame.whole = source.clone();
+                return frame;
+            };
+            WebGLRenderingContext.prototype.texImage2D = function (...args) {
+                args[args.length - 1] = args.at(-1).whole ?? args.at(-1);
+                upload.apply(this, args);
+            };
+            """);
+
+        Assert.Equal("VideoFrame", cropped.Source);
+        Assert.Equal(0.5, cropped.WidthShare, 2);
+        Assert.Equal("HTMLVideoElement", withoutVideoFrame.Source);
+        Assert.Equal("HTMLVideoElement", cropFails.Source);
+        Assert.Equal("HTMLVideoElement", cropIgnored.Source);
+        AssertSameView(withoutVideoFrame.Signature, cropped.Signature);
+        AssertSameView(withoutVideoFrame.Signature, cropFails.Signature);
+        AssertSameView(withoutVideoFrame.Signature, cropIgnored.Signature);
+    }
+
+    // Chromium can refuse the first frame right after the video loaded; that mustn't switch cropping off for good.
+    [Fact]
+    public async Task LeftEyeUpload_CropsAgain_AfterTheVideoHadNoFrameYet()
+    {
+        var page = await OpenCleanupOnVrMovieAsync("E2E-VR-CROP-4");
+        await page.EvaluateAsync("""
+            () => {
+                document.querySelector('video.cleanup-video').pause();
+                const Original = window.VideoFrame;
+                let refused = false;
+                window.VideoFrame = function (source, init) {
+                    if (refused || !(source instanceof HTMLVideoElement)) return new Original(source, init);
+                    refused = true;
+                    throw new DOMException('no frame yet', 'InvalidStateError');
+                };
+                window.vrUploads = [];
+                const original = WebGLRenderingContext.prototype.texImage2D;
+                WebGLRenderingContext.prototype.texImage2D = function (...args) {
+                    original.apply(this, args);
+                    // Without the viewer's own small test frame.
+                    if (args.at(-1).codedWidth !== 32 && args.at(-1).displayWidth !== 16) window.vrUploads.push(args.at(-1).constructor.name);
+                };
+            }
+            """);
+
+        await page.PickVrViewAsync("Equirectangular");
+        await page.WaitForFunctionAsync("() => window.vrUploads[0] === 'HTMLVideoElement'");
+        await page.EvaluateAsync("() => { document.querySelector('video.cleanup-video').currentTime = 0.5; }");
+
+        await page.WaitForFunctionAsync("() => window.vrUploads.at(-1) === 'VideoFrame'");
+    }
+
+    private sealed record DrawnFrame(IPage Page, string Source, double WidthShare, string Signature);
+
+    // Draws the frame at one fixed position, and tells what the viewer uploaded for it.
+    private async Task<DrawnFrame> DrawPausedFrameAsync(string code, string setup, string? view = null)
+    {
+        var page = await OpenCleanupOnVrMovieAsync(code);
+        await page.EvaluateAsync($$"""
+            async () => {
+                {{setup}}
+                const video = document.querySelector('video.cleanup-video');
+                video.pause();
+                await new Promise(done => { video.addEventListener('seeked', done, { once: true }); video.currentTime = 0.5; });
+                const original = WebGLRenderingContext.prototype.texImage2D;
+                WebGLRenderingContext.prototype.texImage2D = function (...args) {
+                    const source = args[args.length - 1];
+                    original.apply(this, args);
+                    window.vrUpload = { source: source.constructor.name, widthShare: (source.visibleRect?.width ?? video.videoWidth) / video.videoWidth };
+                };
+            }
+            """);
+        await page.PickVrViewAsync("Equirectangular");
+        await WaitForCanvasPixelsAsync(page);
+        if (view is not null)
+        {
+            var before = await CanvasSignatureAsync(page);
+            await page.PickVrViewAsync(view);
+            await WaitForChangedSignatureAsync(page, before);
+        }
+        return new(
+            page,
+            await page.EvaluateAsync<string>("() => window.vrUpload.source"),
+            await page.EvaluateAsync<double>("() => window.vrUpload.widthShare"),
+            await CanvasSignatureAsync(page));
+    }
+
+    private static void AssertDifferentView(string expected, string actual) =>
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSameView(expected, actual));
+
+    // The two uploads may convert colors with slightly different rounding.
+    private static void AssertSameView(string expected, string actual)
+    {
+        static int[] Values(string signature) => [.. signature.Split(',', ';').Where(v => v.Length > 0).Select(int.Parse)];
+        var (a, b) = (Values(expected), Values(actual));
+        Assert.Equal(a.Length, b.Length);
+        Assert.All(a.Zip(b), pair => Assert.InRange(pair.Second, pair.First - 12, pair.First + 12));
+    }
+
+    // Same view cropped or not, and a full turn brings the start back: a 360° picture has no sides to stop at.
+    [Fact]
+    public async Task TopBottom360_DrawsTheSameViewCroppedOrNot_AndTurnsAllTheWayAround()
+    {
+        // The cropped one last: opening a page closes the one before, and this one is dragged below.
+        var whole = await DrawPausedFrameAsync("E2E-VR-360-1", "delete window.VideoFrame;", "360° top-bottom");
+        var cropped = await DrawPausedFrameAsync("E2E-VR-360-2", "", "360° top-bottom");
+
+        Assert.Equal("VideoFrame", cropped.Source);
+        Assert.Equal(1, cropped.WidthShare, 2);
+        Assert.Equal("HTMLVideoElement", whole.Source);
+        AssertSameView(whole.Signature, cropped.Signature);
+
+        // A drag over the canvas's height turns the view by its 75°, so 24 of them are exactly 5 full turns.
+        var page = cropped.Page;
+        var video = await page.Locator("video.cleanup-video").BoundingBoxAsync();
+        var height = await page.EvaluateAsync<int>("() => document.querySelector('.vr-viewer-canvas').clientHeight");
+        Assert.True(video!.Width > height + 2);
+        var (x, y) = ((int)(video.X + (video.Width + height) / 2), (int)(video.Y + video.Height / 3));
+        for (var i = 1; i <= 24; i++)
+        {
+            await page.Mouse.MoveAsync(x, y);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(x - height, y);
+            await page.Mouse.UpAsync();
+            if (i == 2) AssertDifferentView(cropped.Signature, await WaitForChangedSignatureAsync(page, cropped.Signature));
+        }
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        AssertSameView(cropped.Signature, await CanvasSignatureAsync(page));
+
+        // Looking ahead again after full turns stays looking ahead in a view that has sides.
+        await page.PickVrViewAsync("Equirectangular");
+        var ahead = await WaitForChangedSignatureAsync(page, cropped.Signature);
+        await page.PickVrViewAsync("Off");
+        await page.PickVrViewAsync("Equirectangular");
+        await WaitForCanvasPixelsAsync(page);
+        AssertSameView(await CanvasSignatureAsync(page), ahead);
+    }
+
     [Fact]
     public async Task AnotherProjection_RedrawsTheView()
     {

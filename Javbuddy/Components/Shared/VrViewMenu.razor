@@ -16,9 +16,9 @@
 
 @code {
     private static readonly (string Value, string Label, string Hint)[] Projections =
-        [("equirect", "Equirectangular 180°", "Most VR videos"), ("fisheye", "Fisheye 180°", "If straight lines look bent")];
+        [("equirect", "Equirectangular 180°", "Most VR videos"), ("fisheye", "Fisheye 180°", "If straight lines look bent"), ("equirect360-tb", "360° top-bottom", "One eye above the other")];
 
-    /// <summary>The projection the video is unwarped with, "equirect" or "fisheye"; null shows it as it is.</summary>
+    /// <summary>The projection the video is unwarped with, "equirect", "fisheye" or "equirect360-tb"; null shows it as it is.</summary>
     [Parameter] public string? View { get; set; }
 
     [Parameter] public EventCallback<string?> ViewChanged { get; set; }
