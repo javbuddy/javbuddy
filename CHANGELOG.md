@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **The icons of the collapsed sidebar reach every page.** Clicking the icon of the section you are in opens the section's next page, in the order of its submenu, and after the last one its main page again. The icon's tooltip names the page a click opens. (#737)
+
 ### Changed
 
 - **Repair Video checks the video first.** If its frame times aren't broken, the file is left as it is instead of being rewritten for nothing; with several versions, only the broken ones are repaired. The check looks at a few places in the video, so you can still choose **Repair Anyway**. (#739)
