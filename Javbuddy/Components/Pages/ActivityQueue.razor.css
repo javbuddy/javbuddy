@@ -53,7 +53,7 @@
 
 .queue-loading-row {
     display: grid;
-    grid-template-columns: 1.5rem 38px minmax(0, 1.4fr) minmax(0, 1.1fr);
+    grid-template-columns: 1.5rem 64px minmax(0, 1.4fr) minmax(0, 1.1fr);
     align-items: center;
     gap: 0.85rem;
     padding: 0.55rem 0.25rem;

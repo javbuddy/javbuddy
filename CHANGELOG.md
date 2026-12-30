@@ -24,6 +24,7 @@ Conventions:
 - **A movie's files can't be deleted while its video is being rewritten.** During a repair, a scene removal or while chapters are written, deleting the movie with its files is refused, on Cleanup, on Movie Detail and through the API. Before, the job could go on writing into the deleted folder. (#739)
 - **Player and Review shortcuts are off behind an open dialog.** Pressing **N** in the Repair Video dialog, for example, doesn't go on to the next movie. (#739)
 - **Remove scenes checks for broken frame times before it cuts.** It leaves such a video unchanged and asks you to repair it first, since a repair after the cut can fail. A video it can't read well enough to check isn't cut either. (#739)
+- **The covers on Activity > Queue are larger.** They were too small to recognise a movie by. (#734)
 
 ### Removed
 
