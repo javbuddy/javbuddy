@@ -38,15 +38,28 @@ public class EyeCropsTests
     public void For_FollowsTheFormat_ElseTheFramesShape(string? vrType, int? width, int? height, EyeCrop expected) =>
         Assert.Equal(expected, EyeCrops.For(vrType, vrTypePinned: false, width, height));
 
+    // Without a stored size the format stays bare, while the generator probes the frame itself.
     [Theory]
-    [InlineData("VR360 TB", false, EyeCrop.Top)]
-    [InlineData("VR360", false, EyeCrop.None)]
+    [InlineData("VR180", false, EyeCrop.Left)]
+    [InlineData("Fisheye", false, EyeCrop.Left)]
+    [InlineData("VR180", true, EyeCrop.None)]
+    public void For_ABareFormatOnAWideFrame_IsSideBySide_UnlessTheUserSetIt(string vrType, bool pinned, EyeCrop expected) =>
+        Assert.Equal(expected, EyeCrops.For(vrType, pinned, 3840, 1920));
+
+    [Theory]
+    [InlineData("VR360 TB", false, "Top")]
+    [InlineData("VR360", false, "None")]
+    [InlineData("3D HTAB", false, "TopHalfHeight")]
+    [InlineData("3D TAB", false, "Tab")]
+    [InlineData("3D SBS", false, "Sbs")]
     [InlineData("VR180 SBS", false, null)]
+    [InlineData("VR180", false, null)]
+    [InlineData("VR180", true, "None")]
     [InlineData("VR", false, null)]
     [InlineData(null, false, null)]
-    [InlineData(null, true, EyeCrop.None)]
-    public void NamedBy_LeavesOutWhatTheShapeSays(string? vrType, bool pinned, EyeCrop? expected) =>
-        Assert.Equal(expected, EyeCrops.NamedBy(vrType, pinned));
+    [InlineData(null, true, "None")]
+    public void RuleOf_LeavesOutWhatTheShapeSays(string? vrType, bool pinned, string? expected) =>
+        Assert.Equal(expected, EyeCrops.RuleOf(vrType, pinned));
 
     [Fact]
     public void For_AWideVideoTheUserSetToFlat_KeepsItsWholeFrame() =>

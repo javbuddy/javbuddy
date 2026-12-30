@@ -45,18 +45,23 @@ public static class EyeCrops
         VrFormat.ThreeDHtab => EyeCrop.TopHalfHeight,
         VrFormat.ThreeDSbs => Aspect(width, height) is >= MinFullWidthAspect or (>= SideBySideVideo.MinAspect and <= MaxVrAspect) ? EyeCrop.Left : EyeCrop.LeftHalfWidth,
         VrFormat.ThreeDTab => Aspect(width, height) < MinHalfHeightAspect ? EyeCrop.Top : EyeCrop.TopHalfHeight,
-        VrFormat.Vr180 or VrFormat.Vr360 or VrFormat.Fisheye or VrFormat.ThreeDMvc => EyeCrop.None,
+        VrFormat.Vr360 or VrFormat.ThreeDMvc => EyeCrop.None,
+        // Detected, not set by the user: side by side on a 2:1 frame, as VrFormat.Detect has it once the size is known.
+        VrFormat.Vr180 or VrFormat.Fisheye when vrTypePinned => EyeCrop.None,
         null when vrTypePinned => EyeCrop.None,
         _ => FromShape(width, height),
     };
 
-    /// <summary>The crop a format names whatever the frame's shape, for a file whose size isn't known; null where the shape
-    /// decides, or would come to the same: the left half.</summary>
-    public static EyeCrop? NamedBy(string? vrType, bool vrTypePinned)
+    /// <summary>How a format picks the eye, for telling pictures of a file whose size isn't known apart; null where the
+    /// frame's shape alone decides, or would come to the same: the left half.</summary>
+    public static string? RuleOf(string? vrType, bool vrTypePinned)
     {
-        if (vrType is VrFormat.Vr or VrFormat.ThreeD || (vrType is null && !vrTypePinned)) return null;
+        // Full or half size, by the shape.
+        if (vrType is VrFormat.ThreeDSbs) return "Sbs";
+        if (vrType is VrFormat.ThreeDTab) return "Tab";
+        if (vrType is VrFormat.Vr or VrFormat.ThreeD || (!vrTypePinned && (vrType is null or VrFormat.Vr180 or VrFormat.Fisheye))) return null;
         var crop = For(vrType, vrTypePinned, null, null);
-        return crop == EyeCrop.Left ? null : crop;
+        return crop == EyeCrop.Left ? null : crop.ToString();
     }
 
     private static double? Aspect(int? width, int? height) => width is > 0 && height is > 0 ? (double)width.Value / height.Value : null;

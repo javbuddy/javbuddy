@@ -41,14 +41,14 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
     public string? NameKey => FileName is null ? null : TrickplayIdentity.ForFileName(FileName);
 
     /// <summary>What a cache row sampled from this file is stamped with: its name's key, followed by
-    /// its trickplay identity once it has been probed, and until then by the eye its VR format names. Null without a file.</summary>
+    /// its trickplay identity once it has been probed, and until then by how its VR format picks the eye. Null without a file.</summary>
     public string? Key =>
         FileName is null ? null
         : Identity is not null ? $"{NameKey}{Separator}{Identity}"
         : NamedEye is { } eye ? $"{NameKey}{EyeSeparator}{eye}"
         : NameKey;
 
-    private EyeCrop? NamedEye => EyeCrops.NamedBy(VrType, VrTypePinned);
+    private string? NamedEye => EyeCrops.RuleOf(VrType, VrTypePinned);
 
     /// <summary>Whether a row stamped with this source's key, sampled before <paramref name="probed"/> knew the file's
     /// content, shows what it should.</summary>
@@ -64,7 +64,7 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
         if (stamp is null) return !MultipleVersions && !OtherEye;
         if (NameKey is not { } name) return false;
         if (stamp == name) return !OtherEye;
-        if (stamp.StartsWith(name + EyeSeparator, StringComparison.Ordinal)) return stamp[(name.Length + 1)..] == NamedEye?.ToString();
+        if (stamp.StartsWith(name + EyeSeparator, StringComparison.Ordinal)) return stamp[(name.Length + 1)..] == NamedEye;
         var parts = stamp.Split(Separator, 2);
         return parts[0] == name && parts.Length == 2 && (Identity is null || parts[1] == Identity);
     }
@@ -84,7 +84,7 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
         return new ClipMediaSource(main.Id, main.FileName, identity, files.Count > 1, main.VrType, main.VrTypePinned)
         {
             OtherEye = identity is null
-                ? EyeCrops.NamedBy(main.VrType, main.VrTypePinned) is not null
+                ? EyeCrops.RuleOf(main.VrType, main.VrTypePinned) is not null
                 : EyeCrops.For(main) != EyeCrops.FromShape(main.Width, main.Height),
         };
     }
