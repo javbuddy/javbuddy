@@ -236,6 +236,6 @@ The database backups Javbuddy makes by itself and those you make by hand. Restor
 
 ## Status
 
-What needs your attention, whether the connected services answer, the image cache, disk space, the API and MCP server, and the version you run.
+What needs your attention, the API and MCP server, whether the connected services answer, the image cache, disk space, and the version you run.
 
 ![System status](assets/system-status.png)
