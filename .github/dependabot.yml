@@ -1,35 +1,45 @@
 version: 2
-# Packages that are released together come in one pull request. A package is in the first group that matches it.
+# Minor and patch updates of NuGet packages come in one pull request a week. A package is in the first group that matches
+# it, so the other groups only get major updates: of packages that have to be updated together.
 updates:
   - package-ecosystem: nuget
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build(deps)
     open-pull-requests-limit: 10
     groups:
+      minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
       dotnet:
         patterns:
           - Microsoft.AspNetCore.*
           - Microsoft.EntityFrameworkCore.*
           - Microsoft.Extensions.*
           - Npgsql.EntityFrameworkCore.PostgreSQL
+        update-types:
+          - major
       opentelemetry:
         patterns:
           - OpenTelemetry.*
+        update-types:
+          - major
       skiasharp:
         patterns:
           - SkiaSharp*
-      tests:
-        patterns:
-          - bunit
-          - Microsoft.NET.Test.Sdk
-          - Microsoft.Playwright
-          - NSubstitute
-          - xunit*
+        update-types:
+          - major
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build(deps)
     groups:
       actions:
         patterns:
@@ -38,7 +48,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build(deps)
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build(deps)
