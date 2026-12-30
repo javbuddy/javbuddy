@@ -233,7 +233,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
                 // ffmpeg reports several times a second; the sidebar only needs the visible changes.
                 if (message == lastMessage) return;
                 lastMessage = message;
-                activities.Update(current.ActivityId, message);
+                activities.Update(current.ActivityId, message, job.Code);
             }
 
             double DecodeElapsedSeconds() => decodeStarted is { } t ? timeProvider.GetElapsedTime(t).TotalSeconds : 0;

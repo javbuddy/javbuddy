@@ -165,10 +165,10 @@ public sealed class VideoRepairJobTracker(
             {
                 activityId = job.Kind switch
                 {
-                    VideoFileJobKind.Chapters => activities.Start($"Writing chapters · {job.MovieCode}", $"Writing scene chapters into {job.FileName}…"),
-                    VideoFileJobKind.SceneRemoval => activities.Start($"Removing scenes · {job.MovieCode}", $"Cutting scenes out of {job.FileName}…"),
-                    VideoFileJobKind.Detection => activities.Start($"Detecting scenes · {job.MovieCode}", $"Scanning {job.FileName} for scene boundaries…"),
-                    _ => activities.Start($"Repairing · {job.MovieCode}", $"Lossless video repair of {job.FileName}…"),
+                    VideoFileJobKind.Chapters => activities.Start($"Writing chapters · {job.MovieCode}", $"Writing scene chapters into {job.FileName}…", job.MovieCode),
+                    VideoFileJobKind.SceneRemoval => activities.Start($"Removing scenes · {job.MovieCode}", $"Cutting scenes out of {job.FileName}…", job.MovieCode),
+                    VideoFileJobKind.Detection => activities.Start($"Detecting scenes · {job.MovieCode}", $"Scanning {job.FileName} for scene boundaries…", job.MovieCode),
+                    _ => activities.Start($"Repairing · {job.MovieCode}", $"Lossless video repair of {job.FileName}…", job.MovieCode),
                 };
                 result = await runRepair(progress, ct);
                 if (result.Success)

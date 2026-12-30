@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Movie codes in the sidebar's running tasks are links.** Clicking the code of a movie being sorted, repaired, rescanned or given trickplay opens its page.
+
 ## [1.0.0-rc.1] - 2026-12-30
 
 This is a release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.1`.

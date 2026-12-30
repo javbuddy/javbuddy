@@ -69,7 +69,7 @@ public sealed class MovieRescanService(
             code = m.Code;
         }
 
-        var activityId = activities.Start($"Rescan · {code}", "Rescanning movie…");
+        var activityId = activities.Start($"Rescan · {code}", "Rescanning movie…", code);
         var isCompleted = false;
 
         try

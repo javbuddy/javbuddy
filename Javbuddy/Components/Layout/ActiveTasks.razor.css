@@ -47,6 +47,22 @@
     white-space: normal;
 }
 
+/* The outline is inside, as the name's line cuts off what is outside it. */
+.active-task-movie-link {
+    color: var(--jb-link-bright);
+    text-decoration: none;
+}
+
+.active-task-movie-link:hover,
+.active-task-movie-link:focus-visible {
+    text-decoration: underline;
+}
+
+.active-task-movie-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
 .active-task-progress {
     font-size: 0.75rem;
     overflow-wrap: anywhere;

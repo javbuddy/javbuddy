@@ -144,7 +144,7 @@ public sealed class WizardSession(TaskActivityTracker activities, SortReadinessT
         : Matches;
 
     public long StartActivity(string message) =>
-        activities.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message);
+        activities.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message, Torrent?.MovieCode);
 
     public void CompleteActivity(long activityId, string message, bool failed = false) =>
         activities.Complete(activityId, message, failed);
