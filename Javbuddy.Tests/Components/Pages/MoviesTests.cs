@@ -2168,7 +2168,7 @@ public class MoviesTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void Footer_RestoredFromThePrerenderedState_ShowsItsNumbers()
+    public async Task Footer_RestoredFromThePrerenderedState_ShowsItsNumbers()
     {
         using var factory = SetUpServices();
         AddFooterMovies(factory);
@@ -2178,6 +2178,8 @@ public class MoviesTests : InteractiveBunitContext
         var cut = RenderLoaded();
 
         Assert.Equal(["61", "61", "0", "5", "7", ByteSizeFormatter.Format(2L << 30)], Footer(cut));
+        // The filter lists still load on the thread pool: join that load, as the database can't be closed under it.
+        await Services.GetRequiredService<IMovieGridQueryService>().GetLibraryOptionsAsync();
     }
 
     [Fact]
