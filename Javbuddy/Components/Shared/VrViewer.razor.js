@@ -175,14 +175,15 @@ export function init(root, videoSelector, key) {
     const upload = (source) => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
     // Only the left eye is drawn, so only that half is uploaded: an 8K frame is over 100 MB as RGBA. A browser
-    // that can't crop a frame gets the whole one, from then on.
+    // that can't crop gets the whole frame, from then on.
     const uploadFrame = () => {
         if (canCrop) {
             try {
                 eyeWidth = uploadLeftEye(video, upload);
                 return;
-            } catch {
-                canCrop = false;
+            } catch (error) {
+                // InvalidStateError: the video has no frame to crop yet, which passes. Anything else won't.
+                if (error?.name !== 'InvalidStateError') canCrop = false;
             }
         }
         upload(video);

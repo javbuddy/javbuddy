@@ -105,6 +105,35 @@ public class MovieCleanupVrModeFlowTests
         AssertSameView(withoutVideoFrame.Signature, cropFails.Signature);
     }
 
+    // Chromium can refuse the first frame right after the video loaded; that mustn't switch cropping off for good.
+    [Fact]
+    public async Task LeftEyeUpload_CropsAgain_AfterTheVideoHadNoFrameYet()
+    {
+        var page = await OpenCleanupOnVrMovieAsync("E2E-VR-CROP-4");
+        await page.EvaluateAsync("""
+            () => {
+                document.querySelector('video.cleanup-video').pause();
+                const Original = window.VideoFrame;
+                window.VideoFrame = function () {
+                    window.VideoFrame = Original;
+                    throw new DOMException('no frame yet', 'InvalidStateError');
+                };
+                window.vrUploads = [];
+                const original = WebGLRenderingContext.prototype.texImage2D;
+                WebGLRenderingContext.prototype.texImage2D = function (...args) {
+                    original.apply(this, args);
+                    window.vrUploads.push(args[args.length - 1].constructor.name);
+                };
+            }
+            """);
+
+        await page.PickVrViewAsync("Equirectangular");
+        await page.WaitForFunctionAsync("() => window.vrUploads[0] === 'HTMLVideoElement'");
+        await page.EvaluateAsync("() => { document.querySelector('video.cleanup-video').currentTime = 0.5; }");
+
+        await page.WaitForFunctionAsync("() => window.vrUploads.at(-1) === 'VideoFrame'");
+    }
+
     private sealed record DrawnFrame(string Source, double WidthShare, string Signature);
 
     // Draws the frame at one fixed position, and tells what the viewer uploaded for it.
