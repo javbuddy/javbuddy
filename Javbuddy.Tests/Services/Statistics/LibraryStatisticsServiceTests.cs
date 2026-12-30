@@ -361,7 +361,7 @@ public class LibraryStatisticsServiceTests
     public async Task Get_AddedPerMonth_OnlyCoversTheLast12Months()
     {
         using var factory = new TestDbContextFactory();
-        var now = DateTime.UtcNow;
+        var now = December.GetUtcNow().UtcDateTime;
         var monthStart = new DateTime(now.Year, now.Month, 1);
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -376,7 +376,7 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var stats = await Service(factory).GetLibraryAsync();
+        var stats = await Service(factory, time: December).GetLibraryAsync();
 
         // The start of month -11 is in, the instant before it and a file dated next month are out. The months between
         // are there with a zero.
@@ -388,7 +388,7 @@ public class LibraryStatisticsServiceTests
     public async Task Get_SceneRemovals_CountOnlyWhatTheLibraryStillSaves()
     {
         using var factory = new TestDbContextFactory();
-        var now = DateTime.UtcNow;
+        var now = December.GetUtcNow().UtcDateTime;
         CompletedSceneRemoval Removal(string code, long? size, double? duration) => new()
         {
             Movie = new Movie { Code = code, LocalFileSizeBytes = size, MediaDurationSeconds = duration },
@@ -407,7 +407,7 @@ public class LibraryStatisticsServiceTests
             await db.Movies.Where(m => m.Id == deleted.MovieId).ExecuteDeleteAsync();
         }
 
-        var saved = (await Service(factory).GetStorageAsync()).SceneRemovals;
+        var saved = (await Service(factory, time: December).GetStorageAsync()).SceneRemovals;
 
         // Without the one whose file is gone, the deleted one and the one downloaded again.
         Assert.Equal((400, 1000, 1, 2, 1.0), (saved.Bytes, saved.OriginalBytes, saved.Movies, saved.Scenes, saved.Hours));
@@ -419,13 +419,13 @@ public class LibraryStatisticsServiceTests
     public async Task Get_Deletions_CountOnlyMoviesWithoutAFile()
     {
         using var factory = new TestDbContextFactory();
-        var now = DateTime.UtcNow;
+        var now = December.GetUtcNow().UtcDateTime;
         MovieFileDeletion Deletion(string code, long bytes) => new() { Code = code, FreedBytes = bytes, DeletedAt = now };
         await factory.AddRangeAsync([Deletion("DEL-001", 100), Deletion("DEL-002", 200), Deletion("DEL-003", 400)]);
         // Wanted again takes no space back; downloaded again does.
         await factory.AddRangeAsync([new Movie { Code = "DEL-002" }, new Movie { Code = "DEL-003", LocalFileSizeBytes = 390 }]);
 
-        var freed = (await Service(factory).GetStorageAsync()).Deletions;
+        var freed = (await Service(factory, time: December).GetStorageAsync()).Deletions;
 
         Assert.Equal((300, 2), (freed.Bytes, freed.Movies));
         Assert.Equal([new("DEL-002", 1, 200), new("DEL-001", 1, 100)], freed.TopMovies);
