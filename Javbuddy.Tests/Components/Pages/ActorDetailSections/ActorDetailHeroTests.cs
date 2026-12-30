@@ -116,7 +116,7 @@ public class ActorDetailHeroTests : BunitContext
     }
 
     [Fact]
-    public void ShowsTheJellyfinLinkWhenTheUrlIsKnown_AndAPlainBadgeWhenOnlyTheIdIs()
+    public void ShowsTheJellyfinLinkWhenTheUrlIsKnown_AndNothingWhenOnlyTheIdIs()
     {
         var actor = MikamiYua();
         actor.JellyfinPersonId = "jf-1";
@@ -125,8 +125,7 @@ public class ActorDetailHeroTests : BunitContext
         Assert.Equal("https://jellyfin.local/x", linked.Find("a.actor-badge-jellyfin").GetAttribute("href"));
 
         var unlinked = RenderHero(actor);
-        Assert.Empty(unlinked.FindAll("a.actor-badge-jellyfin"));
-        Assert.Equal("Jellyfin", unlinked.Find(".actor-hero-badges .actor-badge").TextContent);
+        Assert.Empty(unlinked.FindAll(".actor-hero-badges"));
     }
 
     [Fact]

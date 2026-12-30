@@ -62,6 +62,7 @@ public class SectionSmokeTests : InteractiveBunitContext
     {
         using var dbFactory = CreateDbFactory();
         Services.AddSingleton(Substitute.For<IJellyfinClient>());
+        Services.AddSingleton(Substitute.For<IJellyfinLinkService>());
         var trickplaySettings = Substitute.For<ITrickplaySettingsService>();
         trickplaySettings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new TrickplaySettings());
         Services.AddSingleton(trickplaySettings);

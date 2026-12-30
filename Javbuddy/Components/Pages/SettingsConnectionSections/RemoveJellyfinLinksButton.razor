@@ -1,0 +1,70 @@
+@using Javbuddy.Services.Jellyfin
+@inject IJellyfinLinkService JellyfinLinks
+@inject ILogger<RemoveJellyfinLinksButton> Logger
+
+@* Removes the stored Jellyfin links of all movies and actors, once confirmed. Also there while Jellyfin is off. *@
+<button type="button" class="btn btn-outline-danger btn-sm" @onclick="AskAsync" disabled="@busy">Remove all Jellyfin links</button>
+@if (status is not null)
+{
+    <span class="text-muted ms-2" role="status">@status</span>
+}
+@if (error is not null && pending is null)
+{
+    <div class="text-danger mt-2" role="alert">@error</div>
+}
+
+@if (pending is not null)
+{
+    <DeleteConfirmDialog Title="Remove all Jellyfin links?" ConfirmText="Remove" Busy="busy"
+                         OnConfirm="RemoveAsync" OnCancel="Close">
+        <p>The links of @CountsText(pending) are removed from Javbuddy. Jellyfin itself is not changed.</p>
+        <p>Person IDs entered by hand on an actor's edit page are removed too.</p>
+        <p class="mb-0">While Jellyfin is on, the next background link sync looks everything up again, on the server that is saved here then.</p>
+        @if (error is not null)
+        {
+            <p class="text-danger mt-3 mb-0" role="alert">@error</p>
+        }
+    </DeleteConfirmDialog>
+}
+
+@code {
+    private JellyfinLinkCounts? pending;
+    private bool busy;
+    private string? status;
+    private string? error;
+
+    private async Task AskAsync()
+    {
+        busy = true;
+        status = error = null;
+        await UiGuard.RunAsync(async () =>
+        {
+            var counts = await JellyfinLinks.CountAsync();
+            if (counts is { Movies: 0, Actors: 0 }) status = "No links are stored.";
+            else pending = counts;
+        }, Logger, message => error = message, "Couldn't count the Jellyfin links");
+        busy = false;
+    }
+
+    private async Task RemoveAsync()
+    {
+        busy = true;
+        error = null;
+        await UiGuard.RunAsync(async () =>
+        {
+            var removed = await JellyfinLinks.RemoveAllAsync();
+            status = $"Removed the links of {CountsText(removed)}.";
+            pending = null;
+        }, Logger, message => error = message, "Couldn't remove the Jellyfin links");
+        busy = false;
+    }
+
+    private void Close()
+    {
+        pending = null;
+        error = null;
+    }
+
+    private static string CountsText(JellyfinLinkCounts counts) =>
+        $"{counts.Movies:N0} movie{(counts.Movies == 1 ? "" : "s")} and {counts.Actors:N0} actor{(counts.Actors == 1 ? "" : "s")}";
+}

@@ -22,6 +22,7 @@ Conventions:
 - **API: the movie filter has the features `blacklistedFromCleanup` and `snoozedInCleanup`,** in `POST /movies/query` and `POST /nfo/push`, and `POST /movies/{id}/review/unsnooze` ends a snooze. (#749)
 - **MCP: `review_movie` has the action `unsnooze`,** which ends a snooze. (#749)
 - **System > Status shows whether the API and the MCP server are on.** The new section **API and MCP** links the API reference, and has the MCP server's address and the command that adds it to Claude Code, each with a **Copy** button. For one that is off, it names the setting to change. It never shows a key. (#751)
+- **All Jellyfin links can be removed at once.** **Remove all Jellyfin links** under **Settings > Connections > Jellyfin** deletes the stored links of all movies and actors, for when you give up Jellyfin or move to another Jellyfin server (save the new address first). It says first how many are affected, and also deletes person IDs you entered by hand. Jellyfin itself is not changed, and while it is on, the next sync looks everything up again. (#752)
 
 ### Changed
 
@@ -43,6 +44,7 @@ Conventions:
 
 - **All numbers at the bottom of the Movies page follow the filters.** Downloading, Files and Total File Size always showed the whole library. Like the other three, they ignore the All / Wanted / Got buttons. Downloading now counts movies in the library, so without a filter it can be smaller than before, and Files also counts a file whose versions have not been scanned yet. (#750)
 - **The yellow badge on Movie Detail for a conflict with the `.nfo` file is readable again.** It showed black text on the dark background instead of on yellow.
+- **No Jellyfin links are left while Jellyfin is off or not configured.** **Open in Jellyfin** on a movie's page did nothing when clicked, and actors kept their **Jellyfin** badge. A saved **Linked to Jellyfin** filter also went on filtering the Actors page although its menu entry was hidden. The links stay stored and are back when you turn Jellyfin on again. (#752)
 
 ## [0.22.0] - 2026-12-30
 

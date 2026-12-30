@@ -3,7 +3,7 @@ namespace Javbuddy.Services.Actors;
 /// <summary>Keeps a merge of two actors and other changes of them apart. A merge holds it from its first read to its save. It
 /// deletes one actor after handing over what it read of them, so anything added in between would go with that actor, although it
 /// was reported as saved. What could do that holds it in the same way: another merge, an edit of an actor's names, profile,
-/// aliases or favorite mark, a minnano-av.com import, a delete, and every change of their portrait. An upload to the gallery
+/// aliases or favorite mark, a minnano-av.com import, a delete, removing all Jellyfin links, and every change of their portrait. An upload to the gallery
 /// only holds it for its save. An edit made from values read before waiting must be put over the actor as they are once it has
 /// the lock (<see cref="IActorService.UpdateAsync"/>), or it would undo what the merge filled in.
 /// <para>All actors share it, so it must only be held for local work: download, decode and store a new original before taking

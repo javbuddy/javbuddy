@@ -324,6 +324,17 @@ public class MovieDetailBadgesTests : BunitContext
     }
 
     [Fact]
+    public void ALinkedMovieWithoutAnAddress_HasNoJellyfinBadge()
+    {
+        var movie = GotMovie();
+        movie.JellyfinItemId = "item-1";
+
+        var cut = RenderBadges(movie);
+
+        Assert.DoesNotContain("Jellyfin", cut.Markup);
+    }
+
+    [Fact]
     public void AllApexes_CountsAGroupAsOneClip_AndItsOverlapOnce()
     {
         // 100 and 106 (default 5 s / 5 s) are one group, [95, 111] = 16 s; 300 adds 10 s.

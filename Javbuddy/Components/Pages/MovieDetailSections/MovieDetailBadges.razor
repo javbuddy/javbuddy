@@ -108,7 +108,7 @@
             }
         </span>
     }
-    @if (!string.IsNullOrWhiteSpace(Movie.JellyfinItemId))
+    @if (!string.IsNullOrWhiteSpace(JellyfinWebUrl))
     {
         <a class="movie-detail-badge movie-detail-badge-jellyfin" href="@JellyfinWebUrl" target="_blank" rel="noopener noreferrer" title="@MovieDetailText.JellyfinLinkedTooltip(Movie)">
             <JellyfinIcon Size="14" />
@@ -197,6 +197,7 @@
     /// <summary>Whether the movie has a local video the player can stream.</summary>
     [Parameter] public bool CanPlay { get; set; }
 
+    /// <summary>The movie's address in Jellyfin; without one (not linked, no server id stored, or Jellyfin off) there is no badge.</summary>
     [Parameter] public string? JellyfinWebUrl { get; set; }
 
     /// <summary>How often and how long the movie was watched; null leaves the badge out.</summary>

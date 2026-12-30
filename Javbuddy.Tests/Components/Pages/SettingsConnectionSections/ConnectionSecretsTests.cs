@@ -221,6 +221,7 @@ public class ConnectionSecretsTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<IJavinizerClient>());
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton(Substitute.For<IJellyfinClient>());
+        Services.AddSingleton(Substitute.For<IJellyfinLinkService>());
 
         var markup = new[]
         {

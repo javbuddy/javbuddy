@@ -72,6 +72,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton<Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService>(new Javbuddy.Services.SceneMedia.MovieClipMediaQueueService(sceneMedia, highlightMedia, apexMedia, highlightTrickplay, mediaQueue));
         Services.AddSingleton(Substitute.For<IJavinizerClient>());
         var jellyfinClient = Substitute.For<IJellyfinClient>();
+        jellyfinClient.GetWebUrlAsync("jf-item-42", "jf-srv-1", Arg.Any<CancellationToken>()).Returns("http://jellyfin/web");
         Services.AddSingleton(jellyfinClient);
         Services.AddSingleton(StreamServiceStubs.AllPlayable());
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());

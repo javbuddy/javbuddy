@@ -33,6 +33,7 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
         Services.AddSingleton(trickplaySettings);
         Services.AddSingleton(configuration ?? TestConfig.Empty);
 
+        Services.AddSingleton<IJellyfinLinkService>(TestServices.JellyfinLinkService(dbFactory));
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         Services.AddSingleton(jellyfinClient);
         return jellyfinClient;

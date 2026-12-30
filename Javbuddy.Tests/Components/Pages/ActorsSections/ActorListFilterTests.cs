@@ -31,6 +31,20 @@ public class ActorListFilterTests
     }
 
     [Fact]
+    public void JellyfinLinkedOnly_WhileJellyfinIsOff_DoesNotFilter_ButStaysSaved()
+    {
+        var filter = CreateFilter();
+        filter.JellyfinLinkedOnly = true;
+        Assert.Equal(1, filter.ActiveFilterCount);
+
+        filter.JellyfinEnabled = false;
+
+        Assert.False(filter.ToQuery().JellyfinLinkedOnly);
+        Assert.False(filter.HasActiveFilters);
+        Assert.True(filter.ToViewState().JellyfinLinkedOnly);
+    }
+
+    [Fact]
     public void CycledFilters_StepThroughTheirStates()
     {
         var filter = CreateFilter();

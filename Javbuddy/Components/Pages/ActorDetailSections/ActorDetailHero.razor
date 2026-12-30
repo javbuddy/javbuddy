@@ -127,7 +127,7 @@
                 }
             </div>
         }
-        @if (!string.IsNullOrWhiteSpace(Actor.JellyfinPersonId) || !string.IsNullOrWhiteSpace(Actor.R18DevName))
+        @if (!string.IsNullOrWhiteSpace(JellyfinWebUrl) || !string.IsNullOrWhiteSpace(Actor.R18DevName))
         {
             <div class="actor-hero-badges">
                 @if (!string.IsNullOrWhiteSpace(JellyfinWebUrl))
@@ -136,10 +136,6 @@
                         <JellyfinIcon Size="12" />
                         Open in Jellyfin
                     </a>
-                }
-                else if (!string.IsNullOrWhiteSpace(Actor.JellyfinPersonId))
-                {
-                    <span class="actor-badge" title="Jellyfin Person ID">Jellyfin</span>
                 }
                 @if (!string.IsNullOrWhiteSpace(Actor.R18DevName))
                 {
@@ -173,6 +169,7 @@
 
     [Parameter] public long ImageVersion { get; set; }
 
+    /// <summary>The actor's address in Jellyfin; without one (not linked, no server id stored, or Jellyfin off) there is no badge.</summary>
     [Parameter] public string? JellyfinWebUrl { get; set; }
 
     /// <summary>The photo was clicked: the page shows it large.</summary>

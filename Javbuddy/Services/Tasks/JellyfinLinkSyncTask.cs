@@ -12,11 +12,12 @@ namespace Javbuddy.Services.Tasks;
 /// links those a match turns up for. One Jellyfin doesn't have is looked up again after a wait that doubles with each miss
 /// (from the task's interval up to <see cref="MaximumRetryDelay"/>). Movie links made by versions up to 0.16.1 are cleared
 /// first, so they are looked up again. Only the link is stored; a match never changes the
-/// movie's status.</summary>
+/// movie's status. Stops when all links are removed while it runs (<see cref="JellyfinLinkRemovals"/>).</summary>
 public sealed class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
+    JellyfinLinkRemovals linkRemovals,
     MovieChangeNotifier movieChangeNotifier,
     TimeProvider timeProvider) : IScheduledTask
 {
@@ -57,6 +58,8 @@ public sealed class JellyfinLinkSyncTask(
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
+        // Before the settings are read: a removal after that may be there because they changed.
+        var removalsAtStart = linkRemovals.Count;
         if (await jellyfinClient.GetLookupSettingsAsync(ct) is not { } lookupSettings)
         {
             return "skipped — Jellyfin integration is disabled";
@@ -113,6 +116,8 @@ public sealed class JellyfinLinkSyncTask(
             if (!result.Success) continue;
 
             var match = JellyfinMetadataMapper.FindMatch(result.Items, movie.Code);
+            using var save = await linkRemovals.TryBeginSaveAsync(removalsAtStart, ct);
+            if (save is null) return clearedNote + RemovedMessage;
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             if (match is null)
             {
@@ -174,6 +179,8 @@ public sealed class JellyfinLinkSyncTask(
             var backfillServerId = await GetServerIdOnceAsync();
             if (!string.IsNullOrWhiteSpace(backfillServerId))
             {
+                using var save = await linkRemovals.TryBeginSaveAsync(removalsAtStart, ct);
+                if (save is null) return clearedNote + RemovedMessage;
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 await db.Actors
                     .Where(a => missingServerIdActorIds.Contains(a.Id) && (a.JellyfinServerId == null || a.JellyfinServerId == ""))
@@ -228,6 +235,11 @@ public sealed class JellyfinLinkSyncTask(
             }
             if (lookupFailed) continue;
 
+            // Asked before the save below, which must not wait for Jellyfin.
+            var personServerId = person is null ? null
+                : !string.IsNullOrWhiteSpace(person.ServerId) ? person.ServerId : await GetServerIdOnceAsync();
+            using var save = await linkRemovals.TryBeginSaveAsync(removalsAtStart, ct);
+            if (save is null) return clearedNote + RemovedMessage;
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             if (person is null)
             {
@@ -246,7 +258,7 @@ public sealed class JellyfinLinkSyncTask(
             if (trackedActor is null) continue;
 
             trackedActor.JellyfinPersonId = person.Id;
-            trackedActor.JellyfinServerId = !string.IsNullOrWhiteSpace(person.ServerId) ? person.ServerId : await GetServerIdOnceAsync();
+            trackedActor.JellyfinServerId = personServerId;
             trackedActor.JellyfinCheckedAt = timeProvider.GetUtcNow().UtcDateTime;
             trackedActor.JellyfinRetryAt = null;
             await db.SaveChangesAsync(ct);
@@ -295,6 +307,8 @@ public sealed class JellyfinLinkSyncTask(
     }
 
     private const int MaxConsecutiveFailures = 3;
+
+    private const string RemovedMessage = "stopped — all Jellyfin links were removed meanwhile; the next run looks everything up again";
 
     private static string StoppedMessage(int checkedCount, int matched) =>
         $"stopped after {MaxConsecutiveFailures} consecutive failed lookups — Jellyfin stopped responding; checked {checkedCount}, linked {matched}";

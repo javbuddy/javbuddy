@@ -288,6 +288,25 @@ public class ActorsTests : InteractiveBunitContext
         Assert.DoesNotContain(cut.FindAll(".sort-dropdown-item"), b => b.TextContent.Contains("Linked to Jellyfin"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void JellyfinPillAndSavedJellyfinFilter_OnlyApplyWhileJellyfinIsEnabled(bool enabled)
+    {
+        actorService.IsJellyfinEnabledAsync(Arg.Any<CancellationToken>()).Returns(enabled);
+        var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Cookie = "javbuddy-actors-view=" + Uri.EscapeDataString("""{"JellyfinLinkedOnly":true}""");
+        httpContextAccessor.HttpContext.Returns(httpContext);
+        Services.AddSingleton(httpContextAccessor);
+        ServeCards([new(1, "Mikami Yua", 5, true, HasJellyfin: true), new(2, "Remu", 1, true)]);
+
+        var cut = Render<Actors>();
+
+        Assert.Equal(enabled ? 1 : 2, cut.FindAll(".actor-card").Count);
+        Assert.Equal(enabled ? 1 : 0, cut.FindAll(".actor-pill-jellyfin").Count);
+    }
+
     [Fact]
     public void FavoritesFirstSort_OrdersFavoritesBeforeNonFavorites()
     {
