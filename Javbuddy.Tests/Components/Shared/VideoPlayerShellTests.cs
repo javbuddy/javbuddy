@@ -324,6 +324,7 @@ public class VideoPlayerShellTests : BunitContext
     [Theory]
     [InlineData("VR180 SBS", "equirect")]
     [InlineData("Fisheye SBS", "fisheye")]
+    [InlineData("VR360 TB", "equirect360-tb")]
     public void AVideoTheViewerSupports_OpensInTheVr2dViewer_WithItsProjection(string vrType, string projection)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);

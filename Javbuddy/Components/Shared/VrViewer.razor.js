@@ -130,7 +130,7 @@ export function init(root, videoSelector, key) {
     let hasFrame = false;
     // The projection the texture was uploaded for, and the eye's share of it.
     let uploaded = null;
-    let canCrop = typeof VideoFrame === 'function';
+    let canCrop = cropsFrames(gl);
     // Set whenever the video may have a new frame to upload. `currentTime` is no signal for that: a
     // seek moves it immediately, before the frame at the new position exists.
     let frameStale = true;
@@ -145,6 +145,8 @@ export function init(root, videoSelector, key) {
     // sides: the view turns all the way around.
     const clampLook = () => {
         if (!projection) return;
+        // Full turns look the same but would clamp to a side when a narrower projection is picked.
+        yaw -= 2 * Math.PI * Math.round(yaw / (2 * Math.PI));
         const maxYaw = projection.halfYaw >= Math.PI ? Infinity : Math.max(0, projection.halfYaw - Math.atan(tanHalfFovY * aspect()));
         const maxPitch = Math.max(0, Math.PI / 2 - Math.atan(tanHalfFovY));
         yaw = Math.min(Math.max(yaw, -maxYaw), maxYaw);
@@ -384,11 +386,56 @@ export function dispose(key) {
     }
 }
 
+// Whether a cropped VideoFrame uploads as only its crop. Safari's keeps the crop as a note and uploads the whole frame,
+// without an error, so both eyes would be drawn as one: tried once with a frame that is black on the left and white on
+// the right. Firefox crops, but by copying the whole frame first, which may cost more than it saves.
+function cropsFrames(gl) {
+    if (typeof VideoFrame !== 'function' || navigator.userAgent.includes('Firefox')) return false;
+    const picture = document.createElement('canvas');
+    picture.width = 32;
+    picture.height = 16;
+    const context = picture.getContext('2d');
+    context.fillRect(0, 0, 16, 16);
+    context.fillStyle = '#fff';
+    context.fillRect(16, 0, 16, 16);
+
+    const viewerTexture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    const texture = gl.createTexture();
+    const framebuffer = gl.createFramebuffer();
+    let whole = null;
+    let half = null;
+    try {
+        whole = new VideoFrame(picture, { timestamp: 0 });
+        half = new VideoFrame(whole, { visibleRect: { x: 0, y: 0, width: 16, height: 16 } });
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, half);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        // Column 12 is black in the crop. Uploaded whole, the texture is 32 wide, or squeezed into 16 and white there.
+        const pixel = new Uint8Array(4);
+        gl.readPixels(12, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        const squeezed = pixel[3] !== 255 || pixel[0] > 127;
+        gl.readPixels(24, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel.fill(0));
+        return !squeezed && pixel[0] === 0 && gl.getError() === gl.NO_ERROR;
+    } catch {
+        return false;
+    } finally {
+        half?.close();
+        whole?.close();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, viewerTexture);
+        gl.deleteFramebuffer(framebuffer);
+        gl.deleteTexture(texture);
+    }
+}
+
 // Uploads the left or top half of the video's current frame and returns the eye's share of the width and height of
 // what was uploaded. Throws when the browser can't. The frames are closed right away: an open one holds on to a decoder's buffer.
 function uploadEye(video, topBottom, upload) {
     const frame = new VideoFrame(video);
     try {
+        // The crop would be in the picture's unrotated pixels.
+        if (frame.rotation) throw new Error('rotated video');
         // In the frame's own pixels, which differ from videoWidth when the pixels aren't square.
         const { x, y, width, height } = frame.visibleRect;
         // An even size, as chroma is stored per two pixels; rounded up, so none of the eye is lost.
