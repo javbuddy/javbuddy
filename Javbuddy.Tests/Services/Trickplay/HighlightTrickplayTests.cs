@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 
 namespace Javbuddy.Tests.Services.Trickplay;
@@ -24,8 +25,8 @@ public class HighlightTrickplayTests
     [Fact]
     public void Identity_FollowsTheFileAndTheRange_AndIsAValidSetIdentity()
     {
-        var file = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080)!;
-        var other = TrickplayIdentity.For("ABC-123.mkv", 3600, 1920, 1080)!;
+        var file = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080, EyeCrop.None)!;
+        var other = TrickplayIdentity.For("ABC-123.mkv", 3600, 1920, 1080, EyeCrop.None)!;
 
         var identity = HighlightTrickplay.Identity(file, 100, 130);
 

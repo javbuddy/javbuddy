@@ -2,6 +2,7 @@ using System.Globalization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
@@ -694,7 +695,8 @@ public static class BenchmarkSeeder
             }
         }
 
-        var identity = TrickplayIdentity.For(movie.MediaVideoFileName!, movie.MediaDurationSeconds, movie.MediaWidth, movie.MediaHeight)!;
+        var identity = TrickplayIdentity.For(movie.MediaVideoFileName!, movie.MediaDurationSeconds, movie.MediaWidth, movie.MediaHeight,
+            EyeCrops.For(movie.VrType, false, movie.MediaWidth, movie.MediaHeight))!;
         Add(NewTrickplaySet(movie, identity, null, 0));
 
         void AddApex(double seconds)

@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -31,17 +32,17 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         imageCache = new TempImageCache(Path.Combine(root, "cache"));
         localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         ffmpeg.ProbeAsync(videoPath, Arg.Any<CancellationToken>()).Returns(new FfprobeMediaInfo { DurationSeconds = 3600, Width = 1920, Height = 1080 });
-        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                calls.Add(("still", call.ArgAt<double>(1), 0, call.ArgAt<bool>(2)));
+                calls.Add(("still", call.ArgAt<double>(1), 0, call.ArgAt<EyeCrop>(2) != EyeCrop.None));
                 File.WriteAllText(call.ArgAt<string>(3), "still");
                 return FfmpegRunResult.Ok();
             });
-        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2), call.ArgAt<bool>(3)));
+                calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2), call.ArgAt<EyeCrop>(3) != EyeCrop.None));
                 File.WriteAllText(call.ArgAt<string>(4), "preview");
                 return FfmpegRunResult.Ok();
             });
@@ -126,6 +127,17 @@ public sealed class ClipMediaGeneratorTests : IDisposable
 
         Assert.Equal(2, calls.Count);
         Assert.All(calls, c => Assert.True(c.LeftEye));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_TheVrFormat_PicksTheEye()
+    {
+        await SeedMovieAsync();
+
+        await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window with { Source = Window.Source with { VrType = "3D FTAB" } }, [], CancellationToken.None);
+
+        await ffmpeg.Received(1).ExtractStillWebpAsync(videoPath, Arg.Any<double>(), EyeCrop.Top, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await ffmpeg.Received(1).ExtractPreviewVideoAsync(videoPath, Arg.Any<double>(), Arg.Any<double>(), EyeCrop.Top, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -265,7 +277,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
     public async Task GenerateAsync_OneVariantFails_StillWritesTheOtherAndReportsFailure()
     {
         await SeedMovieAsync();
-        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(FfmpegRunResult.Failed("boom"));
 
         var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
@@ -280,7 +292,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         await SeedMovieAsync();
         imageCache.Settings = new ImageCacheSettings(ImageCacheMode.Thumbnails, null, null);
         string? tempPath = null;
-        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 tempPath = call.ArgAt<string>(3);
@@ -361,7 +373,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
     public async Task GenerateAsync_CancelledEncode_LeavesNoTempFile()
     {
         await SeedMovieAsync();
-        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<FfmpegRunResult>(call =>
             {
                 File.WriteAllText(call.ArgAt<string>(4), "half a video");
@@ -394,7 +406,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         }
         else
         {
-            ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
                     File.Delete(videoPath);

@@ -2,6 +2,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -196,7 +197,7 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
         movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true, DurationSeconds = 40, Width = 1920, Height = 1080 });
         await dbFactory.AddAsync(movie);
 
-        var identity = TrickplayIdentity.For("ABC-123.mp4", 40, 1920, 1080)!;
+        var identity = TrickplayIdentity.For("ABC-123.mp4", 40, 1920, 1080, EyeCrop.None)!;
         if (withSet)
         {
             await Store().SaveAsync("ABC-123", NewSet(identity), [() => new MemoryStream(Sheet())]);
@@ -280,7 +281,7 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
     {
         await SeedWithFilesAsync(withSet: false);
         // Only the alternate version has a set; DeoVR shows the main file's.
-        await Store().SaveAsync("ABC-123", NewSet(TrickplayIdentity.For("ABC-123-alt.mp4", 40, 1280, 720)!), [() => new MemoryStream(Sheet())]);
+        await Store().SaveAsync("ABC-123", NewSet(TrickplayIdentity.For("ABC-123-alt.mp4", 40, 1280, 720, EyeCrop.None)!), [() => new MemoryStream(Sheet())]);
 
         Assert.Null(await Service().PregenerateAsync("ABC-123"));
 

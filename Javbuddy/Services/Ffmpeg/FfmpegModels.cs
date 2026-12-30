@@ -1,3 +1,5 @@
+using Javbuddy.Services.Movies;
+
 namespace Javbuddy.Services.Ffmpeg;
 
 /// <summary>Technical shape of one probed video file, enough to flag a stream mismatch between VR
@@ -113,7 +115,7 @@ public interface IFfmpegSceneSignalSink
 
 /// <summary>How to render a video's trickplay tile sheets: one thumbnail of
 /// ThumbnailWidth x ThumbnailHeight every IntervalSeconds, TileWidth x TileHeight per sheet.
-/// LeftEyeOnly crops a side-by-side VR frame to its left half first; KeyframeOnly decodes only
+/// Crop cuts a VR or 3D frame to one eye first; KeyframeOnly decodes only
 /// keyframes (much faster, but a thumbnail may come from up to one keyframe gap away). StartSeconds
 /// and LengthSeconds limit it to a clip (a highlight's own set); null covers the whole
 /// video.</summary>
@@ -123,7 +125,7 @@ public sealed record FfmpegTrickplayRequest(
     int ThumbnailHeight,
     int TileWidth,
     int TileHeight,
-    bool LeftEyeOnly,
+    EyeCrop Crop,
     bool KeyframeOnly,
     double? StartSeconds = null,
     double? LengthSeconds = null);

@@ -210,11 +210,11 @@ public class DeoVrServiceTests : IDisposable
         Assert.DoesNotContain("timelinePreview", JsonSerializer.Serialize(await Service().GetVideoAsync(mide.Id, Base)), StringComparison.Ordinal);
 
         // A set for another version doesn't count: DeoVR's one timeline is the primary file's.
-        var rifeIdentity = TrickplayIdentity.For("MIDE-400-RIFE.mkv", 3600.4, 1920, 1080)!;
+        var rifeIdentity = TrickplayIdentity.For("MIDE-400-RIFE.mkv", 3600.4, 1920, 1080, EyeCrop.None)!;
         await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("MIDE-400", new TrickplaySet { Identity = rifeIdentity, FileName = "MIDE-400-RIFE.mkv" }, []);
         Assert.Null((await Service().GetVideoAsync(mide.Id, Base))!.TimelinePreview);
 
-        var identity = TrickplayIdentity.For("MIDE-400.mkv", 3600.9, 1920, 1080)!;
+        var identity = TrickplayIdentity.For("MIDE-400.mkv", 3600.9, 1920, 1080, EyeCrop.None)!;
         await new TrickplayStore(dbFactory, stores, TimeProvider.System).SaveAsync("MIDE-400", new TrickplaySet { Identity = identity, FileName = "MIDE-400.mkv" }, []);
         var video = await Service().GetVideoAsync(mide.Id, Base);
 

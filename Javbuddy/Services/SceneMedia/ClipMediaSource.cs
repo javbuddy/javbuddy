@@ -9,13 +9,19 @@ namespace Javbuddy.Services.SceneMedia;
 
 /// <summary>The video file a movie's clip media is sampled from: its main file, picked as
 /// MovieVideoFiles.FindMainAsync and TrickplayMainFiles do. The default value is a movie without any
-/// MovieFile row.</summary>
-public readonly record struct ClipMediaSource(int? FileId, string? FileName, string? Identity, bool MultipleVersions)
+/// MovieFile row. The VR format picks the eye the media shows (EyeCrops).</summary>
+public readonly record struct ClipMediaSource(int? FileId, string? FileName, string? Identity, bool MultipleVersions, string? VrType = null, bool VrTypePinned = false)
 {
     /// <summary>Stamped on a row whose file can't be known: never equal to a file's key.</summary>
     public const string UnknownKey = "unknown";
 
     private const char Separator = ':';
+
+    private const char EyeSeparator = '~';
+
+    /// <summary>Whether the media shows another part of the frame than its shape says, by which it was picked before formats
+    /// were looked at: a row that doesn't tell what it shows is outdated then.</summary>
+    public bool OtherEye { get; init; }
 
     /// <summary>The columns From reads, for a query that loads a movie's files along with something else.</summary>
     public static readonly Expression<Func<MovieFile, MovieFile>> Columns = f => new MovieFile
@@ -27,40 +33,60 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
         DurationSeconds = f.DurationSeconds,
         Width = f.Width,
         Height = f.Height,
+        VrType = f.VrType,
+        VrTypePinned = f.VrTypePinned,
     };
 
     /// <summary>The part of a key that stands for the file's name.</summary>
     public string? NameKey => FileName is null ? null : TrickplayIdentity.ForFileName(FileName);
 
     /// <summary>What a cache row sampled from this file is stamped with: its name's key, followed by
-    /// its trickplay identity once it has been probed. Null without a file.</summary>
-    public string? Key => Identity is null ? NameKey : $"{NameKey}{Separator}{Identity}";
+    /// its trickplay identity once it has been probed, and until then by how its VR format picks the eye. Null without a file.</summary>
+    public string? Key =>
+        FileName is null ? null
+        : Identity is not null ? $"{NameKey}{Separator}{Identity}"
+        : NamedEye is { } eye ? $"{NameKey}{EyeSeparator}{eye}"
+        : NameKey;
+
+    private string? NamedEye => EyeCrops.RuleOf(VrType, VrTypePinned);
+
+    /// <summary>Whether a row stamped with this source's key, sampled before <paramref name="probed"/> knew the file's
+    /// content, shows what it should.</summary>
+    public bool ShowsSameEyeAs(ClipMediaSource probed) => NamedEye is null ? !probed.OtherEye : NamedEye == probed.NamedEye;
 
     /// <summary>Whether a row stamped <paramref name="stamp"/> was sampled from this file: the same
     /// name, and the same content where both the stamp and the file have been probed — so a first
-    /// probe, or one that failed, changes nothing. A row cached before files were recorded (null) is
+    /// probe, or one that failed, changes nothing. Without the content, the eye the row shows is told by the stamp's own
+    /// mark, or else it is the one the frame's shape says. A row cached before files were recorded (null) is
     /// trusted only while the movie has a single version, which it can't have switched away from.</summary>
     public bool Matches(string? stamp)
     {
-        if (stamp is null) return !MultipleVersions;
+        if (stamp is null) return !MultipleVersions && !OtherEye;
         if (NameKey is not { } name) return false;
+        if (stamp == name) return !OtherEye;
+        if (stamp.StartsWith(name + EyeSeparator, StringComparison.Ordinal)) return stamp[(name.Length + 1)..] == NamedEye;
         var parts = stamp.Split(Separator, 2);
-        return parts[0] == name && (parts.Length == 1 || Identity is null || parts[1] == Identity);
+        return parts[0] == name && parts.Length == 2 && (Identity is null || parts[1] == Identity);
     }
 
     /// <summary>Whether <paramref name="current"/> is another main file than this one, or this one
-    /// with other content. Probing a file for the first time is neither.</summary>
+    /// with other content or showing another eye. Probing a file for the first time is neither.</summary>
     public bool IsReplacedBy(ClipMediaSource current) =>
         FileName is not null
         && (!string.Equals(FileName, current.FileName, StringComparison.OrdinalIgnoreCase)
-            || (Identity is not null && current.Identity is not null && Identity != current.Identity));
+            || (Identity is not null && current.Identity is not null ? Identity != current.Identity : NamedEye != current.NamedEye));
 
     public static ClipMediaSource From(ICollection<MovieFile> files)
     {
         var main = files.MainFirst().FirstOrDefault();
-        return main is null
-            ? default
-            : new ClipMediaSource(main.Id, main.FileName, TrickplayIdentity.For(main.FileName, main.DurationSeconds, main.Width, main.Height), files.Count > 1);
+        if (main is null) return default;
+        var identity = TrickplayIdentity.For(main);
+        return new ClipMediaSource(main.Id, main.FileName, identity, files.Count > 1, main.VrType, main.VrTypePinned)
+        {
+            OtherEye = identity is null
+                ? EyeCrops.RuleOf(main.VrType, main.VrTypePinned) is not null
+                : EyeCrops.For(main) != EyeCrops.FromShape(main.Width, main.Height),
+        };
     }
 
     /// <summary>The same file as trickplay loaded it, which is enough to tell one file from another.</summary>

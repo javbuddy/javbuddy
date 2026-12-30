@@ -43,10 +43,11 @@ public sealed class MainVideoChangeHandler(
         {
             // Rows without a recorded file are judged by the movie's number of versions, which is
             // changing or no longer tells where they came from: record what's known now. With one
-            // version they were that file's; with several it can't be told.
-            await RestampAsync(db, movieId, null, previous.MultipleVersions ? ClipMediaSource.UnknownKey : previous.Key, ct);
+            // version they were that file's; with several it can't be told. Nor do they show the right eye when it isn't
+            // the one the frame's shape says.
+            await RestampAsync(db, movieId, null, previous.MultipleVersions || previous.OtherEye ? ClipMediaSource.UnknownKey : previous.Key, ct);
         }
-        if (change.Probed)
+        if (change.Probed && previous.ShowsSameEyeAs(next))
         {
             // Rows sampled while only the name was known get the content they can now be told by.
             await RestampAsync(db, movieId, previous.Key, next.Key, ct);

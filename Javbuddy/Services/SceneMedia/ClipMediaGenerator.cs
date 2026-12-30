@@ -68,7 +68,7 @@ public sealed class ClipMediaGenerator(
 
         var effectiveEnd = endSeconds ?? (probe.DurationSeconds > 0 ? probe.DurationSeconds : null);
         var (stillAt, previewAt, previewSeconds) = SceneMediaService.SampleWindow(startSeconds, effectiveEnd);
-        var leftEyeOnly = SideBySideVideo.IsSideBySide(probe.Width, probe.Height);
+        var crop = EyeCrops.For(window.Source.VrType, window.Source.VrTypePinned, probe.Width, probe.Height);
 
         long addedBytes = 0;
         var wroteAny = false;
@@ -83,8 +83,8 @@ public sealed class ClipMediaGenerator(
             try
             {
                 var result = variant == SceneMediaService.VariantThumb
-                    ? await ffmpegClient.ExtractStillWebpAsync(file.Path, stillAt, leftEyeOnly, temp, ct)
-                    : await ffmpegClient.ExtractPreviewVideoAsync(file.Path, previewAt, previewSeconds, leftEyeOnly, temp, ct);
+                    ? await ffmpegClient.ExtractStillWebpAsync(file.Path, stillAt, crop, temp, ct)
+                    : await ffmpegClient.ExtractPreviewVideoAsync(file.Path, previewAt, previewSeconds, crop, temp, ct);
                 if (!result.Success || !File.Exists(temp) || new FileInfo(temp).Length == 0)
                 {
                     failedAny = true;

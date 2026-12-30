@@ -31,8 +31,8 @@ public enum TrickplayGenerateResult
 }
 
 /// <summary>Generates one movie's trickplay set with ffmpeg: a 320 px wide thumbnail
-/// every 10 s, 10x10 per WebP sheet — Jellyfin's geometry — cropped to the left eye for
-/// side-by-side VR. Full decode unless the KeyframeOnly setting is on. Each ffmpeg run, and its
+/// every 10 s, 10x10 per WebP sheet — Jellyfin's geometry — cropped to one eye for
+/// VR and 3D video. Full decode unless the KeyframeOnly setting is on. Each ffmpeg run, and its
 /// progress, is reported to the TrickplayGenerationTracker.</summary>
 public interface ITrickplayGenerator
 {
@@ -111,10 +111,10 @@ public sealed class TrickplayGenerator(
         }
 
         var clip = sourceIdentity is not null;
-        var leftEyeOnly = SideBySideVideo.IsSideBySide(main.Width, main.Height);
+        var crop = main.Crop;
         var request = new FfmpegTrickplayRequest(
-            intervalSeconds, ThumbnailWidth, ThumbnailHeight(main.Width!.Value, main.Height!.Value, leftEyeOnly),
-            TilesPerSide, TilesPerSide, leftEyeOnly, keyframeOnly,
+            intervalSeconds, ThumbnailWidth, ThumbnailHeight(main.Width!.Value, main.Height!.Value, crop),
+            TilesPerSide, TilesPerSide, crop, keyframeOnly,
             clip ? startSeconds : null, clip ? lengthSeconds : null);
 
         // Tracked until the set is saved, so a player picking it up once the run ends finds it.
@@ -149,7 +149,7 @@ public sealed class TrickplayGenerator(
                 ThumbnailCount = Math.Min(ThumbnailCount(lengthSeconds, intervalSeconds), sheets.Count * TilesPerSide * TilesPerSide),
                 IntervalMs = intervalSeconds * 1000,
                 DurationSeconds = lengthSeconds,
-                LeftEyeOnly = leftEyeOnly,
+                LeftEyeOnly = crop != EyeCrop.None,
                 KeyframeOnly = keyframeOnly,
                 GeneratedAt = timeProvider.GetUtcNow().UtcDateTime,
                 FileName = main.FileName!,
@@ -176,10 +176,12 @@ public sealed class TrickplayGenerator(
 
     /// <summary>The thumbnail height keeping the (cropped) frame's aspect, rounded to an even number
     /// as video scaling needs.</summary>
-    public static int ThumbnailHeight(int width, int height, bool leftEyeOnly)
+    public static int ThumbnailHeight(int width, int height, EyeCrop crop)
     {
-        var sourceWidth = leftEyeOnly ? width / 2.0 : width;
-        return Math.Max(2, (int)Math.Round(ThumbnailWidth * height / sourceWidth / 2) * 2);
+        // A half-size eye has the whole frame's shape once it's stretched back.
+        var eyeWidth = crop == EyeCrop.Left ? width / 2.0 : width;
+        var eyeHeight = crop == EyeCrop.Top ? height / 2.0 : height;
+        return Math.Max(2, (int)Math.Round(ThumbnailWidth * eyeHeight / eyeWidth / 2) * 2);
     }
 
     /// <summary>One thumbnail per started interval: ffmpeg's fps filter emits one for t = 0, 10, 20, …</summary>

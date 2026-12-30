@@ -1,7 +1,7 @@
 namespace Javbuddy.Services.Movies;
 
-/// <summary>Recognises side-by-side VR video by its frame shape, so generated pictures (scene
-/// screenshots and previews, trickplay) show only the left eye.</summary>
+/// <summary>Recognises side-by-side VR video by its frame shape, for a video
+/// whose VrFormat doesn't tell its layout (EyeCrops, VrFormat.Detect).</summary>
 public static class SideBySideVideo
 {
     /// <summary>Side-by-side VR frames are 2:1 (e.g. 3840x1920, 8192x4096); flat video is 16:9.</summary>

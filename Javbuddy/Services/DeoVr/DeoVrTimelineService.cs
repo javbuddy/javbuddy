@@ -73,7 +73,7 @@ public sealed class DeoVrTimelineService(
         }
         // The same main file DeoVrService.GetVideoAsync points the timeline at.
         var primary = files.MainFirst().FirstOrDefault();
-        var identity = primary is null ? null : TrickplayIdentity.For(primary.FileName, primary.DurationSeconds, primary.Width, primary.Height);
+        var identity = primary is null ? null : TrickplayIdentity.For(primary);
         if (identity is null || await store.GetSetAsync(code, identity, ct) is not { } set) return null;
 
         if (await cache.HasCurrentAsync(code, row => row.SourceIdentity == identity, ct)) return true;

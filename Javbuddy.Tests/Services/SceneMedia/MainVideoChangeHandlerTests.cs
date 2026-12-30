@@ -148,6 +148,18 @@ public sealed class MainVideoChangeHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task UnrecordedRows_ThatShowTheWrongEye_AreNotRecordedAsRight()
+    {
+        var file = File("a.mp4", primary: true);
+        file.VrType = "VR360 TB";
+        var (movieId, _) = await SeedAsync(file);
+
+        await ChangeFilesAsync(movieId, m => m.MovieFiles.Add(File("b.mp4")));
+
+        Assert.Equal(ClipMediaSource.UnknownKey, (await StampsAsync())[SceneMediaService.Role]);
+    }
+
+    [Fact]
     public async Task RemovingTheOldMainOfSeveral_LeavesUnrecordedRowsStale()
     {
         var (movieId, previous) = await SeedAsync(File("a.mp4", primary: true), File("b.mp4"));
