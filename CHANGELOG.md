@@ -29,6 +29,10 @@ Conventions:
 - **Breaking (API): `PUT /movies/{id}/broken-bframes`, the field `hasBrokenBFrames` of a movie and the filter feature `brokenBFrames` are gone.** The address answers 404, and `POST /movies/query` and `POST /nfo/push` refuse the feature with a 400. Remove them from your script. (#739)
 - **Breaking (MCP): the tool `set_broken_bframes` and the field `hasBrokenBFrames` are gone.** Remove them from saved prompts. (#739)
 
+### Fixed
+
+- **The yellow badges on Movie Detail are readable again.** "Blacklisted from Cleanup" and the badge for a conflict with the `.nfo` file showed black text on the dark background instead of on yellow.
+
 ## [0.22.0] - 2026-12-30
 
 **Updating from 0.21.0:** if you open Javbuddy under your own host name, such as `jav.example.com` or a `.ts.net` name, set `AllowedHosts` before you restart; IP addresses and local names need nothing (first entry under **Changed**). If you use the API or the MCP server, read the other entries marked **Breaking**. Movies can no longer be sorted by title. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup. Coming from 0.18.0 or earlier, also read the [0.19.0 note](#0190---2026-12-25).
