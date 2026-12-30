@@ -332,7 +332,7 @@ Besides the web UI, Javbuddy serves two unauthenticated operational endpoints:
 
 ### Public API
 
-A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included. Behind a reverse proxy that terminates HTTPS, have it send `X-Forwarded-Proto` (most do by default; see [Reverse proxy](reverse-proxy.md)): the OpenAPI document points `/api/docs` at the address it was requested on, and without the header that's `http://`, which the browser blocks on an HTTPS page.
+A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included. **System > Status** shows whether it's on and links the reference. Behind a reverse proxy that terminates HTTPS, have it send `X-Forwarded-Proto` (most do by default; see [Reverse proxy](reverse-proxy.md)): the OpenAPI document points `/api/docs` at the address it was requested on, and without the header that's `http://`, which the browser blocks on an HTTPS page.
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
@@ -346,7 +346,7 @@ A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI documen
 
 ### MCP server
 
-An [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes in it. It takes one key, sent the same ways as the API key (`X-Api-Key` header or `Authorization: Bearer <key>`): `Mcp__Key` when that's set, otherwise `Api__Key`. It's on whenever one of the two is set, unless you turn it off. While both are unset, or `Mcp__Enabled` is `false`, `/mcp` answers 404.
+An [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes in it. It takes one key, sent the same ways as the API key (`X-Api-Key` header or `Authorization: Bearer <key>`): `Mcp__Key` when that's set, otherwise `Api__Key`. It's on whenever one of the two is set, unless you turn it off. While both are unset, or `Mcp__Enabled` is `false`, `/mcp` answers 404. **System > Status** shows whether it's on, its address, and the command that adds it to Claude Code.
 
 > [!WARNING]
 > **Set `Mcp__Key`.** Without it the assistant connects with `Api__Key`, and that key also opens the whole JSON API, including deleting a movie's folder from your media library (`DELETE /api/v1/movies/{id}?deleteFiles=true`), writing `.nfo` files and everything `Mcp__AllowDestructive` keeps out of MCP. An assistant that can run shell commands (Claude Code can) could use it there, so `Mcp__AllowDestructive=false` is then only a convention, not a protection. With `Mcp__Key` set, `/mcp` accepts only that key and `/api/v1` refuses it (401), so the assistant gets no more than the MCP tools. That limits the key only: the web UI and the media and download routes have no login (see [Public API](#public-api)), so an assistant that can reach Javbuddy's address could still use those like anyone else. If it can, put Javbuddy behind an authenticating reverse proxy exempting only `/mcp`, which checks its own key.

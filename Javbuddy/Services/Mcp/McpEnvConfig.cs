@@ -25,7 +25,15 @@ public static class McpEnvConfig
     /// <summary>Whether <c>/mcp</c> is served: a key for it is set (<c>Mcp:Key</c> or <c>Api:Key</c>) and
     /// <c>Mcp:Enabled</c> isn't false.</summary>
     public static bool IsEnabled(IConfiguration configuration) =>
-        GetEffectiveKey(configuration) is not null && (EnvConfig.GetBool(configuration, "Mcp:Enabled") ?? true);
+        GetEffectiveKey(configuration) is not null && !IsSwitchedOff(configuration);
+
+    /// <summary>Whether <c>Mcp:Enabled</c> is false, which keeps <c>/mcp</c> off whatever keys are set.</summary>
+    public static bool IsSwitchedOff(IConfiguration configuration) => EnvConfig.GetBool(configuration, "Mcp:Enabled") == false;
+
+    /// <summary>Whether the key <c>/mcp</c> accepts also opens the whole JSON API: <c>Mcp:Key</c> is unset, or the same as
+    /// <c>Api:Key</c>. <c>Mcp:AllowDestructive</c> then doesn't limit what its holder can do.</summary>
+    public static bool OpensJsonApi(IConfiguration configuration) =>
+        ApiEnvConfig.GetKey(configuration) is { } apiKey && GetEffectiveKey(configuration) is { } mcpKey && ApiKeyAuthentication.KeysMatch(mcpKey, apiKey);
 
     /// <summary>Whether the destructive tools (McpEndpoints.DestructiveToolTypes) are offered; the registration reads
     /// this so they can only ever be added behind it.</summary>

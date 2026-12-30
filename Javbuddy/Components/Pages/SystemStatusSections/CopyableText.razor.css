@@ -1,0 +1,37 @@
+.copyable-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    margin-top: 0.25rem;
+}
+
+.copyable-text code {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.copyable-text button {
+    flex-shrink: 0;
+}
+
+.copyable-text-block {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 6px;
+    background-color: #f3f4f6;
+}
+
+.copyable-text-block code {
+    flex: 1;
+}
+
+:root[data-theme="dark"] .copyable-text-block {
+    background-color: var(--jb-dark-deep);
+}
+
+:root[data-theme="dark"] .copyable-text-block code {
+    background: none;
+}

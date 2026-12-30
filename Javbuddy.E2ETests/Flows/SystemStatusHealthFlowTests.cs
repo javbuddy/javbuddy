@@ -96,6 +96,57 @@ public class SystemStatusHealthFlowTests
         Assert.True(heights.Length == 1, $"The Disk Space section was {string.Join(", ", heights)} px high.");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // as on plain http:// under any name but localhost
+    public async Task TheMcpAddress_IsTheBrowsers_AndCopies(bool hasClipboardApi)
+    {
+        var page = await fixture.NewPageAsync();
+        await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+        if (!hasClipboardApi)
+        {
+            await page.AddInitScriptAsync("""
+                window.testClipboard = navigator.clipboard;
+                Object.defineProperty(navigator, 'clipboard', { value: undefined });
+                """);
+        }
+        await page.GotoInteractiveAsync("/system/status");
+        var address = $"{fixture.App.ServerAddress.TrimEnd('/')}/mcp";
+        var copy = page.GetByTitle("Copy the MCP address");
+        await Expect(page.Locator(".api-access-mcp code").First).ToHaveTextAsync(address);
+
+        await copy.ClickAsync();
+
+        await Expect(copy).ToHaveTextAsync("Copied");
+        Assert.Equal(address, await page.EvaluateAsync<string>("() => (window.testClipboard ?? navigator.clipboard).readText()"));
+        await Expect(copy).ToHaveTextAsync("Copy");
+
+        await page.GetByText("Add it to Claude Code").ClickAsync();
+        await page.GetByTitle("Copy the Claude Code command").ClickAsync();
+        await Expect(page.GetByTitle("Copy the Claude Code command")).ToHaveTextAsync("Copied");
+        Assert.Equal(
+            $"claude mcp add --transport http javbuddy {address} --header \"X-Api-Key: <Mcp__Key value>\"",
+            await page.EvaluateAsync<string>("() => (window.testClipboard ?? navigator.clipboard).readText()"));
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task TheMcpAddress_StaysSelected_WhenTheBrowserRefusesToCopy()
+    {
+        var page = await fixture.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            Object.defineProperty(navigator, 'clipboard', { value: undefined });
+            document.execCommand = () => false;
+            """);
+        await page.GotoInteractiveAsync("/system/status");
+        var copy = page.GetByTitle("Copy the MCP address");
+
+        await copy.ClickAsync();
+
+        await Expect(copy).ToHaveTextAsync("Selected");
+        Assert.Equal($"{fixture.App.ServerAddress.TrimEnd('/')}/mcp", await page.EvaluateAsync<string>("() => getSelection().toString()"));
+    }
+
     [Fact]
     public async Task Uptime_KeepsTickingOnItsOwn()
     {

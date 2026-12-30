@@ -36,6 +36,15 @@ public sealed class McpEnvConfigTests
         Assert.Equal(expected, McpEnvConfig.GetEffectiveKey(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey))));
 
     [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("api-key", null, true)]
+    [InlineData("api-key", " api-key ", true)]
+    [InlineData("api-key", "mcp-key", false)]
+    [InlineData(null, "mcp-key", false)]
+    public void OpensJsonApi_UnlessMcpHasAKeyOfItsOwn(string? apiKey, string? mcpKey, bool expected) =>
+        Assert.Equal(expected, McpEnvConfig.OpensJsonApi(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey))));
+
+    [Theory]
     [InlineData("the-same-long-key", "the-same-long-key", true)]
     [InlineData("the-same-long-key", " the-same-long-key ", true)]
     [InlineData("a-long-key-for-the-api", "a-long-key-for-mcp", false)]
