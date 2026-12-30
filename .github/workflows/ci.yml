@@ -72,7 +72,7 @@ jobs:
           cache-dependency-path: |
             Javbuddy/packages.lock.json
             Directory.Packages.props
-      # All four projects, so a change that breaks one no other job compiles (the benchmarks) fails here.
+      # All projects, so a change that breaks one no other job compiles (the benchmarks, the screenshots) fails here.
       # Not a low-severity advisory (NU1901) or an unreachable advisory feed (NU1900): Directory.Build.props
       # sets which advisories fail.
       - run: dotnet build Javbuddy.slnx -warnaserror "-warnnotaserror:NU1900;NU1901"

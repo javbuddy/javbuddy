@@ -32,6 +32,9 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
     /// Services/&lt;Integration&gt;/*Client.cs's *EnvConfig classes).</summary>
     public IReadOnlyDictionary<string, string> IntegrationSettings { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Replaces services of the app.</summary>
+    public Action<IServiceCollection>? ConfigureServices { get; init; }
+
     // WebApplicationFactory defaults to (and static-web-asset serving of blazor.web.js etc. only
     // works under) the "Development" environment, which loads a developer's own gitignored
     // appsettings.Development.json; IsolatedAppSettings drops it without changing environment.
@@ -47,6 +50,7 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
         {
             builder.UseSetting(key, value);
         }
+        if (ConfigureServices is not null) builder.ConfigureServices(ConfigureServices);
     }
 
     protected override void Dispose(bool disposing)
