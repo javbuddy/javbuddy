@@ -2,7 +2,8 @@
 @implements IAsyncDisposable
 
 @* Best-effort 2D view of a VR video. Draws one eye of the <video>
-   selected by VideoSelector onto a WebGL canvas, unwarped through a draggable virtual camera, and
+   selected by VideoSelector onto a WebGL canvas, unwarped through a draggable virtual camera (or as it
+   is, for a flat 3D film), and
    overlays it on the video (the host hides the video's own picture, not its element).
    All rendering and pointer handling live in VrViewer.razor.js — a redraw per drag event over a
    SignalR round-trip would lag — so this component only renders the markup. The canvas is hidden
@@ -17,7 +18,7 @@
     /// this component first renders.</summary>
     [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
 
-    /// <summary>How the video was made, "equirect", "fisheye" or "equirect360-tb". The script reads it from the element on
+    /// <summary>How the video was made, one of VrFormat.ViewerProjection's values. The script reads it from the element on
     /// every frame, so a change keeps the direction looked in.</summary>
     [Parameter, EditorRequired] public string? Projection { get; set; }
 

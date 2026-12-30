@@ -239,6 +239,76 @@ public class MovieCleanupVrModeFlowTests
         AssertSameView(await CanvasSignatureAsync(page), ahead);
     }
 
+    // One eye of a flat 3D film, whole and in its own shape: compared with the same half of the frame drawn by a 2D canvas.
+    [Theory]
+    [InlineData("E2E-VR-FLAT-TB", "3D full top-bottom", 1, 2)]
+    [InlineData("E2E-VR-FLAT-SBS", "3D full side-by-side", 2, 1)]
+    public async Task Flat3D_DrawsOneEyeInItsOwnShape_CroppedOrNot_AndDoesNotLookAround(string code, string view, int across, int down)
+    {
+        var whole = await DrawPausedFrameAsync(code + "-1", "delete window.VideoFrame;", view);
+        var cropped = await DrawPausedFrameAsync(code + "-2", "", view);
+        Assert.Equal("HTMLVideoElement", whole.Source);
+        Assert.Equal("VideoFrame", cropped.Source);
+        AssertSameView(whole.Signature, cropped.Signature);
+
+        var page = cropped.Page;
+        var differences = await page.EvaluateAsync<double[]>("""
+            ([across, down]) => {
+                const video = document.querySelector('video.cleanup-video');
+                const canvas = document.querySelector('.vr-viewer-canvas');
+                const [w, h] = [video.videoWidth / across, video.videoHeight / down];
+                const scale = Math.min(canvas.width / w, canvas.height / h);
+                const pixels = (draw) => {
+                    const copy = document.createElement('canvas');
+                    [copy.width, copy.height] = [canvas.width, canvas.height];
+                    const context = copy.getContext('2d', { willReadFrequently: true });
+                    context.fillRect(0, 0, copy.width, copy.height);
+                    draw(context);
+                    return context.getImageData(0, 0, copy.width, copy.height).data;
+                };
+                const drawn = pixels(c => c.drawImage(canvas, 0, 0));
+                const difference = (top) => {
+                    const expected = pixels(c => c.drawImage(video, 0, top, w, h,
+                        (canvas.width - w * scale) / 2, (canvas.height - h * scale) / 2, w * scale, h * scale));
+                    return drawn.reduce((sum, value, i) => sum + Math.abs(value - expected[i]), 0) / drawn.length;
+                };
+                return [difference(0), difference(video.videoHeight - h)];
+            }
+            """, new[] { across, down });
+        Assert.InRange(differences[0], 0, 3);
+        // The clip's left and right eye are the same picture, so only top and bottom can be told apart.
+        if (down == 2) Assert.True(differences[1] > differences[0] * 2, $"The other half must differ: {differences[0]} and {differences[1]}");
+
+        var video = await page.Locator("video.cleanup-video").BoundingBoxAsync();
+        var (x, y) = (video!.X + video.Width / 2, video.Y + video.Height / 3);
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(x - 60, y + 20, new() { Steps = 8 });
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        Assert.Equal(cropped.Signature, await CanvasSignatureAsync(page));
+        await page.Mouse.UpAsync();
+
+        // Nor did the drag turn the view that a projection picked next starts from: straight ahead, as in a new viewer.
+        // Without a view to drag it was a click, which plays the video: back to the one frame.
+        await page.WaitForFunctionAsync("() => !document.querySelector('video.cleanup-video').paused");
+        await page.EvaluateAsync("""
+            async () => {
+                const video = document.querySelector('video.cleanup-video');
+                video.pause();
+                await new Promise(done => { video.addEventListener('seeked', done, { once: true }); video.currentTime = 0.5; });
+            }
+            """);
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        await page.PickVrViewAsync("Equirectangular");
+        await page.WaitForFunctionAsync("() => document.querySelector('.vr-viewer').dataset.projection === 'equirect'");
+        await page.EvaluateAsync("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        var next = await CanvasSignatureAsync(page);
+        await page.PickVrViewAsync("Off");
+        await page.PickVrViewAsync("Equirectangular");
+        await WaitForCanvasPixelsAsync(page);
+        AssertSameView(await CanvasSignatureAsync(page), next);
+    }
+
     [Fact]
     public async Task AnotherProjection_RedrawsTheView()
     {

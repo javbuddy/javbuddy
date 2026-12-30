@@ -29,16 +29,22 @@ public static partial class VrFormat
     public static readonly string[] All =
         [Vr180Sbs, Vr180Tb, Vr180, Vr360Sbs, Vr360Tb, Vr360, FisheyeSbs, FisheyeTb, Fisheye, Vr, ThreeDHsbs, ThreeDFsbs, ThreeDSbs, ThreeDHtab, ThreeDFtab, ThreeDTab, ThreeDMvc, ThreeD];
 
-    /// <summary>The VR 2D viewer's projection ("equirect", "fisheye" or "equirect360-tb") for a format it can
-    /// unwarp, or null when it can't. The viewer takes only side-by-side 180° and top-bottom 360° video, so the
-    /// other layouts and the layout-less or 3D formats get none.</summary>
+    /// <summary>The VR 2D viewer's projection for a format it can show, or null when it can't: "equirect",
+    /// "fisheye" or "equirect360-tb" to unwarp side-by-side 180° or top-bottom 360° video, "flat-tb" or "flat-sbs" for one
+    /// eye of a 3D film with both at full size. Half-size 3D, and "3D SBS" and "3D TAB", which don't tell full from half,
+    /// get none, like the other layouts and the layout-less formats.</summary>
     public static string? ViewerProjection(string? vrType) => vrType switch
     {
         Vr180Sbs => "equirect",
         FisheyeSbs => "fisheye",
         Vr360Tb => "equirect360-tb",
+        ThreeDFtab => "flat-tb",
+        ThreeDFsbs => "flat-sbs",
         _ => null,
     };
+
+    /// <summary>Whether a <see cref="ViewerProjection"/> shows a flat picture, which can't be looked around in.</summary>
+    public static bool IsFlatView(string? projection) => projection is "flat-tb" or "flat-sbs";
 
     // Jellyfin's 3D layout tokens (Emby.Naming NamingOptions.Format3DRules) plus the over/under
     // spellings, each with the format it names on its own (no VR projection token).
@@ -123,8 +129,10 @@ public static partial class VrFormat
     public static string? BadgeText(string? vrType) =>
         string.IsNullOrWhiteSpace(vrType) ? null : vrType.StartsWith("3D", StringComparison.Ordinal) ? ThreeD : Vr;
 
-    /// <summary>Whether the format is a VR one, which is when the players offer VR 2D. The 3D layouts aren't.</summary>
-    public static bool IsVr(string? vrType) => BadgeText(vrType) == Vr;
+    /// <summary>Whether the player offers the VR 2D viewer's views for a format: every VR format, and the 3D ones whose
+    /// eyes are, or may be, at full size. Half-size 3D would show squeezed, and MVC has only one eye in the picture.</summary>
+    public static bool OffersVrView(string? vrType) =>
+        BadgeText(vrType) == Vr || vrType is ThreeDFtab or ThreeDFsbs or ThreeDTab or ThreeDSbs or ThreeD;
 
     /// <summary>A version tag without the format tokens the badge already shows: "RIFE-3.1.3d.hsbs" →
     /// "RIFE-3.1", "4K_180_sbs" → "4K". Null when only format tokens were left.</summary>

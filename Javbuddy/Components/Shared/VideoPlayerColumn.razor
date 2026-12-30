@@ -17,7 +17,7 @@
                the last one's. A clip of the same movie keeps it. *@
             @* No browser fullscreen in VR mode either: its double-click would take the bare video fullscreen, without
                the unwarped view, on top of the viewer's own double-click. *@
-            <video @key="videoStream" class="video-player-media @VideoClass @(ScrubBarShown ? "video-player-scrub" : null) @(VrMode ? "video-player-vr" : null)"
+            <video @key="videoStream" class="video-player-media @VideoClass @(ScrubBarShown ? "video-player-scrub" : null) @(VrMode ? "video-player-vr" : null) @(VrFormat.IsFlatView(VrView) ? "video-player-flat" : null)"
                    src="@Src"
                    data-range-start="@SeekMinSeconds?.ToString(CultureInfo.InvariantCulture)"
                    data-range-end="@SeekMaxSeconds?.ToString(CultureInfo.InvariantCulture)"
@@ -119,10 +119,10 @@
     /// <see cref="Apexes"/>. A clip player, which draws no scrub-bar markers, sets it.</summary>
     [Parameter] public IReadOnlyList<Javbuddy.Services.Scenes.ApexItem>? CountdownApexes { get; set; }
 
-    /// <summary>Whether it's a VR video, which gets the <see cref="VrViewMenu"/>.</summary>
+    /// <summary>Whether it's a VR or 3D video the VR 2D viewer has views for (VrFormat.OffersVrView), which gets the <see cref="VrViewMenu"/>.</summary>
     [Parameter] public bool IsVr { get; set; }
 
-    /// <summary>The projection the VR 2D viewer unwarps the video with ("equirect", "fisheye" or "equirect360-tb"), or
+    /// <summary>The projection the VR 2D viewer shows the video with (VrFormat.ViewerProjection), or
     /// null to show the video as it is.</summary>
     [Parameter] public string? VrView { get; set; }
 

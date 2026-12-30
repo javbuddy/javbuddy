@@ -640,11 +640,11 @@
         }
     }
 
-    // Only a VR video gets the VR view menu. One the VR 2D viewer can unwarp opens in it, with the matching
+    // Only a video the VR 2D viewer has views for gets the VR view menu. One whose format says which opens in it, with the matching
     // projection; any other video plays flat.
     private void UseVrViewerFor(string? vrType)
     {
-        isVr = VrFormat.IsVr(vrType);
+        isVr = VrFormat.OffersVrView(vrType);
         vrView = VrFormat.ViewerProjection(vrType);
     }
 
