@@ -1,0 +1,22 @@
+@* One choice in a PlayerMenu, with a tick while it's the picked one. *@
+<button type="button" role="menuitemradio" aria-checked="@(Checked ? "true" : "false")" class="player-menu-item" @onclick="OnClick">
+    <span class="player-menu-check" aria-hidden="true">@(Checked ? "✓" : null)</span>
+    <span>
+        @Label
+        @if (Hint is not null)
+        {
+            <span class="player-menu-hint">@Hint</span>
+        }
+    </span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = default!;
+
+    /// <summary>A small line under the label.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    [Parameter] public bool Checked { get; set; }
+
+    [Parameter] public EventCallback OnClick { get; set; }
+}

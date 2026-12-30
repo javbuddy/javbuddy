@@ -6,14 +6,9 @@
    overlays it on the video (the host hides the video's own picture, not its element).
    All rendering and pointer handling live in VrViewer.razor.js — a redraw per drag event over a
    SignalR round-trip would lag — so this component only renders the markup. The canvas is hidden
-   from assistive tech: the host's toggle button and the player's controls are the accessible
-   surface. *@
-<div class="vr-viewer" @ref="root">
+   from assistive tech: the player's controls, with the VR view menu, are the accessible surface. *@
+<div class="vr-viewer" data-projection="@Projection" @ref="root">
     <canvas class="vr-viewer-canvas" aria-hidden="true"></canvas>
-    <select class="vr-viewer-projection" aria-label="VR projection" title="How the VR video was encoded (equirectangular is the common one)">
-        <option value="equirect" selected="@(Projection != "fisheye")">Equirectangular 180°</option>
-        <option value="fisheye" selected="@(Projection == "fisheye")">Fisheye 180°</option>
-    </select>
     <div class="vr-viewer-error" role="alert" hidden></div>
 </div>
 
@@ -22,10 +17,9 @@
     /// this component first renders.</summary>
     [Parameter, EditorRequired] public string VideoSelector { get; set; } = default!;
 
-    /// <summary>The projection selected when the viewer opens, "equirect" (the default) or "fisheye"; the
-    /// user can still change it in the dropdown. Read once, so a host that wants another one remounts the
-    /// viewer (e.g. with <c>@key</c>).</summary>
-    [Parameter] public string? Projection { get; set; }
+    /// <summary>How the video was made, "equirect" or "fisheye". The script reads it from the element on every frame, so
+    /// a change keeps the direction looked in.</summary>
+    [Parameter, EditorRequired] public string? Projection { get; set; }
 
     private ElementReference root;
     private readonly string key = Guid.NewGuid().ToString("N");

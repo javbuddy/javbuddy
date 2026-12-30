@@ -28,7 +28,7 @@ public class MovieCleanupVrModeFlowTests
     public async Task Canvas_SpansFullPlayerHeight_WithoutBlackBarAtBottom()
     {
         var page = await OpenCleanupOnVrMovieAsync("E2E-VR-FULL-HEIGHT");
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Equirectangular");
         await Expect(page.Locator(".vr-viewer-canvas")).ToBeVisibleAsync();
         await WaitForCanvasPixelsAsync(page);
 
@@ -65,7 +65,7 @@ public class MovieCleanupVrModeFlowTests
     {
         var page = await OpenCleanupOnVrMovieAsync("E2E-VR-1");
 
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Equirectangular");
         await Expect(page.Locator(".vr-viewer-canvas")).ToBeVisibleAsync();
         await Expect(page.Locator(".vr-viewer-error")).ToBeHiddenAsync();
 
@@ -82,23 +82,22 @@ public class MovieCleanupVrModeFlowTests
 
         Assert.NotEqual(before, await WaitForChangedSignatureAsync(page, before));
 
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Off");
         await Expect(page.Locator(".vr-viewer")).ToHaveCountAsync(0);
         await WaitForVideoDataAsync(page);
         Assert.Null(await page.Locator("video.cleanup-video").GetAttributeAsync("crossorigin"));
     }
 
     [Fact]
-    public async Task ProjectionPicker_RedrawsTheView()
+    public async Task AnotherProjection_RedrawsTheView()
     {
         var page = await OpenCleanupOnVrMovieAsync("E2E-VR-2");
 
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Equirectangular");
         await WaitForCanvasPixelsAsync(page);
         var equirect = await CanvasSignatureAsync(page);
-        Assert.Equal("equirect", await page.Locator(".vr-viewer-projection").InputValueAsync());
 
-        await page.Locator(".vr-viewer-projection").SelectOptionAsync("fisheye");
+        await page.PickVrViewAsync("Fisheye");
 
         await WaitForChangedSignatureAsync(page, equirect);
     }
@@ -108,7 +107,7 @@ public class MovieCleanupVrModeFlowTests
     {
         var page = await OpenCleanupOnVrMovieAsync("E2E-VR-FS-1");
 
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Equirectangular");
         await Expect(page.Locator(".vr-viewer-canvas")).ToBeVisibleAsync();
         await WaitForCanvasPixelsAsync(page);
 
@@ -131,6 +130,7 @@ public class MovieCleanupVrModeFlowTests
 
         // Canvas is visible and rendered at fullscreen dimensions
         await Expect(page.Locator(".vr-viewer-canvas")).ToBeVisibleAsync();
+        await page.PickVrViewAsync("Fisheye");
         var canvasBox = await page.Locator(".vr-viewer-canvas").BoundingBoxAsync();
         var areaBox = await page.Locator(".video-player-area").BoundingBoxAsync();
         Assert.NotNull(canvasBox);
@@ -163,7 +163,7 @@ public class MovieCleanupVrModeFlowTests
     {
         var page = await OpenCleanupOnVrMovieAsync("E2E-VR-FS-2");
 
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Equirectangular");
         await Expect(page.Locator(".vr-viewer-canvas")).ToBeVisibleAsync();
         await WaitForCanvasPixelsAsync(page);
 
@@ -185,7 +185,7 @@ public class MovieCleanupVrModeFlowTests
     {
         var page = await OpenCleanupOnVrMovieAsync("E2E-VR-FS-3");
 
-        await page.Locator(".cleanup-vr-toggle").ClickAsync();
+        await page.PickVrViewAsync("Equirectangular");
         await Expect(page.Locator(".vr-viewer-canvas")).ToBeVisibleAsync();
         await WaitForCanvasPixelsAsync(page);
 
@@ -304,7 +304,7 @@ public class MovieCleanupVrModeFlowTests
             await db.SaveChangesAsync();
         }
         await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, dbFactory, movie);
-        // A VR format the viewer doesn't open by itself, so each test starts it with the toggle.
+        // A VR format the viewer doesn't open by itself, so each test starts it from the menu.
         await using (var db = await dbFactory.CreateDbContextAsync())
         {
             await db.Movies.Where(m => m.Id == movie.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.VrType, VrFormat.Vr));

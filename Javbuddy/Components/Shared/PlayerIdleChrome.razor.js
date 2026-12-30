@@ -1,11 +1,11 @@
 // Idle-hides a player's chrome: after IDLE_MS without mouse, touch or key activity while
 // the video plays, `root` gets the `player-idle` class; any activity removes it and restarts the timer.
 // It stays off while the video is paused or ended, while the pointer is over the header, scrub bar,
-// clip controls, VR projection picker or side panel, and while focus is inside the header or on the
-// picker (an open dropdown). On a touch screen, a tap while the chrome is hidden only reveals it: the
+// clip controls or side panel, while a player menu is open, and while focus is on a field in the header (an open
+// dropdown). On a touch screen, a tap while the chrome is hidden only reveals it: the
 // video doesn't also play/pause, as a mouse user would have revealed it by moving first.
 const IDLE_MS = 3000;
-const KEEP_VISIBLE = '.video-player-modal-header, .scrub-bar, .clip-controls, .video-player-side-panel, .vr-viewer-projection';
+const KEEP_VISIBLE = '.video-player-modal-header, .scrub-bar, .clip-controls, .video-player-side-panel';
 // :hover has to follow each selector, not the list.
 const KEEP_VISIBLE_HOVERED = KEEP_VISIBLE.split(', ').map((s) => s + ':hover').join(', ');
 const IDLE_CLASS = 'player-idle';
@@ -28,10 +28,11 @@ export function init(key, root, selector) {
         // A touch screen leaves :hover on the last thing tapped (Next, say), which would keep the chrome up
         // for good, so hover only counts for a mouse.
         if (lastPointer === 'mouse' && root.querySelector(KEEP_VISIBLE_HOVERED)) return true;
+        if (root.querySelector('.player-menu-backdrop')) return true;
         const header = root.querySelector('.video-player-modal-header');
         const active = document.activeElement;
         if (!(active instanceof Element) || !active.matches('select, input, textarea')) return false;
-        return (header !== null && header.contains(active)) || active.matches('.vr-viewer-projection');
+        return header !== null && header.contains(active);
     };
 
     const schedule = () => {

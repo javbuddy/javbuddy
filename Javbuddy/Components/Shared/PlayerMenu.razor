@@ -1,0 +1,67 @@
+@* A video player's icon button with its menu (subtitles, VR view). In the player's bar the menu opens upward; over the
+   video, for a player without a bar, downward. Escape is VideoPlayerColumn.razor.js's: it clicks the backdrop. *@
+<div class="player-menu @(InBar ? "player-menu-in-bar" : "player-menu-over-video") @(Open ? "player-menu-open" : null) @Class">
+    <button type="button" class="player-menu-button @(On ? "player-menu-button-on" : null)"
+            title="@Title" aria-label="@Title" aria-haspopup="menu" aria-expanded="@(Open ? "true" : "false")"
+            @onclick="() => OpenChanged.InvokeAsync(!Open)" @ref="button">
+        @Icon
+    </button>
+    @if (Open)
+    {
+        <div class="player-menu-backdrop" @onclick="() => OpenChanged.InvokeAsync(false)"></div>
+        <div class="player-menu-panel" role="menu" @onfocusin="() => focusInside = true" @onfocusout="() => focusInside = false">
+            @ChildContent
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The button's tooltip and accessible name: what the menu is for and what is picked.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = default!;
+
+    [Parameter, EditorRequired] public RenderFragment Icon { get; set; } = default!;
+
+    /// <summary>The menu: <see cref="PlayerMenuItem"/>s under <c>player-menu-heading</c>s.</summary>
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>Whether the button is lit.</summary>
+    [Parameter] public bool On { get; set; }
+
+    [Parameter] public bool InBar { get; set; }
+
+    [Parameter] public bool Open { get; set; }
+
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    private ElementReference button;
+    private bool focusInside;
+    private bool wasOpen;
+    private bool focusButton;
+
+    protected override void OnParametersSet()
+    {
+        // The menu goes away with the picked item, so the focus goes back to the button: on the page's body, the
+        // player's keys wouldn't be heard. A mouse click in the bar never put it in the menu.
+        if (wasOpen && !Open)
+        {
+            focusButton = focusInside;
+            focusInside = false;
+        }
+        wasOpen = Open;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusButton) return;
+        focusButton = false;
+        try
+        {
+            await button.FocusAsync(preventScroll: true);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

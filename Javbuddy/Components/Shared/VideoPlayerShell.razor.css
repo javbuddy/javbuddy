@@ -84,31 +84,6 @@
     flex-shrink: 0;
 }
 
-.video-player-vr-toggle {
-    padding: 0.25rem 0.65rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #fff;
-    background-color: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 4px;
-    cursor: pointer;
-    transition: background-color 0.15s ease;
-}
-
-.video-player-vr-toggle:hover {
-    background-color: rgba(255, 255, 255, 0.2);
-}
-
-.video-player-vr-toggle-on {
-    background-color: var(--jb-accent);
-    border-color: var(--jb-accent);
-}
-
-.video-player-vr-toggle-on:hover {
-    background-color: #2678b8;
-}
-
 .video-player-version-select {
     max-width: 22rem;
     padding: 0.25rem 0.5rem;
@@ -128,7 +103,7 @@
     }
 
 /* Under the header, where it can't cover the title or push the buttons, and under the row of the video's own corner
-   controls (the VR projection picker, the CC button). */
+   controls (the CC and VR buttons, without a bar to be in). */
 .video-player-version-error {
     position: absolute;
     top: calc(100% + 2.5rem);
@@ -301,19 +276,17 @@
 
 /* Idle chrome: PlayerIdleChrome adds .player-idle to the panel after a few seconds of
    inactivity while playing. Opacity only, so nothing shifts and the video keeps its size. The scrub bar,
-   clip controls, VR projection picker and video live in child components, hence ::deep. */
+   clip controls, corner buttons and video live in child components, hence ::deep. */
 .video-player-modal-header,
 .video-player-modal-panel ::deep .scrub-bar,
-.video-player-modal-panel ::deep .clip-controls,
-.video-player-modal-panel ::deep .vr-viewer-projection {
+.video-player-modal-panel ::deep .clip-controls {
     transition: opacity 0.3s ease;
 }
 
 .video-player-modal-panel.player-idle .video-player-modal-header,
 .video-player-modal-panel.player-idle ::deep .scrub-bar,
 .video-player-modal-panel.player-idle ::deep .clip-controls,
-.video-player-modal-panel.player-idle ::deep .vr-viewer-projection,
-.video-player-modal-panel.player-idle ::deep .video-player-subtitles-overlay {
+.video-player-modal-panel.player-idle ::deep .video-player-corner {
     opacity: 0;
     pointer-events: none;
 }

@@ -11,6 +11,7 @@ using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Services.VideoRepair;
+using Javbuddy.Tests.Components.Shared;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
@@ -859,7 +860,7 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
-    public void VrToggle_ShowsTheViewerOverTheVideoAndTogglesBack()
+    public void VrMenu_ShowsTheViewerOverTheVideoAndTogglesBack()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
@@ -870,18 +871,18 @@ public class MovieCleanupTests : BunitContext
 
         var cut = Render<MovieCleanup>();
 
-        // Off by default: the plain video, with an un-pressed toggle.
+        // Off by default: the plain video, with the menu on Off.
         Assert.Empty(cut.FindAll(".vr-viewer"));
         Assert.DoesNotContain("video-player-vr", cut.Find("video.cleanup-video").ClassList);
-        Assert.Equal("false", cut.Find(".cleanup-vr-toggle").GetAttribute("aria-pressed"));
+        Assert.Null(cut.FindComponent<VrViewMenu>().Instance.View);
 
-        cut.Find(".cleanup-vr-toggle").Click();
+        VrViewMenuTests.Pick(cut, "Equirectangular");
 
         Assert.Single(cut.FindAll(".video-player-area .vr-viewer"));
         Assert.Contains("video-player-vr", cut.Find("video.cleanup-video").ClassList);
-        Assert.Equal("true", cut.Find(".cleanup-vr-toggle").GetAttribute("aria-pressed"));
+        Assert.Equal("equirect", cut.FindComponent<VrViewMenu>().Instance.View);
 
-        cut.Find(".cleanup-vr-toggle").Click();
+        VrViewMenuTests.Pick(cut, "Off");
 
         Assert.Empty(cut.FindAll(".vr-viewer"));
         Assert.DoesNotContain("video-player-vr", cut.Find("video.cleanup-video").ClassList);
@@ -900,8 +901,8 @@ public class MovieCleanupTests : BunitContext
         var cut = Render<MovieCleanup>();
 
         Assert.Single(cut.FindAll(".video-player-area .vr-viewer"));
-        Assert.Equal("true", cut.Find(".cleanup-vr-toggle").GetAttribute("aria-pressed"));
-        Assert.Equal("fisheye", cut.Find(".vr-viewer-projection option[selected]").GetAttribute("value"));
+        Assert.Equal("fisheye", cut.Find(".vr-viewer").GetAttribute("data-projection"));
+        Assert.Equal("fisheye", cut.FindComponent<VrViewMenu>().Instance.View);
     }
 
     [Fact]
@@ -916,7 +917,7 @@ public class MovieCleanupTests : BunitContext
         using var factory = SetUpServices(cleanupService);
 
         var cut = Render<MovieCleanup>();
-        cut.Find(".cleanup-vr-toggle").Click();
+        VrViewMenuTests.Pick(cut, "Equirectangular");
         Assert.Single(cut.FindAll(".vr-viewer"));
 
         cut.Find(".cleanup-skip-btn").Click();
@@ -924,13 +925,13 @@ public class MovieCleanupTests : BunitContext
         // The next movie must not inherit the previous one's unwarping.
         Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
         Assert.Empty(cut.FindAll(".vr-viewer"));
-        Assert.Equal("false", cut.Find(".cleanup-vr-toggle").GetAttribute("aria-pressed"));
+        Assert.Null(cut.FindComponent<VrViewMenu>().Instance.View);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData(VrFormat.ThreeDSbs)]
-    public void AMovieThatIsNotVr_HasNoVrToggle(string? vrType)
+    public void AMovieThatIsNotVr_HasNoVrMenu(string? vrType)
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
@@ -942,11 +943,11 @@ public class MovieCleanupTests : BunitContext
         var cut = Render<MovieCleanup>();
 
         Assert.Single(cut.FindAll("video.cleanup-video"));
-        Assert.Empty(cut.FindAll(".cleanup-vr-toggle"));
+        Assert.Empty(cut.FindAll(".player-menu-vr"));
     }
 
     [Fact]
-    public void MovieWithoutALocalFile_HasNoVrToggle()
+    public void MovieWithoutALocalFile_HasNoVrMenu()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
@@ -957,7 +958,7 @@ public class MovieCleanupTests : BunitContext
 
         var cut = Render<MovieCleanup>();
 
-        Assert.Empty(cut.FindAll(".cleanup-vr-toggle"));
+        Assert.Empty(cut.FindAll(".player-menu-vr"));
     }
 
     private static readonly TrickplayLayout SampleTrickplay = new(

@@ -300,7 +300,7 @@ public class VideoPlayerShellTests : BunitContext
         // No trickplay, VR or host controls, so the browser's own controls: no F.
         Assert.Equal(["M", "←", ",", "Esc"], ListedKeys(cut));
 
-        cut.Find(".video-player-vr-toggle").Click();
+        VrViewMenuTests.Pick(cut, "Equirectangular");
 
         Assert.Equal(["M", "←", ",", "F", "Esc"], ListedKeys(cut));
     }
@@ -316,7 +316,7 @@ public class VideoPlayerShellTests : BunitContext
             .Add(x => x.DurationSeconds, 180d)
             .Add(x => x.ShowTimeline, true));
 
-        cut.Find(".video-player-vr-toggle").Click();
+        VrViewMenuTests.Pick(cut, "Equirectangular");
 
         cut.WaitForAssertion(() => Assert.Equal(["Space", "←", ",", "F", "Esc"], ListedKeys(cut)));
     }
@@ -330,45 +330,45 @@ public class VideoPlayerShellTests : BunitContext
 
         var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
 
-        Assert.Equal("true", cut.Find(".video-player-vr-toggle").GetAttribute("aria-pressed"));
-        Assert.Equal(projection, cut.Find(".vr-viewer-projection option[selected]").GetAttribute("value"));
+        Assert.Equal(projection, cut.Find(".vr-viewer").GetAttribute("data-projection"));
+        Assert.Equal(projection, cut.FindComponent<VrViewMenu>().Instance.View);
     }
 
     [Theory]
     [InlineData("VR180 TB")]
     [InlineData("VR360 SBS")]
     [InlineData("VR")]
-    public void AVrVideoTheViewerDoesNotOpenItself_PlaysFlat_WithTheToggleOff(string? vrType)
+    public void AVrVideoTheViewerDoesNotOpenItself_PlaysFlat_WithTheViewOff(string? vrType)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
 
         var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
 
-        Assert.Equal("false", cut.Find(".video-player-vr-toggle").GetAttribute("aria-pressed"));
+        Assert.Null(cut.FindComponent<VrViewMenu>().Instance.View);
         Assert.Empty(cut.FindAll(".vr-viewer"));
     }
 
     [Theory]
     [InlineData("3D SBS")]
     [InlineData(null)]
-    public void AVideoThatIsNotVr_HasNoVr2dToggle(string? vrType)
+    public void AVideoThatIsNotVr_HasNoVrMenu(string? vrType)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
 
         var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
 
         Assert.Single(cut.FindAll("video.video-player-video"));
-        Assert.Empty(cut.FindAll(".video-player-vr-toggle"));
+        Assert.Empty(cut.FindAll(".player-menu-vr"));
         Assert.Empty(cut.FindAll(".vr-viewer"));
     }
 
     [Fact]
-    public void TheVr2dToggle_TurnsAnAutoOpenedViewerOff()
+    public void TheVrMenu_TurnsAnAutoOpenedViewerOff()
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns("VR180 SBS");
         var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
 
-        cut.Find(".video-player-vr-toggle").Click();
+        VrViewMenuTests.Pick(cut, "Off");
 
         Assert.Empty(cut.FindAll(".vr-viewer"));
     }

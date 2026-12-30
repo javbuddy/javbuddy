@@ -15,16 +15,15 @@ public class VrViewerTests : BunitContext
     }
 
     [Fact]
-    public void VrViewer_RendersCanvasProjectionPickerAndHiddenError()
+    public void VrViewer_RendersCanvasProjectionAndHiddenError()
     {
         SetUpModule();
 
-        var cut = Render<VrViewer>(p => p.Add(x => x.VideoSelector, "video.cleanup-video"));
+        var cut = Render<VrViewer>(p => p.Add(x => x.VideoSelector, "video.cleanup-video").Add(x => x.Projection, "fisheye"));
 
         Assert.Single(cut.FindAll(".vr-viewer canvas.vr-viewer-canvas"));
-        var options = cut.FindAll(".vr-viewer select.vr-viewer-projection option");
-        // Equirectangular is the common encoding, so it is first and therefore the default.
-        Assert.Equal(["equirect", "fisheye"], options.Select(o => o.GetAttribute("value")));
+        // Read by the script on every frame.
+        Assert.Equal("fisheye", cut.Find(".vr-viewer").GetAttribute("data-projection"));
         // The player's own fullscreen button (the scrub bar's, or the browser's) is the only one.
         Assert.Empty(cut.FindAll(".vr-viewer button"));
         Assert.True(cut.Find(".vr-viewer-error").HasAttribute("hidden"));

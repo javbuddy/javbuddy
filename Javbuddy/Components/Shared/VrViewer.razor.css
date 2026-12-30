@@ -14,26 +14,6 @@
     background-color: #000;
 }
 
-.vr-viewer-projection {
-    position: absolute;
-    /* Below the player modal's header, which overlays the top of the video (--video-player-header-height). */
-    top: calc(var(--video-player-header-height, 0rem) + 0.5rem);
-    left: 0.5rem;
-    z-index: 2;
-    pointer-events: auto;
-    max-width: calc(100% - 7rem);
-    font-size: 0.75rem;
-    color: #fff;
-    background-color: rgba(0, 0, 0, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 4px;
-    padding: 0.15rem 0.35rem;
-}
-
-.vr-viewer-projection option {
-    color: #000;
-}
-
 .vr-viewer-error {
     position: absolute;
     inset: 0;

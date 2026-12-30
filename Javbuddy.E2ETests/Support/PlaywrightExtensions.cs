@@ -40,6 +40,13 @@ public static class PlaywrightExtensions
         return search;
     }
 
+    /// <summary>Picks a view in the player's VR menu, by its label.</summary>
+    public static async Task PickVrViewAsync(this IPage page, string label)
+    {
+        await page.Locator(".player-menu-vr .player-menu-button").ClickAsync();
+        await page.Locator(".player-menu-vr .player-menu-item", new() { HasText = label }).ClickAsync();
+    }
+
     // blazor.web.js's per-element handler store, a `_blazorEvents_<n>` property it sets on an element
     // when it attaches an @on… handler (EventDelegator.eventsCollectionKey). Prerendered markup never
     // has it, so it marks DOM the circuit owns. Internal: recheck it after a framework upgrade if
