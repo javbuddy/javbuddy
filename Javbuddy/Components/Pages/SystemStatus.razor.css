@@ -1,9 +1,16 @@
-/* On top of the global .data-page-title: bigger gap above a section. */
-.status-section-title {
-    margin: 2rem 0 1rem;
+/* On top of the global .data-page-title: the same gaps around every section's heading, or around the line it shares with
+   a button. ApiAccessSection.razor.css has them too. */
+.status-section-title,
+.status-section-header {
+    margin: 1.5rem 0 0.35rem;
 }
 
-.status-section-title:first-child {
+.status-section-header > .status-section-title {
+    margin: 0;
+}
+
+/* The page's first heading. */
+h1.status-section-title {
     margin-top: 0.5rem;
 }
 

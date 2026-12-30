@@ -1,6 +1,6 @@
-/* The page's section heading and health rows (SystemStatus.razor.css), which this section sits between. */
+/* Between the page's Health and Sub-services lists (SystemStatus.razor.css), and in their style: a line for each. */
 .api-access-title {
-    margin: 2rem 0 1rem;
+    margin: 1.5rem 0 0.35rem;
 }
 
 .api-access {
@@ -9,16 +9,16 @@
 
 .api-access-row {
     display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    padding: 0.85rem 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.7rem 0;
     border-bottom: 1px solid #eee;
 }
 
 .api-access-icon {
     width: 1.1rem;
     height: 1.1rem;
-    margin-top: 0.15rem;
 }
 
 /* Off is a choice, not a problem: an empty ring instead of the warning icon. */
@@ -28,28 +28,80 @@
     border-radius: 50%;
 }
 
-.api-access-body {
-    flex: 1;
+/* Its button sits on the MCP line and its panel on a line of its own below: both are the row's own flex
+   items. In a browser without ::details-content the panel only gets its own line because its text is long. */
+.api-access-setup {
+    display: contents;
+}
+
+.api-access-setup::details-content {
+    flex: 0 0 100%;
     min-width: 0;
 }
 
-.api-access-line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 0.75rem;
-    margin-top: 0.25rem;
-}
-
-.api-access-setup {
-    margin-top: 0.5rem;
+.api-access-setup:not([open])::details-content {
+    display: none;
 }
 
 .api-access-setup > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
     width: fit-content;
 }
 
-.api-access-setup > p {
-    margin: 0.5rem 0 0;
+.api-access-setup > summary::-webkit-details-marker {
+    display: none;
+}
+
+.api-access-setup > summary::after {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-0.1rem) rotate(45deg);
+}
+
+.api-access-setup[open] > summary::after {
+    transform: translateY(0.1rem) rotate(-135deg);
+}
+
+.api-access-panel {
+    margin-top: 0.25rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 6px;
+    background-color: #f3f4f6;
+    font-size: 0.9rem;
+}
+
+/* The panel is the command's box already. */
+.api-access-panel ::deep .copyable-text-block {
+    margin: 0;
+    padding: 0;
+    background: none;
+}
+
+.api-access-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.4rem 1rem;
+    margin: 0.6rem 0 0;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--jb-border);
+}
+
+.api-access-facts dt {
+    font-weight: 600;
+    color: #495057;
+}
+
+.api-access-facts dd {
+    margin: 0;
+}
+
+.api-access-shared-key > strong {
+    color: #a85a12;
 }
 
 :root[data-theme="dark"] .api-access-row {
@@ -58,4 +110,32 @@
 
 :root[data-theme="dark"] .api-access-off {
     border-color: var(--jb-dark-muted);
+}
+
+:root[data-theme="dark"] .api-access-panel {
+    background-color: var(--jb-dark-deep);
+}
+
+:root[data-theme="dark"] .api-access-facts {
+    border-top-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .api-access-facts dt {
+    color: var(--jb-dark-text-dim);
+}
+
+:root[data-theme="dark"] .api-access-shared-key > strong {
+    color: var(--jb-status-missing);
+}
+
+/* Phones: each label above its text. */
+@media (max-width: 640.98px) {
+    .api-access-facts {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.1rem;
+    }
+
+    .api-access-facts dd + dt {
+        margin-top: 0.4rem;
+    }
 }

@@ -3,7 +3,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.25rem 0.75rem;
-    margin-top: 0.25rem;
+    min-width: 0;
 }
 
 .copyable-text code {
@@ -13,6 +13,21 @@
 
 .copyable-text button {
     flex-shrink: 0;
+}
+
+.copyable-text-icon {
+    display: block;
+    width: 0.9rem;
+    height: 1.3rem;
+    background-color: currentColor;
+    -webkit-mask: var(--copy-icon) center / contain no-repeat;
+    mask: var(--copy-icon) center / contain no-repeat;
+    --copy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.5'%3E%3Crect x='5.5' y='5.5' width='8' height='8' rx='1.5'/%3E%3Cpath d='M10.5 3.5v-1h-8v8h1'/%3E%3C/svg%3E");
+}
+
+/* Set by CopyableText.razor.js for a moment after copying. */
+.copyable-text button[data-copied] .copyable-text-icon {
+    --copy-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M2.5 8.5l3.5 3.5 7.5-8'/%3E%3C/svg%3E");
 }
 
 .copyable-text-block {

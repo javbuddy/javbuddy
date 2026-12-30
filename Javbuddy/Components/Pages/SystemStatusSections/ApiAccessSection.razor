@@ -12,66 +12,65 @@
 <div class="api-access">
     <div class="api-access-row api-access-api">
         @StateIcon(apiEnabled)
-        <div class="api-access-body">
-            <strong>JSON API</strong> <span class="text-muted">for scripts and other apps</span>
-            <div class="api-access-line">
-                @if (apiEnabled)
-                {
-                    <a href="/api/docs" target="_blank" rel="noopener">Open API reference</a>
-                }
-                else
-                {
-                    <span>Off. Set <code>Api__Key</code> and restart Javbuddy to turn it on.</span>
-                    <a href="@(DocsUrl)#public-api" target="_blank" rel="noopener noreferrer">How to set it up</a>
-                }
-            </div>
-        </div>
+        <strong>JSON API</strong>
+        @if (apiEnabled)
+        {
+            <a href="/api/docs" target="_blank" rel="noopener">API reference</a>
+        }
+        else
+        {
+            <span class="text-muted">Off. Set <code>Api__Key</code> and restart Javbuddy.</span>
+            <a href="@(DocsUrl)#public-api" target="_blank" rel="noopener noreferrer">How to set it up</a>
+        }
     </div>
     <div class="api-access-row api-access-mcp">
         @StateIcon(mcpEnabled)
-        <div class="api-access-body">
-            <strong>MCP server</strong> <span class="text-muted">for AI assistants</span>
-            @if (mcpEnabled)
-            {
-                <CopyableText Text="@McpAddress" Label="Copy the MCP address" />
-                <details class="api-access-setup">
-                    <summary>Add it to Claude Code</summary>
+        <strong>MCP server</strong>
+        @if (mcpEnabled)
+        {
+            <CopyableText Text="@McpAddress" Label="Copy the MCP address" />
+            <details class="api-access-setup">
+                <summary class="btn btn-sm btn-outline-secondary">Claude Code setup</summary>
+                <div class="api-access-panel">
                     <CopyableText Text="@ClaudeCodeCommand" Label="Copy the Claude Code command" Block />
-                    <p class="text-muted">
-                        The tools that delete, merge or ignore records, delete an actor's photos, grab releases or remove downloads are
-                        @if (McpEnvConfig.AllowDestructive(Configuration))
+                    <dl class="api-access-facts">
+                        <dt>Destructive tools</dt>
+                        <dd class="api-access-destructive">
+                            @if (McpEnvConfig.AllowDestructive(Configuration))
+                            {
+                                <text>On (<code>Mcp__AllowDestructive</code>). The assistant can delete, merge and ignore records, delete an actor's photos, grab releases and remove downloads.</text>
+                            }
+                            else
+                            {
+                                <text>Off. <code>Mcp__AllowDestructive=true</code> and a restart let the assistant delete, merge and ignore records, delete an actor's photos, grab releases and remove downloads.</text>
+                            }
+                        </dd>
+                        @if (McpEnvConfig.OpensJsonApi(Configuration))
                         {
-                            <text>on (<code>Mcp__AllowDestructive</code>).</text>
+                            <dt>Key access</dt>
+                            <dd class="api-access-shared-key">
+                                <strong>Whole JSON API</strong>, which can delete movie folders and grab releases. Set <code>Mcp__Key</code>
+                                to a key of its own and restart Javbuddy to limit the assistant to the MCP tools.
+                            </dd>
                         }
-                        else
-                        {
-                            <text>off. <code>Mcp__AllowDestructive=true</code> and a restart turn them on.</text>
-                        }
-                    </p>
-                    @if (McpEnvConfig.OpensJsonApi(Configuration))
-                    {
-                        <p class="api-access-shared-key">
-                            The assistant's key also opens the whole JSON API, which can delete movie folders and grab
-                            releases. Set <code>Mcp__Key</code> to a key of its own and restart Javbuddy to limit it to the MCP tools.
-                        </p>
-                    }
-                </details>
-            }
-            else
-            {
-                <div class="api-access-line">
-                    @if (McpEnvConfig.IsSwitchedOff(Configuration))
-                    {
-                        <span>Off, because <code>Mcp__Enabled</code> turns it off. To turn it on, remove that setting@(hasMcpKey ? null : AndSetTheKey) and restart Javbuddy.</span>
-                    }
-                    else
-                    {
-                        <span>Off. Set <code>Mcp__Key</code> and restart Javbuddy to turn it on.</span>
-                    }
-                    <a href="@(DocsUrl)#mcp-server" target="_blank" rel="noopener noreferrer">How to set it up</a>
+                    </dl>
                 </div>
-            }
-        </div>
+            </details>
+        }
+        else
+        {
+            <span class="text-muted">
+                @if (McpEnvConfig.IsSwitchedOff(Configuration))
+                {
+                    <text>Off, because <code>Mcp__Enabled</code> turns it off. To turn it on, remove that setting@(hasMcpKey ? null : AndSetTheKey) and restart Javbuddy.</text>
+                }
+                else
+                {
+                    <text>Off. Set <code>Mcp__Key</code> and restart Javbuddy.</text>
+                }
+            </span>
+            <a href="@(DocsUrl)#mcp-server" target="_blank" rel="noopener noreferrer">How to set it up</a>
+        }
     </div>
 </div>
 

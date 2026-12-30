@@ -1,4 +1,5 @@
-// Copies `source`'s text when `button` is clicked, and says so for a moment: on the button, and in `status` for screen
+// Copies `source`'s text when `button` is clicked, and says so for a moment: on the button (an icon turns into a
+// check mark of the same size, so nothing around it moves), and in `status` for screen
 // readers, which don't announce a change inside a button.
 const FEEDBACK_MS = 2000;
 
@@ -27,16 +28,22 @@ async function copy(source) {
 }
 
 export function bind(button, source, status) {
-    const original = button.textContent;
+    const original = [...button.childNodes]; // "Copy" or an icon
+    const hasIcon = button.querySelector('.copyable-text-icon') !== null;
     let timer;
+    const reset = () => {
+        button.replaceChildren(...original);
+        delete button.dataset.copied;
+        status.textContent = '';
+    };
     const onClick = async () => {
         const copied = await copy(source);
-        button.textContent = status.textContent = copied ? 'Copied' : 'Selected';
         clearTimeout(timer);
-        timer = setTimeout(() => {
-            button.textContent = original;
-            status.textContent = '';
-        }, FEEDBACK_MS);
+        reset();
+        status.textContent = copied ? 'Copied' : 'Selected';
+        if (copied && hasIcon) button.dataset.copied = '';
+        else button.textContent = status.textContent;
+        timer = setTimeout(reset, FEEDBACK_MS);
     };
     button.addEventListener('click', onClick);
     return {
