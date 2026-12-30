@@ -6,6 +6,7 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.MinnanoAv;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -203,6 +204,9 @@ public sealed class ActorEditLockTests : IDisposable
     {
         public EditPage(IActorService actors)
         {
+            var r18Dev = Substitute.For<IR18DevSettingsService>();
+            r18Dev.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new R18DevSettings());
+            Services.AddSingleton(r18Dev);
             Services.AddSingleton(actors);
             Services.AddSingleton(ImageUploadSettings.Default);
             Services.AddSingleton(TimeProvider.System);

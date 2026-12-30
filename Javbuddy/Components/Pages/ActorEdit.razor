@@ -2,8 +2,10 @@
 @using System.Globalization
 @using Javbuddy.Components.Pages.ActorEditSections
 @using Javbuddy.Models
+@using Javbuddy.Services.R18Dev
 @inject IActorService ActorService
 @inject IActorImageCacheService ActorImageCacheService
+@inject IR18DevSettingsService R18DevSettingsService
 @inject NavigationManager Nav
 @inject TimeProvider TimeProvider
 @inject IServiceProvider ServiceProvider
@@ -47,7 +49,7 @@ else
 
     <div class="actor-edit-header">
         <h1 class="actor-edit-title">Edit Actor</h1>
-        <p class="text-muted">Modify metadata, Japanese name representations, external identifiers, and image override for @actor.DisplayName.</p>
+        <p class="text-muted">Modify metadata, Japanese name representations, @(ShowExternalIds ? "external identifiers, " : "")and image override for @actor.DisplayName.</p>
     </div>
 
     @if (errorMessage is not null)
@@ -195,8 +197,10 @@ else
         </div>
         }
 
-        @* An unidentified performer is never matched, looked up or synced, so these have nothing to act on. *@
-        @if (actor?.IsPlaceholder != true)
+        @* An unidentified performer is never matched, looked up or synced, so these have nothing to act on.
+           A field whose integration is off is left out too, but keeps its saved value (a saved r18.dev name still
+           counts when matching casts). *@
+        @if (ShowExternalIds)
         {
         <div class="card mb-4">
             <div class="card-header">
@@ -204,21 +208,27 @@ else
             </div>
             <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="actor-r18dev-name">r18.dev Name Override</label>
-                        <InputText id="actor-r18dev-name" class="form-control" @bind-Value="model.R18DevName" placeholder="e.g. Sora Kisaragi" disabled="@FormDisabled" />
-                        <small class="text-muted">Overrides name used on r18.dev when filmography matching differs from standard romanization.</small>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label" for="actor-r18dev-id">r18.dev Actress ID</label>
-                        <InputNumber id="actor-r18dev-id" class="form-control" @bind-Value="model.R18DevId" placeholder="e.g. 101234" disabled="@FormDisabled" />
-                        <small class="text-muted">Numeric actress ID on r18.dev.</small>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label" for="actor-jellyfin-id">Jellyfin Person ID</label>
-                        <InputText id="actor-jellyfin-id" class="form-control" @bind-Value="model.JellyfinPersonId" placeholder="e.g. 3a5f... (GUID)" disabled="@FormDisabled" />
-                        <small class="text-muted">Person GUID from your Jellyfin server.</small>
-                    </div>
+                    @if (r18DevEnabled)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label" for="actor-r18dev-name">r18.dev Name Override</label>
+                            <InputText id="actor-r18dev-name" class="form-control" @bind-Value="model.R18DevName" placeholder="e.g. Sora Kisaragi" disabled="@FormDisabled" />
+                            <small class="text-muted">Overrides name used on r18.dev when filmography matching differs from standard romanization.</small>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="actor-r18dev-id">r18.dev Actress ID</label>
+                            <InputNumber id="actor-r18dev-id" class="form-control" @bind-Value="model.R18DevId" placeholder="e.g. 101234" disabled="@FormDisabled" />
+                            <small class="text-muted">Numeric actress ID on r18.dev.</small>
+                        </div>
+                    }
+                    @if (jellyfinEnabled)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label" for="actor-jellyfin-id">Jellyfin Person ID</label>
+                            <InputText id="actor-jellyfin-id" class="form-control" @bind-Value="model.JellyfinPersonId" placeholder="e.g. 3a5f... (GUID)" disabled="@FormDisabled" />
+                            <small class="text-muted">Person GUID from your Jellyfin server.</small>
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -349,6 +359,9 @@ else
     private bool hasCustomImage;
     private bool hasImage;
     private long imageVersion;
+    private bool r18DevEnabled;
+    private bool jellyfinEnabled;
+    private bool ShowExternalIds => actor?.IsPlaceholder != true && (r18DevEnabled || jellyfinEnabled);
 
     protected override void OnInitialized()
     {
@@ -390,12 +403,13 @@ else
     // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
     private bool handoverTaken;
 
-    /// <summary>The actor and its image flags, handed from the prerender to the interactive render, so an in-app
-    /// navigation keeps the form instead of blanking while it loads them again.</summary>
+    /// <summary>The actor, its image flags and which integrations are on, handed from the prerender to the interactive
+    /// render, so an in-app navigation keeps the form instead of blanking while it loads them again.</summary>
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public ActorEditHeader? PrerenderedHeader { get; set; }
 
-    public sealed record ActorEditHeader(string RouteName, Actor? Actor, bool HasCustomImage, bool HasImage);
+    public sealed record ActorEditHeader(string RouteName, Actor? Actor, bool HasCustomImage, bool HasImage,
+        bool R18DevEnabled, bool JellyfinEnabled);
 
     private async Task LoadAsync()
     {
@@ -408,10 +422,15 @@ else
         }
 
         var found = await ActorService.GetByRouteNameAsync(RouteName);
-        var header = new ActorEditHeader(RouteName, found, false, false);
+        var header = new ActorEditHeader(RouteName, found, false, false, false, false);
         string? failure = null;
         if (found is not null)
         {
+            header = header with
+            {
+                R18DevEnabled = (await R18DevSettingsService.GetEffectiveAsync()).Enabled,
+                JellyfinEnabled = await ActorService.IsJellyfinEnabledAsync(),
+            };
             await CheckPhotoAsync(found.Id, (custom, any) => header = header with { HasCustomImage = custom, HasImage = any }, e => failure = e);
         }
         ApplyHeader(header);
@@ -434,6 +453,8 @@ else
         errorMessage = null;
         hasCustomImage = header.HasCustomImage;
         hasImage = header.HasImage;
+        r18DevEnabled = header.R18DevEnabled;
+        jellyfinEnabled = header.JellyfinEnabled;
         if (actor is not null)
         {
             // A resumed circuit puts the kept input over these values too, so what it brings back counts as edited.
