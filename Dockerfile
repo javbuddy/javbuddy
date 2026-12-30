@@ -59,9 +59,16 @@ RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) e
     && dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$rid" --self-contained false --no-restore -p:SourceRevisionId="$SOURCE_REVISION" -o /app/publish \
     && chmod -R u=rwX,go=rX /app/publish
 
-# The license files of every published NuGet package. Fails for a package without one.
-# hadolint ignore=DL4006
-RUN licenses/collect.sh /app/publish "$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" /licenses
+# The license files that the published NuGet packages ship, one folder per package. THIRD-PARTY-LICENSES.txt has the
+# texts of those that ship none. (blazor.web.js is published as a web file, so Javbuddy.deps.json doesn't list its package.)
+# hadolint ignore=DL3003,DL4006
+RUN cd "$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" \
+    && { sed -n 's/^ *"path": "\([^"]*\)".*/\1/p' /app/publish/Javbuddy.deps.json; ls -d microsoft.aspnetcore.app.internal.assets/*; } \
+    | while read -r package; do \
+        find "$package" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -iname 'third*party*notices*' \) \
+            -exec install -D -m 644 -t "/licenses/${package%/*}" {} + || exit 1; \
+    done \
+    && test -d /licenses/skiasharp
 
 
 # The image Javbuddy runs on. chiseled-extra: distroless (no shell, apt or root-owned writable dirs) with ICU and
@@ -174,9 +181,9 @@ COPY --from=build --chmod=755 /src/docker-entrypoint.sh /usr/local/bin/docker-en
 COPY --from=build /app/publish /app
 WORKDIR /app
 
-# Javbuddy's own license, the third-party notices and the license files of the NuGet packages and web assets
+# Javbuddy's own license, the third-party notices and the license files of the NuGet packages
 # (see THIRD-PARTY-NOTICES.md for the full list and sources).
-COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/javbuddy/
+COPY LICENSE THIRD-PARTY-NOTICES.md THIRD-PARTY-LICENSES.txt /usr/share/licenses/javbuddy/
 COPY --from=build /licenses/ /usr/share/licenses/
 
 # Image conversion allocates large native bitmaps (decoding is already scaled via SKCodec, but
