@@ -12,6 +12,7 @@
 // it happens (Next, N, a version switch, closing, Review mode's next movie), however quickly renders
 // follow each other, without a round trip per video.
 
+import { damageReport, watchDamage } from '../../js/damaged-video.js';
 import { releaseVideo } from './ScrubBar.razor.js';
 
 const PLAYER_VIDEO = 'video.video-player-media';
@@ -32,6 +33,7 @@ export function watch() {
         }
     });
     observer.observe(document.body, { childList: true, subtree: true });
+    watchDamage(PLAYER_VIDEO);
     document.addEventListener('keydown', closePlayerMenu, true);
 }
 
@@ -61,8 +63,9 @@ export function duration(selector) {
 
 const PICTURE_WAIT_MS = 1000;
 
-// Why the video doesn't play ("network": the connection to the file was lost, "unsupported"), or that it plays its sound
-// only ("noPicture"); null when nothing is wrong. A browser that can't decode the picture but can the sound (HEVC without a
+// Why the video doesn't play ("network": the connection to the file was lost, "unsupported", "damaged": it can't get past
+// a damaged part), or that it plays its sound only ("noPicture"); null when nothing is wrong, and "skipped" once when it goes on
+// after a damaged part (see damaged-video.js). A browser that can't decode the picture but can the sound (HEVC without a
 // decoder) reports no error, only a video without a size. Some browsers know the size a little later than the first data,
 // so a missing one is waited for.
 export async function videoFailure(selector) {
@@ -70,6 +73,8 @@ export async function videoFailure(selector) {
     if (!video) return null;
     if (!video.error && video.videoWidth === 0) await sizeOrTimeout(video);
     if (!video.isConnected) return null;
+    const damage = damageReport(video);
+    if (damage) return damage;
     if (video.error) return video.error.code === MediaError.MEDIA_ERR_NETWORK ? 'network' : 'unsupported';
     return video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth === 0 ? 'noPicture' : null;
 }

@@ -23,6 +23,10 @@ Conventions:
 - **Editing an actor only shows the external identifiers of integrations that are on:** the r18.dev name override and actress ID while r18.dev is enabled, the Jellyfin person ID while Jellyfin is. With both off, the whole section is left out. Saved values are kept. (#769)
 - **VR 2D puts less load on the graphics card.** It now sends only the eye it shows, half of each video frame, to the graphics card instead of the whole frame, in Chrome, Edge and other Chromium-based browsers. The picture is the same. (#770)
 
+### Fixed
+
+- **A damaged spot in a video file no longer ends playback.** Chrome gives up at the first frame it can't decode, and the player then said that the format may not be supported. The player now skips the damaged part, says so for a few seconds and plays on, in clips too. If it can't get past the damage, the message says that the file is damaged, and what comes before the damage can still be played.
+
 ## [1.0.0-rc.1] - 2026-12-30
 
 This is a release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.1`.

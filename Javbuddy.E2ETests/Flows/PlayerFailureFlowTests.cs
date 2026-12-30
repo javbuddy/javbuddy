@@ -195,6 +195,167 @@ public class PlayerFailureFlowTests
         await page.AssertNoBlazorErrorAsync();
     }
 
+    // Chrome gives a video up at a damaged frame. The keyframes are 5 s apart, so going on 1 s later runs into the same
+    // damage again and only a longer skip gets past it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADamagedPart_IsSkipped(bool vr)
+    {
+        var movie = await SeedAsync($"E2E-DAMAGED-{(vr ? 2 : 1)}");
+        if (vr) await SetVrTypeAsync(movie);
+        await WriteDamagedVideoAsync(FilePath(movie.Code), "between(n,50,52)");
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+
+        await page.Locator("button.movie-detail-badge-play").ClickAsync();
+
+        await Expect(page.Locator(".video-player-skipped")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v.currentTime > 6 && !v.paused && !v.error; }}");
+        await Expect(page.Locator(".video-player-failed")).ToHaveCountAsync(0);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task ASeekIntoADamagedPart_WhilePaused_StaysPaused()
+    {
+        var movie = await SeedAsync("E2E-DAMAGED-3");
+        await WriteDamagedVideoAsync(FilePath(movie.Code), "between(n,125,127)");
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await page.Locator("button.movie-detail-badge-play").ClickAsync();
+        await page.WaitForFunctionAsync($"() => document.querySelector('{Video}')?.currentTime > 0.2");
+        await page.EvaluateAsync($"() => document.querySelector('{Video}').pause()");
+
+        await page.EvaluateAsync($"() => {{ document.querySelector('{Video}').currentTime = 6; }}");
+
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v.currentTime > 6 && v.readyState >= 2 && !v.error; }}");
+        Assert.True(await page.EvaluateAsync<bool>($"() => document.querySelector('{Video}').paused"));
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    // The short one runs out of video to skip to, the long one out of attempts.
+    [Theory]
+    [InlineData(4, 15)]
+    [InlineData(5, 90)]
+    public async Task AVideoDamagedToTheEnd_SaysSo_AndStillPlaysWhatComesBefore(int number, int seconds)
+    {
+        var page = await OpenDamagedMovieAsync($"E2E-DAMAGED-{number}", "gte(n,50)", seconds);
+
+        var failed = page.Locator(".video-player-failed");
+        await Expect(failed).ToContainTextAsync("file is damaged");
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v?.readyState >= 2 && v.paused && !v.error && v.currentTime < 2; }}");
+
+        await page.EvaluateAsync($"() => {{ const v = document.querySelector('{Video}'); v.currentTime = 0; v.play(); }}");
+        await Expect(failed).ToHaveCountAsync(0);
+        await Expect(failed).ToContainTextAsync("file is damaged");
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    // "emptied" comes with each new load of the video, so the user acts in the middle of the attempts.
+    [Fact]
+    public async Task ASeekWhileADamagedPartIsSkipped_Wins()
+    {
+        var page = await OpenDamagedMovieAsync("E2E-DAMAGED-6", "between(n,50,52)",
+            beforePlay: $"document.addEventListener('emptied', e => {{ if (e.target.matches?.('{Video}')) e.target.currentTime = 11; }}, {{ capture: true, once: true }})");
+
+        await page.WaitForFunctionAsync($"() => document.querySelector('{Video}')?.currentTime > 11.3");
+        Assert.InRange(await page.EvaluateAsync<double>($"() => {{ const p = document.querySelector('{Video}').played; return p.start(p.length - 1); }}"), 10.9, 11.2);
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task APauseWhileADamagedPartIsSkipped_Holds()
+    {
+        var page = await OpenDamagedMovieAsync("E2E-DAMAGED-7", "between(n,50,52)",
+            beforePlay: $"document.addEventListener('emptied', e => {{ if (e.target.matches?.('{Video}')) e.target.pause(); }}, {{ capture: true, once: true }})");
+
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v?.currentTime >= 5 && v.readyState >= 2 && !v.error; }}");
+        Assert.True(await page.EvaluateAsync<bool>($"() => document.querySelector('{Video}').paused"));
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClipThatStartsDamaged_SaysSo_AndNeitherClosesNorKeepsTrying(bool loop)
+    {
+        // Only a place after the clip's end would play. With nothing of it shown, it could be the format as well.
+        var page = await OpenDamagedClipAsync($"E2E-DAMAGEDCLIP-{(loop ? 2 : 1)}", "between(n,125,127)", 5, 8, loop);
+
+        await Expect(page.Locator(".video-player-failed")).ToContainTextAsync("or the file is damaged");
+        var loads = await LoadsAsync(page);
+        await page.WaitForTimeoutAsync(1000);
+        Assert.Equal(loads, await LoadsAsync(page));
+        await Expect(page.Locator(".video-player-failed")).ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task ALoopingClip_GoesStraightPastDamageItKnows()
+    {
+        var page = await OpenDamagedClipAsync("E2E-DAMAGEDCLIP-3", "between(n,50,52)", 1, 7.5, loop: true);
+        await PastTheDamageAsync();
+        var loads = await LoadsAsync(page);
+        await page.WaitForFunctionAsync($"() => document.querySelector('{Video}').currentTime < 2");
+
+        await PastTheDamageAsync();
+
+        Assert.Equal(loads + 1, await LoadsAsync(page));
+        await Expect(page.Locator(".video-player-failed")).ToHaveCountAsync(0);
+        await page.AssertNoBlazorErrorAsync();
+
+        Task PastTheDamageAsync() => page.WaitForFunctionAsync(
+            $"() => {{ const v = document.querySelector('{Video}'); return v?.currentTime > 5.2 && !v.paused && !v.error; }}");
+    }
+
+    [Fact]
+    public async Task AHighlightPlayedFromTheEditor_StopsWhenASkipPassesItsEnd()
+    {
+        var page = await OpenDamagedMovieAsync("E2E-DAMAGED-8", "between(n,50,52)",
+            beforePlay: "document.addEventListener('loadeddata', async e => { (await import('/Components/Shared/ClipEditor.razor.js')).playClip('" + Video + "', 1, 4); }, { capture: true, once: true })");
+
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v?.currentTime >= 4 && v.readyState >= 2 && v.paused && !v.error; }}");
+        await page.WaitForTimeoutAsync(500);
+        Assert.True(await page.EvaluateAsync<bool>($"() => document.querySelector('{Video}').paused"));
+        await page.AssertNoBlazorErrorAsync();
+    }
+
+    private async Task<IPage> OpenDamagedMovieAsync(string code, string damaged, int seconds = 15, string beforePlay = "")
+    {
+        var movie = await SeedAsync(code);
+        await WriteDamagedVideoAsync(FilePath(code), damaged, seconds);
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await page.EvaluateAsync($"() => {{ {beforePlay} }}");
+        await page.Locator("button.movie-detail-badge-play").ClickAsync();
+        return page;
+    }
+
+    private async Task<IPage> OpenDamagedClipAsync(string code, string damaged, double start, double end, bool loop)
+    {
+        var movie = await SeedAsync(code);
+        await WriteDamagedVideoAsync(FilePath(code), damaged);
+        using (var scope = fixture.App.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, start, end, code);
+        }
+        var page = await fixture.NewPageAsync();
+        await page.GotoInteractiveAsync("/movies/scenes?view=highlights");
+        await page.EvaluateAsync($$"""
+            () => {
+                localStorage.setItem('javbuddy-clip-loop', '{{(loop ? 1 : 0)}}');
+                window.videoLoads = 0;
+                document.addEventListener('emptied', e => { if (e.target.matches?.('{{Video}}')) window.videoLoads++; }, true);
+            }
+            """);
+        await page.Locator(".scene-wall-search").FillAsync(code);
+        await page.Locator(".scene-wall-card-highlight", new() { HasText = code }).ClickAsync();
+        return page;
+    }
+
+    private static Task<int> LoadsAsync(IPage page) => page.EvaluateAsync<int>("() => window.videoLoads");
+
     [Fact]
     public async Task BackToAMissingFirstClip_KeepsTheKeys()
     {
@@ -240,11 +401,19 @@ public class PlayerFailureFlowTests
     }
 
     // MPEG-4 Part 2, which no Chromium decodes, with Opus sound: like HEVC on a computer without a decoder for it.
-    private static async Task WriteVideoWithoutPictureAsync(string path)
+    private static Task WriteVideoWithoutPictureAsync(string path) => RunFfmpegAsync(
+        "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=3", "-f", "lavfi", "-i", "sine=440:d=3",
+        "-c:v", "mpeg4", "-c:a", "libopus", "-f", "mp4", path);
+
+    // 25 frames per second, a keyframe every 5 s. Every byte of the frames n that `damaged` picks is changed.
+    private static Task WriteDamagedVideoAsync(string path, string damaged, int seconds = 15) => RunFfmpegAsync(
+        "-f", "lavfi", "-i", $"testsrc2=s=160x90:r=25:d={seconds}", "-f", "lavfi", "-i", $"sine=440:d={seconds}",
+        "-c:v", "libvpx", "-g", "125", "-keyint_min", "125", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "200k",
+        "-bsf:v", $"noise=amount='if({damaged},1,0)'", "-c:a", "libopus", "-f", "webm", path);
+
+    private static async Task RunFfmpegAsync(params string[] args)
     {
-        using var process = Process.Start(new ProcessStartInfo("ffmpeg",
-            ["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=3", "-f", "lavfi", "-i", "sine=440:d=3",
-             "-c:v", "mpeg4", "-c:a", "libopus", "-f", "mp4", path])
+        using var process = Process.Start(new ProcessStartInfo("ffmpeg", ["-v", "error", "-nostdin", "-y", .. args])
         { RedirectStandardError = true })!;
         var stderr = await process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();

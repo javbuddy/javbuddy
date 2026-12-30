@@ -46,6 +46,26 @@
     pointer-events: none;
 }
 
+/* Goes away by itself, as the video plays on. */
+.video-player-skipped {
+    position: absolute;
+    bottom: 4.5rem;
+    left: 50%;
+    z-index: 2;
+    transform: translateX(-50%);
+    padding: 0.35rem 0.75rem;
+    border-radius: 4px;
+    color: #fff;
+    background-color: rgba(0, 0, 0, 0.75);
+    pointer-events: none;
+    animation: video-player-skipped-fade 5s forwards;
+}
+
+@keyframes video-player-skipped-fade {
+    0%, 80% { opacity: 1; }
+    100% { opacity: 0; visibility: hidden; }
+}
+
 /* When the scrub bar is shown under the player it is the single seek bar, so hide the browser's own.
    Blink/WebKit only — Firefox exposes no pseudo-element for its timeline and keeps both. */
 .video-player-scrub::-webkit-media-controls-timeline {

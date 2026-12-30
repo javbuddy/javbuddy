@@ -1,3 +1,4 @@
+@using System.Globalization
 @using Javbuddy.Services.Trickplay
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -18,6 +19,8 @@
                the unwarped view, on top of the viewer's own double-click. *@
             <video @key="videoStream" class="video-player-media @VideoClass @(ScrubBarShown ? "video-player-scrub" : null) @(VrMode ? "video-player-vr" : null)"
                    src="@Src"
+                   data-range-start="@SeekMinSeconds?.ToString(CultureInfo.InvariantCulture)"
+                   data-range-end="@SeekMaxSeconds?.ToString(CultureInfo.InvariantCulture)"
                    controls="@(NativeControls && !OwnControls)"
                    controlslist="@(ScrubBarShown || VrMode ? "nofullscreen" : null)"
                    disableremoteplayback="@(Controls is not null)"
@@ -36,6 +39,11 @@
             @if (failureMessage is not null)
             {
                 <div class="video-player-failed" role="alert">@failureMessage</div>
+            }
+            else if (skipNotices > 0)
+            {
+                @* Fades out by itself (CSS); keyed, so the next skip shows it again. *@
+                <div @key="skipNotices" class="video-player-skipped" role="status">Skipped a damaged part of the video.</div>
             }
             @if (!OwnControls && Controls is null && ExtraControls(false) is { } cornerControls)
             {
@@ -132,7 +140,7 @@
     /// <summary>Whether the arrow keys seek the video.</summary>
     [Parameter] public bool SeekKeys { get; set; } = true;
 
-    /// <summary>The range arrow-key seeking is clamped to; the whole video when null.</summary>
+    /// <summary>The range arrow-key seeking is clamped to, and that skipping a damaged part stays in; the whole video when null.</summary>
     [Parameter] public double? SeekMinSeconds { get; set; }
 
     [Parameter] public double? SeekMaxSeconds { get; set; }
@@ -306,6 +314,10 @@
     private double? videoDurationSeconds;
     // Why the video doesn't play, or plays without a picture; null while nothing is wrong.
     private string? failureMessage;
+    // How often a damaged part was skipped since this Src came.
+    private int skipNotices;
+    // The Src that skipNotices counts for.
+    private string? checkedSrc;
     // The stream videoDurationSeconds was read from; a media fragment (#t=...) doesn't change it.
     private string? videoStream;
     // Null until first reported, so a new column (e.g. keyed to another movie) always tells its host.
@@ -320,6 +332,12 @@
             videoStream = stream;
             videoDurationSeconds = null;
             failureMessage = null;
+        }
+        if (Src != checkedSrc)
+        {
+            // Another clip of the same stream too.
+            checkedSrc = Src;
+            skipNotices = 0;
         }
         var key = string.Join('|', Subtitles.Select(t => t.Url));
         if (key != subtitleKey)
@@ -337,7 +355,8 @@
     private async Task OnVideoDurationChangedAsync()
     {
         // It has read the file by now, e.g. at another clip's start in the same stream.
-        if (failureMessage != NoPictureMessage) failureMessage = null;
+        // A damaged one is loaded again to wait before the damage.
+        if (failureMessage is not (NoPictureMessage or DamagedMessage)) failureMessage = null;
         if (DurationSeconds is > 0 || !ShowTimeline) return;
         try
         {
@@ -351,13 +370,15 @@
         await ReportScrubBarShownAsync();
     }
 
-    private const string UnsupportedMessage = "This browser can't play this video. Its format may not be supported, or the file can't be read.";
+    private const string UnsupportedMessage = "This browser can't play this video. Its format may not be supported, or the file is damaged or can't be read.";
+    private const string DamagedMessage = "This video file is damaged, and this browser can't play past the damaged part. Another browser may, or download the file again.";
     private const string ConnectionLostMessage = "The connection to the video file was lost. Open the video again to go on.";
     private const string NoPictureMessage = "This browser plays this video's sound but can't show its picture. The video's format may not be supported.";
 
-    // Looks again when a video without a picture plays, in case the picture came late. Not set otherwise: a video
+    // Looks again when a video without a picture plays, in case the picture came late, or a damaged one, whose part before
+    // the damage does. Not set otherwise: a video
     // also reports "playing" after every seek.
-    private EventCallback PlayingHandler => failureMessage == NoPictureMessage ? EventCallback.Factory.Create(this, CheckVideoAsync) : default;
+    private EventCallback PlayingHandler => failureMessage is NoPictureMessage or DamagedMessage ? EventCallback.Factory.Create(this, CheckVideoAsync) : default;
 
     private async Task CheckVideoAsync()
     {
@@ -368,9 +389,12 @@
             var failure = await module.InvokeAsync<string?>("videoFailure", VideoSelector);
             // Another stream meanwhile.
             if (stream != videoStream) return;
+            if (failure == "skipped") skipNotices++;
+            else if (failure is not null) skipNotices = 0;
             failureMessage = failure switch
             {
-                null => null,
+                null or "skipped" => null,
+                "damaged" => DamagedMessage,
                 "network" => ConnectionLostMessage,
                 "noPicture" => NoPictureMessage,
                 _ => UnsupportedMessage,
