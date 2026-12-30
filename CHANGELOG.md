@@ -17,6 +17,7 @@ Conventions:
 - **API and MCP is higher up on System > Status,** right below **Health**. (#767)
 - **The VR 2D button and the projection picker are one VR button in the player's bar,** beside the volume, in the movie player, the clip player and on the Review and Cleanup pages. Its menu picks the projection or switches the view off, now in fullscreen too. (#768)
 - **Editing an actor only shows the external identifiers of integrations that are on:** the r18.dev name override and actress ID while r18.dev is enabled, the Jellyfin person ID while Jellyfin is. With both off, the whole section is left out. Saved values are kept. (#769)
+- **VR 2D puts less load on the graphics card.** It now sends only the left eye's half of each video frame to the graphics card instead of the whole frame, in browsers that can crop a frame. The picture is the same.
 
 ## [1.0.0-rc.1] - 2026-12-30
 

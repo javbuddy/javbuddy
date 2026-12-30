@@ -88,6 +88,60 @@ public class MovieCleanupVrModeFlowTests
         Assert.Null(await page.Locator("video.cleanup-video").GetAttributeAsync("crossorigin"));
     }
 
+    // Only the left eye goes to the GPU; a browser without VideoFrame, or one that can't crop, gets the whole frame.
+    // Either way the same view must be drawn.
+    [Fact]
+    public async Task LeftEyeUpload_DrawsTheSameViewAsTheWholeFrame()
+    {
+        var cropped = await DrawPausedFrameAsync("E2E-VR-CROP-1", "");
+        var withoutVideoFrame = await DrawPausedFrameAsync("E2E-VR-CROP-2", "delete window.VideoFrame;");
+        var cropFails = await DrawPausedFrameAsync("E2E-VR-CROP-3", "window.VideoFrame = class { constructor() { throw new Error('no crop'); } };");
+
+        Assert.Equal("VideoFrame", cropped.Source);
+        Assert.Equal(0.5, cropped.WidthShare, 2);
+        Assert.Equal("HTMLVideoElement", withoutVideoFrame.Source);
+        Assert.Equal("HTMLVideoElement", cropFails.Source);
+        AssertSameView(withoutVideoFrame.Signature, cropped.Signature);
+        AssertSameView(withoutVideoFrame.Signature, cropFails.Signature);
+    }
+
+    private sealed record DrawnFrame(string Source, double WidthShare, string Signature);
+
+    // Draws the frame at one fixed position, and tells what the viewer uploaded for it.
+    private async Task<DrawnFrame> DrawPausedFrameAsync(string code, string setup)
+    {
+        var page = await OpenCleanupOnVrMovieAsync(code);
+        await page.EvaluateAsync($$"""
+            async () => {
+                {{setup}}
+                const video = document.querySelector('video.cleanup-video');
+                video.pause();
+                await new Promise(done => { video.addEventListener('seeked', done, { once: true }); video.currentTime = 0.5; });
+                const original = WebGLRenderingContext.prototype.texImage2D;
+                WebGLRenderingContext.prototype.texImage2D = function (...args) {
+                    const source = args[args.length - 1];
+                    original.apply(this, args);
+                    window.vrUpload = { source: source.constructor.name, widthShare: (source.visibleRect?.width ?? video.videoWidth) / video.videoWidth };
+                };
+            }
+            """);
+        await page.PickVrViewAsync("Equirectangular");
+        await WaitForCanvasPixelsAsync(page);
+        return new(
+            await page.EvaluateAsync<string>("() => window.vrUpload.source"),
+            await page.EvaluateAsync<double>("() => window.vrUpload.widthShare"),
+            await CanvasSignatureAsync(page));
+    }
+
+    // The two uploads may convert colors with slightly different rounding.
+    private static void AssertSameView(string expected, string actual)
+    {
+        static int[] Values(string signature) => [.. signature.Split(',', ';').Where(v => v.Length > 0).Select(int.Parse)];
+        var (a, b) = (Values(expected), Values(actual));
+        Assert.Equal(a.Length, b.Length);
+        Assert.All(a.Zip(b), pair => Assert.InRange(pair.Second, pair.First - 12, pair.First + 12));
+    }
+
     [Fact]
     public async Task AnotherProjection_RedrawsTheView()
     {

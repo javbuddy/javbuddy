@@ -40,6 +40,7 @@ uniform sampler2D uVideo;
 uniform vec2 uLook;        // yaw, pitch in radians (positive = right, up)
 uniform vec2 uTanHalfFov;  // tan of the half field of view, horizontal and vertical
 uniform float uProjection; // 0 = fisheye, 1 = equirectangular
+uniform float uEyeWidth;   // the left eye's share of the texture's width: 0.5 = the whole frame, 1 = only that eye
 const float PI = 3.14159265359;
 
 void main() {
@@ -64,8 +65,8 @@ void main() {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    // Left eye = left half of the frame; texture row 0 is the top of the video.
-    gl_FragColor = texture2D(uVideo, vec2(0.25 + e.x * 0.25, 0.5 - e.y * 0.5));
+    // The left eye starts at the texture's left edge; texture row 0 is the top of the video.
+    gl_FragColor = texture2D(uVideo, vec2((0.5 + e.x * 0.5) * uEyeWidth, 0.5 - e.y * 0.5));
 }`;
 
 export function init(root, videoSelector, key) {
@@ -108,11 +109,14 @@ export function init(root, videoSelector, key) {
     const uLook = gl.getUniformLocation(program, 'uLook');
     const uTanHalfFov = gl.getUniformLocation(program, 'uTanHalfFov');
     const uProjection = gl.getUniformLocation(program, 'uProjection');
+    const uEyeWidth = gl.getUniformLocation(program, 'uEyeWidth');
 
     let yaw = 0;
     let pitch = 0;
     let projection = null;
     let hasFrame = false;
+    let eyeWidth = 0.5;
+    let canCrop = typeof VideoFrame === 'function';
     // Set whenever the video may have a new frame to upload. `currentTime` is no signal for that: a
     // seek moves it immediately, before the frame at the new position exists.
     let frameStale = true;
@@ -168,6 +172,23 @@ export function init(root, videoSelector, key) {
         staleEvents.forEach((name) => video.removeEventListener(name, markFrameStale));
     };
 
+    const upload = (source) => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+
+    // Only the left eye is drawn, so only that half is uploaded: an 8K frame is over 100 MB as RGBA. A browser
+    // that can't crop a frame gets the whole one, from then on.
+    const uploadFrame = () => {
+        if (canCrop) {
+            try {
+                eyeWidth = uploadLeftEye(video, upload);
+                return;
+            } catch {
+                canCrop = false;
+            }
+        }
+        upload(video);
+        eyeWidth = 0.5;
+    };
+
     const render = () => {
         if (stopped) return;
         // Its element left the DOM without dispose reaching us: stop rather than render forever.
@@ -180,7 +201,7 @@ export function init(root, videoSelector, key) {
         // Without requestVideoFrameCallback, re-upload every animation frame while playing.
         if ((frameStale || (!canTrackFrames && !video.paused)) && video.readyState >= 2 && video.videoWidth > 0) {
             try {
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+                uploadFrame();
             } catch {
                 stop();
                 showError('This video cannot be unwarped: the browser blocked reading its frames. Set the VR view to Off to keep watching normally.');
@@ -201,6 +222,7 @@ export function init(root, videoSelector, key) {
         gl.uniform2f(uLook, yaw, pitch);
         gl.uniform2f(uTanHalfFov, tanHalfFovY * aspect(), tanHalfFovY);
         gl.uniform1f(uProjection, projection === 'fisheye' ? 0 : 1);
+        gl.uniform1f(uEyeWidth, eyeWidth);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -337,6 +359,27 @@ export function dispose(key) {
     if (teardown) {
         teardown();
         instances.delete(key);
+    }
+}
+
+// Uploads the left half of the video's current frame and returns the left eye's share of what was uploaded. Throws
+// when the browser can't. The frames are closed right away: an open one holds on to a decoder's buffer.
+function uploadLeftEye(video, upload) {
+    const frame = new VideoFrame(video);
+    try {
+        // In the frame's own pixels, which differ from videoWidth when the pixels aren't square.
+        const { x, y, width, height } = frame.visibleRect;
+        // An even width, as chroma is stored per two pixels; rounded up, so none of the eye is lost.
+        const cropWidth = Math.ceil(width / 4) * 2;
+        const eye = new VideoFrame(frame, { visibleRect: { x, y, width: cropWidth, height } });
+        try {
+            upload(eye);
+        } finally {
+            eye.close();
+        }
+        return width / 2 / cropWidth;
+    } finally {
+        frame.close();
     }
 }
 
