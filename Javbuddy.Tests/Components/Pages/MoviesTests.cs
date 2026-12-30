@@ -2119,6 +2119,54 @@ public class MoviesTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal("0", FooterNumber(cut, "Downloading")));
     }
 
+    [Theory]
+    [InlineData("GetStatusCountsAsync")]
+    [InlineData("GetDownloadingCountAsync")]
+    public async Task Footer_AFilterChangeDuringALibraryReload_ShowsTheNewFiltersNumbers(string held)
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        var grid = CountGridQueries(factory);
+        var cut = RenderLoaded();
+
+        // The reload has read the numbers without the filter, then the filter change waits for its movie count.
+        var reload = grid.HoldNext(held);
+        Services.GetRequiredService<MovieChangeNotifier>().NotifyChanged();
+        await cut.InvokeAsync(() => { });
+        var filterChange = grid.HoldNext("CountAsync");
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=AAA"));
+        await cut.InvokeAsync(reload.SetResult);
+        await cut.InvokeAsync(filterChange.SetResult);
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(new[] { "AAA-001", "AAA-002" }, RenderedCodes(cut).Order());
+            Assert.Equal(["2", "1", "1", "1", "2", ByteSizeFormatter.Format(3L << 30)], Footer(cut));
+        });
+    }
+
+    [Theory]
+    [InlineData("GetStatusCountsAsync")]
+    [InlineData("GetDownloadingCountAsync")]
+    public async Task Footer_AnOlderReadThatFinishesLast_DoesNotReplaceTheNewerOne(string held)
+    {
+        using var factory = SetUpServices();
+        AddFooterMovies(factory);
+        var grid = CountGridQueries(factory);
+        var cut = RenderLoaded();
+        string[] expected = ["1", "0", "1", "0", "2", ByteSizeFormatter.Format(3L << 30)];
+
+        var older = grid.HoldNext(held);
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=BBB"));
+        await cut.InvokeAsync(() => Nav.NavigateTo("/?q=AAA-001"));
+        cut.WaitForAssertion(() => Assert.Equal(expected, Footer(cut)));
+        await cut.InvokeAsync(older.SetResult);
+        await cut.InvokeAsync(() => { });
+        cut.Render();
+
+        Assert.Equal(expected, Footer(cut));
+    }
+
     [Fact]
     public void Footer_RestoredFromThePrerenderedState_ShowsItsNumbers()
     {
@@ -2200,7 +2248,26 @@ public class MoviesTests : BunitContext
         protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
         {
             calls.AddOrUpdate(targetMethod!.Name, 1, (_, n) => n + 1);
-            return targetMethod.Invoke(Inner, args);
+            var result = targetMethod.Invoke(Inner, args);
+            if (!holds.TryRemove(targetMethod.Name, out var release)) return result;
+            return result switch
+            {
+                Task<int> count => HoldAsync(count, release.Task),
+                Task<MovieStatusCounts> counts => HoldAsync(counts, release.Task),
+                _ => throw new NotSupportedException(targetMethod.Name),
+            };
+        }
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource> holds = new();
+
+        /// <summary>The next call of <paramref name="method"/> reads at once, but only returns once the result is set.</summary>
+        public TaskCompletionSource HoldNext(string method) => holds[method] = new TaskCompletionSource();
+
+        private static async Task<T> HoldAsync<T>(Task<T> read, Task release)
+        {
+            var value = await read;
+            await release;
+            return value;
         }
     }
 

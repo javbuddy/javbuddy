@@ -231,6 +231,7 @@ else
     private int missingCount;
     private int gotCount;
     private int downloadingCount;
+    private int statusCountsRequest;
     private int downloadingCountRequest;
     private int filesCount;
     private long totalFileSizeBytes;
@@ -741,7 +742,10 @@ else
     // showing), but not the status filter, so all six describe the same movies.
     private async Task LoadStatusCountsAsync()
     {
+        // Loads can overlap: only the read that started last has the current filter.
+        var request = ++statusCountsRequest;
         var counts = await GridQueries.GetStatusCountsAsync(filters.ToFilter());
+        if (request != statusCountsRequest) return;
         totalCount = counts.TotalCount;
         missingCount = counts.MissingCount;
         gotCount = counts.GotCount;
@@ -837,10 +841,11 @@ else
             // Against the cached library options, before counting, so the counts use the corrected filter.
             NormalizeFiltersToLibrary();
 
-            window.FilteredCount = await GridQueries.CountAsync(filters.ToFilter());
-            if (!window.IsCurrent(generation)) return;
+            var matching = await GridQueries.CountAsync(filters.ToFilter());
+            if (window.IsCurrent(generation)) window.FilteredCount = matching;
 
-            // Keeps "All/Wanted/Got (N)" matching whatever the other active filters (resolution,
+            // Also when superseded: a refresh in place takes over the window, but may have read its counts before this
+            // filter was set. Keeps "All/Wanted/Got (N)" matching whatever the other active filters (resolution,
             // library, text) currently narrow the grid down to, not just the library's global totals.
             await LoadStatusCountsAsync();
             if (!window.IsCurrent(generation)) return;
@@ -870,10 +875,10 @@ else
     {
         var generation = window.BeginReplace();
 
-        window.FilteredCount = await GridQueries.CountAsync(filters.ToFilter());
+        var filteredCount = await GridQueries.CountAsync(filters.ToFilter());
         if (!window.IsCurrent(generation)) return;
 
-        var filteredCount = window.FilteredCount;
+        window.FilteredCount = filteredCount;
         var count = Math.Max(window.Visible.Count, MovieGridWindow.InitialSize);
         var start = window.AlignDown(Math.Clamp(window.Start, 0, Math.Max(0, filteredCount - 1)));
         var page = await window.FetchAsync(start, Math.Min(count, filteredCount - start));

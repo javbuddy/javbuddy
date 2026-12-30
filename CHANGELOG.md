@@ -34,7 +34,7 @@ Conventions:
 
 ### Fixed
 
-- **All numbers at the bottom of the Movies page follow the filters.** Downloading, Files and Total File Size always showed the whole library. Like the other three, they ignore the All / Wanted / Got buttons. Downloading now counts movies in the library, so without a filter it can be smaller than before. (#750)
+- **All numbers at the bottom of the Movies page follow the filters.** Downloading, Files and Total File Size always showed the whole library. Like the other three, they ignore the All / Wanted / Got buttons. Downloading now counts movies in the library, so without a filter it can be smaller than before, and Files also counts a file whose versions have not been scanned yet. (#750)
 - **The yellow badges on Movie Detail are readable again.** "Blacklisted from Cleanup" and the badge for a conflict with the `.nfo` file showed black text on the dark background instead of on yellow.
 
 ## [0.22.0] - 2026-12-30
