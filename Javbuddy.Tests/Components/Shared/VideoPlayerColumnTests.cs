@@ -397,10 +397,40 @@ public class VideoPlayerColumnTests : BunitContext
         return cut;
     }
 
+    [Fact]
+    public void ASkippedDamagedPart_ShowsANotice_AndNoFailure_UntilAnotherSrc()
+    {
+        var cut = RenderFailed("skipped");
+
+        Assert.Contains("damaged part", cut.Find(".video-player-skipped[role=status]").TextContent);
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+        // Another clip of the same movie.
+        cut.Render(p => p.Add(x => x.Src, "/stream/movies/1#t=10,20"));
+        Assert.Empty(cut.FindAll(".video-player-skipped"));
+    }
+
+    [Fact]
+    public void AVideoGivenUpAsDamaged_KeepsItsMessage_UntilItPlays()
+    {
+        var cut = RenderFailed("skipped");
+        SetUpVideoFailure("damaged");
+        cut.Find("video.test-video").TriggerEvent("onerror", new Microsoft.AspNetCore.Components.Web.ErrorEventArgs());
+
+        // It is loaded again, to wait before the damage.
+        cut.Find("video.test-video").TriggerEvent("ondurationchange", EventArgs.Empty);
+        Assert.Contains("file is damaged", cut.Find(".video-player-failed").TextContent);
+
+        SetUpVideoFailure(null);
+        cut.Find("video.test-video").TriggerEvent("onplaying", EventArgs.Empty);
+        Assert.Empty(cut.FindAll(".video-player-failed"));
+        Assert.Empty(cut.FindAll(".video-player-skipped"));
+    }
+
     [Theory]
     [InlineData("unsupported", "onerror", "can't play this video")]
     [InlineData("network", "onerror", "connection to the video file was lost")]
     [InlineData("noPicture", "onloadeddata", "can't show its picture")]
+    [InlineData("damaged", "onerror", "file is damaged")]
     public void AVideoThatDoesntPlay_SaysWhy_UntilAnotherStream(string failure, string onEvent, string message)
     {
         var cut = RenderFailed(failure, onEvent);

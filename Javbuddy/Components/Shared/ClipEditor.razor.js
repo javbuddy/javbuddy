@@ -1,4 +1,5 @@
 import { whileAttached } from '../../js/attached-listener.js';
+import { isAtSkipTarget } from '../../js/damaged-video.js';
 import { isShortcutBlocked } from './ScrubBar.razor.js';
 
 // Player access for ClipEditor and the scene timeline: reading the video's
@@ -55,7 +56,10 @@ export function playClip(selector, start, end) {
         }
     };
     const onSeeking = () => {
-        if (video.currentTime < start - 0.05 || video.currentTime >= end) stop();
+        if (video.currentTime >= start - 0.05 && video.currentTime < end) return;
+        stop();
+        // Past the end because of a damaged part, not by the user's choice.
+        if (video.currentTime >= end && isAtSkipTarget(video)) video.pause();
     };
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('seeking', onSeeking);
