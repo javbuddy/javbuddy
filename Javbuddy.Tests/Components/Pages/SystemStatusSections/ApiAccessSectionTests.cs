@@ -102,12 +102,12 @@ public class ApiAccessSectionTests : BunitContext
     }
 
     [Theory]
-    [InlineData(null, "are off.")]
-    [InlineData("true", "are on")]
+    [InlineData(null, "Off.")]
+    [InlineData("true", "On (Mcp__AllowDestructive).")]
     public void SaysWhetherTheDestructiveToolsAreOn(string? allowDestructive, string expected)
     {
         var cut = RenderWith(("Mcp:Key", McpKey), ("Mcp:AllowDestructive", allowDestructive));
 
-        Assert.Contains(expected, string.Join(' ', cut.Find(".api-access-setup > p").TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.StartsWith(expected, string.Join(' ', cut.Find(".api-access-destructive").TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 }

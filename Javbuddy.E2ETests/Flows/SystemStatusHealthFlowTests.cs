@@ -115,13 +115,29 @@ public class SystemStatusHealthFlowTests
         var copy = page.GetByTitle("Copy the MCP address");
         await Expect(page.Locator(".api-access-mcp code").First).ToHaveTextAsync(address);
 
+        var status = page.Locator(".api-access-mcp .copyable-text").First.GetByRole(AriaRole.Status);
+        var widthBefore = (await copy.BoundingBoxAsync())!.Width;
+
         await copy.ClickAsync();
 
-        await Expect(copy).ToHaveTextAsync("Copied");
+        // A check mark as wide as the icon it replaces, so the line can't wrap differently meanwhile.
+        await Expect(copy).ToHaveAttributeAsync("data-copied", "");
+        await Expect(status).ToHaveTextAsync("Copied");
+        Assert.Equal(widthBefore, (await copy.BoundingBoxAsync())!.Width);
         Assert.Equal(address, await page.EvaluateAsync<string>("() => (window.testClipboard ?? navigator.clipboard).readText()"));
-        await Expect(copy).ToHaveTextAsync("Copy");
+        await Expect(status).ToHaveTextAsync("");
+        await Expect(copy).Not.ToHaveAttributeAsync("data-copied", "");
+        await Expect(copy.Locator(".copyable-text-icon")).ToBeVisibleAsync();
 
-        await page.GetByText("Add it to Claude Code").ClickAsync();
+        var setup = page.GetByText("Claude Code setup");
+        var panel = page.Locator(".api-access-panel");
+        await Expect(panel).ToBeHiddenAsync();
+        await setup.ClickAsync();
+        await Expect(panel).ToBeVisibleAsync();
+        // The button stays on the address's line, with the panel below both.
+        var (copyBox, setupBox, panelBox) = (await copy.BoundingBoxAsync(), await setup.BoundingBoxAsync(), await panel.BoundingBoxAsync());
+        Assert.InRange(setupBox!.Y, copyBox!.Y - 5, copyBox.Y + 5);
+        Assert.True(panelBox!.Y >= setupBox.Y + setupBox.Height);
         await page.GetByTitle("Copy the Claude Code command").ClickAsync();
         await Expect(page.GetByTitle("Copy the Claude Code command")).ToHaveTextAsync("Copied");
         Assert.Equal(

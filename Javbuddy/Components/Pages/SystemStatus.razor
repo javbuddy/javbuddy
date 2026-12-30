@@ -46,8 +46,8 @@ else
 
 <ApiAccessSection />
 
-<div class="d-flex align-items-center justify-content-between">
-    <h2 class="data-page-title status-section-title mb-0">Sub-services</h2>
+<div class="status-section-header d-flex align-items-center justify-content-between">
+    <h2 class="data-page-title status-section-title">Sub-services</h2>
     <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="RefreshSubServiceHealthAsync" disabled="@refreshingSubServices">
         @(refreshingSubServices ? "Checking…" : "Refresh")
     </button>
@@ -125,8 +125,8 @@ else
     </div>
 }
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-    <h2 class="data-page-title status-section-title mb-0">Image Cache</h2>
+<div class="status-section-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <h2 class="data-page-title status-section-title">Image Cache</h2>
     @if (!confirmingPurge)
     {
         <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => confirmingPurge = true" disabled="@purging">

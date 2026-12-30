@@ -5,17 +5,19 @@
    during the click itself, not after a round trip to the server. *@
 <div class="copyable-text @(Block ? "copyable-text-block" : null)">
     <code @ref="text">@Text</code>
-    <button @ref="button" class="btn btn-sm btn-outline-secondary" type="button" disabled="@(!bound)" title="@Label" aria-label="@Label">Copy</button>
+    <button @ref="button" class="btn btn-sm btn-outline-secondary" type="button" disabled="@(!bound)" title="@Label" aria-label="@Label">@if (Block) { <text>Copy</text> } else { <span class="copyable-text-icon" aria-hidden="true"></span> }</button>
     <span @ref="status" class="visually-hidden" role="status"></span>
 </div>
 
 @code {
     [Parameter, EditorRequired] public string Text { get; set; } = "";
 
-    /// <summary>What the button copies, as its tooltip and accessible name. Starts with "Copy", the text on it.</summary>
+    /// <summary>What the button copies, as its tooltip and accessible name. Starts with "Copy", the text on
+    /// a block's button.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
 
-    /// <summary>Set for a long text: a box as wide as its container, with the button at its right.</summary>
+    /// <summary>Set for a long text: a box as wide as its container, with the button at its right.
+    /// Otherwise the button is an icon.</summary>
     [Parameter] public bool Block { get; set; }
 
     private readonly JsModule jsModule = new("./Components/Pages/SystemStatusSections/CopyableText.razor.js");

@@ -202,6 +202,10 @@ public class MobileFlowTests(E2EFixture fixture)
         await Expect(page.Locator(".disk-space-row:not(.disk-space-header)").First).ToBeVisibleAsync();
 
         Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+
+        await page.GetByText("Claude Code setup").ClickAsync();
+        await Expect(page.Locator(".api-access-panel")).ToBeVisibleAsync();
+        Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
     }
 
     [Fact]
