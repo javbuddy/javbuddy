@@ -13,7 +13,7 @@ Conventions:
 
 ### Changed
 
-- **Movie codes in the sidebar's running tasks are links.** Clicking the code of the movie a task is working on, for example while sorting, repairing or generating trickplay, opens its page.
+- **Movie codes in the sidebar's running tasks are links.** Clicking the code of the movie a task is working on, for example while sorting, repairing or generating trickplay, opens its page. (#766)
 
 ## [1.0.0-rc.1] - 2026-12-30
 
