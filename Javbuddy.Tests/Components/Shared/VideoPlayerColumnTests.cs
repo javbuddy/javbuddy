@@ -32,7 +32,7 @@ public class VideoPlayerColumnTests : BunitContext
         Assert.Equal(["/subtitles/movies/1/0", "/subtitles/movies/1/1"], tracks.Select(t => t.GetAttribute("src")));
         Assert.True(tracks[0].HasAttribute("default"));
         Assert.False(tracks[1].HasAttribute("default"));
-        Assert.Contains("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
+        Assert.Contains("player-menu-button-on", cut.Find(".player-menu-subtitles .player-menu-button").ClassList);
     }
 
     [Fact]
@@ -40,10 +40,10 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var none = Render<VideoPlayerColumn>(p => p.Add(x => x.VideoClass, "v").Add(x => x.Src, "/s"));
         var vr = Render<VideoPlayerColumn>(p => p.Add(x => x.VideoClass, "v").Add(x => x.Src, "/s")
-            .Add(x => x.Subtitles, TwoTracks).Add(x => x.VrMode, true));
+            .Add(x => x.Subtitles, TwoTracks).Add(x => x.VrView, "equirect"));
 
-        Assert.Empty(none.FindAll(".video-player-subtitles-button"));
-        Assert.Empty(vr.FindAll(".video-player-subtitles-button"));
+        Assert.Empty(none.FindAll(".player-menu-subtitles .player-menu-button"));
+        Assert.Empty(vr.FindAll(".player-menu-subtitles .player-menu-button"));
     }
 
     [Fact]
@@ -56,9 +56,9 @@ public class VideoPlayerColumnTests : BunitContext
             .Add(x => x.ShowTimeline, true)
             .Add(x => x.Subtitles, TwoTracks));
 
-        Assert.Single(cut.FindAll(".scrub-bar .video-player-subtitles-in-bar .video-player-subtitles-button"));
-        Assert.Empty(cut.FindAll(".video-player-subtitles-overlay"));
-        Assert.Contains("video-player-subtitles-in-bar", cut.Find(".scrub-bar-volume-group").PreviousElementSibling!.ClassList);
+        Assert.Single(cut.FindAll(".scrub-bar .player-menu-subtitles.player-menu-in-bar .player-menu-button"));
+        Assert.Empty(cut.FindAll(".video-player-corner"));
+        Assert.Contains("player-menu-subtitles", cut.Find(".scrub-bar-volume-group").PreviousElementSibling!.ClassList);
     }
 
     [Fact]
@@ -69,17 +69,17 @@ public class VideoPlayerColumnTests : BunitContext
             .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
 
-        Assert.Empty(cut.FindAll(".video-player-subtitles-menu"));
-        cut.Find(".video-player-subtitles-button").Click();
-        var items = cut.FindAll(".video-player-subtitles-item");
+        Assert.Empty(cut.FindAll(".player-menu-panel"));
+        cut.Find(".player-menu-subtitles .player-menu-button").Click();
+        var items = cut.FindAll(".player-menu-item");
         Assert.Equal(["Off", "English", "Japanese", "Small", "Medium", "Large", "Extra large", "Transparent", "Semi-transparent", "Solid"],
             items.Select(i => i.TextContent.Replace("✓", "").Trim()));
         Assert.Equal("true", items[1].GetAttribute("aria-checked"));
 
         items[2].Click();
 
-        Assert.Empty(cut.FindAll(".video-player-subtitles-menu"));
-        Assert.Contains("Japanese", cut.Find(".video-player-subtitles-button").GetAttribute("title"));
+        Assert.Empty(cut.FindAll(".player-menu-panel"));
+        Assert.Contains("Japanese", cut.Find(".player-menu-subtitles .player-menu-button").GetAttribute("title"));
         JSInterop.VerifyInvoke("setSubtitleTrack", 2); // once for the new tracks, once for the pick
         JSInterop.VerifyInvoke("saveSubtitlePrefs");
     }
@@ -91,13 +91,13 @@ public class VideoPlayerColumnTests : BunitContext
             .Add(x => x.VideoClass, "test-video")
             .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
-        cut.Find(".video-player-subtitles-button").Click();
-        cut.FindAll(".video-player-subtitles-item")[0].Click();
-        Assert.DoesNotContain("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
+        cut.Find(".player-menu-subtitles .player-menu-button").Click();
+        cut.FindAll(".player-menu-item")[0].Click();
+        Assert.DoesNotContain("player-menu-button-on", cut.Find(".player-menu-subtitles .player-menu-button").ClassList);
 
         cut.Render(p => p.Add(x => x.Subtitles, [new SubtitleTrack("/subtitles/movies/2/0", "French", "fr")]));
 
-        Assert.DoesNotContain("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
+        Assert.DoesNotContain("player-menu-button-on", cut.Find(".player-menu-subtitles .player-menu-button").ClassList);
         Assert.False(cut.Find("video track").HasAttribute("default"));
     }
 
@@ -108,10 +108,10 @@ public class VideoPlayerColumnTests : BunitContext
             .Add(x => x.VideoClass, "test-video")
             .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
-        cut.Find(".video-player-subtitles-button").Click();
+        cut.Find(".player-menu-subtitles .player-menu-button").Click();
 
-        cut.FindAll(".video-player-subtitles-item").First(i => i.TextContent.Contains("Large")).Click();
-        cut.FindAll(".video-player-subtitles-item").First(i => i.TextContent.Contains("Solid")).Click();
+        cut.FindAll(".player-menu-item").First(i => i.TextContent.Contains("Large")).Click();
+        cut.FindAll(".player-menu-item").First(i => i.TextContent.Contains("Solid")).Click();
 
         var style = JSInterop.Invocations.Where(i => i.Identifier == "applySubtitleStyle").Last();
         Assert.Equal(["video.test-video", "large", "solid"], style.Arguments.Select(a => a?.ToString()));
@@ -125,11 +125,11 @@ public class VideoPlayerColumnTests : BunitContext
             .Add(x => x.VideoClass, "test-video")
             .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
-        cut.Find(".video-player-subtitles-button").Click();
-        cut.FindAll(".video-player-subtitles-item")[2].Click();
+        cut.Find(".player-menu-subtitles .player-menu-button").Click();
+        cut.FindAll(".player-menu-item")[2].Click();
 
         cut.Render(p => p.Add(x => x.Subtitles, [new SubtitleTrack("/subtitles/movies/1/0?fileId=2", "French", "fr")]));
-        Assert.Contains("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
+        Assert.Contains("player-menu-button-on", cut.Find(".player-menu-subtitles .player-menu-button").ClassList);
 
         var before = JSInterop.Invocations.Count(i => i.Identifier == "setSubtitleTrack");
         cut.Render(p => p.Add(x => x.Subtitles, []));
@@ -219,8 +219,8 @@ public class VideoPlayerColumnTests : BunitContext
                 b.CloseComponent();
             })));
 
-        Assert.Empty(cut.FindAll(".video-player-subtitles-overlay"));
-        Assert.Single(cut.FindAll(".probe .video-player-subtitles-in-bar .video-player-subtitles-button"));
+        Assert.Empty(cut.FindAll(".video-player-corner"));
+        Assert.Single(cut.FindAll(".probe .player-menu-subtitles.player-menu-in-bar .player-menu-button"));
     }
 
     [Fact]
@@ -236,7 +236,77 @@ public class VideoPlayerColumnTests : BunitContext
                 b.CloseComponent();
             })));
 
-        Assert.Empty(cut.FindAll(".video-player-subtitles-button"));
+        Assert.Empty(cut.FindAll(".player-menu-subtitles .player-menu-button"));
+    }
+
+    [Fact]
+    public void AVrVideo_WithoutABar_HasBothMenusOverTheVideo()
+    {
+        var cut = Render<VideoPlayerColumn>(p => p
+            .Add(x => x.VideoClass, "test-video")
+            .Add(x => x.Src, "/stream/movies/1")
+            .Add(x => x.IsVr, true)
+            .Add(x => x.Subtitles, TwoTracks));
+
+        Assert.Equal(2, cut.FindAll(".video-player-corner .player-menu-over-video").Count);
+
+        cut.Render(p => p.Add(x => x.VrView, "equirect"));
+
+        Assert.Single(cut.FindAll(".video-player-corner .player-menu"));
+        Assert.Single(cut.FindAll(".player-menu-vr"));
+    }
+
+    [Fact]
+    public void TheHostsControls_GetTheVrMenuToPlaceInTheirBar()
+    {
+        var cut = Render<VideoPlayerColumn>(p => p
+            .Add(x => x.VideoClass, "test-video")
+            .Add(x => x.Src, "/stream/movies/1")
+            .Add(x => x.NativeControls, false)
+            .Add(x => x.IsVr, true)
+            .Add(x => x.Controls, (RenderFragment)(b =>
+            {
+                b.OpenComponent<ExtraControlsProbe>(0);
+                b.CloseComponent();
+            })));
+
+        Assert.Single(cut.FindAll(".probe .player-menu-vr.player-menu-in-bar"));
+        Assert.Empty(cut.FindAll(".video-player-corner"));
+    }
+
+    [Fact]
+    public void AnOpenMenu_DoesNotCarryOver_ToAnotherVideo_OrPastTheVrView()
+    {
+        var cut = Render<VideoPlayerColumn>(p => p
+            .Add(x => x.VideoClass, "test-video")
+            .Add(x => x.Src, "/stream/movies/1")
+            .Add(x => x.IsVr, true)
+            .Add(x => x.Subtitles, TwoTracks));
+
+        cut.Find(".player-menu-vr .player-menu-button").Click();
+        cut.Render(p => p.Add(x => x.Src, "/stream/movies/2"));
+        Assert.Empty(cut.FindAll(".player-menu-panel"));
+
+        cut.Find(".player-menu-subtitles .player-menu-button").Click();
+        cut.Render(p => p.Add(x => x.VrView, "equirect"));
+        cut.Render(p => p.Add(x => x.VrView, null));
+        Assert.Empty(cut.FindAll(".player-menu-panel"));
+    }
+
+    [Fact]
+    public void PickingAnotherProjection_KeepsTheViewer()
+    {
+        var cut = Render<VideoPlayerColumn>(p => p
+            .Add(x => x.VideoClass, "test-video")
+            .Add(x => x.Src, "/stream/movies/1")
+            .Add(x => x.VrView, "equirect"));
+        var viewer = cut.FindComponent<VrViewer>().Instance;
+
+        cut.Render(p => p.Add(x => x.VrView, "fisheye"));
+
+        // The same one, so it keeps the direction looked in.
+        Assert.Same(viewer, cut.FindComponent<VrViewer>().Instance);
+        Assert.Equal("fisheye", cut.Find(".vr-viewer").GetAttribute("data-projection"));
     }
 
     /// <summary>A host's controls: draws what the column hands down for its bar.</summary>
@@ -264,12 +334,12 @@ public class VideoPlayerColumnTests : BunitContext
         Assert.False(cut.Find("video.test-video").HasAttribute("controls"));
         Assert.True(cut.FindComponent<ScrubBar>().Instance.PlayerControls);
 
-        cut.Render(p => p.Add(x => x.VrMode, true).Add(x => x.Subtitles, TwoTracks));
+        cut.Render(p => p.Add(x => x.VrView, "equirect").Add(x => x.Subtitles, TwoTracks));
 
         Assert.False(cut.Find("video.test-video").HasAttribute("controls"));
         Assert.True(cut.FindComponent<ScrubBar>().Instance.PlayerControls);
         // The viewer draws the video itself, so no subtitles, in the bar neither.
-        Assert.Empty(cut.FindAll(".video-player-subtitles-button"));
+        Assert.Empty(cut.FindAll(".player-menu-subtitles .player-menu-button"));
     }
 
     [Fact]
@@ -278,7 +348,7 @@ public class VideoPlayerColumnTests : BunitContext
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
             .Add(x => x.Src, "/stream/movies/1")
-            .Add(x => x.VrMode, true));
+            .Add(x => x.VrView, "equirect"));
 
         Assert.True(cut.Find("video.test-video").HasAttribute("controls"));
         Assert.Empty(cut.FindComponents<ScrubBar>());
@@ -320,7 +390,7 @@ public class VideoPlayerColumnTests : BunitContext
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
             .Add(x => x.Src, "/stream/movies/1")
-            .Add(x => x.VrMode, vrMode));
+            .Add(x => x.VrView, vrMode ? "equirect" : null));
         Assert.Empty(cut.FindAll(".video-player-failed"));
         EventArgs args = onEvent == "onerror" ? new Microsoft.AspNetCore.Components.Web.ErrorEventArgs() : EventArgs.Empty;
         cut.Find("video.test-video").TriggerEvent(onEvent, args);

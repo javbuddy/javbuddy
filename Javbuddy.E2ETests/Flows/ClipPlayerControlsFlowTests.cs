@@ -44,9 +44,9 @@ public class ClipPlayerControlsFlowTests(E2EFixture fixture)
     public async Task ClipPlayer_ShowsTheCcButtonInItsControlBar()
     {
         var page = await OpenClipAsync("E2E-CLIPCC-1");
-        var cc = page.Locator(".clip-controls .video-player-subtitles-in-bar .video-player-subtitles-button");
+        var cc = page.Locator(".clip-controls .player-menu-subtitles.player-menu-in-bar .player-menu-button");
         await Expect(cc).ToBeVisibleAsync();
-        await Expect(page.Locator(".video-player-subtitles-overlay")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".video-player-corner")).ToHaveCountAsync(0);
 
         // Beside the volume: on the controls' row, before the mute button.
         var ccBox = (await cc.BoundingBoxAsync())!;
@@ -54,7 +54,7 @@ public class ClipPlayerControlsFlowTests(E2EFixture fixture)
         Assert.True(ccBox.X + ccBox.Width <= muteBox.X + 1, "The CC button should sit before the mute button.");
 
         await cc.ClickAsync();
-        await Expect(page.Locator(".video-player-subtitles-menu")).ToBeVisibleAsync();
+        await Expect(page.Locator(".player-menu-panel")).ToBeVisibleAsync();
         await page.AssertNoBlazorErrorAsync();
     }
 

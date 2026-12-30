@@ -119,18 +119,11 @@
                                Suggestions="currentSuggestions"
                                Highlights="currentHighlights"
                                Apexes="currentApexes"
-                               VrMode="vrMode"
-                               VrProjection="@vrProjection"
+                               IsVr="VrFormat.IsVr(currentMovie.VrType)"
+                               @bind-VrView="vrView"
                                SeekKeys="reviewMode"
                                ScrubBarShownChanged="shown => scrubBarShown = shown">
-                @if (showPlayer && streamUrl is not null)
-                {
-                    @if (VrFormat.IsVr(currentMovie.VrType))
-                    {
-                        <button type="button" class="cleanup-vr-toggle @(vrMode ? "cleanup-vr-toggle-on" : null)" aria-pressed="@(vrMode ? "true" : "false")" title="Unwarp a side-by-side VR video into a draggable 2D view" @onclick="ToggleVrMode">VR 2D</button>
-                    }
-                }
-                else
+                @if (!showPlayer || streamUrl is null)
                 {
                     @if (HasImage(currentMovie))
                     {
@@ -317,7 +310,7 @@
         KeyboardShortcut.PlayPause,
         KeyboardShortcut.Seek,
         KeyboardShortcut.FrameStep,
-        .. (showPlayer && streamUrl is not null && (scrubBarShown || vrMode) ? [KeyboardShortcut.Fullscreen] : Array.Empty<KeyboardShortcut>()),
+        .. (showPlayer && streamUrl is not null && (scrubBarShown || vrView is not null) ? [KeyboardShortcut.Fullscreen] : Array.Empty<KeyboardShortcut>()),
         new(["N"], "Next: mark this movie as reviewed and advance"),
         KeyboardShortcut.NewScene,
         KeyboardShortcut.EndScene,
@@ -326,8 +319,8 @@
         KeyboardShortcut.MarkApex,
         KeyboardShortcut.EndApex,
     ];
-    private bool vrMode;
-    private string? vrProjection;
+    // The VR 2D viewer's projection, null while the video shows as it is.
+    private string? vrView;
     private bool loadingPlayer;
     private string? streamUrl;
     private TrickplayLayout? trickplay;
@@ -425,7 +418,7 @@
             repairMovieId = null;
             showCoverLightbox = false;
             showPlayer = false;
-            vrMode = false;
+            vrView = null;
             streamUrl = null;
             actionError = null;
             ResetEditing();
@@ -517,7 +510,7 @@
         repairMovieId = null;
         showCoverLightbox = false;
         showPlayer = false;
-        vrMode = false;
+        vrView = null;
         streamUrl = null;
         actionError = null;
         ResetEditing();
@@ -596,7 +589,7 @@
         }
 
         showPlayer = false;
-        vrMode = false;
+        vrView = null;
         streamUrl = null;
     }
 
@@ -693,12 +686,10 @@
         repairMovieId = null;
         showCoverLightbox = false;
         showPlayer = false;
-        vrMode = false;
+        vrView = null;
         streamUrl = null;
         actionError = null;
     }
-
-    private void ToggleVrMode() => vrMode = !vrMode;
 
     private async Task OnScenesChanged(IReadOnlyList<SceneItem> scenes)
     {
@@ -737,7 +728,7 @@
         }
         repairMovieId = null;
         showPlayer = false;
-        vrMode = false;
+        vrView = null;
         showCoverLightbox = false;
         streamUrl = null;
         actionError = null;
@@ -835,8 +826,7 @@
             streamUrl = path is not null ? MovieStreamService.PlayerUrl(requestedMovieId, path) : null;
             showPlayer = streamUrl is not null;
             // A video the VR 2D viewer can unwarp opens in it, as in the video player.
-            vrProjection = showPlayer ? VrFormat.ViewerProjection(movie.VrType) : null;
-            vrMode = vrProjection is not null;
+            vrView = showPlayer ? VrFormat.ViewerProjection(movie.VrType) : null;
             // The scrub bar is a nicety: load it in the background so it never delays the video itself.
             if (showPlayer)
             {

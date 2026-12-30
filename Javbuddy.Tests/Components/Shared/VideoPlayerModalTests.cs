@@ -250,7 +250,7 @@ public class VideoPlayerModalTests : BunitContext
     }
 
     [Fact]
-    public void WhenVrToggleClicked_ActivatesVrModeAndRendersVrViewer()
+    public void WhenAVrViewIsPicked_RendersVrViewer()
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns("VR");
 
@@ -262,12 +262,11 @@ public class VideoPlayerModalTests : BunitContext
 
         Assert.Empty(cut.FindComponents<VrViewer>());
 
-        var vrBtn = cut.Find(".video-player-vr-toggle");
-        vrBtn.Click();
+        VrViewMenuTests.Pick(cut, "Equirectangular");
 
         var vrViewer = Assert.Single(cut.FindComponents<VrViewer>());
         Assert.Equal("video.video-player-video", vrViewer.Instance.VideoSelector);
-        Assert.Contains("video-player-vr-toggle-on", cut.Find(".video-player-vr-toggle").ClassList);
+        Assert.Contains("player-menu-button-on", cut.Find(".player-menu-vr .player-menu-button").ClassList);
     }
 
     [Fact]

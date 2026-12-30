@@ -37,15 +37,15 @@
             {
                 <div class="video-player-failed" role="alert">@failureMessage</div>
             }
-            @if (Subtitles.Count > 0 && !VrMode && !OwnControls && Controls is null)
+            @if (!OwnControls && Controls is null && ExtraControls(false) is { } cornerControls)
             {
-                @SubtitleControl(false)
+                <div class="video-player-corner">@cornerControls</div>
             }
             @if (VrMode)
             {
                 @* Keyed by stream too: it binds to the <video> it finds when it starts, so another movie's
                    fresh <video> needs a fresh viewer, not the last one still drawing the old video. *@
-                <VrViewer @key="(videoStream, VrProjection)" VideoSelector="@VideoSelector" Projection="@VrProjection" />
+                <VrViewer @key="(videoStream, nameof(VrViewer))" VideoSelector="@VideoSelector" Projection="@VrView" />
             }
             @if (SeekKeys)
             {
@@ -60,22 +60,15 @@
     {
         @if (Controls is not null)
         {
-            @* The host's controls place the CC button in their own bar, as the scrub bar does (ExtraControls). *@
-            <CascadingValue Name="PlayerExtraControls" Value="@(Subtitles.Count > 0 && !VrMode ? SubtitleControl(true) : null)">
+            @* The host's controls place the CC and VR buttons in their own bar, as the scrub bar does (ExtraControls). *@
+            <CascadingValue Name="PlayerExtraControls" Value="@ExtraControls(true)">
                 @Controls
             </CascadingValue>
         }
         else if (ScrubBarShown)
         {
             <ScrubBar @key="videoStream" Trickplay="Trickplay" Generating="Trickplay is null ? Generating : null" DurationSeconds="TimelineDurationSeconds" VideoSelector="@VideoSelector" Scenes="Scenes" Suggestions="Suggestions" Highlights="Highlights" Apexes="Apexes" PlayerControls="OwnControls"
-                      OnNext="OnNext" OnPrevious="OnPrevious" HasPrevious="HasPrevious">
-                <ExtraControls>
-                    @if (Subtitles.Count > 0 && !VrMode)
-                    {
-                        @SubtitleControl(true)
-                    }
-                </ExtraControls>
-            </ScrubBar>
+                      OnNext="OnNext" OnPrevious="OnPrevious" HasPrevious="HasPrevious" ExtraControls="@ExtraControls(true)" />
         }
     }
 </div>
@@ -118,10 +111,17 @@
     /// <see cref="Apexes"/>. A clip player, which draws no scrub-bar markers, sets it.</summary>
     [Parameter] public IReadOnlyList<Javbuddy.Services.Scenes.ApexItem>? CountdownApexes { get; set; }
 
-    [Parameter] public bool VrMode { get; set; }
+    /// <summary>Whether it's a VR video, which gets the <see cref="VrViewMenu"/>.</summary>
+    [Parameter] public bool IsVr { get; set; }
 
-    /// <summary>The projection the VR 2D viewer starts with ("equirect" or "fisheye"); see <see cref="VrViewer"/>.</summary>
-    [Parameter] public string? VrProjection { get; set; }
+    /// <summary>The projection the VR 2D viewer unwarps the video with ("equirect" or "fisheye"), or null to show the
+    /// video as it is.</summary>
+    [Parameter] public string? VrView { get; set; }
+
+    /// <summary>Raised when the user picks another view in the menu.</summary>
+    [Parameter] public EventCallback<string?> VrViewChanged { get; set; }
+
+    private bool VrMode => VrView is not null;
 
     /// <summary>False hides the browser's own video controls, for a host that brings its own Controls.</summary>
     [Parameter] public bool NativeControls { get; set; } = true;
@@ -156,48 +156,46 @@
     /// <summary>Shown in the video area after the video.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    // The CC button and menu: in the scrub bar beside the volume when it carries the player controls,
-    // otherwise over the top right of the video.
-    private RenderFragment SubtitleControl(bool inBar) => @<div class="video-player-subtitles @(inBar ? "video-player-subtitles-in-bar" : "video-player-subtitles-overlay")">
-    <button type="button" class="video-player-subtitles-button @(subtitleIndex is null ? null : "video-player-subtitles-on")"
-            title="@SubtitlesTitle" aria-label="@SubtitlesTitle" aria-haspopup="menu" aria-expanded="@(subtitleMenuOpen ? "true" : "false")"
-            @onclick="ToggleSubtitleMenu">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z" /></svg>
-    </button>
-    @if (subtitleMenuOpen)
-    {
-        <div class="video-player-subtitles-backdrop" @onclick="CloseSubtitleMenu"></div>
-        <div class="video-player-subtitles-menu" role="menu">
-            <div class="video-player-subtitles-heading">Subtitles</div>
-            <button type="button" role="menuitemradio" aria-checked="@(subtitleIndex is null ? "true" : "false")" class="video-player-subtitles-item" @onclick="() => SelectSubtitleAsync(null)">
-                <span class="video-player-subtitles-check">@(subtitleIndex is null ? "✓" : null)</span>Off
-            </button>
+    // The CC and VR buttons with their menus: in the bar beside the volume when the player has one (the scrub bar with the
+    // player controls, or the host's Controls), otherwise over the top right of the video.
+    private RenderFragment? ExtraControls(bool inBar) => !SubtitlesOffered && !IsVr ? null : @<text>
+        @if (SubtitlesOffered)
+        {
+            @SubtitleControl(inBar)
+        }
+        @if (IsVr)
+        {
+            @* Keyed by stream, so an open menu closes with the video it was opened for. *@
+            <VrViewMenu @key="videoStream" View="@VrView" ViewChanged="VrViewChanged" InBar="inBar" />
+        }
+    </text>;
+
+    private bool SubtitlesOffered => Subtitles.Count > 0 && !VrMode;
+
+    private RenderFragment SubtitleControl(bool inBar) => @<PlayerMenu Class="player-menu-subtitles" Title="@SubtitlesTitle" On="subtitleIndex is not null" InBar="inBar" @bind-Open="subtitleMenuOpen">
+        <Icon>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z" /></svg>
+        </Icon>
+        <ChildContent>
+            <div class="player-menu-heading">Subtitles</div>
+            <PlayerMenuItem Label="Off" Checked="subtitleIndex is null" OnClick="() => SelectSubtitleAsync(null)" />
             @for (var i = 0; i < Subtitles.Count; i++)
             {
                 var index = i;
-                <button type="button" role="menuitemradio" aria-checked="@(subtitleIndex == index ? "true" : "false")" class="video-player-subtitles-item" @onclick="() => SelectSubtitleAsync(index)">
-                    <span class="video-player-subtitles-check">@(subtitleIndex == index ? "✓" : null)</span>@Subtitles[index].Label
-                </button>
+                <PlayerMenuItem Label="@Subtitles[index].Label" Checked="subtitleIndex == index" OnClick="() => SelectSubtitleAsync(index)" />
             }
-            <div class="video-player-subtitles-heading">Size</div>
+            <div class="player-menu-heading">Size</div>
             @foreach (var (value, label) in SizeOptions)
             {
-                var v = value;
-                <button type="button" role="menuitemradio" aria-checked="@(subtitleSize == v ? "true" : "false")" class="video-player-subtitles-item" @onclick="() => SetSubtitleSizeAsync(v)">
-                    <span class="video-player-subtitles-check">@(subtitleSize == v ? "✓" : null)</span>@label
-                </button>
+                <PlayerMenuItem Label="@label" Checked="subtitleSize == value" OnClick="() => SetSubtitleSizeAsync(value)" />
             }
-            <div class="video-player-subtitles-heading">Background</div>
+            <div class="player-menu-heading">Background</div>
             @foreach (var (value, label) in BackgroundOptions)
             {
-                var v = value;
-                <button type="button" role="menuitemradio" aria-checked="@(subtitleBackground == v ? "true" : "false")" class="video-player-subtitles-item" @onclick="() => SetSubtitleBackgroundAsync(v)">
-                    <span class="video-player-subtitles-check">@(subtitleBackground == v ? "✓" : null)</span>@label
-                </button>
+                <PlayerMenuItem Label="@label" Checked="subtitleBackground == value" OnClick="() => SetSubtitleBackgroundAsync(value)" />
             }
-        </div>
-    }
-</div>;
+        </ChildContent>
+    </PlayerMenu>;
 
     private string VideoSelector => "video." + VideoClass;
 
@@ -275,10 +273,6 @@
 
     private string SubtitlesTitle => subtitleIndex is { } n && n < Subtitles.Count ? $"Subtitles: {Subtitles[n].Label}" : "Subtitles: off";
 
-    private void ToggleSubtitleMenu() => subtitleMenuOpen = !subtitleMenuOpen;
-
-    private void CloseSubtitleMenu() => subtitleMenuOpen = false;
-
     private async Task SelectSubtitleAsync(int? index)
     {
         subtitleIndex = index;
@@ -336,6 +330,7 @@
             subtitleTracksChanged = true;
             subtitleMenuOpen = false;
         }
+        if (VrMode) subtitleMenuOpen = false;
         await ReportScrubBarShownAsync();
     }
 

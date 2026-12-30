@@ -165,6 +165,7 @@ One row per product area.
 | `VideoPlayerShell.razor` | `VideoPlayerShellTests.cs` |
 | `VideoSeekKeys.razor` | `VideoSeekKeysTests.cs` |
 | `VirtualizedGrid.razor` | `VirtualizedGridTests.cs` |
+| `VrViewMenu.razor` (+ `PlayerMenu.razor`, `PlayerMenuItem.razor`) | `VrViewMenuTests.cs` |
 | `VrViewer.razor` | `VrViewerTests.cs` |
 | `WatchedFilters.razor` | via `MovieFilterToolbarTests.cs` and `MovieScenesTests.cs` |
 

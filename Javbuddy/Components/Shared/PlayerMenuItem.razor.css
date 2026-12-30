@@ -1,0 +1,26 @@
+.player-menu-item {
+    display: flex;
+    gap: 0.4rem;
+    width: 100%;
+    padding: 0.25rem 0.75rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.player-menu-item:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.player-menu-check {
+    flex: none;
+    width: 1rem;
+}
+
+.player-menu-hint {
+    display: block;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 0.75rem;
+}

@@ -1,4 +1,4 @@
-// Owns the client-side behaviour of the Movie Cleanup "VR 2D" mode: it draws the left eye of a
+// Owns the client-side behaviour of the players' VR 2D view: it draws the left eye of a
 // side-by-side (SBS) VR <video> onto a WebGL canvas through a virtual camera, so the
 // fisheye/equirectangular warp is undone and dragging looks around. It runs entirely in the browser;
 // a redraw per pointer move over SignalR would lag.
@@ -73,9 +73,8 @@ export function init(root, videoSelector, key) {
 
     const video = document.querySelector(videoSelector);
     const canvas = root?.querySelector('.vr-viewer-canvas');
-    const projectionSelect = root?.querySelector('.vr-viewer-projection');
     const errorBox = root?.querySelector('.vr-viewer-error');
-    if (!video || !canvas || !projectionSelect || !errorBox) return;
+    if (!video || !canvas || !errorBox) return;
 
     const showError = (message) => {
         errorBox.textContent = message;
@@ -112,7 +111,7 @@ export function init(root, videoSelector, key) {
 
     let yaw = 0;
     let pitch = 0;
-    let projection = projectionSelect.value;
+    let projection = null;
     let hasFrame = false;
     // Set whenever the video may have a new frame to upload. `currentTime` is no signal for that: a
     // seek moves it immediately, before the frame at the new position exists.
@@ -184,7 +183,7 @@ export function init(root, videoSelector, key) {
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
             } catch {
                 stop();
-                showError('This video cannot be unwarped: the browser blocked reading its frames. Switch VR 2D off to keep watching normally.');
+                showError('This video cannot be unwarped: the browser blocked reading its frames. Set the VR view to Off to keep watching normally.');
                 return;
             }
             frameStale = false;
@@ -192,12 +191,16 @@ export function init(root, videoSelector, key) {
             dirty = true;
         }
 
+        if (projection !== root.dataset.projection) {
+            projection = root.dataset.projection;
+            dirty = true;
+        }
         if (!dirty || !hasFrame) return;
         dirty = false;
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform2f(uLook, yaw, pitch);
         gl.uniform2f(uTanHalfFov, tanHalfFovY * aspect(), tanHalfFovY);
-        gl.uniform1f(uProjection, projection === 'equirect' ? 1 : 0);
+        gl.uniform1f(uProjection, projection === 'fisheye' ? 0 : 1);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -245,10 +248,6 @@ export function init(root, videoSelector, key) {
         if (!swallowClick) return;
         event.stopImmediatePropagation();
         event.preventDefault();
-    };
-    const onProjectionChange = () => {
-        projection = projectionSelect.value;
-        dirty = true;
     };
 
     // Not bindFullscreen (ScrubBar.razor.js): that also moves focus into the column, resumes fullscreen
@@ -308,7 +307,6 @@ export function init(root, videoSelector, key) {
     video.addEventListener('pointermove', onPointerMove);
     video.addEventListener('pointerup', onPointerEnd);
     video.addEventListener('pointercancel', onPointerEnd);
-    projectionSelect.addEventListener('change', onProjectionChange);
 
     frameRequest = requestAnimationFrame(render);
 
@@ -330,7 +328,6 @@ export function init(root, videoSelector, key) {
         if (!columnHasFullscreen() && isFullscreen() && document.exitFullscreen) {
             document.exitFullscreen().catch(() => {});
         }
-        projectionSelect.removeEventListener('change', onProjectionChange);
         gl.getExtension('WEBGL_lose_context')?.loseContext();
     });
 }

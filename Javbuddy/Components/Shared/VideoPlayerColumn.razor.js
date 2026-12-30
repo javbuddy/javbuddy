@@ -1,4 +1,4 @@
-// VideoPlayerColumn's own script: the video's length, why it doesn't play, its subtitle tracks, their menu's Escape and remembered look, and the
+// VideoPlayerColumn's own script: the video's length, why it doesn't play, its menus' Escape, its subtitle tracks and their remembered look, and the
 // release of removed videos.
 //
 // Lets go of a player's <video> once it leaves the page: when another movie or version gets a fresh
@@ -32,14 +32,14 @@ export function watch() {
         }
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    document.addEventListener('keydown', closeSubtitleMenu, true);
+    document.addEventListener('keydown', closePlayerMenu, true);
 }
 
-// Escape closes an open subtitle menu and nothing else, so the player around it stays open. Heard page-wide, before the
-// player's own Escape: a mouse click on the CC button leaves the focus where it was, so the key needn't come from the menu.
-function closeSubtitleMenu(event) {
+// Escape closes an open player menu (PlayerMenu) and nothing else, so the player around it stays open. Heard page-wide, before the
+// player's own Escape: a mouse click on the menu's button leaves the focus where it was, so the key needn't come from the menu.
+function closePlayerMenu(event) {
     if (event.key !== 'Escape') return;
-    const backdrop = document.querySelector('.video-player-subtitles-backdrop');
+    const backdrop = document.querySelector('.player-menu-backdrop');
     if (!backdrop || backdrop.closest('[inert]')) return;
     event.stopPropagation();
     const control = backdrop.parentElement;

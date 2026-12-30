@@ -407,10 +407,10 @@ public class DialogFocusFlowTests
         await OpenSubtitleMenuAsync(page, withMouse);
 
         await page.Keyboard.PressAsync("Escape");
-        await Expect(page.Locator(".video-player-subtitles-menu")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".player-menu-panel")).ToHaveCountAsync(0);
         await page.WaitForTimeoutAsync(300);
         await Expect(player).ToHaveCountAsync(1);
-        if (!withMouse) await Expect(page.Locator(".video-player-subtitles-button")).ToBeFocusedAsync();
+        if (!withMouse) await Expect(page.Locator(".player-menu-subtitles .player-menu-button")).ToBeFocusedAsync();
 
         await page.Keyboard.PressAsync("Escape");
         await Expect(player).ToHaveCountAsync(0);
@@ -465,18 +465,18 @@ public class DialogFocusFlowTests
 
     private static async Task OpenSubtitleMenuAsync(IPage page, bool withMouse)
     {
-        var button = page.Locator(".video-player-subtitles-button");
+        var button = page.Locator(".player-menu-subtitles .player-menu-button");
         if (withMouse)
         {
             await button.ClickAsync();
-            await Expect(page.Locator(".video-player-subtitles-menu")).ToBeVisibleAsync();
+            await Expect(page.Locator(".player-menu-panel")).ToBeVisibleAsync();
             return;
         }
         await button.FocusAsync();
         await page.Keyboard.PressAsync("Enter");
-        await Expect(page.Locator(".video-player-subtitles-menu")).ToBeVisibleAsync();
+        await Expect(page.Locator(".player-menu-panel")).ToBeVisibleAsync();
         await page.Keyboard.PressAsync("Tab");
-        await Expect(page.Locator(".video-player-subtitles-item").First).ToBeFocusedAsync();
+        await Expect(page.Locator(".player-menu-item").First).ToBeFocusedAsync();
     }
 
     private async Task<Movie> SeedMovieWithSubtitlesAsync(string code)

@@ -158,34 +158,6 @@
     border-radius: 6px;
 }
 
-.cleanup-vr-toggle {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-    z-index: 2;
-    padding: 0.15rem 0.6rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #fff;
-    background-color: rgba(0, 0, 0, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 4px;
-    cursor: pointer;
-}
-
-.cleanup-vr-toggle:hover {
-    background-color: rgba(0, 0, 0, 0.8);
-}
-
-.cleanup-vr-toggle-on {
-    background-color: var(--jb-accent);
-    border-color: var(--jb-accent);
-}
-
-.cleanup-vr-toggle-on:hover {
-    background-color: #2678b8;
-}
-
 .cleanup-poster-img {
     width: 100%;
     height: 100%;
