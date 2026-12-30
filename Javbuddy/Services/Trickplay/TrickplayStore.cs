@@ -4,6 +4,7 @@ using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Trickplay;
@@ -11,20 +12,25 @@ namespace Javbuddy.Services.Trickplay;
 /// <summary>Which video a trickplay set belongs to: the file's name, video duration (whole seconds)
 /// and resolution, from its MediaInfo probe. A chapter write or video repair remuxes the file in
 /// place, changing its size and modified time but none of these, so it keeps its trickplay; a real
-/// replacement (another release, a re-encode) changes at least one of them.</summary>
+/// replacement (another release, a re-encode) changes at least one of them. The eye the thumbnails show is part
+/// of it too where the frame's shape alone doesn't give it away.</summary>
 public static class TrickplayIdentity
 {
     private const int Length = 16;
 
     /// <summary>Null when the file hasn't been probed for all of them yet.</summary>
-    public static string? For(string fileName, double? durationSeconds, int? width, int? height)
+    public static string? For(string fileName, double? durationSeconds, int? width, int? height, EyeCrop crop)
     {
         if (string.IsNullOrWhiteSpace(fileName) || durationSeconds is not > 0 || width is not > 0 || height is not > 0) return null;
 
         var key = string.Create(CultureInfo.InvariantCulture,
             $"{fileName.ToLowerInvariant()}|{Math.Round(durationSeconds.Value)}|{width}x{height}");
+        // Left out where it's what the shape says: those are the sets made before formats were looked at, which stay valid.
+        if (crop != EyeCrops.FromShape(width, height)) key += $"|{crop}";
         return HashKey(key);
     }
+
+    public static string? For(MovieFile file) => For(file.FileName, file.DurationSeconds, file.Width, file.Height, EyeCrops.For(file));
 
     /// <summary>A file's name alone, for clip media's source stamp (ClipMediaSource.Key), which
     /// must tell files apart before they're probed; no trickplay set is keyed by it.</summary>

@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Trickplay;
@@ -39,14 +40,30 @@ public sealed class TrickplayStoreTests : IDisposable
     [Fact]
     public void Identity_SurvivesARemux_ButNotAReplacement()
     {
-        var original = TrickplayIdentity.For("ABC-123.mp4", 7127.784, 1920, 1080);
+        var original = TrickplayIdentity.For("ABC-123.mp4", 7127.784, 1920, 1080, EyeCrop.None);
 
         // A chapter write or repair remux: same name, frames and resolution, duration off by ms.
-        Assert.Equal(original, TrickplayIdentity.For("abc-123.MP4", 7127.9, 1920, 1080));
-        Assert.NotEqual(original, TrickplayIdentity.For("ABC-123.mp4", 7127.784, 3840, 2160));
-        Assert.NotEqual(original, TrickplayIdentity.For("ABC-123.mp4", 6000, 1920, 1080));
-        Assert.NotEqual(original, TrickplayIdentity.For("ABC-123.mkv", 7127.784, 1920, 1080));
+        Assert.Equal(original, TrickplayIdentity.For("abc-123.MP4", 7127.9, 1920, 1080, EyeCrop.None));
+        Assert.NotEqual(original, TrickplayIdentity.For("ABC-123.mp4", 7127.784, 3840, 2160, EyeCrop.None));
+        Assert.NotEqual(original, TrickplayIdentity.For("ABC-123.mp4", 6000, 1920, 1080, EyeCrop.None));
+        Assert.NotEqual(original, TrickplayIdentity.For("ABC-123.mkv", 7127.784, 1920, 1080, EyeCrop.None));
         Assert.True(TrickplayIdentity.IsValid(original));
+    }
+
+    [Fact]
+    public void Identity_NamesTheEye_OnlyWhereTheFramesShapeDoesNotGiveItAway()
+    {
+        static string Identity(string? vrType, int width, int height) =>
+            TrickplayIdentity.For(new MovieFile { FileName = "ABC-123.mp4", DurationSeconds = 60, Width = width, Height = height, VrType = vrType })!;
+
+        // The identities of sets generated before formats were looked at, so they aren't generated again.
+        Assert.Equal("c5e7d5f8312ce31a", Identity(null, 1920, 1080));
+        Assert.Equal("a1ab200e1b41996b", Identity("VR180 SBS", 3840, 1920));
+        Assert.Equal(Identity("VR180 SBS", 3840, 1920), Identity("Fisheye SBS", 3840, 1920));
+
+        Assert.NotEqual(Identity(null, 4096, 4096), Identity("VR360 TB", 4096, 4096));
+        Assert.NotEqual(Identity("VR360 SBS", 3840, 1920), Identity("VR360", 3840, 1920));
+        Assert.NotEqual(Identity("3D HSBS", 1920, 1080), Identity("3D HTAB", 1920, 1080));
     }
 
     [Theory]
@@ -54,7 +71,7 @@ public sealed class TrickplayStoreTests : IDisposable
     [InlineData(7127.0, null, 1080)]
     [InlineData(0.0, 1920, 1080)]
     public void Identity_NeedsAProbedDurationAndResolution(double? duration, int? width, int? height) =>
-        Assert.Null(TrickplayIdentity.For("ABC-123.mp4", duration, width, height));
+        Assert.Null(TrickplayIdentity.For("ABC-123.mp4", duration, width, height, EyeCrop.None));
 
     [Theory]
     [InlineData("0123456789abcdef", true)]

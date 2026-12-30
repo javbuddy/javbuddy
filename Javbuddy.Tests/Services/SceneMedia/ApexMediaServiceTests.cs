@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
@@ -34,14 +35,14 @@ public sealed class ApexMediaServiceTests : IDisposable
             .Returns(new FfprobeMediaInfo { DurationSeconds = 3600, Width = 1920, Height = 1080 });
 
         // A fake ffmpeg that "encodes" by writing a few bytes to the requested output.
-        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 calls.Add(("still", call.ArgAt<double>(1), 0));
                 File.WriteAllText(call.ArgAt<string>(3), "still");
                 return FfmpegRunResult.Ok();
             });
-        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2)));

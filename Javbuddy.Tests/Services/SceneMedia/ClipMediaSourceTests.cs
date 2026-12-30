@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Trickplay;
@@ -16,7 +17,7 @@ public class ClipMediaSourceTests
 
         Assert.Equal(2, source.FileId);
         Assert.True(source.MultipleVersions);
-        Assert.Equal(TrickplayIdentity.For("b.mp4", 60, 1920, 1080), source.Identity);
+        Assert.Equal(TrickplayIdentity.For("b.mp4", 60, 1920, 1080, EyeCrop.None), source.Identity);
         Assert.Equal($"{TrickplayIdentity.ForFileName("b.mp4")}:{source.Identity}", source.Key);
     }
 

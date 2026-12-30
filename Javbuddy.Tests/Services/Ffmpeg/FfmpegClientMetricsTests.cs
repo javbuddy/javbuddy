@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
@@ -122,7 +123,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var ffmpeg = Script("ffmpeg", "echo oops >&2; exit 1");
 
-        var result = await Client(ffmpeg).ExtractStillWebpAsync("in.mp4", 5, false, "out.webp");
+        var result = await Client(ffmpeg).ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp");
 
         Assert.False(result.Success);
         Assert.Equal(1L, Run("still", "failed").Value);
@@ -196,7 +197,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     {
         if (OperatingSystem.IsWindows()) return;
         var client = Client(Script("ffmpeg", "exit 0"));
-        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, false, false, StartSeconds: 30, LengthSeconds: 10);
+        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, EyeCrop.None, false, StartSeconds: 30, LengthSeconds: 10);
 
         var result = await client.GenerateTrickplayAsync("in.mp4", request, dir.FullName, TimeSpan.FromHours(1), null);
 
@@ -234,7 +235,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var client = Client(Script("ffmpeg", "exit 0"), shortGate: gate);
         var held = await gate.EnterAsync(CancellationToken.None);
 
-        var queued = client.ExtractStillWebpAsync("in.mp4", 5, false, "out.webp");
+        var queued = client.ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp");
         await SampleUntilAsync(() => Of("javbuddy_ffmpeg_gate_queue_depth").Any(m => (string)m.Tags["gate"]! == "test-gate" && (int)m.Value! == 1));
 
         held.Dispose();
@@ -257,7 +258,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         using var held = await gate.EnterAsync(CancellationToken.None);
         using var cts = new CancellationTokenSource(100);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ExtractStillWebpAsync("in.mp4", 5, false, "out.webp", cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp", cts.Token));
 
         Assert.Empty(Of("javbuddy_ffmpeg_runs_total"));
         recorder.SampleGauges();
@@ -281,7 +282,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var input = InputFile("in.mp4", 1000);
         var output = Path.Combine(dir.FullName, "out.webp");
 
-        var result = await Client(Script("ffmpeg", WriteLastArgument)).ExtractStillWebpAsync(input, 5, false, output);
+        var result = await Client(Script("ffmpeg", WriteLastArgument)).ExtractStillWebpAsync(input, 5, EyeCrop.None, output);
 
         Assert.True(result.Success);
         Assert.Empty(Of("javbuddy_ffmpeg_input_bytes_total")); // a still reads only a few MB of the file
@@ -296,7 +297,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var input = InputFile("in.mp4", 10);
 
-        var result = await Client(Script("ffmpeg", "exit 0")).ExtractStillWebpAsync(input, 5, false, Path.Combine(dir.FullName, "missing.webp"));
+        var result = await Client(Script("ffmpeg", "exit 0")).ExtractStillWebpAsync(input, 5, EyeCrop.None, Path.Combine(dir.FullName, "missing.webp"));
 
         Assert.True(result.Success);
         Assert.Empty(Of("javbuddy_ffmpeg_output_bytes_total"));
@@ -308,7 +309,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var input = InputFile("in.mp4", 1000);
 
-        var result = await Client(Script("ffmpeg", WriteLastArgument)).ExtractPreviewVideoAsync(input, 5, 3, false, Path.Combine(dir.FullName, "out.webm"));
+        var result = await Client(Script("ffmpeg", WriteLastArgument)).ExtractPreviewVideoAsync(input, 5, 3, EyeCrop.None, Path.Combine(dir.FullName, "out.webm"));
 
         Assert.True(result.Success);
         Assert.Empty(Of("javbuddy_ffmpeg_input_bytes_total"));
@@ -322,10 +323,10 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var input = InputFile("in.mp4", 100);
         var client = Client(Script("ffmpeg", "exit 0"));
 
-        await client.GenerateTrickplayAsync(input, new FfmpegTrickplayRequest(2, 320, 180, 5, 5, false, false, StartSeconds: 30, LengthSeconds: 10), dir.FullName, TimeSpan.FromHours(1), null);
+        await client.GenerateTrickplayAsync(input, new FfmpegTrickplayRequest(2, 320, 180, 5, 5, EyeCrop.None, false, StartSeconds: 30, LengthSeconds: 10), dir.FullName, TimeSpan.FromHours(1), null);
         Assert.Empty(Of("javbuddy_ffmpeg_input_bytes_total"));
 
-        await client.GenerateTrickplayAsync(input, new FfmpegTrickplayRequest(2, 320, 180, 5, 5, false, false), dir.FullName, TimeSpan.FromHours(1), null);
+        await client.GenerateTrickplayAsync(input, new FfmpegTrickplayRequest(2, 320, 180, 5, 5, EyeCrop.None, false), dir.FullName, TimeSpan.FromHours(1), null);
         Assert.Equal(100L, Assert.Single(Of("javbuddy_ffmpeg_input_bytes_total")).Value);
     }
 
@@ -335,7 +336,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var input = InputFile("in.mp4", 10);
 
-        await Client(Script("ffmpeg", WriteLastArgument + "; exit 1")).ExtractStillWebpAsync(input, 5, false, Path.Combine(dir.FullName, "out.webp"));
+        await Client(Script("ffmpeg", WriteLastArgument + "; exit 1")).ExtractStillWebpAsync(input, 5, EyeCrop.None, Path.Combine(dir.FullName, "out.webp"));
 
         Assert.Empty(Of("javbuddy_ffmpeg_input_bytes_total"));
         Assert.Empty(Of("javbuddy_ffmpeg_output_bytes_total"));
@@ -348,7 +349,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var input = InputFile("in.mp4", 100);
         var outDir = Directory.CreateDirectory(Path.Combine(dir.FullName, "sheets")).FullName;
         var ffmpeg = Script("ffmpeg", $"printf 'aaaa' > '{outDir}/0.webp'; printf 'bb' > '{outDir}/1.webp'");
-        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, false, false);
+        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, EyeCrop.None, false);
 
         Assert.True((await Client(ffmpeg).GenerateTrickplayAsync(input, request, outDir, TimeSpan.FromMinutes(10), null)).Success);
 
@@ -403,7 +404,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     {
         if (OperatingSystem.IsWindows()) return;
 
-        await Client(Script("ffmpeg-ok", "exit 0")).ExtractStillWebpAsync("in.mp4", 5, false, "out.webp"); // still: no known duration
+        await Client(Script("ffmpeg-ok", "exit 0")).ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp"); // still: no known duration
         await Client(Script("ffmpeg-bad", "exit 1")).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
 
         Assert.Empty(Of("javbuddy_ffmpeg_speed_ratio"));
@@ -420,7 +421,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     {
         if (OperatingSystem.IsWindows()) return;
 
-        await Client(Script("ffmpeg", stderrCommand + "; exit 1")).ExtractStillWebpAsync("in.mp4", 5, false, "out.webp");
+        await Client(Script("ffmpeg", stderrCommand + "; exit 1")).ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp");
 
         var failure = Assert.Single(Of("javbuddy_ffmpeg_failures_total"));
         Assert.Equal(1L, failure.Value);
@@ -523,7 +524,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var resolver = Substitute.For<IFfmpegBinaryResolver>();
         resolver.FfmpegPath.Returns(Script("ffmpeg", "exec sleep 30"));
         var client = TestServices.FfmpegClient(resolver, metrics: metrics, timeouts: new FfmpegTimeouts(TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(300)));
-        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, false, false, StartSeconds: 30, LengthSeconds: 0);
+        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, EyeCrop.None, false, StartSeconds: 30, LengthSeconds: 0);
 
         var result = await client.GenerateTrickplayAsync("in.mp4", request, dir.FullName, TimeSpan.FromHours(1), null).WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -555,7 +556,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var ffmpeg = Script("ffmpeg", "echo 'No such file or directory' >&2; exit 1");
         using var capture = new TraceCapture(JavbuddyTracing.SourceName);
 
-        await Client(ffmpeg, shortGate: new FfmpegGate(1, FfmpegGate.ShortName)).ExtractStillWebpAsync("in.mp4", 5, false, "out.webp");
+        await Client(ffmpeg, shortGate: new FfmpegGate(1, FfmpegGate.ShortName)).ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp");
 
         var run = Assert.Single(capture.Spans);
         Assert.Equal("ffmpeg still", run.DisplayName);
@@ -574,7 +575,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         using var capture = new TraceCapture(JavbuddyTracing.SourceName);
 
         var held = await gate.EnterAsync(CancellationToken.None);
-        var run = Client(ffmpeg, shortGate: gate).ExtractStillWebpAsync("in.mp4", 5, false, "out.webp");
+        var run = Client(ffmpeg, shortGate: gate).ExtractStillWebpAsync("in.mp4", 5, EyeCrop.None, "out.webp");
         await Task.Delay(50);
         held.Dispose();
         await run;

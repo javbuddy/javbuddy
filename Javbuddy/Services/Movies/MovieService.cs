@@ -274,20 +274,26 @@ public sealed class MovieService(
                 return OperationResult.Fail("That version no longer exists.");
             }
 
+            var previous = ClipMediaSource.From(movie.MovieFiles);
+            previousMain = null;
             if (edit.ContentType is { } contentType) SetContentType(movie, file, contentType);
             if (edit.SetVrType || edit.DetectVr) SetVrFormat(movie, file, pinned: !edit.DetectVr, edit.VrType);
             // Last: it copies the version's content type and VR format onto the movie.
             if (edit.SetPrimary)
             {
-                var previous = ClipMediaSource.From(movie.MovieFiles);
-                previousMain = previous;
                 foreach (var other in movie.MovieFiles)
                 {
                     other.IsPrimary = other == file;
                     other.IsPrimaryPinned = other == file;
                 }
                 LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, file, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes), timeProvider.GetUtcNow().UtcDateTime);
-                await mainVideoChanged.RecordPreviousFileAsync(movieId, previous, ClipMediaSource.From(movie.MovieFiles), ct);
+            }
+            // Another VR format can show another part of the frame, which makes the pictures as outdated as another file does.
+            var next = ClipMediaSource.From(movie.MovieFiles);
+            if (edit.SetPrimary || previous.IsReplacedBy(next))
+            {
+                previousMain = previous;
+                await mainVideoChanged.RecordPreviousFileAsync(movieId, previous, next, ct);
             }
             await db.SaveChangesAsync(ct);
             return OperationResult.Ok();
@@ -295,7 +301,7 @@ public sealed class MovieService(
         if (!saved.Success) return saved;
 
         movieChangeNotifier.NotifyChanged();
-        if (previousMain is { } replaced) await mainVideoChanged.OnMovieFilesChangedAsync(movieId, replaced, pickedByUser: true, ct);
+        if (previousMain is { } replaced) await mainVideoChanged.OnMovieFilesChangedAsync(movieId, replaced, pickedByUser: edit.SetPrimary, ct);
         return saved;
     }
 
@@ -543,6 +549,7 @@ public sealed class MovieService(
         }
 
         string? code = null;
+        ClipMediaSource? previousMain = null;
         var saved = await MovieConcurrency.RunAsync(async () =>
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -552,6 +559,8 @@ public sealed class MovieService(
                 return OperationResult.Fail("Movie not found.");
             }
 
+            var previous = ClipMediaSource.From(movie.MovieFiles);
+            previousMain = null;
             if (versions.FirstOrDefault(v => movie.MovieFiles.All(f => f.Id != v.FileId)) is { } gone)
             {
                 return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Set its content type and VR format back to what they were to save the rest.");
@@ -565,12 +574,20 @@ public sealed class MovieService(
                     changedElsewhere);
             }
 
+            // As in UpdateFileAsync.
+            var next = ClipMediaSource.From(movie.MovieFiles);
+            if (previous.IsReplacedBy(next))
+            {
+                previousMain = previous;
+                await mainVideoChanged.RecordPreviousFileAsync(movieId, previous, next, ct);
+            }
             await db.SaveChangesAsync(ct);
             code = movie.Code;
             return OperationResult.Ok();
         });
         if (!saved.Success) return saved;
         movieChangeNotifier.NotifyChanged();
+        if (previousMain is { } replaced) await mainVideoChanged.OnMovieFilesChangedAsync(movieId, replaced, pickedByUser: false, ct);
 
         // Never overwrites an existing .nfo — CheckMovieNfoConflictAsync's
         // drift check is what turns any resulting drift into a "Resolve .nfo Conflict" the

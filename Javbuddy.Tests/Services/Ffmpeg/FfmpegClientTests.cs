@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
@@ -181,7 +182,7 @@ public class FfmpegClientTests
             ["-hide_banner", "-nostdin", "-y", "-ss", "603.5", "-i", "in.mp4", "-frames:v", "1", "-an",
              "-vf", "scale=-2:360:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt601:out_range=tv",
              "-c:v", "libwebp", "-quality", "85", "-compression_level", "6", "out.webp"],
-            FfmpegClient.BuildStillArguments("in.mp4", 603.5, leftEyeOnly: false, "out.webp"));
+            FfmpegClient.BuildStillArguments("in.mp4", 603.5, EyeCrop.None, "out.webp"));
     }
 
     [Fact]
@@ -216,7 +217,23 @@ public class FfmpegClientTests
              "-fpsmax", "60",
              "-c:v", "libsvtav1", "-crf", "34", "-preset", "6",
              "-pix_fmt", "yuv420p", "-f", "webm", "out.webm"],
-            FfmpegClient.BuildPreviewVideoArguments("in.mp4", 603, 4, leftEyeOnly: true, "out.webm"));
+            FfmpegClient.BuildPreviewVideoArguments("in.mp4", 603, 4, EyeCrop.Left, "out.webm"));
+    }
+
+    [Theory]
+    [InlineData(EyeCrop.None, "scale=-2:360:", false)]
+    [InlineData(EyeCrop.Left, "crop=iw/2:ih:0:0,scale=-2:360:", false)]
+    [InlineData(EyeCrop.Top, "crop=iw:ih/2:0:0,scale=-2:360:", false)]
+    [InlineData(EyeCrop.LeftHalfWidth, "crop=iw/2:ih:0:0,scale=trunc(360*iw/ih)*2:360:", true)]
+    [InlineData(EyeCrop.TopHalfHeight, "crop=iw:ih/2:0:0,scale=trunc(90*iw/ih)*2:360:", true)]
+    public void SceneMedia_CropsToOneEye_AndGivesAHalfSizeOneItsShapeBack(EyeCrop crop, string start, bool squarePixels)
+    {
+        foreach (var arguments in new[] { FfmpegClient.BuildStillArguments("in.mp4", 1, crop, "out.webp"), FfmpegClient.BuildPreviewVideoArguments("in.mp4", 1, 4, crop, "out.webm") })
+        {
+            var filter = arguments[arguments.IndexOf("-vf") + 1];
+            Assert.StartsWith(start, filter);
+            Assert.Equal(squarePixels, filter.Contains("setsar=1"));
+        }
     }
 
     [Fact]
@@ -382,7 +399,7 @@ public class FfmpegClientTests
     [Fact]
     public void BuildTrickplayArguments_DecodesTheWholeVideo_IntoTiledWebpSheets()
     {
-        var request = new FfmpegTrickplayRequest(10, 320, 180, 10, 10, LeftEyeOnly: false, KeyframeOnly: false);
+        var request = new FfmpegTrickplayRequest(10, 320, 180, 10, 10, EyeCrop.None, KeyframeOnly: false);
 
         Assert.Equal(
             ["-hide_banner", "-nostdin", "-y", "-i", "in.mp4", "-an", "-sn", "-dn",
@@ -394,7 +411,7 @@ public class FfmpegClientTests
     [Fact]
     public void BuildTrickplayArguments_KeyframeOnlyAndVr_SkipNonKeyframes_AndCropToTheLeftEye()
     {
-        var request = new FfmpegTrickplayRequest(10, 320, 320, 10, 10, LeftEyeOnly: true, KeyframeOnly: true);
+        var request = new FfmpegTrickplayRequest(10, 320, 320, 10, 10, EyeCrop.Left, KeyframeOnly: true);
 
         var arguments = FfmpegClient.BuildTrickplayArguments("in.mp4", request, "out");
 
@@ -405,7 +422,7 @@ public class FfmpegClientTests
     [Fact]
     public void BuildTrickplayArguments_Clip_SeeksToItsStart_AndStopsAfterItsLength()
     {
-        var request = new FfmpegTrickplayRequest(1, 320, 180, 10, 10, LeftEyeOnly: false, KeyframeOnly: false, StartSeconds: 125.5, LengthSeconds: 30);
+        var request = new FfmpegTrickplayRequest(1, 320, 180, 10, 10, EyeCrop.None, KeyframeOnly: false, StartSeconds: 125.5, LengthSeconds: 30);
 
         var arguments = FfmpegClient.BuildTrickplayArguments("in.mp4", request, "out");
 
@@ -440,7 +457,7 @@ public class FfmpegClientTests
         resolver.FfmpegPath.Returns((string?)null);
 
         var result = await TestServices.FfmpegClient(resolver).GenerateTrickplayAsync(
-            "in.mp4", new FfmpegTrickplayRequest(10, 320, 180, 10, 10, false, false), "out", TimeSpan.FromMinutes(1), progress: null);
+            "in.mp4", new FfmpegTrickplayRequest(10, 320, 180, 10, 10, EyeCrop.None, false), "out", TimeSpan.FromMinutes(1), progress: null);
 
         Assert.False(result.Success);
     }
@@ -460,7 +477,7 @@ public class FfmpegClientTests
             var binaryResolver = Substitute.For<IFfmpegBinaryResolver>();
             binaryResolver.FfmpegPath.Returns(script);
 
-            var result = await TestServices.FfmpegClient(binaryResolver).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp");
+            var result = await TestServices.FfmpegClient(binaryResolver).ExtractStillWebpAsync("in.mp4", 0, EyeCrop.None, "out.webp");
 
             var niceness = int.Parse(result.ErrorMessage!.Split(' ').Last());
             Assert.True(niceness >= 10, result.ErrorMessage);

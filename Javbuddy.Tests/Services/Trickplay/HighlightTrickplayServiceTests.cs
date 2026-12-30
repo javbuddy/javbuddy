@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.SceneMedia;
@@ -23,7 +24,7 @@ public class HighlightTrickplayServiceTests : IDisposable
     private readonly IApexMediaService workerApex = Substitute.For<IApexMediaService>();
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SceneMediaQueue queue;
-    private readonly string fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080)!;
+    private readonly string fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080, EyeCrop.None)!;
 
     public HighlightTrickplayServiceTests()
     {

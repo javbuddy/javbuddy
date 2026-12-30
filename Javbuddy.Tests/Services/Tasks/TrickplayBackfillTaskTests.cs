@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
@@ -82,7 +83,7 @@ public class TrickplayBackfillTaskTests : IDisposable
     public async Task QueuesEveryMovieWithoutTrickplay_WithoutWaitingForIt()
     {
         await AddMovieAsync("HAS-1", 60);
-        await WriteSetAsync("HAS-1", TrickplayIdentity.For("HAS-1.mp4", 60, 1920, 1080)!);
+        await WriteSetAsync("HAS-1", TrickplayIdentity.For("HAS-1.mp4", 60, 1920, 1080, EyeCrop.None)!);
         await AddMovieAsync("NEW-1", 60);
         await AddMovieAsync("NEW-2", 90);
         await AddMovieAsync("UNPROBED-1", null);
@@ -201,7 +202,7 @@ public class TrickplayBackfillTaskTests : IDisposable
     public async Task DeletesSetsOfGoneMoviesAndReplacedFiles_ButKeepsOnesWhoseFileIsUnreachable()
     {
         await AddMovieAsync("KEEP-1", 60);
-        var current = await WriteSetAsync("KEEP-1", TrickplayIdentity.For("KEEP-1.mp4", 60, 1920, 1080)!);
+        var current = await WriteSetAsync("KEEP-1", TrickplayIdentity.For("KEEP-1.mp4", 60, 1920, 1080, EyeCrop.None)!);
         var replaced = await WriteSetAsync("KEEP-1", "00000000000000aa");
         var gone = await WriteSetAsync("GONE-1", "00000000000000bb");
         await AddMovieAsync("OFFLINE-1", 60, hasLocalVideo: false);
@@ -221,7 +222,7 @@ public class TrickplayBackfillTaskTests : IDisposable
     public async Task AHighlightsSet_IsKeptWhileAHighlightMatchesIt_AndDeletedOnceNoneDoes()
     {
         var movieId = await AddMovieAsync("ABC-123", 3600, hasLocalVideo: false);
-        var fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080)!;
+        var fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 3600, 1920, 1080, EyeCrop.None)!;
         await dbFactory.AddAsync(new MovieHighlight { MovieId = movieId, StartSeconds = 100, EndSeconds = 130 });
         var current = await WriteSetAsync("ABC-123", HighlightTrickplay.Identity(fileIdentity, 100, 130)!, fileIdentity);
         // The highlight's range before it was edited: stale even though the file isn't reachable.
@@ -238,7 +239,7 @@ public class TrickplayBackfillTaskTests : IDisposable
     public async Task AMovieWhoseFileWasNotFound_IsQueuedAgainByALaterRun()
     {
         var movieId = await AddMovieAsync("AWAY-1", 60);
-        var identity = TrickplayIdentity.For("AWAY-1.mp4", 60, 1920, 1080)!;
+        var identity = TrickplayIdentity.For("AWAY-1.mp4", 60, 1920, 1080, EyeCrop.None)!;
         var clock = new FakeTimeProvider();
         var generator = Substitute.For<ITrickplayGenerator>();
         generator.GenerateAsync(default).ReturnsForAnyArgs(TrickplayGenerateResult.NoFile);

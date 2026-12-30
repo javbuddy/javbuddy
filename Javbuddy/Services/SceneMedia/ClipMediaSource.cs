@@ -9,8 +9,8 @@ namespace Javbuddy.Services.SceneMedia;
 
 /// <summary>The video file a movie's clip media is sampled from: its main file, picked as
 /// MovieVideoFiles.FindMainAsync and TrickplayMainFiles do. The default value is a movie without any
-/// MovieFile row.</summary>
-public readonly record struct ClipMediaSource(int? FileId, string? FileName, string? Identity, bool MultipleVersions)
+/// MovieFile row. The VR format picks the eye the media shows (EyeCrops).</summary>
+public readonly record struct ClipMediaSource(int? FileId, string? FileName, string? Identity, bool MultipleVersions, string? VrType = null, bool VrTypePinned = false)
 {
     /// <summary>Stamped on a row whose file can't be known: never equal to a file's key.</summary>
     public const string UnknownKey = "unknown";
@@ -27,6 +27,8 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
         DurationSeconds = f.DurationSeconds,
         Width = f.Width,
         Height = f.Height,
+        VrType = f.VrType,
+        VrTypePinned = f.VrTypePinned,
     };
 
     /// <summary>The part of a key that stands for the file's name.</summary>
@@ -60,7 +62,7 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
         var main = files.MainFirst().FirstOrDefault();
         return main is null
             ? default
-            : new ClipMediaSource(main.Id, main.FileName, TrickplayIdentity.For(main.FileName, main.DurationSeconds, main.Width, main.Height), files.Count > 1);
+            : new ClipMediaSource(main.Id, main.FileName, TrickplayIdentity.For(main), files.Count > 1, main.VrType, main.VrTypePinned);
     }
 
     /// <summary>The same file as trickplay loaded it, which is enough to tell one file from another.</summary>

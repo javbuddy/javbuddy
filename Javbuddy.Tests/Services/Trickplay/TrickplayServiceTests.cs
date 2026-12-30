@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
@@ -28,7 +29,7 @@ public class TrickplayServiceTests : IDisposable
 
     private async Task<string> WriteLocalSetAsync(MovieFile file, int thumbnailCount = 713)
     {
-        var identity = TrickplayIdentity.For(file.FileName, file.DurationSeconds, file.Width, file.Height)!;
+        var identity = TrickplayIdentity.For(file.FileName, file.DurationSeconds, file.Width, file.Height, EyeCrop.None)!;
         var set = new TrickplaySet
         {
             Identity = identity,

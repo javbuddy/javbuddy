@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 
 namespace Javbuddy.Services.Ffmpeg;
@@ -34,8 +35,8 @@ public interface IFfmpegClient
     Task<FfmpegRunResult> RemuxDts2PtsAsync(string inputPath, FfprobeMediaInfo inputInfo, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 
     /// <summary>Writes one frame at <paramref name="seconds"/> as a 360p WebP still (a scene
-    /// screenshot). leftEyeOnly crops a side-by-side VR frame to its left half.</summary>
-    Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default);
+    /// screenshot). crop cuts a VR or 3D frame to one eye.</summary>
+    Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, EyeCrop crop, string outputPath, CancellationToken ct = default);
 
     /// <summary>Writes one full-resolution frame at <paramref name="seconds"/> as a high-quality WebP (the source for a
     /// generated poster or fanart, which a 360p still is too small for). leftEyeOnly crops a side-by-side VR frame to its left half. WebP rather than JPEG because the bundled
@@ -44,7 +45,7 @@ public interface IFfmpegClient
 
     /// <summary>Writes a short, silent 360p AV1 WebM at the source frame rate (a scene hover preview, played muted
     /// and looping) starting at <paramref name="seconds"/>.</summary>
-    Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default);
+    Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, EyeCrop crop, string outputPath, CancellationToken ct = default);
 
     /// <summary>Stream-copies the input to outputPath with its chapters replaced by the ones in
     /// ffMetadata (FFMETADATA1 text), keeping every stream and the global tags.</summary>
@@ -330,8 +331,8 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
             ? ["-strict", "unofficial", "-f", "mp4"]
             : ["-strict", "unofficial"];
 
-    public Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("still", inputPath, outputPath, BuildStillArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
+    public Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, EyeCrop crop, string outputPath, CancellationToken ct = default) =>
+        RunAsync("still", inputPath, outputPath, BuildStillArguments(inputPath, seconds, crop, outputPath), ct);
 
     public Task<FfmpegRunResult> ExtractFrameWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
         RunAsync("still", inputPath, outputPath, BuildFrameWebpArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
@@ -348,8 +349,8 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
         outputPath,
     ];
 
-    public Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("preview", inputPath, outputPath, BuildPreviewVideoArguments(inputPath, seconds, durationSeconds, leftEyeOnly, outputPath), ct);
+    public Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, EyeCrop crop, string outputPath, CancellationToken ct = default) =>
+        RunAsync("preview", inputPath, outputPath, BuildPreviewVideoArguments(inputPath, seconds, durationSeconds, crop, outputPath), ct);
 
     public async Task<FfmpegRunResult> ExportClipCopyAsync(string inputPath, double startSeconds, double durationSeconds, string muxer, string outputPath, CancellationToken ct = default)
     {
@@ -773,7 +774,7 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
             arguments.AddRange(["-t", length.ToString("0.###", CultureInfo.InvariantCulture)]);
         }
         var filters = new List<string>();
-        if (request.LeftEyeOnly) filters.Add("crop=iw/2:ih:0:0");
+        if (CropFilter(request.Crop) is { } crop) filters.Add(crop);
         filters.Add(string.Create(CultureInfo.InvariantCulture, $"fps=1/{request.IntervalSeconds}"));
         filters.Add(string.Create(CultureInfo.InvariantCulture, $"scale={request.ThumbnailWidth}:{request.ThumbnailHeight}:{WebpScaleOptions}"));
         filters.Add("showinfo");
@@ -829,12 +830,12 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
 
     // Input seeking (-ss before -i) jumps straight to the nearest keyframe instead of decoding from
     // the start — essential on multi-GB 8K VR files over a network share.
-    public static List<string> BuildStillArguments(string inputPath, double seconds, bool leftEyeOnly, string outputPath) =>
+    public static List<string> BuildStillArguments(string inputPath, double seconds, EyeCrop crop, string outputPath) =>
     [
         "-hide_banner", "-nostdin", "-y",
         "-ss", FormatSeconds(seconds), "-i", inputPath,
         "-frames:v", "1", "-an",
-        "-vf", SceneVideoFilter(leftEyeOnly),
+        "-vf", SceneVideoFilter(crop),
         "-c:v", "libwebp", "-quality", "85", "-compression_level", "6",
         outputPath,
     ];
@@ -849,12 +850,12 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
     // rejects anything above 240 fps (a 300 fps source failed outright, where libvpx encoded it) and a
     // hover preview gains nothing past 60. ClipMediaGenerator.PreviewCodec marks
     // previews made with this codec; bump it when the codec changes so old ones are regenerated.
-    public static List<string> BuildPreviewVideoArguments(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath) =>
+    public static List<string> BuildPreviewVideoArguments(string inputPath, double seconds, double durationSeconds, EyeCrop crop, string outputPath) =>
     [
         "-hide_banner", "-nostdin", "-y",
         "-ss", FormatSeconds(seconds), "-t", FormatSeconds(durationSeconds), "-i", inputPath,
         "-an", "-sn", "-dn",
-        "-vf", SceneVideoFilter(leftEyeOnly, bt709: true),
+        "-vf", SceneVideoFilter(crop, bt709: true),
         "-fpsmax", "60",
         "-c:v", "libsvtav1", "-crf", "34", "-preset", "6",
         "-pix_fmt", "yuv420p", "-f", "webm",
@@ -863,14 +864,30 @@ public sealed partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, J
 
     // Still settings chosen from the encoder comparison on (compression_level 6 is worth
     // it on a single still).
-    private static string SceneVideoFilter(bool leftEyeOnly, bool bt709 = false)
+    private static string SceneVideoFilter(EyeCrop crop, bool bt709 = false)
     {
         var filters = new List<string>();
-        if (leftEyeOnly) filters.Add("crop=iw/2:ih:0:0");
-        filters.Add($"scale=-2:360:{(bt709 ? VideoScaleOptions : WebpScaleOptions)}");
+        if (CropFilter(crop) is { } cropFilter) filters.Add(cropFilter);
+        // A half-size eye gets its own shape back.
+        var width = crop switch
+        {
+            EyeCrop.LeftHalfWidth => "trunc(360*iw/ih)*2",
+            EyeCrop.TopHalfHeight => "trunc(90*iw/ih)*2",
+            _ => "-2",
+        };
+        filters.Add($"scale={width}:360:{(bt709 ? VideoScaleOptions : WebpScaleOptions)}");
+        // Else scale records the old shape for the player to restore.
+        if (width != "-2") filters.Add("setsar=1");
         if (bt709) filters.Add(Bt709Tags);
         return string.Join(',', filters);
     }
+
+    private static string? CropFilter(EyeCrop crop) => crop switch
+    {
+        EyeCrop.Left or EyeCrop.LeftHalfWidth => "crop=iw/2:ih:0:0",
+        EyeCrop.Top or EyeCrop.TopHalfHeight => "crop=iw:ih/2:0:0",
+        _ => null,
+    };
 
     private static string FormatSeconds(double seconds) =>
         Math.Max(seconds, 0).ToString("0.###", CultureInfo.InvariantCulture);

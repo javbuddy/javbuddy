@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
 
@@ -121,7 +122,7 @@ public sealed class TrickplayBackfillTask(
                     m.Id,
                     m.Code,
                     HasLocalVideo = m.LocalFileSizeBytes != null,
-                    Files = m.MovieFiles.Select(f => new { f.FileName, f.DurationSeconds, f.Width, f.Height }).ToList(),
+                    Files = m.MovieFiles.Select(f => new { f.FileName, f.DurationSeconds, f.Width, f.Height, f.VrType, f.VrTypePinned }).ToList(),
                 })
                 .ToListAsync(ct);
             var highlights = (await db.MovieHighlights.AsNoTracking()
@@ -130,7 +131,7 @@ public sealed class TrickplayBackfillTask(
                 .ToLookup(h => h.MovieId);
             movies = rows.Select(m =>
             {
-                var identities = m.Files.Select(f => TrickplayIdentity.For(f.FileName, f.DurationSeconds, f.Width, f.Height)).ToList();
+                var identities = m.Files.Select(f => TrickplayIdentity.For(f.FileName, f.DurationSeconds, f.Width, f.Height, EyeCrops.For(f.VrType, f.VrTypePinned, f.Width, f.Height))).ToList();
                 var clipIdentities = identities.OfType<string>()
                     .SelectMany(file => highlights[m.Id].Select(h => HighlightTrickplay.Identity(file, h.StartSeconds, h.EndSeconds)))
                     .OfType<string>()

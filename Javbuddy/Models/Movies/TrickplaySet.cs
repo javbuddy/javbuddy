@@ -30,6 +30,7 @@ public sealed class TrickplaySet
 
     public double DurationSeconds { get; set; }
 
+    /// <summary>Whether the thumbnails show one eye of a VR or 3D video: the left half of the frame, or the top one.</summary>
     public bool LeftEyeOnly { get; set; }
 
     public bool KeyframeOnly { get; set; }

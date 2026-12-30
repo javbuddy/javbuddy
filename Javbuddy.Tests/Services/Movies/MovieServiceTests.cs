@@ -1952,6 +1952,35 @@ public class MovieServiceTests
         Assert.Equal("VR180 TB", movie.VrType);
     }
 
+    [Theory]
+    [InlineData("VR360", true, false, true)]
+    [InlineData("VR360", true, true, true)]
+    [InlineData("Fisheye SBS", true, false, false)] // the same eye
+    [InlineData("VR360", false, false, false)]      // not the main file
+    public async Task AVrFormatThatShowsAnotherEye_ReplacesTheMainFilesPictures(string format, bool primary, bool fromTheEditor, bool replaced)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, primaryId, otherId) = await SeedVrMovieAsync(factory);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.MovieFiles.ExecuteUpdateAsync(u => u.SetProperty(f => f.DurationSeconds, 60));
+        }
+        var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
+        var service = TestServices.MovieService(factory, mainVideoChanged: handler);
+        var fileId = primary ? primaryId : otherId;
+
+        var result = fromTheEditor
+            ? await service.UpdateMetadataAsync(movieId, new MovieMetadataUpdate(null, null, null, null, null, null, null, null, null) { Versions = [new MovieVersionPick(fileId, "", MovieContentType.Censored, true, format)] }, createMissingNfo: false)
+            : await service.UpdateFileAsync(movieId, fileId, new MovieFileEdit(SetVrType: true, VrType: format));
+
+        Assert.True(result.Success);
+        await handler.Received(replaced ? 1 : 0).RecordPreviousFileAsync(movieId, Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(),
+            Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), Arg.Any<CancellationToken>());
+        // Not a version the user picked: whether its timeline is generated is up to the setting.
+        await handler.Received(replaced ? 1 : 0).OnMovieFilesChangedAsync(movieId,
+            Arg.Is<Javbuddy.Services.SceneMedia.ClipMediaSource>(s => s.VrType == "VR180 SBS"), false, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task UpdateFileAsync_VrFormat_Detect_UnpinsAndDetectsAgain()
     {

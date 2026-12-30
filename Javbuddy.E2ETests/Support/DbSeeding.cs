@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
@@ -185,7 +186,7 @@ public static class DbSeeding
             await db.SaveChangesAsync();
         }
 
-        var identity = TrickplayIdentity.For(fileName, 3, 512, 256)!;
+        var identity = TrickplayIdentity.For(fileName, 3, 512, 256, EyeCrop.Left)!;
         var codeFolder = TrickplayStore.CodeFolder(movie.Code);
         var folder = Directory.CreateDirectory(Path.Combine(ObjectStoreRoot, "trickplay", codeFolder, identity)).FullName;
         // The 3 thumbnails are spread over as many sheets as the tile grid needs.

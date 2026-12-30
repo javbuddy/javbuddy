@@ -57,11 +57,11 @@ public class TrickplayGeneratorTests : IDisposable
     private TrickplayGenerator Generator(IConfiguration? configuration = null) =>
         new(dbFactory, streams, ffmpeg, store, new TrickplaySettingsService(dbFactory, configuration ?? Config()), tracker, NullLogger<TrickplayGenerator>.Instance, TimeProvider.System);
 
-    private async Task<int> AddMovieAsync(string fileName, double? duration, int? width, int? height, string code = "ABC-123")
+    private async Task<int> AddMovieAsync(string fileName, double? duration, int? width, int? height, string code = "ABC-123", string? vrType = null)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         var movie = new Movie { Code = code, Status = MovieStatus.Got, LocalFileSizeBytes = 1 };
-        movie.MovieFiles.Add(new MovieFile { FileName = fileName, IsPrimary = true, DurationSeconds = duration, Width = width, Height = height });
+        movie.MovieFiles.Add(new MovieFile { FileName = fileName, IsPrimary = true, DurationSeconds = duration, Width = width, Height = height, VrType = vrType });
         db.Movies.Add(movie);
         await db.SaveChangesAsync();
         var folder = Directory.CreateDirectory(Path.Combine(root, "library", code)).FullName;
@@ -77,7 +77,7 @@ public class TrickplayGeneratorTests : IDisposable
 
         Assert.Equal(TrickplayGenerateResult.Generated, await Generator().GenerateAsync(movieId));
 
-        var identity = TrickplayIdentity.For("ABC-123.mp4", 7127.8, 1920, 1080)!;
+        var identity = TrickplayIdentity.For("ABC-123.mp4", 7127.8, 1920, 1080, EyeCrop.None)!;
         var set = await store.GetSetAsync("ABC-123", identity);
         Assert.NotNull(set);
         Assert.Equal((320, 180, 10, 10, 713, 10000, false, false, "ABC-123.mp4"),
@@ -85,7 +85,7 @@ public class TrickplayGeneratorTests : IDisposable
         Assert.Equal(
             Enumerable.Range(0, 8).Select(i => $"{i}.webp").Order(),
             Directory.EnumerateFiles(Path.Combine(root, "trickplay", "ABC-123", identity)).Select(Path.GetFileName).Order());
-        Assert.Equal(new FfmpegTrickplayRequest(10, 320, 180, 10, 10, false, false), lastRequest);
+        Assert.Equal(new FfmpegTrickplayRequest(10, 320, 180, 10, 10, EyeCrop.None, false), lastRequest);
 
         // ffmpeg wrote into a local temp folder, not the store, and it's gone.
         Assert.False(lastOutputDirectory!.StartsWith(root, StringComparison.Ordinal));
@@ -100,7 +100,24 @@ public class TrickplayGeneratorTests : IDisposable
 
         await Generator().GenerateAsync(movieId);
 
-        Assert.Equal(new FfmpegTrickplayRequest(10, 320, 320, 10, 10, LeftEyeOnly: true, KeyframeOnly: true), lastRequest);
+        Assert.Equal(new FfmpegTrickplayRequest(10, 320, 320, 10, 10, EyeCrop.Left, KeyframeOnly: true), lastRequest);
+    }
+
+    [Theory]
+    [InlineData("VR360 TB", 4096, 4096, EyeCrop.Top, 160)]
+    [InlineData("3D FTAB", 1920, 2160, EyeCrop.Top, 180)]
+    [InlineData("3D HSBS", 1920, 1080, EyeCrop.LeftHalfWidth, 180)]
+    [InlineData("VR360", 7680, 3840, EyeCrop.None, 160)]
+    public async Task TheFormat_PicksTheEye_AndASetOfTheWholeFrameIsReplaced(string vrType, int width, int height, EyeCrop crop, int thumbnailHeight)
+    {
+        var movieId = await AddMovieAsync("VR-001.mp4", 60, width, height, vrType: vrType);
+        var before = TrickplayIdentity.For("VR-001.mp4", 60, width, height, EyeCrops.FromShape(width, height))!;
+        await store.SaveAsync("ABC-123", new TrickplaySet { Identity = before, FileName = "VR-001.mp4" }, [() => new MemoryStream([1])]);
+
+        Assert.Equal(TrickplayGenerateResult.Generated, await Generator().GenerateAsync(movieId));
+
+        Assert.Equal(new FfmpegTrickplayRequest(10, 320, thumbnailHeight, 10, 10, crop, KeyframeOnly: false), lastRequest);
+        Assert.Equal(TrickplayGenerateResult.AlreadyCurrent, await Generator().GenerateAsync(movieId));
     }
 
     [Fact]
@@ -225,13 +242,13 @@ public class TrickplayGeneratorTests : IDisposable
 
         Assert.Equal(TrickplayGenerateResult.Generated, await Generator().GenerateClipAsync(movieId, 1000, 1030.5));
 
-        var fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 7127.8, 1920, 1080)!;
+        var fileIdentity = TrickplayIdentity.For("ABC-123.mp4", 7127.8, 1920, 1080, EyeCrop.None)!;
         var identity = HighlightTrickplay.Identity(fileIdentity, 1000, 1030.5)!;
         var set = await store.GetSetAsync("ABC-123", identity);
         Assert.NotNull(set);
         Assert.Equal((31, 1000, 30.5, 1000d, fileIdentity, false),
             (set.ThumbnailCount, set.IntervalMs, set.DurationSeconds, set.StartSeconds, set.SourceIdentity, set.KeyframeOnly));
-        Assert.Equal(new FfmpegTrickplayRequest(1, 320, 180, 10, 10, false, false, 1000, 30.5), lastRequest);
+        Assert.Equal(new FfmpegTrickplayRequest(1, 320, 180, 10, 10, EyeCrop.None, false, 1000, 30.5), lastRequest);
         Assert.Equal(["0.webp"], Directory.EnumerateFiles(Path.Combine(root, "trickplay", "ABC-123", identity)).Select(Path.GetFileName));
         // The movie's own set is a separate one, still to be generated.
         Assert.Null(await store.GetSetAsync("ABC-123", fileIdentity));
@@ -246,7 +263,7 @@ public class TrickplayGeneratorTests : IDisposable
 
         Assert.Equal(TrickplayGenerateResult.Generated, await Generator().GenerateClipAsync(movieId, 80, 110));
 
-        Assert.Equal(new FfmpegTrickplayRequest(1, 320, 180, 10, 10, false, false, 80, 20), lastRequest);
+        Assert.Equal(new FfmpegTrickplayRequest(1, 320, 180, 10, 10, EyeCrop.None, false, 80, 20), lastRequest);
     }
 
     [Fact]
@@ -259,12 +276,14 @@ public class TrickplayGeneratorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1920, 1080, false, 180)]
-    [InlineData(3840, 2160, false, 180)]
-    [InlineData(7680, 3840, true, 320)]
-    [InlineData(720, 480, false, 214)]
-    public void ThumbnailHeight_KeepsTheAspect_Even(int width, int height, bool leftEye, int expected) =>
-        Assert.Equal(expected, TrickplayGenerator.ThumbnailHeight(width, height, leftEye));
+    [InlineData(1920, 1080, EyeCrop.None, 180)]
+    [InlineData(3840, 2160, EyeCrop.None, 180)]
+    [InlineData(7680, 3840, EyeCrop.Left, 320)]
+    [InlineData(720, 480, EyeCrop.None, 214)]
+    [InlineData(1920, 2160, EyeCrop.Top, 180)]
+    [InlineData(1920, 1080, EyeCrop.TopHalfHeight, 180)]
+    public void ThumbnailHeight_KeepsTheAspect_Even(int width, int height, EyeCrop crop, int expected) =>
+        Assert.Equal(expected, TrickplayGenerator.ThumbnailHeight(width, height, crop));
 
     [Fact]
     public async Task ARunWhoseFileGoesAway_FoundNoFile()

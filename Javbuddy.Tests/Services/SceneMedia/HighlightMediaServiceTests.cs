@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
@@ -35,17 +36,17 @@ public sealed class HighlightMediaServiceTests : IDisposable
         ProbeReturns(1920, 1080);
 
         // A fake ffmpeg that "encodes" by writing a few bytes to the requested output.
-        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractStillWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                calls.Add(("still", call.ArgAt<double>(1), 0, call.ArgAt<bool>(2)));
+                calls.Add(("still", call.ArgAt<double>(1), 0, call.ArgAt<EyeCrop>(2) != EyeCrop.None));
                 File.WriteAllText(call.ArgAt<string>(3), "still");
                 return FfmpegRunResult.Ok();
             });
-        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2), call.ArgAt<bool>(3)));
+                calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2), call.ArgAt<EyeCrop>(3) != EyeCrop.None));
                 File.WriteAllText(call.ArgAt<string>(4), "preview!");
                 return FfmpegRunResult.Ok();
             });
@@ -210,10 +211,10 @@ public sealed class HighlightMediaServiceTests : IDisposable
     public async Task AFailedPreviewBesideAWrittenStill_IsRememberedAsFailed()
     {
         var (movieId, highlightId) = await SeedAsync();
-        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<EyeCrop>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2), call.ArgAt<bool>(3)));
+                calls.Add(("preview", call.ArgAt<double>(1), call.ArgAt<double>(2), call.ArgAt<EyeCrop>(3) != EyeCrop.None));
                 return FfmpegRunResult.Failed("boom");
             });
         SceneMediaQueue backgroundQueue = null!;

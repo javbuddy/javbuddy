@@ -1,3 +1,4 @@
+using Javbuddy.Services.Movies;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
@@ -66,7 +67,7 @@ public class TrickplayTriggerTests : IDisposable
     public async Task AFileThatAlreadyHasItsSet_IsNotQueued()
     {
         var movieId = await AddMovieAsync();
-        var identity = TrickplayIdentity.For("ABC-123.mp4", 60, 1920, 1080)!;
+        var identity = TrickplayIdentity.For("ABC-123.mp4", 60, 1920, 1080, EyeCrop.None)!;
         var set = new TrickplaySet
         {
             Identity = identity,
@@ -99,7 +100,7 @@ public class TrickplayTriggerTests : IDisposable
     public async Task Rescan_RetriesAFailedGeneration()
     {
         var movieId = await AddMovieAsync();
-        var identity = TrickplayIdentity.For("ABC-123.mp4", 60, 1920, 1080)!;
+        var identity = TrickplayIdentity.For("ABC-123.mp4", 60, 1920, 1080, EyeCrop.None)!;
         var generator = Substitute.For<ITrickplayGenerator>();
         generator.GenerateAsync(movieId, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
         using var failing = TestServices.TrickplayQueue(
