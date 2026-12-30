@@ -148,6 +148,12 @@ h1:focus {
     color: var(--jb-dark-text);
 }
 
+:root[data-theme="dark"] .input-group-text {
+    background-color: var(--jb-dark-raised);
+    border-color: var(--jb-dark-border-strong);
+    color: var(--jb-dark-text);
+}
+
 :root[data-theme="dark"] .form-control::placeholder {
     color: #858c9b;
 }

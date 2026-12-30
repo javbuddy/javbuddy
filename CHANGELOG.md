@@ -46,6 +46,7 @@ Conventions:
 - **The yellow badge on Movie Detail for a conflict with the `.nfo` file is readable again.** It showed black text on the dark background instead of on yellow.
 - **No Jellyfin links are left while Jellyfin is off or not configured.** **Open in Jellyfin** on a movie's page did nothing when clicked, and actors kept their **Jellyfin** badge. A saved **Linked to Jellyfin** filter also went on filtering the Actors page although its menu entry was hidden. The links stay stored and are back when you turn Jellyfin on again. (#752)
 - **An actor's Jellyfin link no longer keeps the old server after you change the person ID.** If you entered an ID from another Jellyfin server on the actor's edit page, **Open in Jellyfin** still used the old server's ID. The link is now hidden until the next sync has filled in the right one. (#757)
+- **The "days" boxes on System > Backups are dark in the dark theme.** They were white. (#764)
 
 ## [0.22.0] - 2026-12-30
 
