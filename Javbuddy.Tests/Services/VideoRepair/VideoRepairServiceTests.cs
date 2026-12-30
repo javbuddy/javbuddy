@@ -308,6 +308,48 @@ public class VideoRepairServiceTests : IDisposable
         await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(1, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Frame times as in a healthy file for the first version, and in stored order (broken) for the 4K one.</summary>
+    private static void OnlyThe4KVersionIsBroken(IFfmpegClient ffmpegClient)
+    {
+        ffmpegClient.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns([new VideoPacket(0, true), new VideoPacket(1, false), new VideoPacket(2, false)]);
+        ffmpegClient.ProbeShownFrameTimesAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<string>(0).Contains("4K") ? [0, 3, 1, 2, 6, 4, 5, 9, 7, 8] : [0, 1, 2, 3]);
+    }
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 6)]
+    public async Task RepairAsync_AllVersions_LeavesHealthyOnesAlone_UnlessAskedTo(bool evenIfFine, int healthyLengthAfter)
+    {
+        var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
+        using var _ = dbFactory;
+        OnlyThe4KVersionIsBroken(ffmpegClient);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+
+        var result = await service.RepairAsync(1, evenIfFine: evenIfFine);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.False(result.NothingToRepair);
+        Assert.Equal(healthyLengthAfter, new FileInfo(Path.Combine(tempFolder, "TWO-001.mp4")).Length);
+        Assert.Equal(6, new FileInfo(Path.Combine(tempFolder, "TWO-001-4K.mp4")).Length);
+    }
+
+    [Fact]
+    public async Task RepairAsync_HealthyFile_IsLeftUnchanged()
+    {
+        var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
+        using var _ = dbFactory;
+        OnlyThe4KVersionIsBroken(ffmpegClient);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+
+        var result = await service.RepairAsync(1, movieFileId: 10);
+
+        Assert.True(result is { Success: true, NothingToRepair: true });
+        await ffmpegClient.DidNotReceiveWithAnyArgs().RemuxDts2PtsAsync(default!, default!, default!, default, default, default);
+        await localLibrary.DidNotReceiveWithAnyArgs().RefreshMediaInfoOnlyAsync(default, default);
+    }
+
     [Fact]
     public async Task RepairAsync_SecondVersionFails_StillRefreshesMediaInfo()
     {

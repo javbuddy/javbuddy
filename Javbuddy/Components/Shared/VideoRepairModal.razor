@@ -75,16 +75,17 @@
                 var job = ActiveJob;
                 var progress = job?.LatestProgress;
                 var percent = progress?.PercentComplete ?? 0;
+                var checking = progress?.Checking == true;
                 <div class="videorepair-progress-box">
                     <div class="videorepair-progress-label">
-                        <span>@(progress?.Finishing == true ? "Finishing and checking the new file…" : "Repairing in progress…")</span>
-                        <span>@(progress?.Finishing == true ? null : $"{percent:F1}%")</span>
+                        <span>@(checking ? "Checking the video…" : progress?.Finishing == true ? "Finishing and checking the new file…" : "Repairing in progress…")</span>
+                        <span>@(checking || progress?.Finishing == true ? null : $"{percent:F1}%")</span>
                     </div>
                     <div class="progress mb-2" style="height: 10px;">
                         <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: @percent%;" aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
                     <div class="videorepair-progress-note text-muted small">
-                        Running lossless FFmpeg stream-copy remux in background. Navigating away will not interrupt the repair.
+                        @(checking ? "Looking for broken frame times; the video is only rewritten if there are any." : "Running lossless FFmpeg stream-copy remux in background.") Navigating away will not interrupt the repair.
                     </div>
                 </div>
             }
@@ -93,6 +94,13 @@
             {
                 <div class="alert alert-success mt-3 mb-0">
                     @successMessage
+                </div>
+            }
+
+            @if (nothingToRepair)
+            {
+                <div class="alert alert-info mt-3 mb-0" role="status">
+                    No broken frame times found, so nothing was changed. The check only looks at a few places: if the video still stutters, repair it anyway.
                 </div>
             }
 
@@ -115,7 +123,7 @@
                 @if (successMessage is null)
                 {
                     <button class="btn btn-sm btn-primary" @onclick="StartRepairAsync" disabled="@(!FfmpegResolver.IsAvailable || starting || selectedCandidate is null)">
-                        @(starting ? "Starting…" : "Start Repair")
+                        @(starting ? "Starting…" : nothingToRepair ? "Repair Anyway" : "Start Repair")
                     </button>
                 }
             }
@@ -124,7 +132,7 @@
 }
 
 @code {
-    private const string RepairDescription = "Lossless container and timestamp repair (stream copy, no quality loss). Reconstructs strictly monotonic presentation timestamps from Picture Order Count (POC) and normalizes container headers, fixing choppy or stuttering playback in web browsers.";
+    private const string RepairDescription = "Lossless container and timestamp repair (stream copy, no quality loss). Reconstructs strictly monotonic presentation timestamps from Picture Order Count (POC) and normalizes container headers, fixing choppy or stuttering playback in web browsers. The video is checked first, and left as it is when nothing is wrong with it.";
 
     [Parameter, EditorRequired] public Movie Movie { get; set; } = null!;
     [Parameter] public EventCallback OnRepaired { get; set; }
@@ -142,6 +150,8 @@
     private VideoRepairCandidate? selectedCandidate;
     private string? errorMessage;
     private string? successMessage;
+    // The last repair of the selected file found nothing to do; the button now repairs it all the same.
+    private bool nothingToRepair;
     private VideoJobFollower follower = null!;
 
     // A chapter-writing job shares the tracker but isn't this modal's to show.
@@ -169,6 +179,7 @@
     {
         errorMessage = null;
         successMessage = null;
+        nothingToRepair = false;
         starting = false;
         candidates = await RepairService.GetRepairCandidatesAsync(Movie.Id);
         selectedCandidate = candidates.FirstOrDefault(c => c.IsPrimary) ?? candidates.FirstOrDefault();
@@ -188,6 +199,7 @@
         if (IsRunning) return;
         selectedCandidate = candidate;
         errorMessage = null;
+        nothingToRepair = false;
     }
 
     private async Task StartRepairAsync()
@@ -196,9 +208,12 @@
 
         starting = true;
         successMessage = null;
+        errorMessage = null;
+        var evenIfFine = nothingToRepair;
+        nothingToRepair = false;
         await UiGuard.RunAsync(async () =>
         {
-            Follow(await RepairService.StartRepairJobAsync(Movie.Id, selectedCandidate.MovieFileId));
+            Follow(await RepairService.StartRepairJobAsync(Movie.Id, selectedCandidate.MovieFileId, evenIfFine));
         }, Logger, e => errorMessage = e, "Could not start repair");
         starting = false;
     }
@@ -214,7 +229,11 @@
     {
         if (!IsStillFor(job)) return;
         errorMessage = error;
-        if (error is null)
+        if (error is null && (await job.Task!).NothingToRepair)
+        {
+            nothingToRepair = true;
+        }
+        else if (error is null)
         {
             successMessage = "Video repaired successfully! Presentation timestamps and container headers have been fixed.";
             // The file is repaired by now, so a page that fails to reload gets a message of its own.

@@ -39,9 +39,13 @@ public sealed class VideoRepairCoverArtTests : IDisposable
         Assert.Equal(coversBeforeTheVideo ? "png" : "h264", before.Streams[0].Codec);
         Assert.All(before.Streams.Single(s => s.Codec == "h264").Packets, p => Assert.Equal(p.Dts, p.Pts)); // the broken B-frames
 
+        // What Repair Video and Remove scenes tell such a file by.
+        Assert.True(await StepsBackAsync(movie) >= FrameTimesCheck.BrokenStepsBack);
+
         var result = await RepairAsync(movie);
 
         Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(0, await StepsBackAsync(movie));
         Assert.Equal([movie], Directory.GetFiles(folder, "movie*"));
         var after = await ProbeAsync(movie);
         // Every stream (without the chapter text track, which ffmpeg writes anew) with the same data and flags; an MP4's
@@ -121,6 +125,14 @@ public sealed class VideoRepairCoverArtTests : IDisposable
         // The same frames, bit for bit, without the 2.4 seconds in between.
         Assert.Equal(before.Where((_, frame) => frame is < 40 or >= 100).Select(p => p.Hash), after.Streams.Single(s => s.Codec == "h264").Packets.Select(p => p.Hash));
         Assert.Contains(after.Streams, s => s.Codec == "aac" && s.Packets.Count > 0);
+    }
+
+    private async Task<int> StepsBackAsync(string path)
+    {
+        var client = CreateClient();
+        var shown = await client.ProbeShownFrameTimesAsync(path, (await client.ProbeAsync(path))!, 0.2, 1.2);
+        Assert.NotEmpty(shown!);
+        return FrameTimesCheck.StepsBack(shown!);
     }
 
     private FfmpegClient CreateClient() =>

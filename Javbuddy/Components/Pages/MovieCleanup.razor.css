@@ -442,6 +442,13 @@
     color: #212529;
 }
 
+.cleanup-repair-btn {
+    align-self: flex-start;
+    font-size: 0.825rem;
+    padding: 0.35rem 0.85rem;
+    margin-bottom: 0.65rem;
+}
+
 .cleanup-restart-btn {
     font-size: 0.8rem;
     padding: 0.25rem 0.65rem;

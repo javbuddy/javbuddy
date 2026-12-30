@@ -10,15 +10,20 @@ public interface IVideoRepairService
 {
     Task<IReadOnlyList<VideoRepairCandidate>> GetRepairCandidatesAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary>Rewrites the movie's video, or every version when <paramref name="movieFileId"/> is null, but only files whose
+    /// frame times are broken (or can't be checked) unless <paramref name="evenIfFine"/>: the check only takes samples.</summary>
     Task<VideoRepairResult> RepairAsync(
         int movieId,
         int? movieFileId = null,
+        bool evenIfFine = false,
         IProgress<FfmpegProgress>? progress = null,
         CancellationToken ct = default);
 
+    /// <summary>Runs <see cref="RepairAsync"/> as a background job.</summary>
     Task<VideoRepairJob> StartRepairJobAsync(
         int movieId,
         int? movieFileId = null,
+        bool evenIfFine = false,
         CancellationToken ct = default);
 }
 
@@ -105,6 +110,7 @@ public sealed class VideoRepairService(
     public async Task<VideoRepairResult> RepairAsync(
         int movieId,
         int? movieFileId = null,
+        bool evenIfFine = false,
         IProgress<FfmpegProgress>? progress = null,
         CancellationToken ct = default)
     {
@@ -167,6 +173,22 @@ public sealed class VideoRepairService(
         if (targets.Select(t => VideoFileReplacer.RefuseSymbolicLink(Path.Combine(folder, t.FileName))).FirstOrDefault(r => r is not null) is { } isLink)
         {
             return VideoRepairResult.Failed(isLink);
+        }
+
+        if (!evenIfFine)
+        {
+            progress?.Report(new FfmpegProgress(0, TimeSpan.Zero, Checking: true));
+            List<RepairTarget> broken = [];
+            foreach (var target in targets)
+            {
+                var path = Path.Combine(folder, target.FileName);
+                // One that can't be checked goes on: the repair says what is wrong with it.
+                var info = await ffmpegClient.ProbeAsync(path, ct);
+                if (info is null || await FrameTimesCheck.IsBrokenAsync(ffmpegClient, path, info, ct) is not false) broken.Add(target);
+            }
+            if (broken.Count == 0) return VideoRepairResult.Unneeded();
+            targets = broken;
+            progress?.Report(new FfmpegProgress(0, TimeSpan.Zero));
         }
 
         var repairedCount = 0;
@@ -253,7 +275,7 @@ public sealed class VideoRepairService(
         }
     }
 
-    public async Task<VideoRepairJob> StartRepairJobAsync(int movieId, int? movieFileId = null, CancellationToken ct = default)
+    public async Task<VideoRepairJob> StartRepairJobAsync(int movieId, int? movieFileId = null, bool evenIfFine = false, CancellationToken ct = default)
     {
         string movieCode;
         string fileName;
@@ -297,7 +319,7 @@ public sealed class VideoRepairService(
             movieFileId,
             movieCode,
             fileName,
-            (services, prog, token) => ForJob(services).RepairAsync(movieId, movieFileId, prog, token));
+            (services, prog, token) => ForJob(services).RepairAsync(movieId, movieFileId, evenIfFine, prog, token));
 
         if (job.Kind != VideoFileJobKind.Repair)
         {

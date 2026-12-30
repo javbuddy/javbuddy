@@ -5,10 +5,12 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Trickplay;
+using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +24,9 @@ public class MovieCleanupTests : BunitContext
     // The page queues movie IDs and loads each card's movie on demand; every movie
     // handed out through Queued resolves by ID from here.
     private readonly Dictionary<int, Movie> queuedMovies = [];
+
+    private readonly IVideoRepairJobTracker videoJobs = Substitute.For<IVideoRepairJobTracker>();
+    private readonly IVideoRepairService videoRepair = Substitute.For<IVideoRepairService>();
 
     /// <summary>Registers the movies for the page's on-demand card load and returns their IDs, as
     /// BuildQueueAsync / a session's Queue would hold them.</summary>
@@ -71,6 +76,9 @@ public class MovieCleanupTests : BunitContext
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Playback.IPlaybackHistoryService>());
         Services.AddSingleton(trickplayService ?? Substitute.For<ITrickplayService>());
         Services.AddSingleton(TestServices.MovieChangeNotifier());
+        Services.AddSingleton(videoJobs);
+        Services.AddSingleton(videoRepair);
+        Services.AddSingleton(Substitute.For<IFfmpegBinaryResolver>());
         Services.AddSingleton(movieService ?? Substitute.For<IMovieService>());
         Services.AddSingleton(actorService ?? Substitute.For<IActorService>());
         Services.AddSingleton(tagService ?? Substitute.For<ITagService>());
@@ -128,6 +136,74 @@ public class MovieCleanupTests : BunitContext
         Assert.Contains("ABC-123", cut.Find(".cleanup-code").TextContent);
         Assert.Contains("First Movie", cut.Find(".cleanup-title").TextContent);
         Assert.DoesNotContain("DEF-456", cut.Markup);
+    }
+
+    private IRenderedComponent<MovieCleanup> RenderCards(IMovieCleanupService cleanupService, params Movie[] movies)
+    {
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Queued(movies));
+        return Render<MovieCleanup>();
+    }
+
+    private static Movie WithVideo(int id, string code) =>
+        new() { Id = id, Code = code, Status = MovieStatus.Got, MediaVideoFileName = $"{code}.mp4", MediaDurationSeconds = 60, LocalFileSizeBytes = 1_000_000_000 };
+
+    private VideoRepairJob RunningRepair(Task<VideoRepairResult> task)
+    {
+        var job = new VideoRepairJob { StartedAt = DateTime.UtcNow, MovieId = 1, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = task };
+        videoJobs.Get(1).Returns(job);
+        videoJobs.IsRunning(1).Returns(_ => !task.IsCompleted);
+        return job;
+    }
+
+    [Fact]
+    public void RepairVideo_IsOfferedOnlyWithALocalVideo_AndClosesWithTheCard()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        using var factory = SetUpServices(cleanupService);
+        var cut = RenderCards(cleanupService, WithVideo(1, "ABC-123"), new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got });
+
+        cut.Find(".cleanup-repair-btn").Click();
+
+        Assert.Contains("Repair Video", cut.Find(".modal-shell-title").TextContent);
+
+        cut.Find(".cleanup-skip-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("DEF-456", cut.Find(".cleanup-code").TextContent));
+        Assert.Empty(cut.FindAll(".modal-shell-title"));
+        Assert.Empty(cut.FindAll(".cleanup-repair-btn"));
+    }
+
+    [Fact]
+    public void ARepairThatEnds_ShowsTheNewFile()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        using var factory = SetUpServices(cleanupService);
+        var cut = RenderCards(cleanupService, WithVideo(1, "ABC-123"));
+        var done = new TaskCompletionSource<VideoRepairResult>();
+        RunningRepair(done.Task);
+        cut.Find(".cleanup-repair-btn").Click();
+        var before = cut.Find(".cleanup-meta-props").TextContent;
+        var repaired = WithVideo(1, "ABC-123");
+        repaired.LocalFileSizeBytes = 2_000_000_000;
+        queuedMovies[1] = repaired;
+
+        done.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
+
+        cut.WaitForAssertion(() => Assert.NotEqual(before, cut.Find(".cleanup-meta-props").TextContent), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void Delete_WhileTheVideoIsBeingRepaired_IsRefused()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        using var factory = SetUpServices(cleanupService);
+        var cut = RenderCards(cleanupService, WithVideo(1, "ABC-123"));
+        RunningRepair(new TaskCompletionSource<VideoRepairResult>().Task);
+
+        cut.Find(".cleanup-delete-btn").Click();
+
+        Assert.Contains("video repair of ABC-123.mp4 is still running", cut.Find(".cleanup-action-error").TextContent);
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
     }
 
     [Fact]

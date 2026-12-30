@@ -2,11 +2,13 @@
 @page "/movies/review"
 @using Javbuddy.Models
 @using Javbuddy.Services.Trickplay
+@using Javbuddy.Services.VideoRepair
 @using Javbuddy.Components.Pages.MovieCleanupSections
 @inject IMovieCleanupService CleanupService
 @inject IActorService ActorService
 @inject IMovieStreamService StreamService
 @inject ITrickplayService TrickplayService
+@inject IVideoRepairJobTracker VideoJobs
 @inject IJSRuntime JS
 @inject ILogger<MovieCleanup> Logger
 @implements IAsyncDisposable
@@ -226,6 +228,10 @@
                     }
                 </div>
                 <div class="cleanup-actions-group">
+                    @if (currentMovie.HasLocalVideo)
+                    {
+                        <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-repair-btn" @onclick="() => repairMovieId = cardMovie.Id" disabled="@acting" title="Fix stuttering playback without re-encoding">Repair Video</button>
+                    }
                     <div class="cleanup-actions">
                         @if (reviewMode)
                         {
@@ -260,6 +266,9 @@
             </div>
         </div>
 
+        @* Closes by itself with the card; the repair goes on in the background. *@
+        <VideoRepairModal Movie="currentMovie" Show="repairMovieId == currentMovie.Id" OnClose="() => repairMovieId = null" OnRepaired="OnVideoRepairedAsync" />
+
         @if (movieToDelete is not null && movieToDelete.Id == currentMovie.Id && !reviewMode)
         {
             <MovieCleanupDeleteDialog @key="movieToDelete.Id" Movie="movieToDelete" Busy="acting" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
@@ -292,6 +301,8 @@
     // The movie the delete dialog was opened for, null while it is closed. The confirm deletes this one, never
     // "whatever card is up": browser Back to another scope reloads the queue and swaps the card under the dialog.
     private Movie? movieToDelete;
+    // The movie the repair dialog was opened for, null while it is closed.
+    private int? repairMovieId;
     private bool showCoverLightbox;
     private bool showPlayer;
 
@@ -527,7 +538,17 @@
         await UiGuard.RunAsync(ReloadQueueAsync, Logger, e => pageError = e, "Could not load the queue");
     }
 
-    private void RequestDelete() => movieToDelete = currentMovie;
+    private void RequestDelete()
+    {
+        // Such a job writes a new file into the folder that would be deleted.
+        if (currentMovie is { } movie && VideoJobs.IsRunning(movie.Id) && VideoJobs.Get(movie.Id) is { Kind: not VideoFileJobKind.Detection } job)
+        {
+            actionError = $"The {VideoFileJobs.Describe(job.Kind)} of {job.FileName} is still running. Wait for it to finish, or cancel it, before you delete the movie.";
+            return;
+        }
+        actionError = null;
+        movieToDelete = currentMovie;
+    }
 
     private void CancelDelete() => movieToDelete = null;
 
@@ -825,6 +846,16 @@
                 loadingPlayer = false;
             }
         }
+    }
+
+    // The file is another one now: its size, and a player that would go on with the old one.
+    private async Task OnVideoRepairedAsync()
+    {
+        if (currentMovie is not { } before) return;
+        var repaired = await CleanupService.GetQueueMovieAsync(before.Id);
+        if (repaired is null || currentMovie?.Id != before.Id) return;
+        currentMovie = repaired;
+        if (showPlayer) await PlayAsync();
     }
 
     private async Task LoadTrickplayAsync(int requestedMovieId)

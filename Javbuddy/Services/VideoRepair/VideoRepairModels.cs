@@ -9,7 +9,11 @@ public sealed record VideoRepairResult
     public string? OutputPath { get; init; }
     public string? ErrorMessage { get; init; }
 
+    /// <summary>A repair that found no broken frame times, so it left every file as it was.</summary>
+    public bool NothingToRepair { get; init; }
+
     public static VideoRepairResult Ok(string path) => new() { Success = true, OutputPath = path };
+    public static VideoRepairResult Unneeded() => new() { Success = true, NothingToRepair = true };
     public static VideoRepairResult Failed(string message) => new() { Success = false, ErrorMessage = message };
 }
 

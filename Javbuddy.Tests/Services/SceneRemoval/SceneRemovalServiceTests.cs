@@ -594,6 +594,46 @@ public sealed class SceneRemovalServiceTests : IDisposable
         Assert.Equal(why.Contains("version"), overview.ErrorMessage.Contains("several versions"));
     }
 
+    [Theory]
+    [InlineData(new[] { 0.0, 3, 1, 2, 6, 4, 5, 9, 7, 8 }, true)]
+    [InlineData(new[] { 0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, false)] // no B-frames
+    [InlineData(new[] { 5.0, 6, 7, 0, 1, 2, 3, 4, 5, 6 }, false)] // joined there
+    [InlineData(null, false)] // unreadable
+    public async Task Remove_RefusesAVideoWhoseFramesAreShownInAnotherOrderThanTheirTimes(double[]? shown, bool refused)
+    {
+        // Only one of the places that are checked, as in a file that is broken in part.
+        ffmpeg.ProbeShownFrameTimesAsync(videoPath, Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<double>(2) > Duration / 2 ? shown : [1, 2, 3]);
+
+        var movieId = await SeedAsync();
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.Equal(!refused, result.Success);
+        Assert.Equal(refused, result.ErrorMessage?.Contains("Repair Video") == true);
+        if (refused) await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_TimesOutOfFileOrder_AreFineWithoutDecoding()
+    {
+        ffmpeg.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns([new VideoPacket(0, true), new VideoPacket(3, false), new VideoPacket(1, false), new VideoPacket(2, false)]);
+
+        var result = await RemoveAsync(await SeedAsync(), "Two");
+
+        Assert.DoesNotContain("Repair Video", result.ErrorMessage ?? "");
+        await ffmpeg.DidNotReceiveWithAnyArgs().ProbeShownFrameTimesAsync(default!, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task Overview_DoesNotWaitForTheFrameTimesCheck()
+    {
+        await CreateService().GetOverviewAsync(await SeedAsync());
+
+        await ffmpeg.DidNotReceiveWithAnyArgs().ProbeVideoPacketsAsync(default!, default!, default, default, default);
+    }
+
     // What a crash leaves: the pending row, whichever of the two files is in place, and maybe the retimed subtitle.
     private async Task<string> SeedPendingAsync(int movieId, bool clipsMoved = false)
     {

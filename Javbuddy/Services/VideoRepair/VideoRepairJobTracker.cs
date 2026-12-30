@@ -45,7 +45,7 @@ public sealed class VideoRepairJobTracker(
     private readonly Dictionary<int, VideoRepairJob> jobs = [];
     private readonly Lock gate = new();
 
-    // One remux at a time: each writes a full-size staging copy, so a batch of flagged movies
+    // One remux at a time: each writes a full-size staging copy, so repairs of several movies
     // must not saturate disk I/O or exhaust free space that the per-file check only measures once.
     private readonly SemaphoreSlim repairSlot = new(1, 1);
 
@@ -178,6 +178,7 @@ public sealed class VideoRepairJobTracker(
                         VideoFileJobKind.Chapters => $"Wrote chapters into {job.FileName} ({job.MovieCode}).",
                         VideoFileJobKind.SceneRemoval => $"Removed scenes from {job.FileName} ({job.MovieCode}).",
                         VideoFileJobKind.Detection => $"Scanned {job.FileName} for scene boundaries ({job.MovieCode}).",
+                        _ when result.NothingToRepair => $"Found no broken frame times in {job.FileName} ({job.MovieCode}), so nothing was changed.",
                         _ => $"Repaired {job.FileName} ({job.MovieCode}).",
                     });
                     logger.LogInformation("Completed {Job} for movie {MovieCode}", jobName, job.MovieCode);

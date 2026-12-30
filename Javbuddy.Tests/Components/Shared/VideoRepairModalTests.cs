@@ -1,5 +1,5 @@
 using Bunit;
-using Javbuddy.Components.Pages.MovieDetailSections;
+using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.VideoRepair;
@@ -7,7 +7,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
-namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
+namespace Javbuddy.Tests.Components.Shared;
 
 public class VideoRepairModalTests : BunitContext
 {
@@ -123,14 +123,14 @@ public class VideoRepairModalTests : BunitContext
             FileName = "ABC-123.mp4",
             Task = tcs.Task,
         };
-        repairService.StartRepairJobAsync(1, 10, Arg.Any<CancellationToken>()).Returns(job);
+        repairService.StartRepairJobAsync(1, 10, false, Arg.Any<CancellationToken>()).Returns(job);
 
         var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie));
         cut.Render(p => p.Add(x => x.Show, true));
 
         cut.Find("button.btn-primary").Click();
 
-        await repairService.Received(1).StartRepairJobAsync(1, 10, Arg.Any<CancellationToken>());
+        await repairService.Received(1).StartRepairJobAsync(1, 10, false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -254,6 +254,34 @@ public class VideoRepairModalTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("The video was repaired, but the page could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent));
         Assert.DoesNotContain("Repair error", cut.Markup);
         Assert.Contains("repaired successfully", cut.Find(".alert-success").TextContent);
+    }
+
+    [Fact]
+    public async Task NothingToRepair_SaysSo_AndOffersToRepairAnyway()
+    {
+        repairService.GetRepairCandidatesAsync(1, Arg.Any<CancellationToken>())
+            .Returns([new VideoRepairCandidate { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", IsPrimary = true }]);
+        static VideoRepairJob Job(VideoRepairResult result) => new() { StartedAt = DateTime.UtcNow, MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = Task.FromResult(result) };
+        repairService.StartRepairJobAsync(1, 10, false, Arg.Any<CancellationToken>()).Returns(Job(VideoRepairResult.Unneeded()));
+        repairService.StartRepairJobAsync(1, 10, true, Arg.Any<CancellationToken>()).Returns(Job(VideoRepairResult.Ok("/x/ABC-123.mp4")));
+        var repaired = 0;
+        var cut = Render<VideoRepairModal>(p => p
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got })
+            .Add(x => x.Show, true)
+            .Add(x => x.OnRepaired, () => repaired++));
+
+        await cut.Find("button.btn-primary").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Contains("nothing was changed", cut.Find(".alert-info").TextContent));
+        Assert.Empty(cut.FindAll(".alert-success"));
+        Assert.Equal(0, repaired);
+        Assert.Equal("Repair Anyway", cut.Find("button.btn-primary").TextContent.Trim());
+
+        await cut.Find("button.btn-primary").ClickAsync(new());
+
+        cut.WaitForAssertion(() => Assert.Contains("repaired successfully", cut.Find(".alert-success").TextContent));
+        Assert.Empty(cut.FindAll(".alert-info"));
+        Assert.Equal(1, repaired);
     }
 
     public static TheoryData<Action<TaskCompletionSource<VideoRepairResult>>, string> BadEndings => new()
