@@ -930,8 +930,8 @@ public class MovieCleanupTests : BunitContext
 
     [Theory]
     [InlineData(null)]
-    [InlineData(VrFormat.ThreeDSbs)]
-    public void AMovieThatIsNotVr_HasNoVrMenu(string? vrType)
+    [InlineData(VrFormat.ThreeDHsbs)]
+    public void AMovieTheViewerHasNoViewFor_HasNoVrMenu(string? vrType)
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(

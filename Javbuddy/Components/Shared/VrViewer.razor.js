@@ -5,8 +5,9 @@
 //
 // Assumptions (best-effort by design): a 180° frame is left-eye | right-eye (fisheye: the image circle
 // fills the eye's box; equirectangular: the eye box spans 180° x 180°), and a 360° one is equirectangular
-// with one eye above the other, each spanning 360° x 180°. Other layouts and fisheye lenses wider than
-// 180° are not handled.
+// with one eye above the other, each spanning 360° x 180°. A 3D film is a flat picture per eye at its full size,
+// above or next to the other's: one eye is shown as it is, whole and without looking around. Other layouts
+// and fisheye lenses wider than 180° are not handled.
 //
 // The video is Javbuddy's own same-origin stream, so WebGL can sample its frames directly.
 
@@ -25,6 +26,8 @@ const PROJECTIONS = {
     equirect: { fisheye: false, halfYaw: Math.PI / 2, topBottom: false },
     fisheye: { fisheye: true, halfYaw: Math.PI / 2, topBottom: false },
     'equirect360-tb': { fisheye: false, halfYaw: Math.PI, topBottom: true },
+    'flat-tb': { flat: true, topBottom: true },
+    'flat-sbs': { flat: true, topBottom: false },
 };
 
 // Keyed by a per-component string, not the root element: the component is disposed after its element has left
@@ -48,8 +51,9 @@ varying vec2 vNdc;
 uniform sampler2D uVideo;
 uniform vec2 uLook;        // yaw, pitch in radians (positive = right, up)
 uniform vec2 uTanHalfFov;  // tan of the half field of view, horizontal and vertical
-uniform float uProjection; // 0 = fisheye, 1 = equirectangular
+uniform float uProjection; // 0 = fisheye, 1 = equirectangular, 2 = flat
 uniform float uHalfYaw;    // how far an equirectangular eye reaches to each side, in radians
+uniform vec2 uFlatSize;    // the share of the canvas's width and height that a flat picture fills
 uniform vec2 uEyeSize;     // the eye's share of the texture's width and height: 1 = all of it
 const float PI = 3.14159265359;
 
@@ -62,7 +66,9 @@ void main() {
 
     // e = position within the eye's box, -1..1 on both axes.
     vec2 e;
-    if (uProjection < 0.5) {
+    if (uProjection > 1.5) {
+        e = vNdc / uFlatSize;
+    } else if (uProjection < 0.5) {
         // Equidistant fisheye: distance from the image centre is proportional to the angle off-axis.
         float theta = acos(clamp(ray.z, -1.0, 1.0));
         vec2 dir = length(ray.xy) > 0.0 ? normalize(ray.xy) : vec2(0.0);
@@ -98,7 +104,7 @@ export function init(root, videoSelector, key) {
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
     const program = gl && createProgram(gl);
     if (!program) {
-        showError('WebGL is not available in this browser, so the VR video cannot be unwarped.');
+        showError('WebGL is not available in this browser, so the video cannot be shown in VR 2D.');
         return;
     }
     gl.useProgram(program);
@@ -121,6 +127,7 @@ export function init(root, videoSelector, key) {
     const uTanHalfFov = gl.getUniformLocation(program, 'uTanHalfFov');
     const uProjection = gl.getUniformLocation(program, 'uProjection');
     const uHalfYaw = gl.getUniformLocation(program, 'uHalfYaw');
+    const uFlatSize = gl.getUniformLocation(program, 'uFlatSize');
     const uEyeSize = gl.getUniformLocation(program, 'uEyeSize');
 
     let yaw = 0;
@@ -128,7 +135,8 @@ export function init(root, videoSelector, key) {
     let projection = null;
     let projectionName = null;
     let hasFrame = false;
-    // The projection the texture was uploaded for, and the eye's share of it.
+    // The projection the texture was uploaded for, the eye's share of it, and the shape of the whole frame: the video's own
+    // size is 0 while its next source loads, when the last frame may still be redrawn.
     let uploaded = null;
     let canCrop = cropsFrames(gl);
     // Set whenever the video may have a new frame to upload. `currentTime` is no signal for that: a
@@ -144,13 +152,20 @@ export function init(root, videoSelector, key) {
     // Keep the view inside what the eye covers, so a drag can't scroll off into black. A 360° picture has no
     // sides: the view turns all the way around.
     const clampLook = () => {
-        if (!projection) return;
+        // A flat picture has no direction to look in; the one from before is kept for the next projection.
+        if (!projection || projection.flat) return;
         // Full turns look the same but would clamp to a side when a narrower projection is picked.
         yaw -= 2 * Math.PI * Math.round(yaw / (2 * Math.PI));
         const maxYaw = projection.halfYaw >= Math.PI ? Infinity : Math.max(0, projection.halfYaw - Math.atan(tanHalfFovY * aspect()));
         const maxPitch = Math.max(0, Math.PI / 2 - Math.atan(tanHalfFovY));
         yaw = Math.min(Math.max(yaw, -maxYaw), maxYaw);
         pitch = Math.min(Math.max(pitch, -maxPitch), maxPitch);
+    };
+
+    // The part of the canvas that one eye's flat picture fills without being stretched or cut off.
+    const flatSize = () => {
+        const relative = (uploaded.frameAspect * (uploaded.projection.topBottom ? 2 : 0.5)) / aspect();
+        return relative > 1 ? [1, 1 / relative] : [relative, 1];
     };
 
     const resize = () => {
@@ -195,9 +210,10 @@ export function init(root, videoSelector, key) {
     // Only one eye is drawn, so only that half is uploaded: an 8K frame is over 100 MB as RGBA. A browser
     // that can't crop gets the whole frame, from then on.
     const uploadFrame = () => {
+        const frameAspect = video.videoWidth / video.videoHeight;
         if (canCrop) {
             try {
-                uploaded = { projection, eyeSize: uploadEye(video, projection.topBottom, upload) };
+                uploaded = { projection, frameAspect, eyeSize: uploadEye(video, projection.topBottom, upload) };
                 return;
             } catch (error) {
                 // InvalidStateError: the video has no frame to crop yet, which passes. Anything else won't.
@@ -205,7 +221,7 @@ export function init(root, videoSelector, key) {
             }
         }
         upload(video);
-        uploaded = { projection, eyeSize: projection.topBottom ? [1, 0.5] : [0.5, 1] };
+        uploaded = { projection, frameAspect, eyeSize: projection.topBottom ? [1, 0.5] : [0.5, 1] };
     };
 
     const render = () => {
@@ -231,7 +247,7 @@ export function init(root, videoSelector, key) {
                 uploadFrame();
             } catch {
                 stop();
-                showError('This video cannot be unwarped: the browser blocked reading its frames. Set the VR view to Off to keep watching normally.');
+                showError('This video cannot be shown in VR 2D: the browser blocked reading its frames. Set the VR view to Off to keep watching normally.');
                 return;
             }
             frameStale = false;
@@ -244,8 +260,13 @@ export function init(root, videoSelector, key) {
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform2f(uLook, yaw, pitch);
         gl.uniform2f(uTanHalfFov, tanHalfFovY * aspect(), tanHalfFovY);
-        gl.uniform1f(uProjection, uploaded.projection.fisheye ? 0 : 1);
-        gl.uniform1f(uHalfYaw, uploaded.projection.halfYaw);
+        if (uploaded.projection.flat) {
+            gl.uniform1f(uProjection, 2);
+            gl.uniform2f(uFlatSize, ...flatSize());
+        } else {
+            gl.uniform1f(uProjection, uploaded.projection.fisheye ? 0 : 1);
+            gl.uniform1f(uHalfYaw, uploaded.projection.halfYaw);
+        }
         gl.uniform2f(uEyeSize, ...uploaded.eyeSize);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
@@ -260,7 +281,7 @@ export function init(root, videoSelector, key) {
     let drag = null;
     let swallowClick = false;
     const onPointerDown = (event) => {
-        if (event.button !== 0 || !event.isPrimary) return;
+        if (event.button !== 0 || !event.isPrimary || projection?.flat) return;
         if (inControlsStrip(event)) return;
         drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     };

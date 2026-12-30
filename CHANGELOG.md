@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **VR 2D plays full-size 3D films.** Movies in the format **3D FTAB** or **3D FSBS** open with one eye as a normal, flat picture instead of both at once. The **VR** button's menu has them as **3D full top-bottom** and **3D full side-by-side**, for films tagged only **3D TAB** or **3D SBS** too. As in the other VR 2D views, subtitles show only with the view off.
+
 ## [1.0.0-rc.2] - 2026-12-30
 
 This is the second release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.2`.
