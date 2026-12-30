@@ -11,6 +11,12 @@ Conventions:
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-30
+
+This is the second release candidate for 1.0.0, for trying it out before the final release. `:latest` stays on 0.22.0, so to get it, set the image tag to `:1.0.0-rc.2`.
+
+**Updating from 1.0.0-rc.1** needs no steps, and the database stays as it is. Coming from 0.22.0 or earlier, also read the notes of 1.0.0-rc.1 and of the versions in between.
+
 ### Added
 
 - **VR 2D plays top-bottom 360° video.** It opens by itself for movies in the format **VR360 TB**, and you can drag all the way around. The **VR** button's menu has it as **360° top-bottom**. (#770)
@@ -1640,7 +1646,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.2...HEAD
+[1.0.0-rc.2]: https://github.com/javbuddy/javbuddy/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/javbuddy/javbuddy/compare/v0.22.0...v1.0.0-rc.1
 [0.22.0]: https://github.com/javbuddy/javbuddy/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/javbuddy/javbuddy/compare/v0.20.1...v0.21.0
