@@ -14,6 +14,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using SkiaSharp;
 
@@ -123,12 +124,14 @@ public class MovieRescanServiceTests
         localLibraryClient.SyncImagesSignatureAsync(movieId, Arg.Any<CancellationToken>())
             .Returns(new OperationResult(true, null));
 
-        var service = CreateService(factory, localLibraryClient: localLibraryClient);
+        var activities = TestServices.TaskActivityTracker(timeProvider: new FakeTimeProvider());
+        var service = CreateService(factory, localLibraryClient: localLibraryClient, activities: activities);
         var result = await service.RescanAsync(movieId);
 
         Assert.True(result.Success);
         Assert.True(result.LocalFound);
         Assert.True(result.MediaInfoProbed);
+        Assert.Equal("ABC-123", activities.Current?.MovieCode);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var updated = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);

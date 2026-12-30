@@ -28,7 +28,7 @@
                         }
                         @if (row.Message is not null)
                         {
-                            @* Linked once per row: a message under a linked name repeats the code only in file names. *@
+                            @* Linked once per row: under a linked name the message stays text, even when it repeats the code. *@
                             <span class="active-task-message">@WithMovieLink(row.Message, HasCode(row.Name, row.MovieCode) ? null : row.MovieCode)</span>
                         }
                     </span>

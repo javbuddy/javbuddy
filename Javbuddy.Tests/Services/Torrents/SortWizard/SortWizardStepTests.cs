@@ -203,6 +203,16 @@ public sealed class SortWizardStepTests
     }
 
     [Fact]
+    public void Activity_OfAKnownMovie_CarriesItsCode()
+    {
+        session.Torrent = new TorrentDownload { MovieCode = "ABCD-123" };
+
+        session.StartActivity("Looking up the movie…");
+
+        Assert.Equal(new TaskActivity("Sorting · ABCD-123", "Looking up the movie…", true, MovieCode: "ABCD-123"), activities.Current);
+    }
+
+    [Fact]
     public async Task Lookup_LeavingThePage_EndsTheActivity()
     {
         var gate = new TaskCompletionSource<JavinizerBatchJobResult>();

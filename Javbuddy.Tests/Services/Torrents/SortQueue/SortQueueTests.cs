@@ -158,6 +158,7 @@ public sealed class SortQueueTests : IDisposable
         await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default, default);
         Assert.Equal(SortStage.Sorted, (await queue.FindAsync(second))!.Stage);
         Assert.Equal([true, false], activities.GetAll().OrderBy(a => a.Activity.Name).Select(a => a.Activity.Failed));
+        Assert.Equal(["ABCD-001", "ABCD-002"], activities.GetAll().Select(a => a.Activity.MovieCode));
     }
 
     /// <summary>After a restart both may come up together.</summary>
