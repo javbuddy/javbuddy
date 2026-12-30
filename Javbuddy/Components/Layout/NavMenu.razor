@@ -20,6 +20,10 @@
                     {
                         <span class="nav-badge">@activeTorrentCount</span>
                     }
+                    @if (menu.Href == MissingHref && newReleaseCount > 0)
+                    {
+                        <span class="nav-badge" title="Wanted movies with new releases">@newReleaseCount</span>
+                    }
                 </a>
                 @* Shown instead of the link above while the sidebar is collapsed, which only the browser knows (CSS). *@
                 <a class="nav-link nav-cycle-link @(active ? "active" : null)" href="@next.Href" title="@nextLabel" aria-label="@nextLabel" aria-current="@(active ? "true" : null)">
@@ -51,10 +55,14 @@
     [Inject] private NavigationManager Nav { get; set; } = default!;
     [Inject] private ITorrentQueueService TorrentQueue { get; set; } = default!;
     [Inject] private TorrentChangeNotifier TorrentChangeNotifier { get; set; } = default!;
+    [Inject] private Javbuddy.Services.Prowlarr.IWantedReleaseService WantedReleases { get; set; } = default!;
+    [Inject] private Javbuddy.Services.Prowlarr.WantedReleaseNotifier WantedReleaseNotifier { get; set; } = default!;
+    [Inject] private MovieChangeNotifier MovieChangeNotifier { get; set; } = default!;
     [Inject] private Javbuddy.Services.MovieDiscovery.IDiscoverySettingsService DiscoverySettings { get; set; } = default!;
     [Inject] private ILogger<NavMenu> Logger { get; set; } = default!;
 
     private const string DiscoverHref = "movies/discover";
+    private const string MissingHref = "missing";
     private const string QueueHref = "activity/queue";
 
     private sealed record NavPage(string Label, string Href);
@@ -81,7 +89,7 @@
             new("Add New", "actors/add/new"),
             new("Import", "actors/add/import"),
         ]),
-        new("Missing", "missing", "nav-icon-missing", ["missing"], [new("Missing", "missing")]),
+        new("Missing", MissingHref, "nav-icon-missing", ["missing"], [new("Missing", MissingHref)]),
         new("Activity", QueueHref, "nav-icon-activity", ["activity"],
         [
             new("Queue", QueueHref),
@@ -107,16 +115,21 @@
 
     private bool discoveryEnabled;
     private int activeTorrentCount;
+    private int newReleaseCount;
 
     protected override async Task OnInitializedAsync()
     {
         TorrentChangeNotifier.Changed += OnTorrentsChangedElsewhere;
+        WantedReleaseNotifier.Changed += OnNewReleasesChangedElsewhere;
+        // A movie marked Got or deleted leaves the count.
+        MovieChangeNotifier.Changed += OnNewReleasesChangedElsewhere;
         // NavMenu now persists across enhanced navigations as one interactive circuit component
         // instead of being freshly re-rendered per request, so the section-active/sub-items
         // computed properties below (which read Nav.Uri) go stale after a navigation unless we
         // explicitly re-render on LocationChanged.
         Nav.LocationChanged += OnLocationChanged;
         await LoadActiveTorrentCountAsync();
+        await LoadNewReleaseCountAsync();
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
     }
 
@@ -140,17 +153,29 @@
         activeTorrentCount = await TorrentQueue.GetActiveCountAsync();
     }
 
+    private async Task LoadNewReleaseCountAsync() => newReleaseCount = await WantedReleases.CountNewAsync();
+
+    private void OnNewReleasesChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
+    {
+        await LoadNewReleaseCountAsync();
+        StateHasChanged();
+    }, Logger, "Refreshing the sidebar's count of new releases");
+
     // Raised by TorrentChangeNotifier whenever a torrent is grabbed, its status changes, or it's
     // removed — keeps the sidebar badge accurate without the user needing to be on an Activity page.
     private void OnTorrentsChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         await LoadActiveTorrentCountAsync();
+        // A movie being downloaded leaves that count.
+        await LoadNewReleaseCountAsync();
         StateHasChanged();
     }, Logger, "Refreshing the sidebar's torrent count");
 
     public void Dispose()
     {
         TorrentChangeNotifier.Changed -= OnTorrentsChangedElsewhere;
+        WantedReleaseNotifier.Changed -= OnNewReleasesChangedElsewhere;
+        MovieChangeNotifier.Changed -= OnNewReleasesChangedElsewhere;
         Nav.LocationChanged -= OnLocationChanged;
     }
 

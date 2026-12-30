@@ -288,4 +288,27 @@ public class ProwlarrClientTests
         Assert.False(result.Success);
         Assert.Contains("Invalid base URL for Prowlarr", result.Message);
     }
+
+    [Theory]
+    [InlineData("""[{"id":1,"enable":true,"protocol":"torrent"}]""", true)]
+    [InlineData("""[{"id":1,"enable":false,"protocol":"torrent"},{"id":2,"enable":true,"protocol":"usenet"},{"id":3,"enable":true,"protocol":"torrent"}]""", false)]
+    [InlineData("[]", false)]
+    public async Task HasSearchableIndexerAsync_NeedsATorrentIndexerThatIsNotSkipped(string indexers, bool expected)
+    {
+        var (client, factory) = await CreateClientAsync(req => Json(req.RequestUri!.AbsolutePath == "/api/v1/indexer"
+            ? indexers
+            : $$"""[{"indexerId":3,"disabledTill":"{{DateTime.UtcNow.AddHours(2):o}}"}]"""));
+        using var _ = factory;
+
+        Assert.Equal(expected, await client.HasSearchableIndexerAsync());
+    }
+
+    [Fact]
+    public async Task HasSearchableIndexerAsync_WhenProwlarrFails_IsFalse()
+    {
+        var (client, factory) = await CreateClientAsync(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        using var _ = factory;
+
+        Assert.False(await client.HasSearchableIndexerAsync());
+    }
 }

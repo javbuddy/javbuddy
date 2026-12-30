@@ -11,7 +11,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
-public class ProwlarrSearchModalTests : BunitContext
+public class ProwlarrSearchModalTests : InteractiveBunitContext
 {
     public ProwlarrSearchModalTests() => JSInterop.AllowModalShell();
 
@@ -494,5 +494,27 @@ public class ProwlarrSearchModalTests : BunitContext
         Services.AddSingleton(grab);
         Services.AddSingleton(movieAddService);
         return (prowlarr, grab);
+    }
+
+    [Fact]
+    public void AMoviesSearch_MarksItsReleasesSeen_BeforeAndAfterTheAnswer()
+    {
+        var answer = new TaskCompletionSource<ReleaseSearchResult>();
+        var search = Substitute.For<IReleaseSearchService>();
+        search.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(answer.Task);
+        var wanted = Substitute.For<IWantedReleaseService>();
+        Services.AddSingleton(search);
+        Services.AddSingleton(wanted);
+        Services.AddSingleton(Substitute.For<ITorrentGrabService>());
+        Services.AddSingleton(Substitute.For<IMovieAddService>());
+
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Movie, new Movie { Id = 7, Code = "ABC-123" })
+            .Add(x => x.Show, true));
+        wanted.Received(1).MarkSeenAsync(7, Arg.Any<CancellationToken>());
+
+        answer.SetResult(new ReleaseSearchResult([new() { Title = "ABC-123 release" }], null, []));
+        cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
+        wanted.Received(2).MarkSeenAsync(7, Arg.Any<CancellationToken>());
     }
 }

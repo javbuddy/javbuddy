@@ -39,6 +39,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<QBittorrentSettings> QBittorrentSettings => Set<QBittorrentSettings>();
     public DbSet<TorrentDownload> TorrentDownloads => Set<TorrentDownload>();
     public DbSet<QueuedSort> QueuedSorts => Set<QueuedSort>();
+    public DbSet<MovieReleaseCheck> MovieReleaseChecks => Set<MovieReleaseCheck>();
     public DbSet<TorrentDownloadMovie> TorrentDownloadMovies => Set<TorrentDownloadMovie>();
     public DbSet<TorrentMerge> TorrentMerges => Set<TorrentMerge>();
     public DbSet<TorrentMergePart> TorrentMergeParts => Set<TorrentMergePart>();
@@ -171,6 +172,13 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             entity.HasIndex(m => m.ClipActorsStale).HasFilter("\"ClipActorsStale\"");
             entity.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(m => m.NfoDriftKind).HasConversion<string>().HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<MovieReleaseCheck>(entity =>
+        {
+            entity.HasKey(c => c.MovieId);
+            entity.Property(c => c.MovieId).ValueGeneratedNever();
+            entity.HasOne(c => c.Movie).WithOne().HasForeignKey<MovieReleaseCheck>(c => c.MovieId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ScheduledTaskRun>(entity =>

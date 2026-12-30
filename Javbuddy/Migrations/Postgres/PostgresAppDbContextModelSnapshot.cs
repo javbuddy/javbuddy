@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229213521_RemoveBrokenBFramesFlag";
+    public override string LastMigrationId => "20261230110952_AddMovieReleaseChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1995,6 +1995,37 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MoviePlaybackTags");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MovieReleaseCheck", b =>
+            {
+                b.Property<int>("MovieId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("BestSeeders")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("FirstFoundAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("IsNew")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime?>("LastSearchedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("LastTriedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("NothingFoundSince")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("ReleaseCount")
+                    .HasColumnType("integer");
+
+                b.HasKey("MovieId");
+
+                b.ToTable("MovieReleaseChecks");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.Property<int>("MovieId")
@@ -2149,6 +2180,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ExternalUrl")
                     .HasColumnType("text");
+
+                b.Property<bool>("SearchWantedMovies")
+                    .HasColumnType("boolean");
 
                 b.HasKey("Id");
 
@@ -3455,6 +3489,17 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Playback");
 
                 b.Navigation("Tag");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MovieReleaseCheck", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithOne()
+                    .HasForeignKey("Javbuddy.Models.MovieReleaseCheck", "MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>

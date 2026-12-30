@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Playback;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Torrents;
 using Microsoft.EntityFrameworkCore;
@@ -146,7 +147,8 @@ public interface IMovieGridQueryService
     /// Only the columns it renders or the grab needs (Id, Code, title, studio, release date,
     /// whether metadata was fetched), untracked — a full row's description and media columns were most of
     /// the page's memory.</summary>
-    Task<MissingMoviesPage> GetMissingPageAsync(bool sortDescending, int skip, int take, CancellationToken ct = default);
+    /// <param name="availableOnly">Only those with a release to grab (<see cref="IWantedReleaseService"/>).</param>
+    Task<MissingMoviesPage> GetMissingPageAsync(bool sortDescending, int skip, int take, bool availableOnly = false, CancellationToken ct = default);
 
     /// <summary>Codes of movies with a torrent that's queued, downloading, seeding, or completed
     /// (but not yet imported).</summary>
@@ -309,12 +311,13 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         return MovieFilterPredicates.BuildGenreOptions(linkedTags.Select(t => (t.Name, t.ParentName)));
     }
 
-    public async Task<MissingMoviesPage> GetMissingPageAsync(bool sortDescending, int skip, int take, CancellationToken ct = default)
+    public async Task<MissingMoviesPage> GetMissingPageAsync(bool sortDescending, int skip, int take, bool availableOnly = false, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var missing = db.Movies
             .AsNoTracking()
             .Where(m => m.Status == MovieStatus.Missing);
+        if (availableOnly) missing = missing.Where(m => WantedReleaseService.Available(db).Any(c => c.MovieId == m.Id));
 
         var total = await missing.CountAsync(ct);
         if (take <= 0) return new MissingMoviesPage([], total);
@@ -473,14 +476,17 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         return await QueryDownloadingCodesAsync(db, ct);
     }
 
+    /// <summary>The downloads that make a movie count as downloading.</summary>
+    internal static IQueryable<TorrentDownload> Downloading(AppDbContext db) => TorrentQueueService.Active(db.TorrentDownloads)
+        .Where(t => t.Status == TorrentDownloadStatus.Queued
+            || t.Status == TorrentDownloadStatus.Downloading
+            || t.Status == TorrentDownloadStatus.Seeding
+            || t.Status == TorrentDownloadStatus.Completed);
+
     /// <summary>Shared with Actor Detail's poster grid.</summary>
     internal static async Task<HashSet<string>> QueryDownloadingCodesAsync(AppDbContext db, CancellationToken ct)
     {
-        var codes = await TorrentQueueService.Active(db.TorrentDownloads)
-            .Where(t => t.Status == TorrentDownloadStatus.Queued
-                || t.Status == TorrentDownloadStatus.Downloading
-                || t.Status == TorrentDownloadStatus.Seeding
-                || t.Status == TorrentDownloadStatus.Completed)
+        var codes = await Downloading(db)
             .Select(t => t.MovieCode)
             .Distinct()
             .ToListAsync(ct);

@@ -1,7 +1,13 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Bunit;
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Prowlarr;
+using Javbuddy.Services.Tasks;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
 
 namespace Javbuddy.Tests.TestSupport;
 
@@ -21,6 +27,24 @@ internal static class BunitDefaults
         CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+    }
+}
+
+internal static class WantedReleaseTestExtensions
+{
+    /// <summary>What the sidebar, Missing, Movie Detail (which marks releases as seen), the release search and the Prowlarr settings need, with the search for
+    /// wanted movies off.</summary>
+    internal static void AddWantedReleasesOff(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(Substitute.For<IWantedReleaseService>());
+        services.AddSingleton(TestServices.WantedReleaseNotifier());
+        services.TryAddSingleton(TestServices.TorrentChangeNotifier());
+        services.TryAddSingleton(TestServices.MovieChangeNotifier());
+        services.TryAddSingleton<ScheduledTaskRunTracker>();
+        services.TryAddSingleton<DatabaseMaintenanceGate>();
+        services.TryAddSingleton<BackgroundJobRunner>();
+        services.TryAddSingleton<ScheduledTaskLauncher>();
     }
 }
 
@@ -91,6 +115,9 @@ internal static class EscapeKeyTestExtensions
 public abstract class RendererInfoBunitContext : BunitContext
 {
     private bool rendererInfoApplied;
+
+    /// <summary>The search for wanted movies is off, unless a test registers its own services after this.</summary>
+    protected RendererInfoBunitContext() => Services.AddWantedReleasesOff();
 
     protected bool Interactive { get; set; } = true;
 

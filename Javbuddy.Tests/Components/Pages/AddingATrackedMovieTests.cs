@@ -19,7 +19,7 @@ namespace Javbuddy.Tests.Components.Pages;
 
 /// <summary>Every place in the UI that adds a movie by code, with the real add service: a release tracked under another
 /// form of its code isn't added a second time.</summary>
-public sealed class AddingATrackedMovieTests : BunitContext
+public sealed class AddingATrackedMovieTests : InteractiveBunitContext
 {
     private const string Typed = "SIVR-0505";
     private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();

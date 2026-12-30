@@ -21,7 +21,7 @@ namespace Javbuddy.Tests.Components.Layout;
 /// ActivityQueue.razor stay live — and for the running tasks
 /// (<see cref="ActiveTasks"/>, whose list of several is covered by <see cref="ActiveTasksTests"/>), kept live via
 /// <see cref="ScheduledTaskChangeNotifier"/> the same way.</summary>
-public class NavMenuTests : BunitContext
+public class NavMenuTests : InteractiveBunitContext
 {
     private readonly Javbuddy.Services.MovieDiscovery.IDiscoverySettingsService discoverySettings = Substitute.For<Javbuddy.Services.MovieDiscovery.IDiscoverySettingsService>();
 
@@ -356,6 +356,22 @@ public class NavMenuTests : BunitContext
 
         Assert.Contains("add/new", cut.Markup);
         Assert.Equal(expectLink, cut.Markup.Contains("movies/discover"));
+    }
+
+    [Fact]
+    public void NewReleasesOfWantedMovies_ShowAsACountOnMissing_KeptUpToDate()
+    {
+        using var factory = SetUpServices();
+        var wanted = Substitute.For<Javbuddy.Services.Prowlarr.IWantedReleaseService>();
+        wanted.CountNewAsync(Arg.Any<CancellationToken>()).Returns(2);
+        Services.AddSingleton(wanted);
+
+        var cut = Render<NavMenu>();
+        Assert.Equal("2", cut.Find("a[href=missing] .nav-badge").TextContent);
+
+        wanted.CountNewAsync(Arg.Any<CancellationToken>()).Returns(0);
+        Services.GetRequiredService<Javbuddy.Services.Prowlarr.WantedReleaseNotifier>().NotifyChanged();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("a[href=missing] .nav-badge")));
     }
 
     // The icon of the collapsed sidebar (CSS shows it only there): each click opens the section's next page.
