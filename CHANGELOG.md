@@ -13,7 +13,7 @@ Conventions:
 
 ### Fixed
 
-- **Thumbnails of VR and 3D videos show one eye in more formats.** Seek-bar thumbnails, scene, highlight and apex pictures and hover previews were cropped by the frame's shape alone, so top-bottom video and half-size 3D showed both eyes, and 360° video with one picture for both eyes only its left half. They now follow the version's VR / 3D format, and changing the format of the main version by hand replaces them. Pictures that were already right are kept. The others are made again as they're needed, except seek-bar thumbnails: those come back with the next trickplay generation, and until then the seek bar of these movies has none.
+- **Thumbnails of VR and 3D videos show one eye in more formats.** Seek-bar thumbnails, scene, highlight and apex pictures and hover previews were cropped by the frame's shape alone, so top-bottom video and half-size 3D showed both eyes, and 360° video with one picture for both eyes only its left half. They now follow the version's VR / 3D format, and changing the format of the main version by hand replaces them. Pictures that were already right are kept. The others are made again as they're needed, except seek-bar thumbnails: those come back with the next trickplay generation, and until then the seek bar of these movies has none. (#777)
 
 ## [1.0.0-rc.2] - 2026-12-30
 
