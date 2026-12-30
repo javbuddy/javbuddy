@@ -16,7 +16,7 @@ Conventions:
 - **Movie codes in the sidebar's running tasks are links.** Clicking the code of the movie a task is working on, for example while sorting, repairing or generating trickplay, opens its page. (#766)
 - **API and MCP is higher up on System > Status,** right below **Health**. (#767)
 - **The VR 2D button and the projection picker are one VR button in the player's bar,** beside the volume, in the movie player, the clip player and on the Review and Cleanup pages. Its menu picks the projection or switches the view off, now in fullscreen too. (#768)
-- **Editing an actor only shows the external identifiers of integrations that are on:** the r18.dev name override and actress ID while r18.dev is enabled, the Jellyfin person ID while Jellyfin is. With both off, the whole section is left out. Saved values are kept.
+- **Editing an actor only shows the external identifiers of integrations that are on:** the r18.dev name override and actress ID while r18.dev is enabled, the Jellyfin person ID while Jellyfin is. With both off, the whole section is left out. Saved values are kept. (#769)
 
 ## [1.0.0-rc.1] - 2026-12-30
 
