@@ -180,6 +180,7 @@ public sealed class ServiceRegistrationTests : IDisposable
             "qbittorrent-sync (QBittorrentSyncTask, not in the API)",
             "r18dev-dump-import (R18DevImportTask)",
             "trickplay-backfill (TrickplayBackfillTask)",
+            "wanted-release-search (WantedReleaseSearchTask)",
         ];
 
         Assert.True(pinned.SequenceEqual(actual),

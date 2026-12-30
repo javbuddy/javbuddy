@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Layout;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
@@ -8,7 +9,7 @@ namespace Javbuddy.Tests.Components.Shared;
 
 /// <summary>A failing island (render, lifecycle or event handler) shows the small fallback instead of ending the
 /// circuit, and Try again renders it afresh; the layout's page-level boundary shows its reload notice.</summary>
-public class IslandErrorBoundaryTests : BunitContext
+public class IslandErrorBoundaryTests : InteractiveBunitContext
 {
     /// <summary>Throws while rendering as long as <see cref="Fail"/> is set.</summary>
     private sealed class Flaky : ComponentBase

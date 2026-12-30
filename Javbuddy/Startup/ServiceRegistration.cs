@@ -204,6 +204,9 @@ public static class ServiceRegistration
         services.AddScoped<IJavinizerLayoutProfileService, JavinizerLayoutProfileService>();
         services.AddScoped<IProwlarrClient, ProwlarrClient>();
         services.AddScoped<IReleaseSearchService, ReleaseSearchService>();
+        services.AddSingleton<WantedReleaseEnabledCache>();
+        services.AddSingleton<WantedReleaseNotifier>();
+        services.AddScoped<IWantedReleaseService, WantedReleaseService>();
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();
         services.AddScoped<IMediaServerClient>(sp => sp.GetRequiredService<IJellyfinClient>());
@@ -466,6 +469,7 @@ public static class ServiceRegistration
         services.AddScoped<IScheduledTask, R18DevImportTask>();
         services.AddScoped<IScheduledTask, LibraryRescanTask>();
         services.AddScoped<IScheduledTask, MovieDiscoveryScanTask>();
+        services.AddScoped<IScheduledTask, WantedReleaseSearchTask>();
         services.AddScoped<IScheduledTask, TrickplayBackfillTask>();
         services.AddScoped<IScheduledTask, LibraryMaintenanceTask>();
         services.AddScoped<IScheduledTask, DatabaseMaintenanceTask>();

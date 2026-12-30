@@ -16,4 +16,7 @@ public sealed class ProwlarrSettings : IHasConnectionUrls
 
     [StringLength(200)]
     public string? ApiKey { get; set; }
+
+    /// <summary>Search for releases of the wanted movies in the background. Off by default: it uses the indexers' limits.</summary>
+    public bool SearchWantedMovies { get; set; }
 }

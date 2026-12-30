@@ -187,6 +187,7 @@ Javbuddy doesn't check these versions; the **Status** page shows the ones it's c
 | `Prowlarr:BaseUrl` | `Prowlarr__BaseUrl` | *(none)* | Base URL of the Prowlarr instance (e.g. `http://prowlarr:9696`). |
 | `Prowlarr:ExternalUrl` | `Prowlarr__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `Prowlarr:ApiKey` | `Prowlarr__ApiKey` | *(none)* | API key for Prowlarr access. |
+| `Prowlarr:SearchWantedMovies` | `Prowlarr__SearchWantedMovies` | `false` | Look for releases of wanted movies every hour and show them on Missing (see [Releases of wanted movies](library-guide.md#releases-of-wanted-movies)). The searches count towards your indexers' limits. Turned on this way rather than in Settings, the first run can take up to a day: start **Wanted Release Search** on **System > Tasks** to have it at once. |
 
 #### Challenge solver (FlareSolverr / Trawl)
 
@@ -551,7 +552,7 @@ Every `outcome` label uses the same words, so one query fits all of them: `succe
 
 #### Task labels
 
-The `task` label is the task's fixed slug, the same one the [API](#public-api) uses, not the name shown on System > Tasks: `database-backup` (Database Backup), `database-maintenance` (Database Maintenance), `image-cache` (Image Cache), `jellyfin-link-sync` (Jellyfin Link Sync), `library-maintenance` (Library Maintenance), `library-rescan` (Library Rescan), `movie-discovery-scan` (Movie Discovery Scan), `qbittorrent-sync` (qBittorrent Sync, which runs in the background and isn't listed on that page or in the API), `r18dev-dump-import` (r18.dev Dump Import) and `trickplay-backfill` (Trickplay Backfill).
+The `task` label is the task's fixed slug, the same one the [API](#public-api) uses, not the name shown on System > Tasks: `database-backup` (Database Backup), `database-maintenance` (Database Maintenance), `image-cache` (Image Cache), `jellyfin-link-sync` (Jellyfin Link Sync), `library-maintenance` (Library Maintenance), `library-rescan` (Library Rescan), `movie-discovery-scan` (Movie Discovery Scan), `qbittorrent-sync` (qBittorrent Sync, which runs in the background and isn't listed on that page or in the API), `r18dev-dump-import` (r18.dev Dump Import), `trickplay-backfill` (Trickplay Backfill) and `wanted-release-search` (Wanted Release Search).
 
 #### Task run outcomes
 

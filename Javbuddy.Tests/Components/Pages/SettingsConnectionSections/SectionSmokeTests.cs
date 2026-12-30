@@ -22,7 +22,7 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 /// renders its title without throwing when no env vars/DB rows are configured (the common,
 /// no-connection-yet state), not full save/test-connection behavior (already covered by
 /// ConnectionSettingsSaveService/SingleRowSettingsRepository/client unit tests).</summary>
-public class SectionSmokeTests : BunitContext
+public class SectionSmokeTests : InteractiveBunitContext
 {
     private TestDbContextFactory CreateDbFactory()
     {

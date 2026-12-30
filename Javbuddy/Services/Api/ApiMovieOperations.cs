@@ -231,7 +231,7 @@ public static class ApiMovieOperations
         {
             return ApiError.Invalid(errors);
         }
-        var page = await grid.GetMissingPageAsync(desc ?? MissingDescendingByDefault, resolvedSkip, resolvedTake, ct);
+        var page = await grid.GetMissingPageAsync(desc ?? MissingDescendingByDefault, resolvedSkip, resolvedTake, ct: ct);
         return ApiOutcome.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 

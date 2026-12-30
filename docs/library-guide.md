@@ -53,6 +53,24 @@ Up to 0.17.0 a rescan added such a folder twice: as `ABCD-123`, and as a second 
 
 If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go, or use **Edit Metadata**.
 
+## Releases of wanted movies
+
+A movie you add before anyone has released it can turn up on your indexers weeks later. Javbuddy can look for it: tick **Search for wanted movies regularly** under **Settings > Connections > Prowlarr**. It is off by default, because the searches count towards your indexers' limits.
+
+Every hour Javbuddy then
+
+- reads the newest releases of all your indexers, in one request, and looks for every wanted movie in them;
+- searches up to 10 wanted movies one by one, 30 seconds apart, those not searched for the longest time first. While nothing is found, a movie is searched daily for two weeks, then weekly, and monthly after about three months. One that has a release is checked weekly.
+
+A movie isn't searched on its own before its release date, nor while it is downloading. A release counts when its title has the movie's code and it has at least one seeder. When Prowlarr can't be reached, or skips all its indexers, the run stops and the movies are tried again later. Turning the search off stops a run before its next search.
+
+What was found shows in two places:
+
+- **Missing** has an **Available** column, and a filter for the movies you can grab now.
+- The number next to **Missing** in the sidebar counts the movies with a new release. Opening the movie or its search takes it off the count.
+
+Javbuddy never grabs anything by itself, and it stores only the numbers, not the releases: opening the search asks Prowlarr again. Each run is listed on **System > Tasks** as **Wanted Release Search**, where you can also start one.
+
 ## Sorting a finished download
 
 **Torrent sort** turns a finished download into a library folder. Open **Activity**, find the download and press **Review**, or [sort it from the list](#sorting-from-the-queue-page). Everything is on one page with three sections, and nothing moves until you press the button at the end:

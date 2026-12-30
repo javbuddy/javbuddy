@@ -18,7 +18,7 @@ public static class ScheduledTaskSchedule
     /// <summary>How soon a failed run is retried (or the interval, when that's shorter).</summary>
     public static readonly TimeSpan FailureRetryDelay = TimeSpan.FromHours(1);
 
-    /// <summary>The longest wait after a run that did nothing because the task's feature is off.</summary>
+    /// <summary>The wait after a run that did nothing because the task's feature is off.</summary>
     public static readonly TimeSpan OffRecheckInterval = TimeSpan.FromDays(1);
 
     /// <summary>How far apart the scheduler sets the first runs of tasks it sees for the first time together.</summary>
@@ -35,13 +35,14 @@ public static class ScheduledTaskSchedule
     /// tasks by <paramref name="nowUtc"/>. A later one was stored while the system clock was ahead.</summary>
     public static DateTime LatestFirstSeen(int taskCount, DateTime nowUtc) => nowUtc + ClockTolerance + FirstRunStagger * taskCount;
 
-    /// <summary>The interval to work out the task's next due time with: its own, or <see cref="OffRecheckInterval"/> when
-    /// that's shorter and <paramref name="lastFinishedRun"/> only found the feature off.</summary>
+    /// <summary>The interval to work out the task's next due time with: its own, or <see cref="OffRecheckInterval"/>
+    /// when <paramref name="lastFinishedRun"/> only found the feature off, so that an hourly task that is off doesn't fill the
+    /// history.</summary>
     public static TimeSpan IntervalAfter(IScheduledTask task, ScheduledTaskRun? lastFinishedRun)
     {
         var interval = task.GetInterval();
         var wasOff = lastFinishedRun is { Success: true, ResultSummary: { } summary } && summary == task.OffSummary;
-        return wasOff && interval > OffRecheckInterval ? OffRecheckInterval : interval;
+        return wasOff ? OffRecheckInterval : interval;
     }
 
     /// <summary>The first-seen times to store for <paramref name="tasks"/>, all seen for the first time at

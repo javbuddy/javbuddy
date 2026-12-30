@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229213451_RemoveBrokenBFramesFlag";
+    public override string LastMigrationId => "20261230110939_AddMovieReleaseChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2008,6 +2008,37 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MoviePlaybackTags");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.MovieReleaseCheck", b =>
+            {
+                b.Property<int>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("BestSeeders")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("FirstFoundAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsNew")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("LastSearchedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("LastTriedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("NothingFoundSince")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("ReleaseCount")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("MovieId");
+
+                b.ToTable("MovieReleaseChecks");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.Property<int>("MovieId")
@@ -2160,6 +2191,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ExternalUrl")
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("SearchWantedMovies")
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -3471,6 +3505,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Playback");
 
                 b.Navigation("Tag");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.MovieReleaseCheck", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithOne()
+                    .HasForeignKey("Javbuddy.Models.MovieReleaseCheck", "MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
             });
 
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>

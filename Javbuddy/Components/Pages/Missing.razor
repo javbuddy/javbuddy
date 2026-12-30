@@ -1,8 +1,13 @@
 @page "/missing"
 @using Javbuddy.Models
 @using Javbuddy.Services.Infrastructure
+@using Javbuddy.Services.Prowlarr
 @using System.Text.Json
 @inject IMovieGridQueryService MovieQuery
+@inject IWantedReleaseService WantedReleases
+@inject WantedReleaseNotifier WantedReleaseNotifier
+@inject TorrentChangeNotifier TorrentChangeNotifier
+@inject TimeProvider TimeProvider
 @inject IJSRuntime JS
 @inject IServiceProvider ServiceProvider
 @inject ILogger<Missing> Logger
@@ -13,12 +18,23 @@
 
 <h1 class="data-page-title missing-title">Missing</h1>
 
-@if (sortError is not null)
+@if (loadError is not null)
 {
-    <div class="alert alert-danger" role="alert">@sortError</div>
+    <div class="alert alert-danger" role="alert">@loadError</div>
 }
 
-@if (loaded && total == 0)
+@if (releases is { WantedCount: > 0 })
+{
+    <div class="missing-filter">
+        <StatusFilterButtonGroup Options="@FilterOptions" />
+    </div>
+}
+
+@if (loaded && total == 0 && releases is { WantedCount: > 0 })
+{
+    <p class="text-muted">None of your wanted movies has a release right now.</p>
+}
+else if (loaded && total == 0)
 {
     <p class="text-muted">No wanted movies — every tracked movie is marked Got.</p>
 }
@@ -29,7 +45,7 @@
    its JS holds on to it for the page's lifetime. Its row geometry needs every row to be the same
    height, which is why each cell stays on one line (the full text is in the tooltip). While the first window loads,
    the header shows over empty rows (docs/ui-guidelines.md, "Loading states"). *@
-<div class="missing-table @(!loaded || total > 0 ? "" : "missing-table-hidden")">
+<div class="missing-table @(releases is not null ? "missing-table-available" : null) @(!loaded || total > 0 ? null : "missing-table-hidden")">
     <div class="data-table-row data-table-stack data-table-header missing-row missing-header">
         <span>Code</span>
         <span>Title</span>
@@ -39,6 +55,10 @@
             Release Date
             <span class="missing-sort-arrow" aria-hidden="true">@(sortDescending ? "▼" : "▲")</span>
         </button>
+        @if (releases is not null)
+        {
+            <span>Available</span>
+        }
         <span>Status</span>
     </div>
     @if (!loaded)
@@ -71,9 +91,22 @@
                 <div class="data-table-row data-table-stack missing-row missing-row-item" @key="movie.Id">
                     <span class="missing-code missing-cell" title="@movie.Code">@movie.Code</span>
                     <a class="data-table-link missing-title-link missing-cell" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")" title="@movie.DisplayName">@movie.DisplayName</a>
-                    <span class="missing-cell" data-label="Studio" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
-                    <span class="missing-cell" data-label="Release Date">@(movie.MetaReleaseDate is { } d ? DateTimeText.Date(d) : "—")</span>
-                    <span class="missing-status">
+                    <span class="missing-cell missing-secondary" data-label="Studio" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
+                    <span class="missing-cell missing-secondary" data-label="Release Date">@(movie.MetaReleaseDate is { } d ? DateTimeText.Date(d) : "—")</span>
+                    @if (releases is not null)
+                    {
+                        var state = releases.States.GetValueOrDefault(movie.Id);
+                        var text = WantedReleaseText.Describe(state, movie.MetaReleaseDate, TimeProvider.GetUtcNow().UtcDateTime);
+                        var available = state is { ReleaseCount: > 0, Downloading: false };
+                        <span class="missing-cell missing-available @(available ? "missing-available-yes" : null)" title="@text">
+                            @if (available && state!.IsNew)
+                            {
+                                <span class="missing-new">New</span>@(" ")
+                            }
+                            @text
+                        </span>
+                    }
+                    <span class="missing-status missing-secondary">
                         @if (movie.MetaFetchedAt is null)
                         {
                             <span class="status-icon status-icon-warning" aria-hidden="true" title="No metadata fetched yet"></span>
@@ -107,13 +140,16 @@
     private int windowGeneration;
     private VirtualizedGrid? grid;
     private bool sortDescending = true;
-    private string? sortError;
+    private bool availableOnly;
+    // Null while the search for wanted movies is off: the page is then as if there was no such search.
+    private WantedReleaseOverview? releases;
+    private string? loadError;
     private Movie? selectedMovie;
     private bool showSearchModal;
 
     private const string ViewStateCookieName = "javbuddy-missing-view";
 
-    private sealed record MissingViewState(bool SortDescending = true);
+    private sealed record MissingViewState(bool SortDescending = true, bool AvailableOnly = false);
 
     private PrerenderedViewState<MissingViewState>? viewState;
 
@@ -123,7 +159,15 @@
     [PersistentState(AllowUpdates = true, RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
     public byte[]? PrerenderedFirstScreen { get; set; }
 
-    public sealed record MissingFirstScreen(bool SortDescending, MissingMoviesPage Page);
+    public sealed record MissingFirstScreen(bool SortDescending, MissingMoviesPage Page, bool AvailableOnly = false, WantedReleaseOverview? Releases = null);
+
+    private MissingViewState View => new(sortDescending, availableOnly);
+
+    private IReadOnlyList<FilterButtonOption> FilterOptions =>
+    [
+        new($"All ({releases!.WantedCount})", !availableOnly, EventCallback.Factory.Create(this, () => ChangeViewAsync(View with { AvailableOnly = false }, "filter"))),
+        new($"Available ({releases.AvailableCount})", availableOnly, EventCallback.Factory.Create(this, () => ChangeViewAsync(View with { AvailableOnly = true }, "filter"))),
+    ];
 
     private void OpenSearch(Movie movie)
     {
@@ -136,19 +180,25 @@
     protected override async Task OnInitializedAsync()
     {
         viewState = new(ServiceProvider, ViewStateCookieName, "missing-view-state");
-        viewState.Restore(state => sortDescending = state.SortDescending, () => new(sortDescending));
+        viewState.Restore(state => (sortDescending, availableOnly) = (state.SortDescending, state.AvailableOnly), () => View);
+        if (RendererInfo.IsInteractive)
+        {
+            WantedReleaseNotifier.Changed += OnReleasesChangedElsewhere;
+            // A movie being downloaded isn't available any more.
+            TorrentChangeNotifier.Changed += OnReleasesChangedElsewhere;
+        }
 
         if (CompressedJson.FromHandoverBytes<MissingFirstScreen>(PrerenderedFirstScreen, Logger) is { } prerendered)
         {
-            sortDescending = prerendered.SortDescending;
-            ShowWindow(prerendered.Page, 0);
+            (sortDescending, availableOnly) = (prerendered.SortDescending, prerendered.AvailableOnly);
+            ShowWindow(prerendered.Page, prerendered.Releases, 0);
             return;
         }
 
-        await LoadWindowAsync(0, InitialWindowSize, sortDescending);
+        await LoadWindowAsync(0, InitialWindowSize, View);
         if (!RendererInfo.IsInteractive)
         {
-            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(new MissingFirstScreen(sortDescending, new(movies, total)));
+            PrerenderedFirstScreen = CompressedJson.ToHandoverBytes(new MissingFirstScreen(sortDescending, new(movies, total), availableOnly, releases));
         }
     }
 
@@ -162,45 +212,65 @@
         count = Math.Min(Math.Clamp(count, 1, MaxWindowItems), total - start);
         if (start >= windowStart && start + count <= windowStart + movies.Count) return;
 
-        if (await LoadWindowAsync(start, count, sortDescending))
+        if (await LoadWindowAsync(start, count, View))
         {
             StateHasChanged();
         }
     }
 
-    /// <summary>Replaces the window with the movies at [skip, skip + take) in the given sort, which becomes the page's sort
-    /// only now that they are here: a failed load leaves the header and the list in the sort they had. Returns false when
-    /// the sort changed meanwhile, leaving the newer window alone.</summary>
-    private async Task<bool> LoadWindowAsync(int skip, int take, bool descending)
+    /// <summary>Replaces the window with the movies at [skip, skip + take) in the given sort and filter, which become the
+    /// page's only now that they are here: a failed load leaves the header and the list as they were. Returns false when
+    /// they changed meanwhile, leaving the newer window alone.</summary>
+    private async Task<bool> LoadWindowAsync(int skip, int take, MissingViewState view)
     {
         var generation = windowGeneration;
-        var page = await MovieQuery.GetMissingPageAsync(descending, skip, take);
+        // Turned off, the search leaves no way back to All.
+        if (view.AvailableOnly && !await WantedReleases.IsEnabledAsync()) view = view with { AvailableOnly = false };
+        var page = await MovieQuery.GetMissingPageAsync(view.SortDescending, skip, take, view.AvailableOnly);
+        var overview = await WantedReleases.GetOverviewAsync([.. page.Movies.Select(m => m.Id)]);
         if (generation != windowGeneration) return false;
-        if (descending != sortDescending)
+        if (view != View)
         {
-            sortDescending = descending;
+            (sortDescending, availableOnly) = (view.SortDescending, view.AvailableOnly);
             windowGeneration++;
         }
-        ShowWindow(page, skip);
+        ShowWindow(page, overview, skip);
         return true;
     }
 
-    private void ShowWindow(MissingMoviesPage page, int start)
+    private void ShowWindow(MissingMoviesPage page, WantedReleaseOverview? overview, int start)
     {
+        releases = overview;
         total = page.TotalCount;
         movies = page.Movies;
         windowStart = start;
         loaded = true;
     }
 
-    private Task ToggleSort() => UiGuard.RunAsync(async () =>
+    private Task ToggleSort() => ChangeViewAsync(View with { SortDescending = !sortDescending }, "sort");
+
+    private Task ChangeViewAsync(MissingViewState view, string action) => UiGuard.RunAsync(async () =>
     {
-        if (!await LoadWindowAsync(0, InitialWindowSize, !sortDescending)) return;
+        if (!await LoadWindowAsync(0, InitialWindowSize, view)) return;
         await SaveViewStateAsync();
         if (grid is not null) await grid.ScrollToTopAsync();
-    }, Logger, e => sortError = e, "Could not sort the movies");
+    }, Logger, e => loadError = e, $"Could not {action} the movies");
 
-    private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, new MissingViewState(sortDescending));
+    // Reloads the window where it is. When the list got shorter than that, it starts at the top again.
+    private void OnReleasesChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
+    {
+        if (!loaded || (releases is null && !await WantedReleases.IsEnabledAsync())) return;
+        if (!await LoadWindowAsync(windowStart, Math.Max(movies.Count, InitialWindowSize), View)) return;
+        if (movies.Count == 0 && total > 0) await LoadWindowAsync(0, InitialWindowSize, View);
+        StateHasChanged();
+    }, Logger, "Refreshing the available releases");
 
-    public void Dispose() => viewState?.Dispose();
+    private Task SaveViewStateAsync() => JsonCookieState.SaveAsync(JS, ViewStateCookieName, View);
+
+    public void Dispose()
+    {
+        WantedReleaseNotifier.Changed -= OnReleasesChangedElsewhere;
+        TorrentChangeNotifier.Changed -= OnReleasesChangedElsewhere;
+        viewState?.Dispose();
+    }
 }

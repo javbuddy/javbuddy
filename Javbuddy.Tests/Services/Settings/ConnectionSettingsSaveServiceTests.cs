@@ -1,4 +1,5 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Prowlarr;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,6 +35,22 @@ public class ConnectionSettingsServiceTests
         Assert.Equal("http://pw.test", row.BaseUrl);
         Assert.Equal("http://pw-ext.test", row.ExternalUrl);
         Assert.Equal("key", row.ApiKey);
+    }
+
+    [Fact]
+    public async Task SaveProwlarrAsync_TurnsTheSearchForWantedMoviesOnAndOffAtOnce()
+    {
+        using var factory = new TestDbContextFactory();
+        var cache = new WantedReleaseEnabledCache();
+        var service = TestServices.ConnectionSettingsSaveService(factory, wantedReleasesEnabled: cache);
+        var wanted = new WantedReleaseService(factory, TestConfig.Empty, cache, TestServices.WantedReleaseNotifier(), TimeProvider.System);
+        Assert.False(await wanted.IsEnabledAsync());
+
+        await service.SaveProwlarrAsync(new ProwlarrSettings { BaseUrl = "http://pw.test", ApiKey = "key", SearchWantedMovies = true });
+        Assert.True(await wanted.IsEnabledAsync());
+
+        await service.SaveProwlarrAsync(new ProwlarrSettings { BaseUrl = "http://pw.test", ApiKey = "key", SearchWantedMovies = false });
+        Assert.False(await wanted.IsEnabledAsync());
     }
 
     [Fact]

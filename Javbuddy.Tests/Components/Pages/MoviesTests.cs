@@ -29,7 +29,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// <summary>Smoke coverage for Movies.razor post-Phase 3 (PosterGrid/PosterCard/
 /// StatusFilterButtonGroup/DropdownMenuButton extraction) — renders correctly and the status
 /// filter buttons still drive the underlying EF query.</summary>
-public class MoviesTests : BunitContext
+public class MoviesTests : InteractiveBunitContext
 {
     private TestDbContextFactory SetUpServices()
     {

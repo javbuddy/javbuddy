@@ -22,13 +22,17 @@ public interface IProwlarrClient
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
 
     /// <summary>The releases Prowlarr's indexers have for the query, without usenet ones, which Javbuddy can't grab. Can take
-    /// up to <see cref="ProwlarrClient.SearchTimeout"/>.</summary>
+    /// up to <see cref="ProwlarrClient.SearchTimeout"/>. An empty query returns each indexer's newest releases, about one
+    /// page of them. An indexer that failed is only missing from the result: Prowlarr doesn't say so.</summary>
     Task<ProwlarrSearchResult> SearchAsync(string query, CancellationToken ct = default);
     Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>The indexers Prowlarr would skip in a search. Empty when Prowlarr is not configured or can't be
     /// reached — those cases have their own connection handling.</summary>
     Task<IReadOnlyList<ProwlarrDisabledIndexer>> GetDisabledIndexersAsync(CancellationToken ct = default);
+
+    /// <summary>Whether Prowlarr has a torrent indexer it wouldn't skip in a search. False when it can't be asked.</summary>
+    Task<bool> HasSearchableIndexerAsync(CancellationToken ct = default);
 
     /// <summary>The names of the torrent indexers set up in Prowlarr, as its search results have them. Empty when Prowlarr is not
     /// configured or can't be reached.</summary>
@@ -43,7 +47,8 @@ public static class ProwlarrEnvConfig
     public static readonly EnvFieldSet<ProwlarrSettings> Fields = new EnvFieldSet<ProwlarrSettings>()
         .Text(nameof(ProwlarrSettings.BaseUrl), "Prowlarr:BaseUrl", s => s.BaseUrl, (s, v) => s.BaseUrl = v)
         .Text(nameof(ProwlarrSettings.ExternalUrl), "Prowlarr:ExternalUrl", s => s.ExternalUrl, (s, v) => s.ExternalUrl = v)
-        .Text(nameof(ProwlarrSettings.ApiKey), "Prowlarr:ApiKey", s => s.ApiKey, (s, v) => s.ApiKey = v);
+        .Text(nameof(ProwlarrSettings.ApiKey), "Prowlarr:ApiKey", s => s.ApiKey, (s, v) => s.ApiKey = v)
+        .Switch(nameof(ProwlarrSettings.SearchWantedMovies), "Prowlarr:SearchWantedMovies", s => s.SearchWantedMovies, (s, v) => s.SearchWantedMovies = v);
 
     public static bool HasRequiredFields(ProwlarrSettings settings) =>
         !string.IsNullOrWhiteSpace(settings.BaseUrl) && !string.IsNullOrWhiteSpace(settings.ApiKey);
@@ -128,24 +133,7 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
             {
                 if (await GetIndexersAsync(settings, client, token) is not { } indexers) return [];
 
-                // Prowlarr keeps enable=true on an indexer it blocked after failures and just skips it until
-                // disabledTill, so that comes from the separate status endpoint. Best-effort: without it we
-                // still report the manually disabled ones.
-                var blockedTill = new Dictionary<int, DateTime>();
-                using var statusRequest = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/indexerstatus"));
-                statusRequest.Headers.Add("X-Api-Key", settings.ApiKey);
-                using var statusResponse = await client.SendAsync(statusRequest, token);
-                if (statusResponse.IsSuccessStatusCode)
-                {
-                    foreach (var status in await ReadListAsync<ProwlarrIndexerStatusDto>(statusResponse, token))
-                    {
-                        if (status.DisabledTill is { } till && till.ToUniversalTime() > timeProvider.GetUtcNow().UtcDateTime)
-                        {
-                            blockedTill[status.IndexerId] = till;
-                        }
-                    }
-                }
-
+                var blockedTill = await GetBlockedTillAsync(settings, client, token);
                 return indexers
                     .Select(i => !i.Enable
                         ? new ProwlarrDisabledIndexer(i.Id, i.Name ?? $"#{i.Id}")
@@ -155,6 +143,42 @@ public sealed class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbCont
                     .ToList();
             },
             _ => []);
+    }
+
+    public async Task<bool> HasSearchableIndexerAsync(CancellationToken ct = default)
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null) return false;
+
+        return await ExecuteAsync(TimeSpan.FromSeconds(10), ct,
+            async (client, token) =>
+            {
+                if (await GetIndexersAsync(settings, client, token) is not { } indexers) return false;
+                var blockedTill = await GetBlockedTillAsync(settings, client, token);
+                return indexers.Any(i => i.Enable && !IsUsenet(i.Protocol) && !blockedTill.ContainsKey(i.Id));
+            },
+            _ => false);
+    }
+
+    /// <summary>Until when Prowlarr skips an indexer, by its id. Prowlarr keeps enable=true on an indexer it blocked after
+    /// failures and just skips it until disabledTill, so that comes from the separate status endpoint. Best-effort: empty when
+    /// Prowlarr refuses, and the manually disabled ones are still known.</summary>
+    private async Task<Dictionary<int, DateTime>> GetBlockedTillAsync(ProwlarrSettings settings, HttpClient client, CancellationToken ct)
+    {
+        var blockedTill = new Dictionary<int, DateTime>();
+        using var request = new HttpRequestMessage(HttpMethod.Get, CombineUrl(settings.BaseUrl!, "/api/v1/indexerstatus"));
+        request.Headers.Add("X-Api-Key", settings.ApiKey);
+        using var response = await client.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode) return blockedTill;
+
+        foreach (var status in await ReadListAsync<ProwlarrIndexerStatusDto>(response, ct))
+        {
+            if (status.DisabledTill is { } till && till.ToUniversalTime() > timeProvider.GetUtcNow().UtcDateTime)
+            {
+                blockedTill[status.IndexerId] = till;
+            }
+        }
+        return blockedTill;
     }
 
     private static async Task<List<T>> ReadListAsync<T>(HttpResponseMessage response, CancellationToken ct)
