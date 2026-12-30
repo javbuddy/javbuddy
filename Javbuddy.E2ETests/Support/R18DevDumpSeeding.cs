@@ -17,7 +17,7 @@ namespace Javbuddy.E2ETests.Support;
 /// state — so callers must <see cref="Delete"/> it when done.</summary>
 public static class R18DevDumpSeeding
 {
-    public sealed record Release(string DvdId, string MakerName, string ReleaseDate, string Title);
+    public sealed record Release(string DvdId, string MakerName, string ReleaseDate, string Title, string? CoverUrl = null, IReadOnlyList<string>? Actresses = null);
 
     public static string PathFor(IServiceProvider appServices) =>
         R18DevDumpPaths.GetDbPath(appServices.GetRequiredService<IConfiguration>());
@@ -53,6 +53,7 @@ public static class R18DevDumpSeeding
             create.ExecuteNonQuery();
         }
 
+        var actressIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var makerIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var release in releases)
         {
@@ -68,14 +69,26 @@ public static class R18DevDumpSeeding
             }
 
             using var video = connection.CreateCommand();
-            video.CommandText = "INSERT INTO videos (content_id, dvd_id, dvd_id_norm, title_en, release_date, maker_id) VALUES ($content, $dvd, $norm, $title, $date, $maker)";
+            video.CommandText = "INSERT INTO videos (content_id, dvd_id, dvd_id_norm, title_en, release_date, maker_id, jacket_full_url, jacket_thumb_url) VALUES ($content, $dvd, $norm, $title, $date, $maker, $cover, $cover)";
             video.Parameters.AddWithValue("$content", release.DvdId.ToLowerInvariant());
             video.Parameters.AddWithValue("$dvd", release.DvdId);
             video.Parameters.AddWithValue("$norm", CodeNormalization.Normalize(release.DvdId));
             video.Parameters.AddWithValue("$title", release.Title);
             video.Parameters.AddWithValue("$date", release.ReleaseDate);
             video.Parameters.AddWithValue("$maker", makerId);
+            video.Parameters.AddWithValue("$cover", (object?)release.CoverUrl ?? DBNull.Value);
             video.ExecuteNonQuery();
+
+            foreach (var name in release.Actresses ?? [])
+            {
+                if (!actressIds.TryGetValue(name, out var actressId)) actressIds[name] = actressId = actressIds.Count + 1;
+                using var credit = connection.CreateCommand();
+                credit.CommandText = "INSERT OR IGNORE INTO actresses (id, name_romaji) VALUES ($id, $name); INSERT INTO video_actresses (content_id, actress_id) VALUES ($content, $id)";
+                credit.Parameters.AddWithValue("$id", actressId);
+                credit.Parameters.AddWithValue("$name", name);
+                credit.Parameters.AddWithValue("$content", release.DvdId.ToLowerInvariant());
+                credit.ExecuteNonQuery();
+            }
         }
 
         // What the importer adds once the rows are in; the catalog browse needs it.

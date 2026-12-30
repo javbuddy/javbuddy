@@ -66,6 +66,17 @@ public sealed class UserDocsTests
     }
 
     /// <summary>The files a user follows to set Javbuddy up, by their path in the repository, with <c>\n</c> line ends.</summary>
+    [Fact]
+    public void LightScreenshotsPage_IsTheDarkOneWithTheLightPictures()
+    {
+        var docs = ReadDocs();
+        // Without the line with the links to each other, and the note that the light one is generated.
+        static string Body(string page) => Regex.Replace(page, @"^(.*\]\(screenshots(-light)?\.md\).*|<!--.*-->)\n\n", "", RegexOptions.Multiline);
+
+        Assert.True(Body(docs["docs/screenshots.md"]).Replace("-dark.png", ".png") == Body(docs["docs/screenshots-light.md"]),
+            "docs/screenshots-light.md differs from docs/screenshots.md. Change screenshots.md and run: dotnet run --project Javbuddy.Screenshots -- --only none");
+    }
+
     private static Dictionary<string, string> ReadDocs()
     {
         var root = RepositoryRoot.Find();

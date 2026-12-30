@@ -26,6 +26,9 @@ public sealed class FakeJavinizerServer : FakeHttpServer
     /// <summary>The open actor conflicts by the movie's content id; resolving one removes it and records the decision.</summary>
     public ConcurrentDictionary<string, List<ActressConflictDto>> ActressConflicts { get; } = new();
 
+    /// <summary>Where a result would be sorted to, by its id. One not here goes to a folder and file named after it.</summary>
+    public ConcurrentDictionary<string, OrganizePreviewResponseDto> Previews { get; } = new();
+
     public ConcurrentQueue<(long Id, string Resolution)> ResolvedConflicts { get; } = new();
 
     /// <summary>When set, /api/v1/scrape returns this error for every code instead of a movie.</summary>
@@ -92,7 +95,7 @@ public sealed class FakeJavinizerServer : FakeHttpServer
 
         app.MapPost("/api/v1/batch/{jobId}/results/{resultId}/preview", (string jobId, string resultId) =>
             BatchResponses.TryGetValue(jobId, out var job) && job.Results?.Values.Any(r => r.ResultId == resultId) == true
-                ? Results.Ok(new OrganizePreviewResponseDto { FolderName = resultId, FileName = $"{resultId}.mp4" })
+                ? Results.Ok(Previews.GetValueOrDefault(resultId) ?? new OrganizePreviewResponseDto { FolderName = resultId, FileName = $"{resultId}.mp4" })
                 : Results.NotFound());
 
         app.MapGet("/api/v1/actresses/collisions", (string movie_id) =>
@@ -161,6 +164,7 @@ public sealed class FakeJavinizerServer : FakeHttpServer
         BatchResponses.Clear();
         Folders.Clear();
         ActressConflicts.Clear();
+        Previews.Clear();
         ResolvedConflicts.Clear();
         ScrapeError = null;
         ConnectionSucceeds = true;

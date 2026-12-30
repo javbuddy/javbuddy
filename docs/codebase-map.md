@@ -377,4 +377,6 @@ Unit tests mirror this structure under `Javbuddy.Tests/Services/` (namespace `Ja
 
 `Javbuddy.Benchmarks/` times queries, writes, backup and restore at library scale, run by hand (see its `README.md`).
 
+`Javbuddy.Screenshots/` takes the pictures in `docs/assets/`, light and dark, of a generated demo library, run by hand (see its `README.md`).
+
 A page's full test coverage = its bUnit row above + its `SmokeTests`/`Flows` entries here.

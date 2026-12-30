@@ -9,6 +9,7 @@ Consolidates the layering rules already stated piecemeal in `AGENTS.md` — no n
 - `Javbuddy.Tests/` — xUnit + bUnit (component rendering) + NSubstitute (mocking) unit/component tests.
 - `Javbuddy.E2ETests/` — xUnit + Playwright, driving a real headless Chromium browser against a real Kestrel instance.
 - `Javbuddy.Benchmarks/` — the benchmark harness, run by hand, not in CI.
+- `Javbuddy.Screenshots/` — takes the pictures in `docs/assets/` of a generated demo library, run by hand, not in CI.
 
 `dotnet build Javbuddy.slnx` builds all four; test projects are run separately (`dotnet test <project>.csproj`), not via `dotnet test Javbuddy.slnx`, since that would also run the slow E2E suite.
 

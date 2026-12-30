@@ -2,9 +2,15 @@
 
 Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr: track the movies you want and the ones you own, pull metadata from javinizer-go, grab releases through Prowlarr and qBittorrent, organize finished downloads into your library, and watch them in the built-in player. See the [screenshots](docs/screenshots.md) for a look at the UI.
 
-![Movies grid](docs/assets/movies.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/movies-dark.png">
+  <img alt="Movies grid" src="docs/assets/movies.png">
+</picture>
 
-![Movie detail](docs/assets/movie-detail-full.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/movie-detail-full-dark.png">
+  <img alt="Movie detail" src="docs/assets/movie-detail-full.png">
+</picture>
 
 ## Disclaimers
 

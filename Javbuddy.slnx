@@ -3,4 +3,5 @@
   <Project Path="Javbuddy.Tests/Javbuddy.Tests.csproj" />
   <Project Path="Javbuddy.E2ETests/Javbuddy.E2ETests.csproj" />
   <Project Path="Javbuddy.Benchmarks/Javbuddy.Benchmarks.csproj" />
+  <Project Path="Javbuddy.Screenshots/Javbuddy.Screenshots.csproj" />
 </Solution>

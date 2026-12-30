@@ -44,6 +44,7 @@ docker-compose*.yml
 Javbuddy.Tests/
 Javbuddy.E2ETests/
 Javbuddy.Benchmarks/
+Javbuddy.Screenshots/
 docs/
 **/*.md
 !THIRD-PARTY-NOTICES.md
