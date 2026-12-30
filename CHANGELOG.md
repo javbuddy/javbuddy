@@ -64,7 +64,6 @@ Conventions:
 - **Repair Video checks the video first.** If its frame times aren't broken, the file is left as it is instead of being rewritten for nothing; with several versions, only the broken ones are repaired. The check looks at a few places in the video, so you can still choose **Repair Anyway**. (#739)
 - **Repair Video is also on the Review and Cleanup pages.** It runs in the background, so you can go on with the next movie. (#739)
 - **A movie's files can't be deleted while its video is being rewritten.** During a repair, a scene removal or while chapters are written, deleting the movie with its files is refused, on Cleanup, on Movie Detail and through the API. Before, the job could go on writing into the deleted folder. (#739)
-- **Remove scenes opens at once.** The dialog appears right away and fills in when the video file has been read, instead of staying invisible until then. (#739)
 - **Player and Review shortcuts are off behind an open dialog.** Pressing **N** in the Repair Video dialog, for example, doesn't go on to the next movie. (#739)
 - **Remove scenes checks for broken frame times before it cuts.** It leaves such a video unchanged and asks you to repair it first, since a repair after the cut can fail. A video it can't read well enough to check isn't cut either. (#739)
 

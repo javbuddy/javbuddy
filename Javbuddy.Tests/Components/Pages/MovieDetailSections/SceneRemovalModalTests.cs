@@ -50,14 +50,7 @@ public class SceneRemovalModalTests : BunitContext
         Keep = keep,
     };
 
-    private IRenderedComponent<SceneRemovalModal> Open(Action? onRemoved = null)
-    {
-        var cut = OpenWithoutWaiting(onRemoved);
-        cut.WaitForState(() => cut.FindAll(".skeleton").Count == 0, TimeSpan.FromSeconds(5));
-        return cut;
-    }
-
-    private IRenderedComponent<SceneRemovalModal> OpenWithoutWaiting(Action? onRemoved = null) => Render<SceneRemovalModal>(p => p
+    private IRenderedComponent<SceneRemovalModal> Open(Action? onRemoved = null) => Render<SceneRemovalModal>(p => p
         .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got })
         .Add(x => x.Show, true)
         .Add(x => x.OnRemoved, () => onRemoved?.Invoke()));
@@ -81,55 +74,6 @@ public class SceneRemovalModalTests : BunitContext
         Assert.Equal(3, cut.FindAll(".scene-removal-segment").Count);
         Assert.Contains("can't be undone", cut.Find(".scene-removal-irreversible").TextContent, StringComparison.OrdinalIgnoreCase);
         Assert.True(cut.Find(".btn-danger").HasAttribute("disabled"));
-    }
-
-    [Fact]
-    public void Opens_BeforeTheVideoIsRead_AndFillsInAfterwards()
-    {
-        var read = new TaskCompletionSource<SceneRemovalOverview>();
-        sceneRemoval.GetOverviewAsync(1).Returns(read.Task);
-
-        var cut = OpenWithoutWaiting();
-
-        Assert.Contains("Remove scenes from ABC-123", cut.Markup);
-        Assert.NotEmpty(cut.FindAll(".skeleton"));
-        Assert.True(cut.Find(".btn-danger").HasAttribute("disabled"));
-
-        read.SetResult(Overview());
-
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".scene-removal-segment").Count), TimeSpan.FromSeconds(5));
-        Assert.Empty(cut.FindAll(".skeleton"));
-    }
-
-    [Fact]
-    public void ReopenedWhileReading_IgnoresWhatTheFirstOpeningRead()
-    {
-        var firstRead = new TaskCompletionSource<SceneRemovalOverview>();
-        var secondRead = new TaskCompletionSource<SceneRemovalOverview>();
-        sceneRemoval.GetOverviewAsync(1).Returns(firstRead.Task, secondRead.Task);
-        var cut = OpenWithoutWaiting();
-        cut.WaitForAssertion(() => sceneRemoval.Received(1).GetOverviewAsync(1), TimeSpan.FromSeconds(5));
-        cut.Render(p => p.Add(x => x.Show, false));
-        Assert.Empty(cut.Markup.Trim());
-        cut.Render(p => p.Add(x => x.Show, true));
-        cut.WaitForAssertion(() => sceneRemoval.Received(2).GetOverviewAsync(1), TimeSpan.FromSeconds(5));
-
-        firstRead.SetResult(Overview(error: "stale"));
-        secondRead.SetResult(Overview());
-
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll(".scene-removal-segment").Count), TimeSpan.FromSeconds(5));
-        Assert.DoesNotContain("stale", cut.Markup);
-    }
-
-    [Fact]
-    public void ReadingThatFails_ShowsTheError()
-    {
-        sceneRemoval.GetOverviewAsync(1).ThrowsAsync(new IOException("share gone"));
-
-        var cut = Open();
-
-        Assert.Contains("Could not load the scenes", cut.Find(".alert-warning").TextContent);
-        Assert.Empty(cut.FindAll(".btn-danger"));
     }
 
     [Fact]
@@ -242,7 +186,6 @@ public class SceneRemovalModalTests : BunitContext
         OfferToKeep(new(["Sora"], false), Hana);
         var closed = 0;
         var cut = Render<SceneRemovalModal>(p => p.Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123" }).Add(x => x.Show, true).Add(x => x.OnClose, () => closed++));
-        cut.WaitForState(() => cut.FindAll(".skeleton").Count == 0, TimeSpan.FromSeconds(5));
         OpenKeepMenu(cut);
 
         await cut.PressEscapeInModalAsync();
