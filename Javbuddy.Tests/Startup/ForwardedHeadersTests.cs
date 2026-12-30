@@ -147,6 +147,22 @@ public sealed class ForwardedHeadersTests
     }
 
     [Fact]
+    public async Task TheStatusPagesMcpAddress_BehindATrustedProxy_IsTheForwardedHttpsAddress_AndNoKeyIsInThePage()
+    {
+        await using var factory = new ProxiedAppFactory();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/system/status");
+        request.Headers.Add("X-Test-Remote", "172.18.0.2");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("X-Forwarded-Host", "jav.example.com");
+
+        using var response = await factory.CreateClient().SendAsync(request);
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Contains(">https://jav.example.com/mcp</code>", html);
+        Assert.DoesNotContain(ApiAppFactory.Key, html);
+    }
+
+    [Fact]
     public async Task OpenApiServer_FromAnUntrustedSource_IgnoresTheForwardedHeaders()
     {
         await using var factory = new ProxiedAppFactory();

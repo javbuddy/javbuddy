@@ -21,6 +21,7 @@ Conventions:
 - **A snooze can be seen and ended early.** **Edit metadata** on a movie's page has a **Cleanup** section with **Blacklisted** and **Snoozed until** the date, for movies you own and for any other that is still blacklisted or snoozed. Untick one and save, and the movie can come up in Cleanup and Review again; tick it to blacklist the movie or snooze it for 90 days. (#749)
 - **API: the movie filter has the features `blacklistedFromCleanup` and `snoozedInCleanup`,** in `POST /movies/query` and `POST /nfo/push`, and `POST /movies/{id}/review/unsnooze` ends a snooze. (#749)
 - **MCP: `review_movie` has the action `unsnooze`,** which ends a snooze. (#749)
+- **System > Status shows whether the API and the MCP server are on.** The new section **API and MCP** links the API reference, and has the MCP server's address and the command that adds it to Claude Code, each with a **Copy** button. For one that is off, it names the setting to change. It never shows a key. (#751)
 
 ### Changed
 

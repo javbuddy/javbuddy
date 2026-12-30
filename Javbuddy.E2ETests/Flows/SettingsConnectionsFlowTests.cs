@@ -29,6 +29,8 @@ public class SettingsConnectionsFlowTests
 
     private static async Task<ILocator> OpenProwlarrDrawerAsync(IPage page)
     {
+        // After a reload the prerendered tile is there before its click handler.
+        await ProwlarrTile(page).WaitForInteractiveAsync();
         await ProwlarrTile(page).ClickAsync();
         var drawer = Drawer(page);
         await Expect(drawer).ToBeVisibleAsync();

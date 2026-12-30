@@ -1,0 +1,61 @@
+/* The page's section heading and health rows (SystemStatus.razor.css), which this section sits between. */
+.api-access-title {
+    margin: 2rem 0 1rem;
+}
+
+.api-access {
+    max-width: 900px;
+}
+
+.api-access-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.85rem 0;
+    border-bottom: 1px solid #eee;
+}
+
+.api-access-icon {
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.15rem;
+}
+
+/* Off is a choice, not a problem: an empty ring instead of the warning icon. */
+.api-access-off {
+    flex-shrink: 0;
+    border: 2px solid var(--jb-muted);
+    border-radius: 50%;
+}
+
+.api-access-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.api-access-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin-top: 0.25rem;
+}
+
+.api-access-setup {
+    margin-top: 0.5rem;
+}
+
+.api-access-setup > summary {
+    width: fit-content;
+}
+
+.api-access-setup > p {
+    margin: 0.5rem 0 0;
+}
+
+:root[data-theme="dark"] .api-access-row {
+    border-bottom-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .api-access-off {
+    border-color: var(--jb-dark-muted);
+}

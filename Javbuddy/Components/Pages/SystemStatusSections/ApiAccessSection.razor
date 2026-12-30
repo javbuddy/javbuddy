@@ -1,0 +1,107 @@
+@using Javbuddy.Services.Api
+@using Javbuddy.Services.Infrastructure
+@using Javbuddy.Services.Mcp
+@using Javbuddy.Startup
+@inject IConfiguration Configuration
+@inject NavigationManager Nav
+
+@* Whether the JSON API and the MCP server are on, and where they are. Both are set by environment variables only, so
+   nothing here changes while Javbuddy runs. Never renders a key, not even partly: the web UI has no login. *@
+<h2 class="data-page-title api-access-title">API and MCP</h2>
+
+<div class="api-access">
+    <div class="api-access-row api-access-api">
+        @StateIcon(apiEnabled)
+        <div class="api-access-body">
+            <strong>JSON API</strong> <span class="text-muted">for scripts and other apps</span>
+            <div class="api-access-line">
+                @if (apiEnabled)
+                {
+                    <a href="/api/docs" target="_blank" rel="noopener">Open API reference</a>
+                }
+                else
+                {
+                    <span>Off. Set <code>Api__Key</code> and restart Javbuddy to turn it on.</span>
+                    <a href="@(DocsUrl)#public-api" target="_blank" rel="noopener noreferrer">How to set it up</a>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="api-access-row api-access-mcp">
+        @StateIcon(mcpEnabled)
+        <div class="api-access-body">
+            <strong>MCP server</strong> <span class="text-muted">for AI assistants</span>
+            @if (mcpEnabled)
+            {
+                <CopyableText Text="@McpAddress" Label="Copy the MCP address" />
+                <details class="api-access-setup">
+                    <summary>Add it to Claude Code</summary>
+                    <CopyableText Text="@ClaudeCodeCommand" Label="Copy the Claude Code command" Block />
+                    <p class="text-muted">
+                        The tools that delete, merge or ignore records, delete an actor's photos, grab releases or remove downloads are
+                        @if (McpEnvConfig.AllowDestructive(Configuration))
+                        {
+                            <text>on (<code>Mcp__AllowDestructive</code>).</text>
+                        }
+                        else
+                        {
+                            <text>off. <code>Mcp__AllowDestructive=true</code> and a restart turn them on.</text>
+                        }
+                    </p>
+                    @if (McpEnvConfig.OpensJsonApi(Configuration))
+                    {
+                        <p class="api-access-shared-key">
+                            The assistant's key also opens the whole JSON API, which can delete movie folders and grab
+                            releases. Set <code>Mcp__Key</code> to a key of its own and restart Javbuddy to limit it to the MCP tools.
+                        </p>
+                    }
+                </details>
+            }
+            else
+            {
+                <div class="api-access-line">
+                    @if (McpEnvConfig.IsSwitchedOff(Configuration))
+                    {
+                        <span>Off, because <code>Mcp__Enabled</code> turns it off. To turn it on, remove that setting@(hasMcpKey ? null : AndSetTheKey) and restart Javbuddy.</span>
+                    }
+                    else
+                    {
+                        <span>Off. Set <code>Mcp__Key</code> and restart Javbuddy to turn it on.</span>
+                    }
+                    <a href="@(DocsUrl)#mcp-server" target="_blank" rel="noopener noreferrer">How to set it up</a>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private const string DocsUrl = AppUserAgent.ProjectUrl + "/blob/main/docs/configuration.md";
+
+    private bool apiEnabled;
+    private bool mcpEnabled;
+    private bool hasMcpKey;
+
+    // The address the browser uses: the circuit gets it from the browser, the prerender from the (forwarded) request.
+    private string McpAddress => Nav.ToAbsoluteUri(McpEndpoints.Route).AbsoluteUri;
+
+    private string ClaudeCodeCommand =>
+        $"claude mcp add --transport http javbuddy {McpAddress} --header \"X-Api-Key: <{(McpEnvConfig.GetKey(Configuration) is null ? "Api__Key" : "Mcp__Key")} value>\"";
+
+    protected override void OnInitialized()
+    {
+        apiEnabled = ApiEnvConfig.GetKey(Configuration) is not null;
+        mcpEnabled = McpEnvConfig.IsEnabled(Configuration);
+        hasMcpKey = McpEnvConfig.GetEffectiveKey(Configuration) is not null;
+    }
+
+    private static readonly RenderFragment AndSetTheKey = @<text>, set <code>Mcp__Key</code></text>;
+
+    private static RenderFragment StateIcon(bool enabled) => @<text>
+        <span class="@(enabled ? "status-icon status-icon-ok" : "api-access-off") api-access-icon" aria-hidden="true"></span>
+        @if (enabled)
+        {
+            <span class="visually-hidden">On:</span>
+        }
+    </text>;
+}

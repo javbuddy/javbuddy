@@ -61,6 +61,9 @@ public sealed class E2EFixture : IAsyncLifetime
                 ["Jellyfin:ApiKey"] = FakeJellyfinServer.ApiKey,
                 ["QBittorrent:BaseUrl"] = FakeQBittorrent.Address,
                 ["QBittorrent:ApiKey"] = FakeQBittorrentServer.ApiKey,
+                // Both on, so System > Status shows them.
+                ["Api:Key"] = "e2e-api-key-0123456789",
+                ["Mcp:Key"] = "e2e-mcp-key-0123456789",
                 // Where DbSeeding writes the pictures it seeds.
                 ["ObjectStore:Path"] = DbSeeding.ObjectStoreRoot,
             },
