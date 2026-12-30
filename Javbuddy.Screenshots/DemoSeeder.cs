@@ -14,6 +14,7 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
+using Javbuddy.Services.Tags;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
@@ -268,9 +269,15 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
             {
                 case DemoData.Featured:
                     await Scene(0, At(0, 24), "Opening", [DemoData.Sora], false, "Office");
-                    await Scene(At(0, 24), At(1, 58), "Main story", [DemoData.Hana, DemoData.Sora], true, "Drama", "Mystery");
+                    await Scene(At(0, 24), At(1, 22), "Main story", [DemoData.Hana, DemoData.Sora], true, "Drama", "Mystery");
+                    await Scene(At(1, 22), At(1, 58), "Finale", [DemoData.Hana], false, "Drama");
+                    // The first highlight and apex are the ones Shots points at.
                     await Highlight(At(0, 29), At(0, 33), "Best moment", true, "Drama");
+                    await Highlight(At(1, 2), At(1, 5), "Plot twist", false, "Mystery");
+                    await Highlight(At(1, 44), At(1, 47), "Closing scene", false, "Drama");
                     await Apex(At(0, 31, 10), true, "Drama");
+                    await Apex(At(1, 3, 40), false, "Mystery");
+                    await Apex(At(1, 45, 30), false, "Drama");
                     break;
                 case DemoData.SceneRemoval:
                     await Scene(At(0, 2, 30), At(0, 18, 50), "Opening", [DemoData.Hana], false);
@@ -295,6 +302,17 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
                     break;
             }
         }
+
+        await WithAsync<IActorTagService>(async actorTags =>
+        {
+            foreach (var (actor, name) in new[] { (DemoData.Sora, "Glasses"), (DemoData.Hana, "Long hair") })
+            {
+                var created = await actorTags.CreateActorTagAsync(name);
+                if (created.Tag is not { } tag) throw new InvalidOperationException($"{name}: {created.ErrorMessage}");
+                var added = await actorTags.SetAsync(ActorTagLevel.Movie, movieIds[DemoData.Featured], actorIds[actor.Name], [tag.Id]);
+                if (!added.Success) throw new InvalidOperationException($"{name}: {added.ErrorMessage}");
+            }
+        });
 
         await using var context = await OpenAsync();
         foreach (var (movie, index) in DemoData.Owned.Select((m, i) => (m, i)))

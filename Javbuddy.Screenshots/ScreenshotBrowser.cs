@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Javbuddy.Components.Pages.MoviesSections;
 using Javbuddy.E2ETests.Support;
 using Microsoft.Playwright;
 
@@ -8,6 +9,8 @@ namespace Javbuddy.Screenshots;
 internal sealed class ScreenshotBrowser(IBrowser browser, string address, string outputFolder, Func<string, bool> isWanted)
 {
     private const int Width = 1600, Height = 1000;
+
+    private static readonly MoviePosterOptions TitleOnly = new(ShowStatus: false, ShowSize: false, ShowQuality: false);
 
     private static readonly Dictionary<string, DemoMovie> ByCode =
         DemoData.Owned.Concat(DemoData.Wanted).Concat(DemoData.Untracked).Concat(DemoData.Discovered).ToDictionary(m => m.Code);
@@ -33,6 +36,8 @@ internal sealed class ScreenshotBrowser(IBrowser browser, string address, string
     {
         var file = Path.Combine(outputFolder, theme == "dark" ? $"{name}-dark.png" : $"{name}.png");
         await using var context = await OpenAsync(theme);
+        // The Movies page shows only the title under a poster.
+        if (path == "/") await context.AddCookiesAsync([new() { Name = MoviePosterOptions.CookieName, Value = Uri.EscapeDataString(TitleOnly.ToJson()), Url = address }]);
         var page = await context.NewPageAsync();
         page.SetDefaultTimeout(15_000);
         try
