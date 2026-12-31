@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Statistics;
-using Javbuddy.Services.Statistics.Wrapped;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -171,7 +170,7 @@ public sealed class WrappedServiceTests : IDisposable
         await factory.AddRangeAsync([.. actors, waited, fast]);
         await factory.AddRangeAsync([.. actors.Select(a => new MovieActor { MovieId = waited.Id, ActorId = a.Id })]);
         await factory.AddAsync(new TorrentDownload { MovieId = fast.Id, MovieCode = fast.Code, GrabbedAt = At(3, 1, 18) });
-        MoviePlayback Of(Movie movie, DateTime at) => new() { MovieId = movie.Id, MovieCode = movie.Code, MovieSeconds = 7200, StartedAt = at, SecondsPlayed = 3600 };
+        static MoviePlayback Of(Movie movie, DateTime at) => new() { MovieId = movie.Id, MovieCode = movie.Code, MovieSeconds = 7200, StartedAt = at, SecondsPlayed = 3600 };
         await factory.AddRangeAsync(Play(Local("OLD-001"), At(6, 1, year: 2024)), Of(waited, At(6, 1)), Of(fast, At(3, 1)));
 
         var found = (await service.GetWrappedAsync(2025))!.Discoveries!;

@@ -155,7 +155,7 @@ public class WrappedFavoritesTests
     [Fact]
     public void Best_KeepsTheFourThatStandOutMost()
     {
-        WrappedExtra Extra(double score) => new($"{score}", "", score);
+        static WrappedExtra Extra(double score) => new($"{score}", "", score);
 
         Assert.Equal(["9", "5", "3", "2"], WrappedInput.Best(Extra(3), null, Extra(0.9), Extra(9), Extra(1), Extra(2), Extra(5)).Select(f => f.Value));
     }

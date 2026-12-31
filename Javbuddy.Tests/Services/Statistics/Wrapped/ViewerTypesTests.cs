@@ -1,5 +1,4 @@
 using Javbuddy.Services.Statistics.Wrapped;
-using Javbuddy.Tests.TestSupport;
 using static Javbuddy.Tests.TestSupport.WrappedSamples;
 
 namespace Javbuddy.Tests.Services.Statistics.Wrapped;
