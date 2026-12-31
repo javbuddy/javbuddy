@@ -10,6 +10,7 @@ public static class WrappedRhythm
 
     // A night belongs to the evening it began on until this hour.
     private const int NightEnds = 6;
+    private const int EveningBegins = 18;
 
     public sealed record Session(DateTime StartedAt, DateTime EndedAt, double Seconds);
 
@@ -17,13 +18,19 @@ public static class WrappedRhythm
     public static IReadOnlyList<Session> Sessions(IEnumerable<WrappedPlayback> playbacks)
     {
         var sessions = new List<Session>();
-        WrappedPlayback? last = null;
+        WrappedPlayback? first = null, last = null;
         foreach (var playback in playbacks)
         {
-            if (last is not null && playback.StartedUtc - last.EndedUtc < SessionGap) sessions[^1] = sessions[^1] with { Seconds = sessions[^1].Seconds + playback.Seconds };
-            else sessions.Add(new Session(playback.StartedAt, playback.EndedAt, playback.Seconds));
-            if (last is null || playback.EndedUtc > last.EndedUtc) last = playback;
-            sessions[^1] = sessions[^1] with { EndedAt = last.EndedAt };
+            if (last is not null && playback.StartedUtc - last.EndedUtc < SessionGap)
+            {
+                if (playback.EndedUtc > last.EndedUtc) last = playback;
+                // Two players at once don't make it longer.
+                var seconds = Math.Min(sessions[^1].Seconds + playback.Seconds, (last.EndedUtc - first!.StartedUtc).TotalSeconds);
+                sessions[^1] = sessions[^1] with { EndedAt = last.EndedAt, Seconds = seconds };
+                continue;
+            }
+            first = last = playback;
+            sessions.Add(new Session(playback.StartedAt, playback.EndedAt, playback.Seconds));
         }
         return sessions;
     }
@@ -89,13 +96,15 @@ public static class WrappedRhythm
         if (goingOn > longestBreak) (longestBreak, breakStart) = (goingOn, active[^1] + 1);
 
         var week = active.GroupBy(d => WeekOf(DateOf(d))).Select(g => (Start: g.Key, Seconds: g.Sum(d => days[d]))).MaxBy(w => w.Seconds);
+        // The first one can begin in the year before.
+        var weekStart = week.Start < input.Start ? input.Start : week.Start;
         return new WrappedCalendar(
             days, active.Count, months.Count(m => m > 0), bestMonth + 1, months[bestMonth], DateOf(busiest), days[busiest], longestStreak, DateOf(streakStart),
             WrappedInput.Best(
                 new WrappedExtra(WrappedText.Count(longestBreak, "day"), "longest break", longestBreak / 7.0,
                     new WrappedDays(DateOf(breakStart), DateOf(breakStart + longestBreak - 1))),
-                new WrappedExtra(WrappedText.Duration(week.Seconds), $"busiest week, from {WrappedText.Day(week.Start)}", week.Seconds / (5 * 3600),
-                    new WrappedDays(week.Start, week.Start.AddDays(6)))));
+                new WrappedExtra(WrappedText.Duration(week.Seconds), $"busiest week, from {WrappedText.Day(weekStart)}", week.Seconds / (5 * 3600),
+                    new WrappedDays(weekStart, week.Start.AddDays(6)))));
 
         DateTime DateOf(int day) => input.Start.AddDays(day);
     }
@@ -109,15 +118,15 @@ public static class WrappedRhythm
         foreach (var playback in input.Playbacks) weekdays[(int)playback.StartedAt.DayOfWeek] += playback.Seconds;
 
         var weekend = Weekend(input.Playbacks) / input.Seconds;
-        var latest = input.Playbacks
-            .Select(p => p.EndedAt)
-            .Where(end => end.Hour < NightEnds)
-            .OrderByDescending(end => end.TimeOfDay)
+        // By session: one that went on into the morning didn't end in the night.
+        var latest = Sessions(input.Playbacks)
+            .Where(s => s.EndedAt.Hour < NightEnds)
+            .OrderByDescending(s => s.EndedAt.TimeOfDay)
             .FirstOrDefault();
         return new WrappedClock(
             hours, weekdays, Night(hours) / input.Seconds,
             WrappedInput.Best(
-                latest == default ? null : new WrappedExtra(latest.ToString("HH:mm"), $"latest night, {WrappedText.Day(latest)}", latest.TimeOfDay.TotalHours),
+                latest is null ? null : new WrappedExtra(Clock(latest.EndedAt), $"latest night, {WrappedText.Day(latest.StartedAt)}", latest.EndedAt.TimeOfDay.TotalHours),
                 new WrappedExtra(WrappedText.Percent(weekend), "on Saturdays and Sundays", weekend / 0.4)));
     }
 
@@ -181,9 +190,12 @@ public static class WrappedRhythm
         var evening = MostClipsInEvening(input.Playbacks);
         if (evening.Count >= 10)
         {
+            // Just after midnight on New Year, it began in the year before.
+            var began = EveningOf(evening[0].StartedAt);
+            if (began < input.Start) began = input.Start;
             records.Add(Record(
-                records, evening.Count, n => WrappedText.Count((int)n, "clip"), "in one evening",
-                $"On {WrappedText.Day(EveningOf(evening[0].StartedAt))}, from {WrappedText.Count(MovieCount(evening), "movie")}", evening, MostClipsInEvening(before).Count));
+                records, evening.Count, n => WrappedText.Count((int)n, "clip play"), "in one evening",
+                $"On {WrappedText.Day(began)}, from {WrappedText.Count(MovieCount(evening), "movie")}", evening, MostClipsInEvening(before).Count));
         }
 
         return records.Count < WrappedLimits.Records ? null : records;
@@ -209,7 +221,7 @@ public static class WrappedRhythm
         [.. playbacks.Where(p => p.IsPlay).GroupBy(p => p.StartedAt.Date).MaxBy(MovieCount) ?? Enumerable.Empty<WrappedPlayback>()];
 
     private static List<WrappedPlayback> MostClipsInEvening(IEnumerable<WrappedPlayback> playbacks) =>
-        [.. playbacks.Where(p => p.IsClipPlay).GroupBy(p => EveningOf(p.StartedAt)).MaxBy(g => g.Count()) ?? Enumerable.Empty<WrappedPlayback>()];
+        [.. playbacks.Where(p => p.IsClipPlay && (p.StartedAt.Hour is >= EveningBegins or < NightEnds)).GroupBy(p => EveningOf(p.StartedAt)).MaxBy(g => g.Count()) ?? Enumerable.Empty<WrappedPlayback>()];
 
     private static int MovieCount(IEnumerable<WrappedPlayback> playbacks) => WrappedInput.ByMovie(playbacks).Count();
 

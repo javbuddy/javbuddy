@@ -47,7 +47,7 @@ public class WrappedFavoritesTests
     {
         var parts = Enumerable.Range(1, 4).Select(day => Play("LONG-01", At(2, day), 1700));
 
-        Assert.Equal(("4 days", "to get through LONG-01"), WrappedFavorites.Movies(Input([.. Daily(5), .. parts]))!.Extras.Select(e => (Plain(e.Value), e.Text)).Single());
+        Assert.Equal(("4 days", "to reach the running time of LONG-01"), WrappedFavorites.Movies(Input([.. Daily(5), .. parts]))!.Extras.Select(e => (Plain(e.Value), e.Text)).Single());
     }
 
     [Fact]

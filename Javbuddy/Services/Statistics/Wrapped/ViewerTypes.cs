@@ -76,7 +76,7 @@ public static class ViewerTypes
         switch (type)
         {
             case ViewerType.NightOwl:
-                return Longest(all.Where(p => p.StartedAt.Hour is >= 22 or < 4), m => m.MaxBy(p => p.Seconds)!.StartedAt.ToString("HH:mm", CultureInfo.InvariantCulture));
+                return Most(all.Where(p => InTheNight(p) > 0), m => m.Sum(InTheNight), m => m.MaxBy(p => p.Seconds)!.StartedAt.ToString("HH:mm", CultureInfo.InvariantCulture));
             case ViewerType.Weekender:
                 return Longest(all.Where(p => p.StartedAt.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday), Time);
             case ViewerType.Rewatcher:
@@ -85,7 +85,7 @@ public static class ViewerTypes
                 var first = FirstPlays(input).ToDictionary(p => p.Code, p => p.StartedAt, StringComparer.OrdinalIgnoreCase);
                 return Longest(all.Where(p => first.ContainsKey(p.Code)), m => WrappedText.Day(first[m.Key]));
             case ViewerType.ClipLooper:
-                return Most(all.Where(p => p.IsClipPlay), m => m.Count(), m => WrappedText.Count(m.Count(), "clip"));
+                return Most(all.Where(p => p.IsClipPlay), m => m.Count(), m => WrappedText.Count(m.Count(), "play"));
             case ViewerType.LoyalFan:
                 var fan = Fan(input)!.Id;
                 return Longest(all.Where(p => p.Actors.Contains(fan)), Time);
@@ -96,6 +96,8 @@ public static class ViewerTypes
                 return Longest(all, Time);
         }
     }
+
+    private static double InTheNight(WrappedPlayback playback) => WrappedRhythm.Night(WrappedRhythm.Hours([playback]));
 
     private static string Time(IEnumerable<WrappedPlayback> playbacks) => WrappedText.Duration(playbacks.Sum(p => p.Seconds));
 

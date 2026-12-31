@@ -263,7 +263,8 @@ public sealed partial class LibraryStatisticsService
             .OrderByDescending(p => p.Play.StartedAt - p.Added)
             .FirstOrDefault();
         var fastest = first
-            .Where(p => grabbed.ContainsKey(p.MovieId!.Value))
+            // A movie that was there before was only grabbed once more.
+            .Where(p => grabbed.TryGetValue(p.MovieId!.Value, out var at) && !(arrived.TryGetValue(p.MovieId.Value, out var added) && added < at))
             .Select(p => (Play: p, After: p.StartedUtc - grabbed[p.MovieId!.Value]))
             .Where(p => p.After > TimeSpan.Zero && p.After < TimeSpan.FromDays(1))
             .OrderBy(p => p.After)
@@ -289,16 +290,25 @@ public sealed partial class LibraryStatisticsService
             .ToListAsync(ct);
         if (added.Count < WrappedLimits.MoviesAdded) return null;
 
+        // Until now, not only in the year: what was watched since then isn't unwatched any more.
+        var plays = db.MoviePlaybacks.Where(PlaybackRules.IsPlay);
+        var later = await plays
+            .Where(p => p.StartedAt >= to && local.Any(m => m.Id == p.MovieId && m.FileAddedAt >= from && m.FileAddedAt < to))
+            .GroupBy(p => p.MovieId!.Value)
+            .Select(g => new { MovieId = g.Key, At = g.Min(p => p.StartedAt) })
+            .ToListAsync(ct);
         var firstPlays = input.Earlier.Concat(input.Playbacks).Where(p => p.IsPlay && p.MovieId is not null).GroupBy(p => p.MovieId!.Value).ToDictionary(g => g.Key, g => g.First().StartedAt);
+        foreach (var play in later) firstPlays.TryAdd(play.MovieId, Local(play.At));
         var waits = added.Where(m => firstPlays.ContainsKey(m.Id)).Select(m => (firstPlays[m.Id] - Local(m.FileAddedAt)).TotalDays).Where(days => days >= 0).Order().ToList();
         var typical = waits.Count < 5 ? 0 : Math.Max(1, waits[waits.Count / 2]);
 
-        var plays = db.MoviePlaybacks.Where(PlaybackRules.IsPlay);
         var favorites = local.Where(m => m.IsFavorite && m.FavoritedAt >= from && m.FavoritedAt < to);
         var unplayed = await favorites.CountAsync(m => !plays.Any(p => p.MovieId == m.Id), ct);
         var downloaded = await db.TorrentDownloads.Where(d => d.CompletedAt >= from && d.CompletedAt < to).SumAsync(d => d.Size ?? 0, ct);
         // Of a movie deleted since then nobody knows when it was added, so not how many there were either.
-        var growthIsKnown = !await db.MovieFileDeletions.AnyAsync(d => d.DeletedAt >= from, ct);
+        // The second list has those whose files stayed, but can be cleared.
+        var growthIsKnown = !await db.MovieFileDeletions.AnyAsync(d => d.DeletedAt >= from, ct)
+            && !await db.DeletedMovies.AnyAsync(d => d.DeletedAt >= from && d.PreviousStatus == MovieStatus.Got, ct);
         var before = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < from, ct);
         var after = await local.CountAsync(m => m.FileAddedAt == null || m.FileAddedAt < to, ct);
         var busiest = added.GroupBy(m => Local(m.FileAddedAt).Date).Select(g => (Day: g.Key, Count: g.Count())).MaxBy(d => d.Count);

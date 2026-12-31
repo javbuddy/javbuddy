@@ -199,6 +199,33 @@ public sealed class WrappedServiceTests : IDisposable
         Assert.Equal(known ? (50, 60) : null, (await service.GetWrappedAsync(2025))!.Library!.Growth);
     }
 
+    /// <summary>One taken out of Javbuddy leaves only a line in the history of deleted movies.</summary>
+    [Theory]
+    [InlineData(MovieStatus.Got, false)]
+    [InlineData(MovieStatus.Missing, true)]
+    public async Task Library_DoesntTellHowItGrew_WhenAMovieWasTakenOut(MovieStatus status, bool known)
+    {
+        var old = Enumerable.Range(1, 50).Select(i => Local($"OLD-{i:000}", At(1, 1, year: 2020))).ToList();
+        await factory.AddRangeAsync([
+            .. old, .. Enumerable.Range(1, 10).Select(i => Local($"AAA-{i:000}", At(3, i))), Play(old[0], At(4, 1)),
+            new DeletedMovie { Code = "GONE-001", NormalizedCode = "GONE-001", CanonicalKey = "GONE-1", PreviousStatus = status, DeletedAt = At(6, 1) }]);
+
+        Assert.Equal(known, (await service.GetWrappedAsync(2025))!.Library!.Growth is not null);
+    }
+
+    /// <summary>In January the recap of the year before is the one pointed out.</summary>
+    [Fact]
+    public async Task Library_KnowsWhatWasWatchedSince()
+    {
+        var movies = Enumerable.Range(1, 10).Select(i => Local($"AAA-{i:000}", At(12, 1, 10, year: 2024))).ToList();
+        await factory.AddRangeAsync([.. movies, Play(movies[0], At(1, 2, year: 2024)), Play(movies[1], At(1, 5)), Play(movies[1], At(1, 9))]);
+
+        var library = (await service.GetWrappedAsync(2024))!.Library!;
+
+        Assert.Equal(At(1, 5), library.Added.Single(a => a.Code == "AAA-002").FirstWatched);
+        Assert.Contains(library.Facts, f => (f.Value, f.Text) == ("8", "not watched yet"));
+    }
+
     [Fact]
     public async Task Library_NeedsTenNewMovies()
     {
@@ -216,6 +243,10 @@ public sealed class WrappedServiceTests : IDisposable
         await factory.AddRangeAsync([.. actors, waited, fast]);
         await factory.AddRangeAsync([.. actors.Select(a => new MovieActor { MovieId = waited.Id, ActorId = a.Id })]);
         await factory.AddAsync(new TorrentDownload { MovieId = fast.Id, MovieCode = fast.Code, GrabbedAt = At(3, 1, 18) });
+        // Only a better version of one that was there.
+        var upgraded = Local("BETTER-001", At(2, 1));
+        await factory.AddRangeAsync(upgraded, Play(upgraded, At(4, 1)));
+        await factory.AddAsync(new TorrentDownload { MovieId = upgraded.Id, MovieCode = upgraded.Code, GrabbedAt = At(4, 1, 19) });
         // Taken over: when it was grabbed isn't known.
         var takenOver = Local("TAKEN-001", At(5, 1));
         await factory.AddRangeAsync(takenOver, Play(takenOver, At(5, 1)));

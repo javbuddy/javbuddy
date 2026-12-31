@@ -138,7 +138,7 @@ public sealed record WrappedStory(WrappedMovie Movie, string Title, string Text)
 public sealed record WrappedLibrary(
     IReadOnlyList<WrappedAdded> Added, (int Before, int After)? Growth, IReadOnlyList<WrappedFact> Facts, IReadOnlyList<WrappedFact> Extras, bool WatchedKnown = true);
 
-/// <param name="FirstWatched">By the end of the year, or null.</param>
+/// <param name="FirstWatched">In the year or since, or null.</param>
 public sealed record WrappedAdded(int Id, string Code, DateTime AddedAt, DateTime? FirstWatched);
 
 /// <param name="Story">When it was, and what of.</param>

@@ -28,6 +28,9 @@ public class ViewerTypesTests
     public void EachHabit_MakesItsType()
     {
         Assert.Equal(ViewerType.NightOwl, Of(Mixed().Select(p => p with { StartedAt = p.StartedAt.Date.AddHours(23) }))!.Main.Type);
+        // Most of it can be after 22:00 when it began before.
+        var early = Of(Mixed().Select(p => p with { StartedAt = p.StartedAt.Date.AddHours(21.5), Seconds = 9000 }))!;
+        Assert.Equal((ViewerType.NightOwl, true), (early.Main.Type, early.Movies.Count > 0));
         Assert.Equal(ViewerType.Rewatcher, Of(Mixed().Select((p, i) => p with { Code = $"AAA-{i % 4}" }))!.Main.Type);
         Assert.Equal(ViewerType.Marathoner, Of(Mixed().Select(p => p with { Seconds = 5 * 3600 }))!.Main.Type);
         Assert.Equal(ViewerType.ClipLooper, Of(Mixed().Select((p, i) => Clip(p.Code, p.StartedAt, i, 600, actors: [i + 1])))!.Main.Type);

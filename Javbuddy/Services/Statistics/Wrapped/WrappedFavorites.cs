@@ -47,7 +47,7 @@ public static class WrappedFavorites
             .MaxBy(m => m.Days);
         return new WrappedMovies(
             [.. movies.Take(TopCount)],
-            WrappedInput.Best(new WrappedExtra(WrappedText.Count(parts.Days, "day"), $"to get through {parts.Code}", parts.Days / 3.0)));
+            WrappedInput.Best(new WrappedExtra(WrappedText.Count(parts.Days, "day"), $"to reach the running time of {parts.Code}", parts.Days / 3.0)));
     }
 
     /// <summary>On how many days a movie was played until nearly all of it had run, or 0 when it never did.</summary>
@@ -235,7 +235,7 @@ public static class WrappedFavorites
             .FirstOrDefault();
         if (tag.High == 0) return null;
         var (from, to) = falling ? (tag.High, tag.Low) : (tag.Low, tag.High);
-        return new WrappedExtra(input.Tags[tag.Id], $"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", tag.Times / 3, Together: Tagged(input, tag.Id, falling ? "a tag you watched less" : "a tag you watched more"), Label: label, Meaning: meaning);
+        return new WrappedExtra(input.Tags[tag.Id], $"{WrappedText.Percent(from)} to {WrappedText.Percent(to)}", tag.Times / 3, Together: Tagged(input, tag.Id, falling ? "a smaller part of your time" : "a bigger part of your time"), Label: label, Meaning: meaning);
     }
 
     private static WrappedExtra? Studios(WrappedInput input)

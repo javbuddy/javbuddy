@@ -20,6 +20,14 @@ public class WrappedRhythmTests
     }
 
     [Fact]
+    public void ASession_WithTwoPlayersAtOnce_IsNoLongerThanItTook()
+    {
+        var session = Assert.Single(WrappedRhythm.Sessions([Play("AAA-001", At(1, 1, 20), 7200), Play("AAA-002", At(1, 1, 21), 7200)]));
+
+        Assert.Equal((At(1, 1, 23), 10800.0), (session.EndedAt, session.Seconds));
+    }
+
+    [Fact]
     public void Time_IsHeldAgainstTheSameDaysOfTheYearBefore()
     {
         var input = Input(
@@ -118,6 +126,33 @@ public class WrappedRhythmTests
     }
 
     [Fact]
+    public void Clock_LeavesOutANightThatWentOnIntoTheMorning_AndNamesTheDayItBeganOn()
+    {
+        var clock = WrappedRhythm.Clock(Input([
+            .. Daily(7), Play("BBB-001", At(2, 1, 4), 3600), Play("BBB-002", At(2, 1, 5, 5), 3 * 3600), Play("BBB-003", At(12, 31, 23), 4 * 3600)]))!;
+
+        Assert.Contains(clock.Extras, e => (e.Value, Plain(e.Text)) == ("03:00", "latest night, 31 Dec"));
+    }
+
+    [Fact]
+    public void WhatBeganInTheYearBefore_IsNamedByNewYear()
+    {
+        var input = Input([.. Enumerable.Range(0, 12).Select(i => Clip("AAA-001", At(1, 1, 1).AddMinutes(i * 3), i)), .. Daily(7, i => Play("BBB-001", At(1, 2).AddDays(i / 2), 9000))]);
+
+        Assert.Equal("On 1 Jan, from 1 movie", Plain(WrappedRhythm.Records(input, WrappedRhythm.Sessions(input.Playbacks))!.Single(r => r.Text == "in one evening").Story));
+        var week = Input(Daily(7, i => Play("AAA-001", At(1, 1).AddDays(i), i < 5 ? 9000 : 60)));
+        Assert.Contains(WrappedRhythm.Calendar(week)!.Extras, e => Plain(e.Text) == "busiest week, from 1 Jan" && e.Days!.From == At(1, 1, 0));
+    }
+
+    [Fact]
+    public void AMorning_IsNoEvening()
+    {
+        var input = Input([.. Enumerable.Range(0, 12).Select(i => Clip("AAA-001", At(5, 1, 9).AddMinutes(i * 5), i)), Play("AAA-002", At(6, 1), 5000)]);
+
+        Assert.DoesNotContain(WrappedRhythm.Records(input, WrappedRhythm.Sessions(input.Playbacks)) ?? [], r => r.Text == "in one evening");
+    }
+
+    [Fact]
     public void Records_NeedTwo()
     {
         var input = Input([Play("AAA-001", At(1, 1), 7000)]);
@@ -154,6 +189,6 @@ public class WrappedRhythmTests
 
         var records = WrappedRhythm.Records(input, WrappedRhythm.Sessions(input.Playbacks))!;
 
-        Assert.Equal(("12 clips", "On 1 May, from 1 movie"), (Plain(records[1].Value), Plain(records[1].Story)));
+        Assert.Equal(("12 clip plays", "On 1 May, from 1 movie"), (Plain(records[1].Value), Plain(records[1].Story)));
     }
 }
