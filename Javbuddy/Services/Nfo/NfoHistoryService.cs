@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
@@ -68,8 +70,7 @@ public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory,
 
     /// <summary>Stages <paramref name="previousContent"/> as the movie's newest generation on
     /// <paramref name="db"/> and removes the ones beyond <see cref="GenerationsKept"/>, those an automatic write made first; the caller's
-    /// SaveChangesAsync persists both. Nothing is staged for a write that didn't change the file. With
-    /// <paramref name="imported"/> the content is a file the movie was imported from, so Javbuddy didn't make it.</summary>
+    /// SaveChangesAsync persists both. Nothing is staged for a write that didn't change the file.</summary>
     public static async Task AddGenerationAsync(
         AppDbContext db,
         int movieId,
@@ -77,8 +78,7 @@ public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory,
         string? newContent,
         NfoWriteTrigger trigger,
         DateTime now,
-        CancellationToken ct,
-        bool imported = false)
+        CancellationToken ct)
     {
         if (previousContent is null || string.Equals(previousContent, newContent, StringComparison.Ordinal)) return;
 
@@ -96,11 +96,14 @@ public sealed class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory,
             MovieId = movieId,
             ReplacedAtUtc = now,
             Trigger = trigger,
-            // The newest stored version is the one the last write replaced.
-            MadeAutomatically = !imported && stored is [.., { Trigger: NfoWriteTrigger.AutoResolve }],
+            // Only what the last automatic write wrote, to the letter: anything else was edited, imported or sorted since.
+            MadeAutomatically = stored is [.., { ReplacedByHash: { } last }] && last == Hash(previousContent),
+            ReplacedByHash = trigger == NfoWriteTrigger.AutoResolve && newContent is not null ? Hash(newContent) : null,
             Content = previousContent,
         });
     }
+
+    private static string Hash(string content) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 
     public async Task<IReadOnlyList<NfoGenerationItem>> GetGenerationsAsync(int movieId, CancellationToken ct = default)
     {

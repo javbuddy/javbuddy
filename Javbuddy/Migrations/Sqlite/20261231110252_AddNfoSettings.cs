@@ -1,12 +1,11 @@
 using Microsoft.EntityFrameworkCore.Migrations;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace Javbuddy.Migrations.Postgres;
+namespace Javbuddy.Migrations.Sqlite;
 
 /// <inheritdoc />
-public partial class _20261231103004_AddNfoSettings : Migration
+public partial class _20261231110252_AddNfoSettings : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -14,29 +13,36 @@ public partial class _20261231103004_AddNfoSettings : Migration
         migrationBuilder.AddColumn<bool>(
             name: "MadeAutomatically",
             table: "NfoGenerations",
-            type: "boolean",
+            type: "INTEGER",
             nullable: false,
             defaultValue: false);
 
-        migrationBuilder.AddColumn<long>(
+        migrationBuilder.AddColumn<string>(
+            name: "ReplacedByHash",
+            table: "NfoGenerations",
+            type: "TEXT",
+            maxLength: 64,
+            nullable: true);
+
+        migrationBuilder.AddColumn<DateTime>(
             name: "NfoImportedLastWriteUtc",
             table: "Movies",
-            type: "bigint",
+            type: "TEXT",
             nullable: true);
 
         migrationBuilder.AddColumn<long>(
             name: "NfoImportedSize",
             table: "Movies",
-            type: "bigint",
+            type: "INTEGER",
             nullable: true);
 
         migrationBuilder.CreateTable(
             name: "NfoSettings",
             columns: table => new
             {
-                Id = table.Column<int>(type: "integer", nullable: false)
-                    .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                AutoResolveDrift = table.Column<string>(type: "text", nullable: false)
+                Id = table.Column<int>(type: "INTEGER", nullable: false)
+                    .Annotation("Sqlite:Autoincrement", true),
+                AutoResolveDrift = table.Column<string>(type: "TEXT", maxLength: 20, nullable: false)
             },
             constraints: table => table.PrimaryKey("PK_NfoSettings", x => x.Id));
     }
@@ -49,6 +55,10 @@ public partial class _20261231103004_AddNfoSettings : Migration
 
         migrationBuilder.DropColumn(
             name: "MadeAutomatically",
+            table: "NfoGenerations");
+
+        migrationBuilder.DropColumn(
+            name: "ReplacedByHash",
             table: "NfoGenerations");
 
         migrationBuilder.DropColumn(

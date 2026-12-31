@@ -57,7 +57,7 @@
         (NfoAutoResolveMode.OnImport, "nfo-auto-resolve-import", "On import",
             "When a sort or a rescan imports a movie, the actor names, genres and runtime are written back the way Javbuddy stores them. The first scan of an existing library can change many files."),
         (NfoAutoResolveMode.Always, "nfo-auto-resolve-always", "Always",
-            "Also after every later change in Javbuddy. The next library rescan also writes all drift marked \"Javbuddy changed\" that is there already."),
+            "Also after every later change in Javbuddy. The next library rescan also writes all drift marked \"Javbuddy changed\" that is there already, except ratings, which it never writes to a file."),
     ];
 
     private NfoSettings? settings;

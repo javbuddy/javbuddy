@@ -166,12 +166,13 @@ public interface INfoSyncService
 
     /// <summary>Checks the movie's .nfo and, when all of its drift is Javbuddy's own (JavbuddyChanged), writes it to the
     /// file as <see cref="PushNfoDriftAsync"/> does. With <paramref name="onlyImported"/> only for a movie whose import
-    /// isn't written back yet (Movie.NfoImportedLastWriteUtc).</summary>
+    /// isn't written back yet (Movie.NfoImportedLastWriteUtc), and only what an import normalizes: actor names, genres and
+    /// runtime. A file with any field changed outside Javbuddy is left alone, also where that isn't drift.</summary>
     Task<NfoAutoResolveResult> ResolveOwnDriftAsync(int movieId, bool onlyImported, CancellationToken ct = default);
 
-    /// <summary>Settles that what importing the movie's .nfo normalized isn't written back (Movie.NfoImportedLastWriteUtc).
+    /// <summary>Settles that what importing the movies' .nfo files normalized isn't written back (Movie.NfoImportedLastWriteUtc).
     /// The drift stays as recorded. Does nothing for an import no check has looked at yet.</summary>
-    Task ForgetImportAsync(int movieId, CancellationToken ct = default);
+    Task ForgetImportsAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
 }
 
 public enum NfoAutoResolveResult
@@ -220,11 +221,12 @@ public sealed class NfoSyncService(
             .Distinct()
             .ToListAsync(ct);
 
-        var movies = await db.Movies
+        // The other actors tell cast members apart whose names differ only by a number, as in SyncActorAsync.
+        var movies = await db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies)
             .AsNoTracking()
             .Where(m => movieIds.Contains(m.Id))
             .OrderBy(m => m.Code)
-            .ToListAsync(ct);
+            .ToListAsync(ct), ct);
 
         var previews = new List<ActorNfoMoviePreview>();
 
@@ -236,7 +238,7 @@ public sealed class NfoSyncService(
             ActorNfoCheck check;
             try
             {
-                check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+                check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, CastMatchers(movie), ct);
             }
             catch (XmlException ex)
             {
@@ -321,11 +323,12 @@ public sealed class NfoSyncService(
 
             try
             {
-                var (check, rename) = await RenameActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+                var castMatchers = CastMatchers(movie);
+                var (check, rename) = await RenameActorInNfoAsync(nfoPath, nameMatcher, canonicalName, castMatchers, ct);
                 if (rename?.Written.Status == NfoWriteStatus.FileChanged)
                 {
                     // Edited after it was read: once more, on the file as it is now.
-                    (check, rename) = await RenameActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+                    (check, rename) = await RenameActorInNfoAsync(nfoPath, nameMatcher, canonicalName, castMatchers, ct);
                 }
                 if (nfoPath is null || rename is null)
                 {
@@ -347,7 +350,7 @@ public sealed class NfoSyncService(
 
                 // Update timestamps and MetaActresses in database
                 await SaveWriteAsync(movieDb, movie, preWrite, root, written, nfoPath, NfoWriteTrigger.ActorSync,
-                    m => UpdateMovieMetaActresses(m, nameMatcher, canonicalName));
+                    m => UpdateMovieMetaActresses(m, nameMatcher, canonicalName, castMatchers: CastMatchers(m)));
 
                 updatedCount++;
                 results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.UpToDate, "Updated successfully."));
@@ -546,7 +549,8 @@ public sealed class NfoSyncService(
         var imported = movie.NfoImportedLastWriteUtc == info.LastWriteTimeUtc
             && movie.NfoImportedSize == info.Length
             && !(reread && baseline?.LastDisk is { } last && !NfoDriftDetector.AreSame(last, disk));
-        var outcome = NfoDriftDetector.Evaluate(movie, disk, baseline, settled: imported ? disk : null);
+        var outcome = NfoDriftDetector.Evaluate(movie, disk, baseline, settled: imported ? disk : null,
+            editedSinceImport: movie.NfoImportedLastWriteUtc is not null && !imported);
         var forget = movie.NfoImportedLastWriteUtc is not null && (!imported || outcome.Kind == NfoDriftKind.None);
         if (forget) (movie.NfoImportedLastWriteUtc, movie.NfoImportedSize) = (null, null);
         var applied = ApplyOutcome(movie, outcome, info.LastWriteTimeUtc, info.Length);
@@ -597,6 +601,8 @@ public sealed class NfoSyncService(
             baseline,
             preWriteDisk: preWrite,
             settled: reviewed);
+        // Asked for by the user: an outside edit it had nothing to say about no longer holds back automatic writes.
+        if (trigger == NfoWriteTrigger.DriftPush) outcome = outcome with { Baseline = NfoDriftDetector.SettleOneSided(movie, outcome.Baseline) };
 
         // An actor sync or an edit writes only its own fields: the rest of an import is then still to be written, now to this file.
         var stillImported = trigger is NfoWriteTrigger.ActorSync or NfoWriteTrigger.MetadataSync
@@ -660,10 +666,8 @@ public sealed class NfoSyncService(
         {
             target.MediaNfoLastWriteUtc = written.LastWriteUtc;
             updateCast(target);
-            // Asked before RecordWrite clears it.
-            var imported = target.NfoImportedLastWriteUtc is not null;
             RecordWrite(target, preWrite, writtenRoot, written, trigger, reviewed);
-            await NfoHistoryService.AddGenerationAsync(context, target.Id, written.PreviousContent, newContent: null, trigger, timeProvider.GetUtcNow().UtcDateTime, ct, imported);
+            await NfoHistoryService.AddGenerationAsync(context, target.Id, written.PreviousContent, written.Content, trigger, timeProvider.GetUtcNow().UtcDateTime, ct);
             await context.SaveChangesAsync(ct);
         }
 
@@ -699,11 +703,20 @@ public sealed class NfoSyncService(
     /// <summary>Puts each linked actor's main name into the cast text, for the names the .nfo now has.</summary>
     private static void NameLinkedActors(Movie movie)
     {
-        foreach (var actor in movie.MovieActors.Select(ma => ma.Actor).Where(a => a != null && a.HasName).ToList())
+        var actors = LinkedActors(movie);
+        var matchers = actors.Select(a => CreateNameMatcher(a, null)).ToList();
+        foreach (var (actor, matcher) in actors.Zip(matchers))
         {
-            UpdateMovieMetaActresses(movie, CreateNameMatcher(actor, null), actor.DisplayName);
+            UpdateMovieMetaActresses(movie, matcher, actor.DisplayName, castMatchers: matchers);
         }
     }
+
+    private static List<Actor> LinkedActors(Movie movie) =>
+        movie.MovieActors.Select(ma => ma.Actor).Where(a => a != null && a.HasName).ToList();
+
+    /// <summary>How the names of the movie's linked actors are matched, to tell cast members apart whose names differ only
+    /// by a number.</summary>
+    private static List<HashSet<string>> CastMatchers(Movie movie) => LinkedActors(movie).ConvertAll(a => CreateNameMatcher(a, null));
 
     /// <summary>The movie, tracked, with what a drift check compares and a proposed .nfo is built from.</summary>
     private static Task<Movie?> LoadForNfoAsync(AppDbContext db, int movieId, CancellationToken ct) =>
@@ -874,10 +887,7 @@ public sealed class NfoSyncService(
     private static bool ApplyProposedChanges(Movie movie, XElement root)
     {
         var fieldsChanged = ApplyFieldUpdates(movie, root);
-        var actorsChanged = ReconcileActors(root, movie.MovieActors
-            .Select(ma => ma.Actor)
-            .Where(a => a != null && a.HasName)
-            .ToList());
+        var actorsChanged = ReconcileActors(root, LinkedActors(movie));
         return fieldsChanged || actorsChanged;
     }
 
@@ -889,9 +899,10 @@ public sealed class NfoSyncService(
     private static bool ReconcileActors(XElement root, IReadOnlyList<Actor> linkedActors)
     {
         var changed = false;
-        foreach (var actor in linkedActors)
+        var matchers = linkedActors.Select(a => CreateNameMatcher(a, null)).ToList();
+        foreach (var (actor, matcher) in linkedActors.Zip(matchers))
         {
-            var match = MatchActor(root, CreateNameMatcher(actor, null), actor.DisplayName, linkedActors.Count);
+            var match = MatchActor(root, matcher, actor.DisplayName, matchers, linkedActors.Count);
             if (match.Elements.Count == 0)
             {
                 root.Add(new XElement("actor", new XElement("name", actor.DisplayName)));
@@ -912,9 +923,10 @@ public sealed class NfoSyncService(
     /// entry under the canonical name.</summary>
     private sealed record ActorNfoMatch(List<XElement> Elements, IReadOnlyList<string> CurrentNames, bool IsUpToDate);
 
-    private static ActorNfoMatch MatchActor(XElement root, HashSet<string> nameMatcher, string canonicalName, int linkedActorCount = 0)
+    private static ActorNfoMatch MatchActor(XElement root, HashSet<string> nameMatcher, string canonicalName,
+        IReadOnlyCollection<HashSet<string>> castMatchers, int linkedActorCount = 0)
     {
-        var elements = FindMatchingActorElements(root, nameMatcher, linkedActorCount);
+        var elements = FindMatchingActorElements(root, nameMatcher, linkedActorCount, castMatchers);
         var currentNames = elements
             .Select(a => a.Element("name")?.Value?.Trim())
             .Where(n => !string.IsNullOrWhiteSpace(n))
@@ -933,7 +945,7 @@ public sealed class NfoSyncService(
     /// <summary>Classifies a movie's .nfo for <see cref="PreviewSyncActorAsync"/> and <see cref="SyncActorAsync"/> without
     /// writing anything. A file that can't be read or parsed throws: the two handle different exceptions.</summary>
     private static async Task<ActorNfoCheck> CheckActorInNfoAsync(
-        string? nfoPath, HashSet<string> nameMatcher, string canonicalName, CancellationToken ct)
+        string? nfoPath, HashSet<string> nameMatcher, string canonicalName, IReadOnlyCollection<HashSet<string>> castMatchers, CancellationToken ct)
     {
         if (nfoPath is null) return new(ActorNfoMovieStatus.NoNfoFound);
         if (new FileInfo(nfoPath).IsReadOnly) return new(ActorNfoMovieStatus.ReadOnly, "File is marked read-only.");
@@ -941,7 +953,7 @@ public sealed class NfoSyncService(
         var doc = await NfoText.LoadAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
         if (doc.Xml.Root is not { } root) return new(ActorNfoMovieStatus.InvalidXml, "Missing root element.");
 
-        var match = MatchActor(root, nameMatcher, canonicalName);
+        var match = MatchActor(root, nameMatcher, canonicalName, castMatchers);
         if (match.Elements.Count == 0) return new(ActorNfoMovieStatus.NoMatchingActorInNfo);
 
         return new(match.IsUpToDate ? ActorNfoMovieStatus.UpToDate : ActorNfoMovieStatus.WillUpdate, Match: match, Document: doc);
@@ -953,9 +965,9 @@ public sealed class NfoSyncService(
     /// <summary>Renames the actor in one .nfo, when <see cref="CheckActorInNfoAsync"/> finds something to rename. The
     /// rename is null when it doesn't.</summary>
     private static async Task<(ActorNfoCheck Check, ActorNfoRename? Rename)> RenameActorInNfoAsync(
-        string? nfoPath, HashSet<string> nameMatcher, string canonicalName, CancellationToken ct)
+        string? nfoPath, HashSet<string> nameMatcher, string canonicalName, IReadOnlyCollection<HashSet<string>> castMatchers, CancellationToken ct)
     {
-        var check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, ct);
+        var check = await CheckActorInNfoAsync(nfoPath, nameMatcher, canonicalName, castMatchers, ct);
         if (nfoPath is null || check is not { Status: ActorNfoMovieStatus.WillUpdate, Match: { } match, Document: { Xml.Root: { } root } nfo })
         {
             return (check, null);
@@ -1036,7 +1048,7 @@ public sealed class NfoSyncService(
         FileChanged,
     }
 
-    private async Task<PushOutcome> PushOneAsync(int movieId, bool includeExternal, NfoWriteTrigger trigger, CancellationToken ct)
+    private async Task<PushOutcome> PushOneAsync(int movieId, bool includeExternal, NfoWriteTrigger trigger, CancellationToken ct, bool onlyImported = false)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await LoadForNfoAsync(db, movieId, ct);
@@ -1058,13 +1070,22 @@ public sealed class NfoSyncService(
             {
                 return PushOutcome.FileChanged;
             }
-            if (!ApplyProposedChanges(movie, root)) return PushOutcome.NothingToWrite;
+            if (trigger == NfoWriteTrigger.AutoResolve && !NfoDriftDetector.MayWriteUnasked(movie, NfoBaselineState.FromJson(movie.NfoBaselineJson)))
+            {
+                return PushOutcome.SkippedExternal;
+            }
+            // Not what was edited in Javbuddy while the import was waiting.
+            var anyChange = onlyImported
+                ? ApplyImportedFields(movie, root) | ReconcileActors(root, LinkedActors(movie))
+                : ApplyProposedChanges(movie, root);
+            if (!anyChange) return PushOutcome.NothingToWrite;
 
             var result = await NfoFileWriter.WriteXmlAsync(nfoPath, nfo, ct);
             if (result.Status == NfoWriteStatus.FileChanged) return PushOutcome.FileChanged;
             if (result.Status != NfoWriteStatus.Saved) return PushOutcome.Failed;
 
             var saved = await SaveWriteAsync(db, movie, preWrite, root, result, nfoPath, trigger, NameLinkedActors);
+            if (trigger == NfoWriteTrigger.AutoResolve && result.Content == result.PreviousContent) return PushOutcome.NothingToWrite;
             return saved.NfoDriftKind == NfoDriftKind.None ? PushOutcome.Written : PushOutcome.WrittenStillDrifting;
         }
         // Tried again by every library rescan, and NfoAutoResolveQueue says that files can't be written.
@@ -1091,7 +1112,7 @@ public sealed class NfoSyncService(
             await MovieConcurrency.RetryAsync(() => CheckMovieNfoDriftCoreAsync(movieId, record: true, ct, reread: tries > 0));
             // The check found that the imported file is gone or edited, or that nothing differs.
             if (onlyImported && !await IsImportPendingAsync(movieId, ct)) return NfoAutoResolveResult.NothingToDo;
-            outcome = await PushOneAsync(movieId, includeExternal: false, NfoWriteTrigger.AutoResolve, ct);
+            outcome = await PushOneAsync(movieId, includeExternal: false, NfoWriteTrigger.AutoResolve, ct, onlyImported);
         }
 
         switch (outcome)
@@ -1101,7 +1122,7 @@ public sealed class NfoSyncService(
             case PushOutcome.Failed or PushOutcome.FileChanged:
                 return NfoAutoResolveResult.NotWritten;
             case PushOutcome.NothingToWrite:
-                await ForgetImportAsync(movieId, ct);
+                await ForgetImportsAsync([movieId], ct);
                 break;
         }
         return NfoAutoResolveResult.NothingToDo;
@@ -1113,12 +1134,12 @@ public sealed class NfoSyncService(
         return await db.Movies.AnyAsync(m => m.Id == movieId && m.NfoImportedLastWriteUtc != null, ct);
     }
 
-    public async Task ForgetImportAsync(int movieId, CancellationToken ct = default)
+    public async Task ForgetImportsAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // The check stored the file it looked at as the baseline's.
         await db.Movies
-            .Where(m => m.Id == movieId && m.NfoImportedLastWriteUtc != null
+            .Where(m => movieIds.Contains(m.Id) && m.NfoImportedLastWriteUtc != null
                 && m.NfoImportedLastWriteUtc == m.NfoBaselineLastWriteUtc && m.NfoImportedSize == m.NfoBaselineSize)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(m => m.NfoImportedLastWriteUtc, (DateTime?)null)
@@ -1257,7 +1278,7 @@ public sealed class NfoSyncService(
         // What the import normalized reads as Javbuddy's change, unless the file was edited since.
         await CheckMovieNfoConflictAsync(movieId, ct);
         // Asked for by the user, who chose the file's side: "On import" is about sorts and rescans.
-        await ForgetImportAsync(movieId, ct);
+        await ForgetImportsAsync([movieId], ct);
         return new(true, false);
     }
 }

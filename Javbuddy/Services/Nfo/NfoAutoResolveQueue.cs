@@ -52,7 +52,7 @@ public sealed class NfoAutoResolveQueue(
         {
             await foreach (var movieId in channel.Reader.ReadAllAsync(stoppingToken))
             {
-                await WaitUntilQuietAsync(movieId, stoppingToken);
+                if (!await WaitUntilQuietAsync(movieId, stoppingToken)) continue;
                 try
                 {
                     await ResolveAsync(movieId, stoppingToken);
@@ -68,23 +68,37 @@ public sealed class NfoAutoResolveQueue(
         }
     }
 
-    /// <summary>Takes the movie off the queue once nothing has queued it again for <see cref="QuietTime"/>.</summary>
-    private async Task WaitUntilQuietAsync(int movieId, CancellationToken ct)
+    /// <summary>Takes the movie off the queue once nothing has queued it again for <see cref="QuietTime"/>. False when
+    /// it was handled along with an earlier one (<see cref="TakeAllDue"/>).</summary>
+    private async Task<bool> WaitUntilQuietAsync(int movieId, CancellationToken ct)
     {
         while (true)
         {
             TimeSpan left;
             lock (waiting)
             {
-                left = waiting[movieId] - timeProvider.GetUtcNow();
+                if (!waiting.TryGetValue(movieId, out var due)) return false;
+                left = due - timeProvider.GetUtcNow();
                 if (left <= TimeSpan.Zero)
                 {
                     // Removed first, so a change that lands during the write queues the movie again.
                     waiting.Remove(movieId);
-                    return;
+                    return true;
                 }
             }
             await Task.Delay(left, timeProvider, ct);
+        }
+    }
+
+    /// <summary>Takes every movie off the queue whose turn has come.</summary>
+    private List<int> TakeAllDue()
+    {
+        var now = timeProvider.GetUtcNow();
+        lock (waiting)
+        {
+            var due = waiting.Where(w => w.Value <= now).Select(w => w.Key).ToList();
+            foreach (var movieId in due) waiting.Remove(movieId);
+            return due;
         }
     }
 
@@ -96,8 +110,9 @@ public sealed class NfoAutoResolveQueue(
         var nfoSync = scope.ServiceProvider.GetRequiredService<INfoSyncService>();
         if (mode == NfoAutoResolveMode.Never)
         {
-            // Imported while the answer was no: choosing "On import" later is about the imports after it.
-            await nfoSync.ForgetImportAsync(movieId, ct);
+            // Imported while the answer was no: choosing "On import" later is about the imports after it. All at once, because
+            // a library rescan queues every movie with drift.
+            foreach (var chunk in TakeAllDue().Prepend(movieId).Chunk(500)) await nfoSync.ForgetImportsAsync(chunk, ct);
             return;
         }
 

@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231103004_AddNfoSettings";
+    public override string LastMigrationId => "20261231110255_AddNfoSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2095,6 +2095,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("ReplacedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ReplacedByHash")
+                    .HasColumnType("text");
 
                 b.Property<string>("Trigger")
                     .IsRequired()

@@ -58,14 +58,17 @@ public static partial class NfoActorMatching
         return matcher;
     }
 
-    public static List<XElement> FindMatchingActorElements(XElement root, HashSet<string> nameMatcher, int linkedActorCount = 0)
+    /// <summary>The movie's &lt;actor&gt; elements that mean the actor <paramref name="nameMatcher"/> is of.
+    /// <paramref name="castMatchers"/> are those of all the movie's linked actors: see <see cref="MatchesInCast"/>.</summary>
+    public static List<XElement> FindMatchingActorElements(XElement root, HashSet<string> nameMatcher, int linkedActorCount = 0,
+        IReadOnlyCollection<HashSet<string>>? castMatchers = null)
     {
         var matching = new List<XElement>();
 
         foreach (var actorEl in root.Elements("actor"))
         {
             var name = actorEl.Element("name")?.Value?.Trim();
-            if (!string.IsNullOrWhiteSpace(name) && Matches(name, nameMatcher))
+            if (!string.IsNullOrWhiteSpace(name) && MatchesInCast(name, nameMatcher, castMatchers))
             {
                 matching.Add(actorEl);
                 continue;
@@ -74,7 +77,7 @@ public static partial class NfoActorMatching
             var altName = actorEl.Element("altname")?.Value?.Trim()
                 ?? actorEl.Element("japanesename")?.Value?.Trim()
                 ?? actorEl.Element("japanese_name")?.Value?.Trim();
-            if (!string.IsNullOrWhiteSpace(altName) && Matches(altName, nameMatcher))
+            if (!string.IsNullOrWhiteSpace(altName) && MatchesInCast(altName, nameMatcher, castMatchers))
             {
                 matching.Add(actorEl);
                 continue;
@@ -83,7 +86,7 @@ public static partial class NfoActorMatching
             foreach (var aliasEl in actorEl.Elements("alias"))
             {
                 var v = aliasEl.Value?.Trim();
-                if (!string.IsNullOrWhiteSpace(v) && Matches(v, nameMatcher))
+                if (!string.IsNullOrWhiteSpace(v) && MatchesInCast(v, nameMatcher, castMatchers))
                 {
                     matching.Add(actorEl);
                     break;
@@ -99,11 +102,18 @@ public static partial class NfoActorMatching
             : matching;
     }
 
+    /// <summary>As <see cref="Matches"/>, but a name that is exactly another cast member's doesn't match only because its
+    /// number was ignored: "Rin2" isn't "Rin" where both play.</summary>
+    private static bool MatchesInCast(string value, HashSet<string> nameMatcher, IReadOnlyCollection<HashSet<string>>? castMatchers) =>
+        Matches(value, nameMatcher)
+        && (castMatchers is null || MatchesExactly(value, nameMatcher) || !castMatchers.Any(m => MatchesExactly(value, m)));
+
+    private static bool MatchesExactly(string value, HashSet<string> nameMatcher) =>
+        nameMatcher.Contains(value) || (value.CompactName() is { Length: > 0 } compact && nameMatcher.Contains(compact));
+
     public static bool Matches(string value, HashSet<string> nameMatcher)
     {
-        if (nameMatcher.Contains(value)) return true;
-        var compact = value.CompactName();
-        if (compact.Length > 0 && nameMatcher.Contains(compact)) return true;
+        if (MatchesExactly(value, nameMatcher)) return true;
 
         // Strip trailing scraper disambiguation suffixes, e.g. "Hashimoto Arina2",
         // "Hashimoto Arina (2)", "Hashimoto Arina_2", "Hashimoto Arina #2",
@@ -173,7 +183,8 @@ public static partial class NfoActorMatching
         }
     }
 
-    public static void UpdateMovieMetaActresses(Movie movie, HashSet<string> nameMatcher, string canonicalName, bool addIfMissing = true)
+    public static void UpdateMovieMetaActresses(Movie movie, HashSet<string> nameMatcher, string canonicalName, bool addIfMissing = true,
+        IReadOnlyCollection<HashSet<string>>? castMatchers = null)
     {
         if (string.IsNullOrWhiteSpace(movie.MetaActresses))
         {
@@ -190,7 +201,7 @@ public static partial class NfoActorMatching
 
         foreach (var part in parts)
         {
-            if (Matches(part, nameMatcher))
+            if (MatchesInCast(part, nameMatcher, castMatchers))
             {
                 if (!updated.Contains(canonicalName, StringComparer.OrdinalIgnoreCase))
                 {

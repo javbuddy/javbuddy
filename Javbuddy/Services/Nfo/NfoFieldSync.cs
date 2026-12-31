@@ -39,6 +39,10 @@ public static class NfoFieldSync
         return changed;
     }
 
+    /// <summary>The part of <see cref="ApplyFieldUpdates"/> that importing an .nfo normalizes: genres and runtime.</summary>
+    public static bool ApplyImportedFields(Movie movie, XElement root) =>
+        UpdateGenreElements(root, NfoDriftDetector.CanonicalGenres(movie)) | ApplyRuntime(root, movie.MetaRuntimeMinutes);
+
     /// <summary>The runtime part of <see cref="ApplyFieldUpdates"/> on its own.</summary>
     public static bool ApplyRuntime(XElement root, int? minutes) =>
         UpdateOrCreateElement(root,

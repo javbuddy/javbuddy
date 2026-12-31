@@ -148,14 +148,14 @@ public sealed class NfoAutoResolveTests : IDisposable
     }
 
     [Fact]
-    public async Task ForgetImportAsync_SettlesACheckedImport_AndKeepsItsDrift()
+    public async Task ForgetImportsAsync_SettlesACheckedImport_AndKeepsItsDrift()
     {
         var id = await ImportAsync();
-        await sync.ForgetImportAsync(id);
+        await sync.ForgetImportsAsync([id]);
         Assert.NotNull((await MovieAsync()).NfoImportedLastWriteUtc);
 
         await sync.CheckMovieNfoConflictAsync(id);
-        await sync.ForgetImportAsync(id);
+        await sync.ForgetImportsAsync([id]);
 
         Assert.Null((await MovieAsync()).NfoImportedLastWriteUtc);
         Assert.Equal(NfoAutoResolveResult.NothingToDo, await ResolveAsync(id, onlyImported: true));
@@ -184,7 +184,7 @@ public sealed class NfoAutoResolveTests : IDisposable
     {
         var id = await ImportAsync();
         await sync.CheckMovieNfoConflictAsync(id);
-        if (!stillImported) await sync.ForgetImportAsync(id);
+        if (!stillImported) await sync.ForgetImportsAsync([id]);
         var writeTime = File.GetLastWriteTimeUtc(nfoPath);
         var edited = Nfo.Replace("A title", "B title", StringComparison.Ordinal);
         await File.WriteAllTextAsync(nfoPath, edited);
@@ -379,6 +379,203 @@ public sealed class NfoAutoResolveTests : IDisposable
         Assert.Equal(NfoDriftKind.JavbuddyChanged, (await MovieAsync()).NfoDriftKind);
         queue.Received().Enqueue(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Single() == id));
         Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id, onlyImported: true));
+    }
+
+    private async Task Tag(int id, string name)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var tag = await db.Tags.FirstOrDefaultAsync(t => t.Name == name) ?? new Tag { Name = name };
+        db.MovieTags.Add(new MovieTag { MovieId = id, Tag = tag });
+        await db.SaveChangesAsync();
+    }
+    private Task<string> DiskAsync() => File.ReadAllTextAsync(nfoPath);
+
+    [Fact]
+    public async Task GenresAddedOutside_WhereJavbuddyHasNone_SurviveALaterTag()
+    {
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title></movie>");
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title><genre>Hand one</genre><genre>Hand two</genre></movie>");
+        await sync.CheckMovieNfoConflictAsync(id);
+        await Tag(id, "Mine");
+        await ResolveAsync(id);
+        Assert.Contains("Hand one", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task APlotAddedOutside_WhereJavbuddyHasNone_SurvivesALaterOne()
+    {
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title></movie>");
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title><plot>Hand written</plot></movie>");
+        await sync.CheckMovieNfoConflictAsync(id);
+        await SetAsync(m => m.MetaDescription = "Scraped");
+        await ResolveAsync(id);
+        Assert.Contains("Hand written", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ActorsRemovedOutside_StayRemoved_WhenSomethingElseChanges()
+    {
+        var id = await ImportAsync();
+        await ResolveAsync(id);
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title><genre>Drama</genre></movie>");
+        await sync.CheckMovieNfoConflictAsync(id);
+        await SetAsync(m => m.MetaTitle = "Changed here");
+        await ResolveAsync(id);
+        Assert.DoesNotContain("<actor>", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnElementRemovedBetweenItsImportAndTheCheck_StaysRemoved()
+    {
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title><plot>Spoiler</plot></movie>");
+        var id = await ImportAsync();
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title></movie>");
+        await sync.CheckMovieNfoConflictAsync(id);
+        await ResolveAsync(id);
+        Assert.DoesNotContain("Spoiler", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AVersionMadeOutside_AndImported_StaysInTheHistory()
+    {
+        var id = await ImportAsync();
+        await ResolveAsync(id);
+        const string hand = "<movie><title>Hand made</title><genre>Drama</genre><actor><name>Mikami Yua</name></actor></movie>";
+        await File.WriteAllTextAsync(nfoPath, hand);
+        await sync.CheckMovieNfoConflictAsync(id);
+        Assert.True((await sync.ImportMovieNfoAsync(id, hand)).Success);
+        for (var i = 0; i < 7; i++)
+        {
+            await SetAsync(m => m.MetaTitle = $"Change {i}");
+            Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id));
+        }
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Contains(hand, db.NfoGenerations.Select(g => g.Content).ToList());
+    }
+
+    [Fact]
+    public async Task ActorsRemovedInAConflictReview_StayRemoved()
+    {
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+        Assert.True((await sync.ResolveMovieNfoConflictAsync(id, Nfo, "<movie><title>A title</title><genre>Drama</genre></movie>")).Success);
+        await SetAsync(m => m.MetaTitle = "Changed here");
+        await ResolveAsync(id);
+        Assert.DoesNotContain("<actor>", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASetWithOnlyAnOverview_GetsNoName()
+    {
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title><set><overview>About the series</overview></set></movie>");
+        var id = await ImportAsync();
+        await ResolveAsync(id, onlyImported: true);
+        Assert.DoesNotContain("<name>About", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOutsideValueJavbuddyHasNoneFor_HoldsBackOtherWrites_UntilTheUserPushes(bool push)
+    {
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title></movie>");
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>A title</title><plot>Hand written</plot></movie>");
+        await SetAsync(m => m.MetaTitle = "Changed here");
+        Assert.Equal(NfoAutoResolveResult.NothingToDo, await ResolveAsync(id));
+        Assert.Equal(NfoDriftKind.JavbuddyChanged, (await MovieAsync()).NfoDriftKind);
+
+        if (push) Assert.Equal(1, (await sync.PushNfoDriftAsync([id], includeExternal: false)).Written);
+        await SetAsync(m => m.MetaTitle = "Changed again");
+
+        Assert.Equal(push ? NfoAutoResolveResult.Written : NfoAutoResolveResult.NothingToDo, await ResolveAsync(id));
+        // The user's plot still isn't replaced unasked.
+        await SetAsync(m => m.MetaDescription = "Scraped");
+        Assert.Equal(NfoAutoResolveResult.NothingToDo, await ResolveAsync(id));
+        Assert.Contains("Hand written", await DiskAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AValueClearedInJavbuddy_CanBeSetAgain()
+    {
+        var id = await ImportAsync();
+        await ResolveAsync(id);
+        await SetAsync(m => m.MetaTitle = null);
+        await sync.CheckMovieNfoConflictAsync(id);
+        await SetAsync(m => m.MetaTitle = "A new title");
+
+        Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id));
+    }
+
+    [Fact]
+    public async Task OnlyImported_WritesWhatTheImportNormalized_NotAnEditMadeMeanwhile()
+    {
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+        await SetAsync(m => m.MetaTitle = "Edited in Javbuddy");
+
+        Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id, onlyImported: true));
+
+        Assert.Contains("<title>A title</title>", await DiskAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Sale", await DiskAsync(), StringComparison.Ordinal);
+        Assert.Equal(NfoDriftKind.JavbuddyChanged, (await MovieAsync()).NfoDriftKind);
+    }
+
+    [Fact]
+    public async Task ARatingLeftDifferentByAReview_DoesNotHoldBackLaterWrites()
+    {
+        const string original = "<movie><title>A title</title><rating>7</rating></movie>";
+        await File.WriteAllTextAsync(nfoPath, original);
+        var id = await ImportAsync();
+        await sync.CheckMovieNfoConflictAsync(id);
+        await SetAsync(m => (m.MetaTitle, m.MetaRatingScore) = ("Changed here", 8));
+
+        Assert.True((await sync.ResolveMovieNfoConflictAsync(id, original, (await sync.GenerateProposedNfoAsync(id))!)).Success);
+
+        Assert.Equal(NfoDriftKind.JavbuddyChanged, (await MovieAsync()).NfoDriftKind);
+        await SetAsync(m => m.MetaTitle = "Changed again");
+        Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id));
+        // Only the rating is left, which is never written.
+        Assert.Equal(NfoAutoResolveResult.NothingToDo, await ResolveAsync(id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActorsWhoseNamesDifferByANumber_KeepTheirOwnEntries(bool actorSync)
+    {
+        int rin;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Rin" };
+            actor.Aliases.Add(new ActorAlias { Name = "Rin Old" });
+            db.Actors.Add(actor);
+            db.Actors.Add(new Actor { FirstName = "Rin2" });
+            await db.SaveChangesAsync();
+            rin = actor.Id;
+        }
+        await File.WriteAllTextAsync(nfoPath, """
+            <movie><title>A title</title>
+            <actor><name>Rin Old</name><altname>x</altname></actor>
+            <actor><name>Rin2</name><altname>y</altname><thumb>https://example.org/2.jpg</thumb></actor>
+            </movie>
+            """);
+        var id = await ImportAsync();
+
+        if (actorSync) Assert.Equal(1, (await sync.SyncActorAsync(rin)).UpdatedCount);
+        else Assert.Equal(NfoAutoResolveResult.Written, await ResolveAsync(id));
+
+        var written = await DiskAsync();
+        Assert.Contains("<actor><name>Rin</name><altname>x</altname></actor>", written, StringComparison.Ordinal);
+        Assert.Contains("<actor><name>Rin2</name><altname>y</altname><thumb>https://example.org/2.jpg</thumb></actor>", written, StringComparison.Ordinal);
+        await sync.CheckMovieNfoConflictAsync(id);
+        var movie = await MovieAsync();
+        Assert.Equal((NfoDriftKind.None, "Rin, Rin2"), (movie.NfoDriftKind, movie.MetaActresses));
     }
 
     /// <summary>Contexts that can't store an .nfo version, as with a full disk.</summary>

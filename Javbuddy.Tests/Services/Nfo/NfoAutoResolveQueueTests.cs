@@ -62,7 +62,7 @@ public sealed class NfoAutoResolveQueueTests : IDisposable
         await queue.StopAsync(CancellationToken.None);
 
         await nfo.Received(1).ResolveOwnDriftAsync(Last, onlyImported, Arg.Any<CancellationToken>());
-        await nfo.DidNotReceive().ForgetImportAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await nfo.DidNotReceive().ForgetImportsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -70,12 +70,13 @@ public sealed class NfoAutoResolveQueueTests : IDisposable
     {
         Use(NfoAutoResolveMode.Never);
         var forgotten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        nfo.ForgetImportAsync(1, Arg.Any<CancellationToken>()).Returns(_ =>
+        nfo.ForgetImportsAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 1, 2, 3 })), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             forgotten.TrySetResult();
             return Task.CompletedTask;
         });
-        queue.Enqueue([1]);
+        // Together, not one by one.
+        queue.Enqueue([1, 2, 3]);
         time.Advance(NfoAutoResolveQueue.QuietTime);
 
         await queue.StartAsync(CancellationToken.None);

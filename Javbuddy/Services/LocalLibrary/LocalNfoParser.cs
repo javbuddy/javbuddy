@@ -215,7 +215,7 @@ public static class LocalNfoParser
             Director = El("director"),
             Studio = El("studio") ?? El("maker"),
             Label = El("label"),
-            SeriesName = root.Element("set")?.Element("name")?.Value?.Trim() ?? El("set"),
+            SeriesName = NfoDriftDetector.ReadSeries(root),
             RatingScore = rating,
             RatingVotes = ratingVotes,
             RuntimeMinutes = runtimeMinutes,
