@@ -900,8 +900,10 @@
 .wr-card ::deep .wr-counts::before { --wr-count: var(--wr-to); counter-reset: movies var(--wr-count); content: counter(movies); }
 
 /* In the order they arrived in, while the library grows. See wrapped-month-unrolls, and the taste card for why the colors fade. */
-.wr-card ::deep .wr-tile .wr-face-photo { animation: wrapped-movie-rises 0.35s calc(0.2s + var(--wr-turn) * var(--wr-step)) backwards ease-out; }
-.wr-card ::deep .wr-tile > b { animation: wrapped-color-shows 0.2s calc(0.4s + var(--wr-turn) * var(--wr-step)) backwards; }
+.wr-card ::deep .wr-tile .wr-face-photo { animation: none; }
+/* All of it, or its dark ground would show on a glow before its cover does. What is clipped isn't pointed at either. */
+.wr-card ::deep .wr-tile { animation: wrapped-movie-rises 0.35s calc(0.2s + var(--wr-turn) * var(--wr-step)) backwards ease-out; }
+.wr-card ::deep .wr-tile:has(.wr-late) { animation-play-state: paused; }
 .wr-card ::deep .wr-counts::before { animation: wrapped-library-counts calc(var(--wr-tiles) * var(--wr-step) + 0.3s) 0.2s backwards linear; }
 
 @keyframes wrapped-library-counts {
