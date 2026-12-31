@@ -534,7 +534,7 @@
 }
 
 @keyframes wrapped-movie-days {
-    from { clip-path: inset(-2px 100% -2px -8px); }
+    from { clip-path: inset(-2px calc(100% + 8px) -2px -8px); }
     to { clip-path: inset(-2px -8px -2px -8px); }
 }
 
