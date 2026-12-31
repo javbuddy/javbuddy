@@ -37,6 +37,9 @@ export function bind(story, page) {
     };
     const onClick = e => {
         tapsTwice(e);
+        // The one clicked would keep the focus, and be outlined as soon as an arrow key goes on from there. Pressed with a
+        // key (no detail), it keeps it.
+        if (e.detail > 0 && e.target.closest('.gallery-progress-segment, .wr-nav')) story.focus({ preventScroll: true });
         const weed = e.target.closest('.wr-weed');
         if (weed) return gust(weed);
         if (e.target.closest('a, button, [role=alert], .wr-hour, .wr-picked, .wr-month, .wr-layer')) return;
