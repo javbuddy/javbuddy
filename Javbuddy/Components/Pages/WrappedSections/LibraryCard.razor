@@ -3,6 +3,13 @@
 @inherits EntranceCard
 
 <div @ref="Pictures" class="wr-growing @Entrance" style="--wr-step:@FormattableString.Invariant($"{Math.Min(0.06, LongestEntrance / Tiles.Count):0.####}s");--wr-tiles:@Tiles.Count">
+    @* The covers pointed at last, so that one fades out while the next fades in. *@
+    <div class="wr-glows" aria-hidden="true" data-not-saved>
+        @foreach (var code in glows)
+        {
+            <div @key="code" class="wr-glow @(At?[0].Code == code ? "wr-glow-on" : null)" style="background-image:url('@MoviePosterText.ThumbUrl(code, null).Replace("'", "%27")')"></div>
+        }
+    </div>
     @if (At is { } shown)
     {
         <h2 class="wr-tile-story">@(shown.Length == 1 ? shown[0].Code : WrappedText.Count(shown.Length, "movie")) <span>@Story(shown)</span></h2>
@@ -11,28 +18,16 @@
     {
         <h2 class="@(Library.Added.Count >= 100 ? "wr-long" : null)">You added @Library.Added.Count.ToString("N0") movies and watched @(Watched == Library.Added.Count ? "all" : Watched == 0 ? "none" : Watched.ToString("N0"))</h2>
     }
-    <div class="wr-added @(At is null ? null : "wr-added-dimmed")" style="margin-top:@Px(Lead);grid-template-columns:repeat(@Columns,@Px(TileWidth));grid-auto-rows:@Px(TileHeight)" @onpointerleave="() => pointed = null">
+    <div class="wr-added" style="margin-top:@Px(Lead);grid-template-columns:repeat(@Columns,@Px(TileWidth));grid-auto-rows:@Px(TileHeight)" @onpointerleave="() => Choose(null, picked)">
         @foreach (var (index, tile) in Tiles.Index())
         {
             @* Without a mouse to point with, the first tap only picks: see tapsTwice in Wrapped.razor.js. *@
-            <a @key="tile[0].Id" class="wr-tile @(tile.Count(m => m.FirstWatched is not null) * 2 < tile.Length ? "wr-tile-new" : null) @Look(tile)" href="@($"/movies/{Uri.EscapeDataString(tile[0].Code)}")" data-taps-twice
-               style="--wr-turn:@index" aria-label="@($"{tile[0].Code}, {Story(tile)}")" @onpointerenter="e => Point(e, index)" @onfocus="() => (pointed, picked) = (null, index)" @onblur="() => picked = null" @onclick="() => picked = index">
+            <a @key="tile[0].Id" class="wr-tile @(tile.Count(m => m.FirstWatched is not null) * 2 < tile.Length ? "wr-tile-new" : null) @Look(index)" href="@($"/movies/{Uri.EscapeDataString(tile[0].Code)}")" data-taps-twice
+               style="--wr-turn:@index" aria-label="@($"{tile[0].Code}, {Story(tile)}")" @onpointerenter="e => Point(e, index)" @onfocus="() => Choose(null, index)" @onblur="() => Choose(pointed, null)" @onclick="() => Choose(pointed, index)">
                 <span class="wr-face-photo wr-tone-@(index % 5)"><img class="wr-cover-image" src="@MoviePosterText.ThumbUrl(tile[0].Code, null)" alt="" decoding="sync" onerror="this.style.visibility='hidden'" /></span>
                 @if (TileWidth >= 36 && (index == 0 || Tiles[index - 1][0].AddedAt.Month != tile[0].AddedAt.Month))
                 {
                     <b>@WrappedText.ShortMonth(tile[0].AddedAt.Month)</b>
-                }
-            </a>
-        }
-        @if (At is { } tiles)
-        {
-            @* Under a mouse the tiles below stay within reach. Picked by a tap, the next tap on it opens the movie, and may not
-               take the focus from its tile before that. *@
-            <a @key="@($"grown-{tiles[0].Id}")" class="wr-grown @(pointed is null ? "wr-grown-picked" : null)" style="@GrownPlace((pointed ?? picked)!.Value)"
-               href="@($"/movies/{Uri.EscapeDataString(tiles[0].Code)}")" tabindex="-1" aria-hidden="true" @onmousedown="() => { }" @onmousedown:preventDefault>
-                @foreach (var (index, movie) in tiles.Take(MostGrown).Index())
-                {
-                    <span style="--wr-behind:@index"><WrappedCover Movie="new WrappedMovie(movie.Code, false)" Tone="index" Linked="false" Preloaded /></span>
                 }
             </a>
         }
@@ -55,14 +50,16 @@
 @code {
     private const double LongestEntrance = 2;
 
-    // Of the movies a tile stands for, how many show once it is pointed at, one behind the other.
-    private const int MostGrown = 4;
-
     // How high a cover is for its width.
     private const double Poster = 1.5;
 
+    // How many covers glow at most, the last one and those that still fade out.
+    private const int MostGlows = 4;
+
     // Between the tiles, in pixels.
     private const int Gap = 6;
+
+    private readonly List<string> glows = [];
 
     private int? pointed;
     private int? picked;
@@ -109,18 +106,31 @@
         }
     }
 
-    private string? Look(WrappedAdded[] tile) => (pointedFact ?? lit)?.Added is { } added && !tile.Any(m => added.Contains(m.Id)) ? "wr-tile-off" : null;
-
-    // Grows out of the middle of its tile, but stays on the wall.
-    private string GrownPlace(int index)
+    // The one pointed at is lit, and those around it get some of its light.
+    private string? Look(int index)
     {
-        var width = Tall ? 104.0 : 128.0;
-        // Those behind it look out by a fifth each: see .wr-grown.
-        var whole = width * (1 + 0.2 * (Math.Min(Tiles[index].Length, MostGrown) - 1));
-        var (left, top) = (index % Columns * (TileWidth + Gap), index / Columns * (TileHeight + Gap));
-        var toLeft = Math.Clamp(left + (TileWidth - width) / 2, 0, Wall.Width - whole);
-        var toTop = Math.Clamp(top + (TileHeight - width * Poster) / 2, -Lead, Wall.Height - Lead - width * Poster);
-        return $"left:{Px(toLeft)};top:{Px(toTop)};width:{Px(width)};--wr-left:{Px(left)};--wr-top:{Px(top)};--wr-width:{Px(TileWidth)}";
+        if ((pointed ?? picked) is { } at)
+        {
+            var (across, down) = (index % Columns - at % Columns, index / Columns - at / Columns);
+            return (across * across + down * down) switch
+            {
+                0 => "wr-tile-on",
+                <= 2 => "wr-tile-near",
+                <= 5 => "wr-tile-by",
+                _ => "wr-tile-far",
+            };
+        }
+
+        return (pointedFact ?? lit)?.Added is { } added && !Tiles[index].Any(m => added.Contains(m.Id)) ? "wr-tile-off" : null;
+    }
+
+    private void Choose(int? pointed, int? picked)
+    {
+        (this.pointed, this.picked) = (pointed, picked);
+        if (At is not { } tile || (glows.Count > 0 && glows[^1] == tile[0].Code)) return;
+        glows.Remove(tile[0].Code);
+        glows.Add(tile[0].Code);
+        if (glows.Count > MostGlows) glows.RemoveAt(0);
     }
 
     private static string Story(WrappedAdded[] tile)
@@ -145,6 +155,6 @@
     // A finger enters with every tap, which picks already.
     private void Point(PointerEventArgs e, int index)
     {
-        if (e.PointerType == "mouse") pointed = index;
+        if (e.PointerType == "mouse") Choose(index, picked);
     }
 }

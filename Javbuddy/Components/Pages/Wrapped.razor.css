@@ -855,27 +855,38 @@
 
 /* Library: the added movies, one after the other */
 .wr-card ::deep .wr-growing { display: contents; }
+.wr-card:has(.wr-growing) { isolation: isolate; }
 .wr-wide ::deep .wr-growing h2 { font-size: 46px; white-space: nowrap; }
 .wr-tall ::deep .wr-growing h2 { min-height: 67px; font-size: 32px; }
 .wr-tall ::deep .wr-growing h2.wr-long { font-size: 28px; }
 .wr-card ::deep .wr-added { position: relative; display: grid; gap: 6px; }
 .wr-wide ::deep .wr-added { position: absolute; left: 56px; top: 154px; }
-.wr-card ::deep .wr-tile { position: relative; display: block; min-width: 0; transition: opacity 0.2s; }
+.wr-card ::deep .wr-tile { position: relative; display: block; min-width: 0; border-radius: 2px; background: var(--wr-bg); }
 .wr-card ::deep .wr-tile .wr-face-photo { height: 100%; border-radius: 2px; }
+/* Dims it. A color, as the picture itself would move a little at the end of a fade. */
+.wr-card ::deep .wr-tile::after { content: ""; position: absolute; inset: 0; border-radius: 2px; background: transparent; transition: background-color 0.18s; }
 .wr-card ::deep .wr-tile-new .wr-face-photo { filter: grayscale(1) brightness(0.42); }
-.wr-card ::deep .wr-tile > b { position: absolute; left: 0; top: 0; padding: 0 5px 1px 0; background: var(--wr-bg); font-size: 12px; line-height: 17px; }
+.wr-card ::deep .wr-tile > b { position: absolute; z-index: 1; left: 0; top: 0; padding: 0 5px 1px 0; background: var(--wr-bg); font-size: 12px; line-height: 17px; }
 .wr-tall ::deep .wr-tile > b { font-size: 10px; line-height: 14px; }
-.wr-card ::deep .wr-tile-off { opacity: 0.16; }
+.wr-card ::deep .wr-tile-near::after { background-color: rgb(23 24 28 / 0.5); }
+.wr-card ::deep .wr-tile-by::after { background-color: rgb(23 24 28 / 0.64); }
+.wr-card ::deep .wr-tile-far::after { background-color: rgb(23 24 28 / 0.75); }
+.wr-card ::deep .wr-tile-off::after { background-color: rgb(23 24 28 / 0.84); }
+.wr-card ::deep .wr-tile-on { box-shadow: 0 0 0 3px var(--wr-hi); }
+.wr-card ::deep .wr-tile-on .wr-face-photo { filter: none; }
 .wr-card ::deep .wr-tile:focus-visible { outline: none; }
-.wr-card ::deep .wr-added-dimmed .wr-tile { opacity: 0.3; }
 .wr-card ::deep .wr-growing .wr-tile-story { color: var(--wr-hi); }
 .wr-card ::deep .wr-tile-story span { color: var(--wr-ink); font-weight: 600; letter-spacing: 0; }
 .wr-wide ::deep .wr-tile-story span { margin-left: 8px; font-size: 27px; }
 .wr-tall ::deep .wr-tile-story span { display: block; font-size: 17px; line-height: 1.6; white-space: nowrap; }
-.wr-card ::deep .wr-grown { position: absolute; z-index: 3; aspect-ratio: 2 / 3; pointer-events: none; animation: wrapped-cover-grows 0.2s cubic-bezier(0.2, 0.8, 0.3, 1); }
-.wr-card ::deep .wr-grown-picked { pointer-events: auto; }
-.wr-card ::deep .wr-grown > span { position: absolute; z-index: calc(9 - var(--wr-behind)); left: calc(var(--wr-behind) * 20%); bottom: 0; width: calc(100% - var(--wr-behind) * 6%); }
-.wr-card ::deep .wr-grown .wr-cover { box-shadow: 0 16px 44px rgb(0 0 0 / 0.75); }
+/* The colors of the cover pointed at, over the whole card. Waits a little, so that crossing the wall doesn't flicker. */
+.wr-card ::deep .wr-glow { position: absolute; inset: 0; background: center / cover; filter: blur(80px) saturate(1.8); opacity: 0; transition: opacity 0.45s 0.06s; }
+/* Always a layer of its own, or the text above it would move a little whenever a glow starts and ends. */
+.wr-card ::deep .wr-glows { position: absolute; z-index: -1; inset: -60px; pointer-events: none; will-change: transform; }
+.wr-card ::deep .wr-glow-on { opacity: 0.2; }
+@starting-style {
+    .wr-card ::deep .wr-glow-on { opacity: 0; }
+}
 .wr-wide ::deep .wr-growing .wr-push { bottom: 30px; }
 .wr-wide ::deep .wr-growing .wr-facts { gap: 12px 24px; }
 .wr-tall ::deep .wr-growing .wr-facts { gap: 9px 10px; }
@@ -892,11 +903,6 @@
 .wr-card ::deep .wr-tile .wr-face-photo { animation: wrapped-movie-rises 0.35s calc(0.2s + var(--wr-turn) * var(--wr-step)) backwards ease-out; }
 .wr-card ::deep .wr-tile > b { animation: wrapped-color-shows 0.2s calc(0.4s + var(--wr-turn) * var(--wr-step)) backwards; }
 .wr-card ::deep .wr-counts::before { animation: wrapped-library-counts calc(var(--wr-tiles) * var(--wr-step) + 0.3s) 0.2s backwards linear; }
-
-/* Out of its own place on the wall: its size, not its scale, so nothing snaps at the end. */
-@keyframes wrapped-cover-grows {
-    from { left: var(--wr-left); top: var(--wr-top); width: var(--wr-width); }
-}
 
 @keyframes wrapped-library-counts {
     from { --wr-count: var(--wr-from); }
