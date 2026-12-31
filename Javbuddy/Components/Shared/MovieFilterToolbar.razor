@@ -36,17 +36,24 @@
                             OnClose="CloseDropdowns">
             @if (!ReleasesBrowseMode)
             {
-                @if (Choices.LibraryNames.Count > 0)
+                @if (LibraryFilterOptions.Count > 0)
                 {
-                    <MultiSelectFilterGroup GroupLabel="Library" Options="@LibraryFilterOptions" />
+                    <MultiSelectFilterGroup GroupLabel="Library" Options="@LibraryFilterOptions" Excludable="Excludable" />
                 }
-                <MultiSelectFilterGroup GroupLabel="Resolution" Options="@ResolutionFilterOptions" />
-                <MultiSelectFilterGroup GroupLabel="Scan Type" Options="@ScanTypeFilterOptions" />
+                <FilterSection Label="Video" ActiveCount="@(State.Resolutions.Count + State.ScanTypes.Count + State.Codecs.Count + VrActiveCount + (State.Ranges.BitrateMbps.IsSet ? 1 : 0) + (State.Ranges.FileSizeGb.IsSet ? 1 : 0))">
+                    <MultiSelectFilterGroup GroupLabel="Resolution" Options="@ResolutionFilterOptions" />
+                    <MultiSelectFilterGroup GroupLabel="Scan Type" Options="@ScanTypeFilterOptions" />
+                    @if (Choices.Codecs.Count > 0)
+                    {
+                        <MultiSelectFilterGroup GroupLabel="Codec" Options="@CodecFilterOptions" />
+                    }
+                    @if (Choices.VrFormats.Count > 0 || VrActiveCount > 0)
+                    {
+                        <MultiSelectFilterGroup GroupLabel="VR / 3D format" Options="@VrFormatFilterOptions" />
+                    }
+                    <MovieRangeFilters Options="Choices.Ranges" Selection="State.Ranges" SelectionChanged="OnRangesChanged" Group="MovieRangeGroup.Video" />
+                </FilterSection>
                 <MultiSelectFilterGroup GroupLabel="Content Type" Options="@ContentTypeFilterOptions" Excludable="@(Excludable && ExcludableContentTypes)" />
-                @if (Choices.Codecs.Count > 0)
-                {
-                    <MultiSelectFilterGroup GroupLabel="Codec" Options="@CodecFilterOptions" />
-                }
             }
             @if (ReleasesBrowseMode)
             {
@@ -82,7 +89,7 @@
                                              OnSelectNone="SelectNoGenres"
                                              MatchAll="State.MatchAllGenres" OnMatchAllChanged="MatchAllGenresChanged" />
                 }
-                <FilterSection Label="Features" ActiveCount="@(State.Features.Count(f => f != MovieFeatureFilterOption.NeverWatched) + State.NfoDriftKinds.Count)">
+                <FilterSection Label="Features" ActiveCount="@(State.Features.Count(f => f is not MovieFeatureFilterOption.NeverWatched and not MovieFeatureFilterOption.Vr) + State.NfoDriftKinds.Count)">
                     <MultiSelectFilterGroup GroupLabel="Features" Options="@FeatureFilterOptions" AlwaysExpanded="true" />
                     <MultiSelectFilterGroup GroupLabel="NFO drift" Options="@NfoDriftFilterOptions" />
                 </FilterSection>
@@ -123,7 +130,7 @@
                         {
                             <ActorAttributeFilters Options="Choices.ActorAttributes" Selection="State.ActorAttributes" SelectionChanged="OnActorAttributesChanged" />
                         }
-                        <MovieRangeFilters Options="Choices.Ranges" Selection="State.Ranges" SelectionChanged="OnRangesChanged" Cast="true" />
+                        <MovieRangeFilters Options="Choices.Ranges" Selection="State.Ranges" SelectionChanged="OnRangesChanged" Group="MovieRangeGroup.Cast" />
                     </FilterSection>
                 }
             }
@@ -175,7 +182,7 @@
 
     [Parameter] public string SearchPlaceholder { get; set; } = "Filter by code or title…";
 
-    /// <summary>Turns the Studio, Genre, actor Name and Actor tag groups (and Content Type, unless
+    /// <summary>Turns the Library, Studio, Genre, actor Name and Actor tag groups (and Content Type, unless
     /// <see cref="ExcludableContentTypes"/> is off) into include/exclude ones: a click steps a value through neither,
     /// included, excluded (SetExtensions.CycleInclusion), and the state's Excluded* sets are what it excludes. Not for
     /// Studio while <see cref="ReleasesBrowseMode"/> is on, which the r18.dev catalog can't exclude by.</summary>
@@ -198,7 +205,7 @@
 
     /// <summary>True while the Movies page is browsing r18.dev releases instead of the local
     /// library: hides the controls that only filter/sort local movies (status, library,
-    /// resolution, scan type, codec, genre, features, sort) so nothing on screen silently does
+    /// resolution, scan type, codec, VR format, genre, features, sort) so nothing on screen silently does
     /// nothing. The search box and Studio filter stay — they define what's being browsed — joined by
     /// <see cref="ReleasesFilterContent"/>.</summary>
     [Parameter] public bool ReleasesBrowseMode { get; set; }
@@ -239,13 +246,15 @@
 
     private int ActiveFilterCount => ReleasesBrowseMode
         ? State.Studios.Count + (HidePreviouslyDeleted ? 1 : 0) + ReleasesActiveFilterCount
-        : (string.IsNullOrEmpty(State.Library) ? 0 : 1)
+        : State.Libraries.Count
+            + State.ExcludedLibraries.Count
             + State.Resolutions.Count
             + State.ScanTypes.Count
             + State.ContentTypes.Count
             + State.ExcludedContentTypes.Count
             + State.NfoDriftKinds.Count
             + State.Codecs.Count
+            + State.VrFormats.Count
             + State.Studios.Count
             + State.ExcludedStudios.Count
             + State.Labels.Count
@@ -359,12 +368,15 @@
         await OnResetFilters.InvokeAsync();
     }
 
-    // The library filter holds one library, so picking another replaces it and re-picking the active one clears it.
-    private IReadOnlyList<MultiSelectOption> LibraryFilterOptions => Choices.LibraryNames
+    // A saved library no movie is in any more (a renamed folder in a DeoVR group's filter) stays listed, so it can be cleared.
+    private List<string> ListedLibraries => [.. Choices.LibraryNames.Union(State.Libraries).Union(State.ExcludedLibraries)];
+
+    private IReadOnlyList<MultiSelectOption> LibraryFilterOptions => ListedLibraries
         .Select(name => new MultiSelectOption(
-            Javbuddy.Services.LocalLibrary.LocalLibraryNames.Label(name, Choices.LibraryNames),
-            State.Library == name,
-            EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Library = State.Library == name ? null : name))))
+            Javbuddy.Services.LocalLibrary.LocalLibraryNames.Label(name, ListedLibraries),
+            State.Libraries.Contains(name),
+            EventCallback.Factory.Create(this, () => FlipAsync(State.Libraries, State.ExcludedLibraries, name, Excludable)),
+            IsExcluded: State.ExcludedLibraries.Contains(name)))
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> ResolutionFilterOptions => MovieFilterOptions.Resolutions
@@ -402,6 +414,21 @@
             State.Codecs.Contains(codec),
             EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Codecs.Toggle(codec)))))
         .ToList();
+
+    private int VrActiveCount => State.VrFormats.Count + (State.Features.Contains(MovieFeatureFilterOption.Vr) ? 1 : 0);
+
+    private IReadOnlyList<MultiSelectOption> VrFormatFilterOptions =>
+    [
+        new(MovieFilterOptions.FeatureLabel(MovieFeatureFilterOption.Vr),
+            State.Features.Contains(MovieFeatureFilterOption.Vr),
+            EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Features.Toggle(MovieFeatureFilterOption.Vr)))),
+        // A saved format no movie has any more stays listed, so it can be cleared.
+        .. VrFormat.Present(Choices.VrFormats.Concat(State.VrFormats)).Append(VrFormat.Flat)
+            .Select(format => new MultiSelectOption(
+                format,
+                State.VrFormats.Contains(format),
+                EventCallback.Factory.Create(this, () => ChangeAsync(() => State.VrFormats.Toggle(format))))),
+    ];
 
     // The r18.dev catalog can't exclude a studio, so there a click only includes or clears it — and
     // clears an exclusion it hides, so a studio is never both included and excluded back in the library.

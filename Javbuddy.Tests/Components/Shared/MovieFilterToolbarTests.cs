@@ -69,27 +69,53 @@ public class MovieFilterToolbarTests : BunitContext
         Assert.Equal(new[] { "Library A", "Library B" }, options);
 
         cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Trim() == "Library A").Click();
-        Assert.Equal("Library A", state.Library);
+        Assert.Equal(["Library A"], state.Libraries);
         Assert.Equal(1, changes);
     }
 
     [Fact]
-    public void LibraryFilter_SelectingAnotherReplacesIt_AndSelectingTheActiveOneClearsIt()
+    public void LibraryFilter_TakesSeveral_AndAClickStepsThroughIncludeExcludeAndNeither()
     {
-        var state = new MovieGridFilterState { Library = "Library A" };
-
-        var cut = RenderToolbar(state, p => p.Add(x => x.Choices, new MovieFilterChoices { LibraryNames = ["Library A", "Library B"] }));
-
+        var state = new MovieGridFilterState();
+        state.Libraries.Add("Library A");
+        var cut = RenderToolbar(state, p => p
+            .Add(x => x.Excludable, true)
+            .Add(x => x.Choices, new MovieFilterChoices { LibraryNames = ["Library A", "Library B"] }));
         OpenFilterMenu(cut);
-        Assert.Contains("Filter (1)", cut.Markup);
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Library")).Click();
-        Assert.Equal(["Library A"], cut.FindAll("button.sort-dropdown-subitem.active").Select(b => b.TextContent.Replace("✓", "").Trim()));
+        void ClickB() => cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("Library B")).Click();
 
-        cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Trim() == "Library B").Click();
-        Assert.Equal("Library B", state.Library);
+        ClickB();
+        Assert.Equal(["Library A", "Library B"], state.Libraries.Order());
 
-        cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("Library B")).Click();
-        Assert.Null(state.Library);
+        ClickB();
+        Assert.Equal(["Library A"], state.Libraries);
+        Assert.Equal(["Library B"], state.ExcludedLibraries);
+        Assert.Contains("Filter (2)", cut.Markup);
+
+        ClickB();
+        Assert.Empty(state.ExcludedLibraries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LibraryFilter_ASavedLibraryNoMovieIsIn_StaysListed_SoItCanBeCleared(bool excluded)
+    {
+        var state = new MovieGridFilterState();
+        (excluded ? state.ExcludedLibraries : state.Libraries).Add("/media/old");
+        var cut = RenderToolbar(state, p => p
+            .Add(x => x.Excludable, true)
+            .Add(x => x.Choices, new MovieFilterChoices { LibraryNames = ["/media/new"] }));
+        OpenFilterMenu(cut);
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Library")).Click();
+        void ClickOld() => cut.FindAll("button.sort-dropdown-subitem").First(b => b.TextContent.Contains("old")).Click();
+
+        ClickOld();
+        if (!excluded) ClickOld();
+
+        Assert.False(state.HasActiveFilters);
+        Assert.DoesNotContain(cut.FindAll("button.sort-dropdown-subitem"), b => b.TextContent.Contains("old"));
     }
 
     [Fact]
@@ -156,7 +182,8 @@ public class MovieFilterToolbarTests : BunitContext
         var filterBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Filter"));
         filterBtn.Click();
 
-        // Subgroup "Resolution" toggle
+        // Section "Video", then its subgroup "Resolution"
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Video")).Click();
         var resBtn = cut.FindAll("button").First(b => b.TextContent.StartsWith("Resolution"));
         resBtn.Click();
 
@@ -376,6 +403,7 @@ public class MovieFilterToolbarTests : BunitContext
         cut.FindAll("button").First(b => b.TextContent.Contains("Filter")).Click();
 
         Assert.Contains("Studio", cut.Markup);
+        Assert.DoesNotContain("Video", cut.Markup);
         Assert.DoesNotContain("Resolution", cut.Markup);
         Assert.DoesNotContain("Scan Type", cut.Markup);
         Assert.DoesNotContain("Features", cut.Markup);
@@ -595,6 +623,57 @@ public class MovieFilterToolbarTests : BunitContext
     }
 
     [Fact]
+    public void VideoSection_HoldsAndCountsResolutionScanTypeCodecVrFormatBitrateAndFileSize_ButNotContentType()
+    {
+        var state = new MovieGridFilterState { Ranges = new MovieRangeSelection { BitrateMbps = new IntRange(5, null), FileSizeGb = new IntRange(10, null) } };
+        state.Resolutions.Add(MovieResolutionFilterOption.Hd);
+        state.ScanTypes.Add(MovieScanTypeFilterOption.Progressive);
+        state.Codecs.Add("AVC");
+        state.VrFormats.Add("VR180 SBS");
+        state.Features.Add(MovieFeatureFilterOption.Vr);
+        state.ContentTypes.Add(MovieContentType.Uncensored);
+        var cut = RenderToolbar(state, p => p
+            .Add(x => x.Choices, new MovieFilterChoices { Codecs = ["AVC"], VrFormats = ["VR180 SBS"], Ranges = new MovieRangeOptions { BitrateMbps = new RangeBounds(1, 40), FileSizeGb = new RangeBounds(1, 50) } }));
+        List<string> Headers() => [.. cut.FindAll("button.sort-dropdown-item").Select(b => b.TextContent)];
+
+        OpenFilterMenu(cut);
+        var closed = Headers();
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("Video (7)")).Click();
+
+        Assert.Contains(closed, h => h.StartsWith("Content Type"));
+        // "Any VR / 3D" is stored as a feature, but counts here.
+        Assert.Contains(closed, h => h.StartsWith("Features") && !h.Contains('('));
+        Assert.Collection(Headers().Where(h => !closed.Contains(h) && !h.StartsWith("Video")),
+            h => Assert.StartsWith("Resolution", h),
+            h => Assert.StartsWith("Scan Type", h),
+            h => Assert.StartsWith("Codec", h),
+            h => Assert.StartsWith("VR / 3D format (2)", h),
+            h => Assert.StartsWith("Bitrate (5–40 Mbps)", h),
+            h => Assert.StartsWith("File size (10–50 GB)", h));
+    }
+
+    [Fact]
+    public void VrFormats_AreHiddenWithoutVrMovies_UnlessASavedFilterIsOn()
+    {
+        List<string> Options(MovieGridFilterState state)
+        {
+            var cut = RenderToolbar(state);
+            OpenFilterMenu(cut);
+            cut.FindAll("button").First(b => b.TextContent.StartsWith("Video")).Click();
+            cut.FindAll("button").FirstOrDefault(b => b.TextContent.StartsWith("VR / 3D format"))?.Click();
+            return [.. cut.FindAll("button.sort-dropdown-subitem").Select(b => b.TextContent.Replace("✓", "").Trim())];
+        }
+        var anyVr = new MovieGridFilterState();
+        anyVr.Features.Add(MovieFeatureFilterOption.Vr);
+        var savedFormat = new MovieGridFilterState();
+        savedFormat.VrFormats.Add("VR360 TB");
+
+        Assert.Empty(Options(new MovieGridFilterState()));
+        Assert.Equal(["Any VR / 3D", "Flat"], Options(anyVr));
+        Assert.Equal(["Any VR / 3D", "VR360 TB", "Flat"], Options(savedFormat));
+    }
+
+    [Fact]
     public void Ranges_AreTopLevelFilters_AndCastSizeSitsUnderActor()
     {
         var state = new MovieGridFilterState { Ranges = new MovieRangeSelection { RuntimeMinutes = new IntRange(90, null), CastSize = new IntRange(1, 1) } };
@@ -750,7 +829,8 @@ public class MovieFilterToolbarTests : BunitContext
     {
         // A clock that stands still: the pause after typing never ends.
         Services.AddSingleton<TimeProvider>(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
-        var state = new MovieGridFilterState { Library = "Library A" };
+        var state = new MovieGridFilterState();
+        state.Libraries.Add("Library A");
         var cut = RenderToolbar(state, p => p.Add(x => x.OnResetFilters, state.Clear));
 
         cut.TypeInto("input[type='search']", "ABC");

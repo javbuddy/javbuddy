@@ -183,11 +183,12 @@ internal sealed class Shots(ScreenshotBrowser browser, DemoSeeder seeder, DemoSe
         await browser.TakeAsync("filter-combined", "/", async page =>
         {
             var menu = await OpenFilterAsync(page);
+            await GroupAsync(menu, "Video");
             await GroupAsync(menu, "Codec");
             await ItemAsync(menu, "AVC");
             await GroupAsync(menu, "Studio");
             foreach (var studio in new[] { "Paper Crane", "Velvet Orbit" }) await ItemAsync(menu, studio);
-            return await PartOfMenuAsync(page, menu, "Codec", "Label");
+            return await PartOfMenuAsync(page, menu, "Video", "Label");
         }, oneTheme: true);
         await browser.TakeAsync("filter-actor-age", "/", async page =>
         {

@@ -15,7 +15,7 @@ namespace Javbuddy.Services.Movies;
 /// the caller, so a filter toggled mid-query can't change a query that's already been built.</summary>
 public sealed record MovieGridFilter(
     MovieStatus? Status = null,
-    string? Library = null,
+    IReadOnlyCollection<string>? Libraries = null,
     IReadOnlyCollection<MovieResolutionFilterOption>? Resolutions = null,
     IReadOnlyCollection<MovieScanTypeFilterOption>? ScanTypes = null,
     IReadOnlyCollection<string>? Codecs = null,
@@ -43,7 +43,10 @@ public sealed record MovieGridFilter(
     // Not in the JSON: a DeoVR group, which saves this record, never has these.
     [property: JsonIgnore] IReadOnlyCollection<string>? Labels = null,
     [property: JsonIgnore] IReadOnlyCollection<string>? Series = null,
-    [property: JsonIgnore] IReadOnlyCollection<string>? Directors = null);
+    [property: JsonIgnore] IReadOnlyCollection<string>? Directors = null,
+    // VrFormat values, with VrFormat.Flat for a video that has none.
+    IReadOnlyCollection<string>? VrFormats = null,
+    IReadOnlyCollection<string>? ExcludedLibraries = null);
 
 /// <summary>What the label, series and director filters offer: every one some movie has, by name.</summary>
 public sealed record MovieCreditOptions(IReadOnlyList<string> Labels, IReadOnlyList<string> Series, IReadOnlyList<string> Directors)
@@ -84,6 +87,9 @@ public sealed record MovieLibraryOptions(
     public WatchedOptions Watched { get; init; } = WatchedOptions.None;
 
     public MovieCreditOptions Credits { get; init; } = MovieCreditOptions.None;
+
+    /// <summary>The VR / 3D formats some movie's primary version has, in the order of <see cref="VrFormat.All"/>.</summary>
+    public List<string> VrFormats { get; init; } = [];
 
     /// <summary>The actor-name filter's options: tracked actors linked to any movie, by name. Like the
     /// lists above, unaffected by the active filters.</summary>
@@ -242,6 +248,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .Distinct()
             .OrderBy(c => c)
             .ToListAsync(ct);
+        var vrTypes = await db.Movies.Where(m => m.VrType != null).Select(m => m.VrType).Distinct().ToListAsync(ct);
         var studios = await LoadNamesAsync(db.Movies.Select(m => m.MetaStudio), ct);
 
         // Actress attribute options come from actors linked to a movie (an actor with no movies can't match
@@ -258,6 +265,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                 await LoadNamesAsync(db.Movies.Select(m => m.MetaLabel), ct),
                 await LoadNamesAsync(db.Movies.Select(m => m.MetaSeries), ct),
                 await LoadNamesAsync(db.Movies.Select(m => m.MetaDirector), ct)),
+            VrFormats = VrFormat.Present(vrTypes),
             Counts = await LoadCountOptionsAsync(db, ct),
             Ranges = await LoadRangeOptionsAsync(db, ct),
             Watched = await WatchedQueries.LoadOptionsAsync(WatchedQueries.Movies(db), ct),
@@ -544,16 +552,14 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         {
             query = query.Where(m => m.Status == status);
         }
-        if (!string.IsNullOrEmpty(filter.Library))
-        {
-            var library = filter.Library;
-            query = query.Where(m => m.LocalRootPath == library);
-        }
+        query = MovieFilterPredicates.WhereLibraries(query, filter.Libraries);
+        query = MovieFilterPredicates.WhereNotLibraries(query, filter.ExcludedLibraries);
         query = MovieFilterPredicates.WhereResolutions(query, filter.Resolutions);
         query = MovieFilterPredicates.WhereScanTypes(query, filter.ScanTypes);
         query = MovieFilterPredicates.WhereContentTypes(query, filter.ContentTypes);
         query = MovieFilterPredicates.WhereNotContentTypes(query, filter.ExcludedContentTypes);
         query = MovieFilterPredicates.WhereCodecs(query, filter.Codecs);
+        query = MovieFilterPredicates.WhereVrFormats(query, filter.VrFormats, filter.Features);
         query = MovieFilterPredicates.WhereStudios(query, filter.Studios);
         query = MovieFilterPredicates.WhereNotStudios(query, filter.ExcludedStudios);
         if (filter.Labels is { Count: > 0 } labels) query = query.Where(m => m.MetaLabel != null && labels.Contains(m.MetaLabel));

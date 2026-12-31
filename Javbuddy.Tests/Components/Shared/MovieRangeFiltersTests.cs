@@ -17,23 +17,24 @@ public class MovieRangeFiltersTests : BunitContext
     };
 
     private IRenderedComponent<MovieRangeFilters> RenderFilters(MovieRangeOptions options, MovieRangeSelection? selection = null,
-        bool cast = false, Action<MovieRangeSelection>? onChanged = null) =>
+        MovieRangeGroup group = MovieRangeGroup.General, Action<MovieRangeSelection>? onChanged = null) =>
         Render<MovieRangeFilters>(p => p
             .Add(x => x.Options, options)
             .Add(x => x.Selection, selection ?? MovieRangeSelection.Empty)
-            .Add(x => x.Cast, cast)
+            .Add(x => x.Group, group)
             .Add(x => x.SelectionChanged, EventCallback.Factory.Create<MovieRangeSelection>(this, s => onChanged?.Invoke(s))));
 
     private static List<string> Labels(IRenderedComponent<MovieRangeFilters> cut) =>
         [.. cut.FindAll("button.sort-dropdown-item").Select(b => b.TextContent.Replace("▼", "").Trim())];
 
     [Fact]
-    public void ShowsOnlyTheRangesTheMoviesSpan_AndCastSizeOnItsOwn()
+    public void ShowsOnlyTheRangesTheMoviesSpan_PerGroup()
     {
-        Assert.Equal(["Release year", "Runtime", "Bitrate", "File size"], Labels(RenderFilters(Full)));
+        Assert.Equal(["Release year", "Runtime"], Labels(RenderFilters(Full)));
+        Assert.Equal(["Bitrate", "File size"], Labels(RenderFilters(Full, group: MovieRangeGroup.Video)));
         Assert.Equal(["Runtime"], Labels(RenderFilters(new MovieRangeOptions { RuntimeMinutes = Full.RuntimeMinutes, CastSize = Full.CastSize })));
-        Assert.Equal(["Cast size"], Labels(RenderFilters(Full, cast: true)));
-        Assert.Empty(Labels(RenderFilters(Full with { CastSize = null }, cast: true)));
+        Assert.Equal(["Cast size"], Labels(RenderFilters(Full, group: MovieRangeGroup.Cast)));
+        Assert.Empty(Labels(RenderFilters(Full with { CastSize = null }, group: MovieRangeGroup.Cast)));
     }
 
     [Theory]
@@ -44,7 +45,7 @@ public class MovieRangeFiltersTests : BunitContext
     [InlineData("Cast size", "2", "Cast size (2–9)")]
     public void EachRangeEditsAndShowsItsOwnField(string label, string value, string shown)
     {
-        var cast = label == "Cast size";
+        var group = label switch { "Bitrate" or "File size" => MovieRangeGroup.Video, "Cast size" => MovieRangeGroup.Cast, _ => MovieRangeGroup.General };
         // Every range is narrowed at its top, so an edit that lands in another field, or drops one, shows.
         var before = new MovieRangeSelection
         {
@@ -64,13 +65,13 @@ public class MovieRangeFiltersTests : BunitContext
             _ => before with { CastSize = new IntRange(min, 8) },
         };
         MovieRangeSelection? changed = null;
-        var cut = RenderFilters(Full, before, cast, s => changed = s);
+        var cut = RenderFilters(Full, before, group, s => changed = s);
 
         cut.FindAll("button.sort-dropdown-item").First(b => b.TextContent.StartsWith(label, StringComparison.Ordinal)).Click();
         cut.FindAll(".range-thumb-input")[0].Change(value);
 
         Assert.Equal(expected, changed);
-        Assert.Contains(shown, Labels(RenderFilters(Full, Narrowed(label, min), cast)));
+        Assert.Contains(shown, Labels(RenderFilters(Full, Narrowed(label, min), group)));
     }
 
     private static MovieRangeSelection Narrowed(string label, int min) => label switch

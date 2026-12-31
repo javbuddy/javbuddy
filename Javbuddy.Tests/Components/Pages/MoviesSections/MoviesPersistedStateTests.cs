@@ -37,6 +37,7 @@ public class MoviesPersistedStateTests
             LibraryNames: Enumerable.Range(1, 20).Select(i => $"/mnt/media/ライブラリ{i}").ToList(),
             DownloadingCodes: Enumerable.Range(1, 200).Select(i => $"ABCDE-{i:000}").ToList(),
             AvailableCodecs: ["h264", "hevc", "av1", "vp9", "mpeg4", "wmv3"],
+            AvailableVrFormats: [.. VrFormat.All],
             ActorAttributeOptions.None, MovieCountOptions.None,
             new MoviesViewState(TextFilter: "三上悠亜", StudioFilter: ["エスワン ナンバーワンスタイル"], GenreFilter: ["単体作品", "美少女"]),
             RandomSortSeed: 123_456, MovieRangeOptions.None, WatchedOptions.None);
@@ -55,6 +56,7 @@ public class MoviesPersistedStateTests
         [nameof(MoviesPersistedState.LibraryNames)] = "one per library root folder",
         [nameof(MoviesPersistedState.DownloadingCodes)] = "the active torrent queue",
         [nameof(MoviesPersistedState.AvailableCodecs)] = "a handful of video codecs",
+        [nameof(MoviesPersistedState.AvailableVrFormats)] = "at most VrFormat.All",
     };
 
     [Fact]
@@ -74,11 +76,11 @@ public class MoviesPersistedStateTests
         var movie = new MoviesPersistedState.PersistedMovie(7, "ABC-001", MovieStatus.Got, "dmm", "美少女の休日", "Holiday", 42, 1920, 1080, "Progressive",
             FileCount: 2, MetaActresses: "三上悠亜", MetaFetchedAt: new DateTime(2026, 12, 21, 1, 2, 3, DateTimeKind.Utc), HasUnmatchedActors: true,
             UnmatchedActorNames: "河北彩花", IsFavorite: true, VrType: "sbs", PosterVersion: "abc", PosterBlurHash: "LEHV6n", HasPlaceholderActors: true);
-        var state = new MoviesPersistedState([movie], 120, 900, 1000, 300, 700, 12, 650, 1L << 40, ["/mnt/ライブラリ"], ["ABC-001"], ["hevc"],
+        var state = new MoviesPersistedState([movie], 120, 900, 1000, 300, 700, 12, 650, 1L << 40, ["/mnt/ライブラリ"], ["ABC-001"], ["hevc"], ["VR180 SBS"],
             new ActorAttributeOptions { CupSizes = ["C", "E"], Height = new RangeBounds(140, 180), Age = new RangeBounds(18, 45), Transgender = true },
             MovieCountOptions.FromMaximums(5, 3, 0),
             new MoviesViewState(
-                Filter: MovieStatus.Got, LibraryFilter: "/mnt/ライブラリ", CodecFilter: ["hevc"], StudioFilter: ["エスワン"], GenreFilter: ["単体作品"],
+                Filter: MovieStatus.Got, LibrariesFilter: ["/mnt/ライブラリ"], ExcludedLibraryFilter: ["/mnt/b"], VrFormatFilter: ["VR180 SBS"], CodecFilter: ["hevc"], StudioFilter: ["エスワン"], GenreFilter: ["単体作品"],
                 TextFilter: "三上", SortField: "release", SortDescending: false, ActorFilter: [3, 4], ActorTagFilter: [9], MatchAllGenres: true,
                 ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(150, null), Transgender = TransgenderFilter.Exclude },
                 Counts: new MovieCountSelection { Scenes = new IntRange(1, 3) },

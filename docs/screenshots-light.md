@@ -14,7 +14,7 @@ The library grid with status, filters and sorting.
 
 ## Filtering
 
-The Filter menu on the Movies grid combines filter groups: library, resolution, scan type, content type, codec, studio, label, genre, features (including `.nfo` drift), clips, what was watched, release year, runtime, bitrate, file size and, under **Actor**, the cast's profile data. Selected groups show a count, the grid and the status tabs update as you go, and the × next to the Filter button clears everything at once.
+The Filter menu on the Movies grid combines filter groups: library, video (resolution, scan type, codec, VR / 3D format, bitrate and file size), content type, studio, label, genre, features (including `.nfo` drift), clips, what was watched, release year, runtime and, under **Actor**, the cast's profile data. Selected groups show a count, the grid and the status tabs update as you go, and the × next to the Filter button clears everything at once.
 
 Actor filters work on the profile data of the people in a movie's cast: cup size, height, bust, waist, hips, age, transgender (only or exclude) and name. Actor tag filters by the tags given to an actor in a movie. Cast size filters by the number of people. This shows movies whose cast includes someone with cup size C or D who is 163 cm or taller.
 
@@ -24,7 +24,7 @@ The Genre and Clips groups of the menu: the Drama and Romance genres, and movies
 
 ![Filter menu: genre and clips](assets/filter-menu.png)
 
-Codec and Studio, which has a search box and can select all at once.
+Codec, under **Video**, and Studio, which has a search box and can select all at once.
 
 ![Filter menu: codec and studio](assets/filter-combined.png)
 

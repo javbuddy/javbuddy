@@ -15,12 +15,13 @@ public sealed record DeoVrGroupDefinition(int Id, string Name, MovieGridFilter F
 /// <summary>A group's MovieGridFilter stored as JSON: a <c>"v"</c> format version followed by the filter's
 /// properties under their C# names, enums by name so reordering an enum can't silently change a saved group.
 /// Version 1 is the record's shape as it was when the version was introduced, which is also what groups saved
-/// before it hold (without the <c>"v"</c>), so both read the same way. Renaming a property or an enum member of
+/// before it hold (without the <c>"v"</c>), so both read the same way. Version 2 holds several libraries
+/// (<c>"Libraries"</c>) where version 1 held one (<c>"Library"</c>). Renaming a property or an enum member of
 /// <see cref="MovieGridFilter"/> changes this stored format: bump <see cref="CurrentVersion"/> and convert the
 /// older shape in <see cref="Deserialize"/> (DeoVrGroupFilterTests pins the names). Unreadable JSON reads as no filter.</summary>
 public static class DeoVrGroupFilter
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
     private const string VersionProperty = "v";
 
     private static readonly JsonSerializerOptions Options = new() { Converters = { new JsonStringEnumConverter() } };
@@ -43,12 +44,22 @@ public static class DeoVrGroupFilter
             if (JsonNode.Parse(json) is not JsonObject stored) return new MovieGridFilter();
             // No "v" is a group saved before the format was versioned: the same shape as version 1.
             stored.Remove(VersionProperty);
+            MigrateSingleLibrary(stored);
             return MigrateLegacyFeatures(stored.Deserialize<MovieGridFilter>(Options) ?? new MovieGridFilter());
         }
         catch (JsonException)
         {
             return new MovieGridFilter();
         }
+    }
+
+    private static void MigrateSingleLibrary(JsonObject stored)
+    {
+        if (stored["Library"] is JsonValue library && library.TryGetValue<string>(out var name) && name.Length > 0)
+        {
+            stored[nameof(MovieGridFilter.Libraries)] = new JsonArray(name);
+        }
+        stored.Remove("Library");
     }
 
     // A group saved with "Has scenes" (replaced by the Scenes count range) or "Broken B-frames" (gone) is converted here, so

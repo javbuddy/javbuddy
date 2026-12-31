@@ -294,7 +294,7 @@ public class ApiMovieMappersTests
             (new IntRange(150, 160), new IntRange(80, null), new IntRange(null, 60), new IntRange(85, 90)),
             (filter.ActorAttributes.Height, filter.ActorAttributes.Bust, filter.ActorAttributes.Waist, filter.ActorAttributes.Hips));
         Assert.Equal(TransgenderFilter.Exclude, filter.ActorAttributes.Transgender);
-        Assert.Null(filter.Library);
+        Assert.Null(filter.Libraries);
         Assert.Equal(new MovieGridFilter(), ApiMappers.ToGridFilter(null));
     }
 

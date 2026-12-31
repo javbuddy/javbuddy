@@ -11,13 +11,15 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 public sealed class MovieGridFilterState
 {
     public MovieStatus? Status { get; set; }
-    public string? Library { get; set; }
+    public HashSet<string> Libraries { get; private set; } = [];
     public HashSet<MovieResolutionFilterOption> Resolutions { get; private set; } = [];
     public HashSet<MovieScanTypeFilterOption> ScanTypes { get; private set; } = [];
     public HashSet<MovieContentType> ContentTypes { get; private set; } = [];
     public HashSet<MovieContentType> ExcludedContentTypes { get; private set; } = [];
     public HashSet<NfoDriftKind> NfoDriftKinds { get; private set; } = [];
     public HashSet<string> Codecs { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>VrFormat values, with VrFormat.Flat for a video that has none.</summary>
+    public HashSet<string> VrFormats { get; private set; } = [];
     public HashSet<string> Studios { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Labels { get; private set; } = [];
     public HashSet<string> Series { get; private set; } = [];
@@ -33,6 +35,7 @@ public sealed class MovieGridFilterState
     public MovieRangeSelection Ranges { get; set; } = MovieRangeSelection.Empty;
     public WatchedSelection Watched { get; set; } = WatchedSelection.Empty;
     // The include/exclude groups' excluded values; a value is in its group's included set or here, never both.
+    public HashSet<string> ExcludedLibraries { get; private set; } = [];
     public HashSet<string> ExcludedStudios { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> ExcludedGenres { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<int> ExcludedActorIds { get; private set; } = [];
@@ -51,7 +54,7 @@ public sealed class MovieGridFilterState
 
     public MovieGridFilter ToFilter() => new(
         Status,
-        Library,
+        [.. Libraries],
         [.. Resolutions],
         [.. ScanTypes],
         [.. Codecs],
@@ -77,7 +80,9 @@ public sealed class MovieGridFilterState
         Watched: Watched.IsEmpty ? null : Watched,
         Labels: [.. Labels],
         Series: [.. Series],
-        Directors: [.. Directors]);
+        Directors: [.. Directors],
+        VrFormats: [.. VrFormats],
+        ExcludedLibraries: [.. ExcludedLibraries]);
 
     /// <summary>Applies a sort saved earlier, maybe by a version that offered other fields.</summary>
     public void ApplySavedSort(string field, bool descending) =>
@@ -85,13 +90,12 @@ public sealed class MovieGridFilterState
 
     public MovieGridSort ToSort() => new(SortField, SortDescending, RandomSortSeed);
 
-    private int ActiveFilterCount => Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
+    private int ActiveFilterCount => Libraries.Count + ExcludedLibraries.Count + Resolutions.Count + ScanTypes.Count + ContentTypes.Count + ExcludedContentTypes.Count + NfoDriftKinds.Count + Codecs.Count + VrFormats.Count + Studios.Count + Labels.Count + Series.Count + Directors.Count + Genres.Count + Features.Count
         + ActorIds.Count + ActorTagIds.Count + ActorAttributes.Count + Counts.Count + Ranges.Count + Watched.Count
         + ExcludedStudios.Count + ExcludedGenres.Count + ExcludedActorIds.Count + ExcludedActorTagIds.Count;
 
     public bool HasActiveFilters =>
         Status is not null
-        || !string.IsNullOrEmpty(Library)
         || !string.IsNullOrWhiteSpace(Text)
         || !string.IsNullOrWhiteSpace(CodePrefix)
         || ActiveFilterCount > 0;
@@ -101,6 +105,7 @@ public sealed class MovieGridFilterState
     /// clears the rest. Returns whether that changed anything.</summary>
     public bool ClearBesidesNavigationTargets(MovieFilterNavigationTarget? target = null)
     {
+        string[] libraries = target?.Library is { } library ? [library] : [];
         MovieResolutionFilterOption[] resolutions = target?.Resolution is { } resolution ? [resolution] : [];
         MovieContentType[] contentTypes = target?.ContentType is { } contentType ? [contentType] : [];
         string[] codecs = target?.Codec is { } codec ? [codec] : [];
@@ -113,20 +118,22 @@ public sealed class MovieGridFilterState
         var attributes = target?.ActorAge is { } age ? new ActorAttributeSelection { Age = age } : ActorAttributeSelection.Empty;
         var ranges = target?.ReleaseYear is { } year ? new MovieRangeSelection { ReleaseYear = new IntRange(year, year) } : MovieRangeSelection.Empty;
 
-        var changed = Status != target?.Status || (Library ?? "") != (target?.Library ?? "")
+        var changed = Status != target?.Status || !Libraries.SetEquals(libraries) || ExcludedLibraries.Count > 0
             || !Labels.SetEquals(labels) || !Series.SetEquals(series) || !Directors.SetEquals(directors)
             || !Resolutions.SetEquals(resolutions) || !ContentTypes.SetEquals(contentTypes) || !Codecs.SetEquals(codecs) || !ActorTagIds.SetEquals(actorTags)
             || !ActorAttributes.SameAs(attributes) || Ranges != ranges || !Watched.IsEmpty
-            || ScanTypes.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || !Features.SetEquals(features)
+            || ScanTypes.Count > 0 || VrFormats.Count > 0 || ExcludedContentTypes.Count > 0 || NfoDriftKinds.Count > 0 || !Features.SetEquals(features)
             || ActorIds.Count > 0 || Counts != counts
             || ExcludedStudios.Count > 0 || ExcludedGenres.Count > 0 || ExcludedActorIds.Count > 0 || ExcludedActorTagIds.Count > 0;
         Status = target?.Status;
-        Library = target?.Library;
+        Libraries = [.. libraries];
+        ExcludedLibraries.Clear();
         Labels = [.. labels];
         Series = [.. series];
         Directors = [.. directors];
         Resolutions = [.. resolutions];
         ScanTypes.Clear();
+        VrFormats.Clear();
         ContentTypes = [.. contentTypes];
         ExcludedContentTypes.Clear();
         NfoDriftKinds.Clear();
@@ -182,25 +189,29 @@ public sealed class MovieGridFilterState
     }
 
     public MoviesViewState ToViewState() => new(
-        Status, Library, [.. Resolutions], [.. ScanTypes], [.. Codecs],
-        [.. Studios], [.. Genres], [.. Features], Text, CodePrefix,
-        SortField, SortDescending, [.. NfoDriftKinds],
-        ActorAttributes, [.. ActorIds], ActorTagFilter: [.. ActorTagIds], MatchAllGenres: MatchAllGenres, MatchAllActorTags: MatchAllActorTags, Counts: Counts,
+        Status, ResolutionFilter: [.. Resolutions], ScanTypeFilter: [.. ScanTypes], CodecFilter: [.. Codecs],
+        StudioFilter: [.. Studios], GenreFilter: [.. Genres], FeatureFilter: [.. Features], TextFilter: Text, CodePrefixFilter: CodePrefix,
+        SortField: SortField, SortDescending: SortDescending, NfoDriftFilter: [.. NfoDriftKinds],
+        ActorAttributes: ActorAttributes, ActorFilter: [.. ActorIds], ActorTagFilter: [.. ActorTagIds], MatchAllGenres: MatchAllGenres, MatchAllActorTags: MatchAllActorTags, Counts: Counts,
         Ranges: Ranges, ExcludedStudioFilter: [.. ExcludedStudios], ExcludedGenreFilter: [.. ExcludedGenres],
         ExcludedActorFilter: [.. ExcludedActorIds], ExcludedActorTagFilter: [.. ExcludedActorTagIds], ContentTypeFilter: [.. ContentTypes], ExcludedContentTypeFilter: [.. ExcludedContentTypes],
-        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors], Watched: Watched);
+        LabelFilter: [.. Labels], SeriesFilter: [.. Series], DirectorFilter: [.. Directors], Watched: Watched, VrFormatFilter: [.. VrFormats],
+        LibrariesFilter: [.. Libraries], ExcludedLibraryFilter: [.. ExcludedLibraries]);
 
     /// <summary>Applies a saved selection; a list the state doesn't carry (a cookie written before
     /// that filter existed) keeps its current value.</summary>
     public void Apply(MoviesViewState state)
     {
         Status = state.Filter;
-        Library = state.LibraryFilter;
+        if (state.LibrariesFilter is not null) Libraries = [.. state.LibrariesFilter];
+        else if (!string.IsNullOrEmpty(state.LibraryFilter)) Libraries = [state.LibraryFilter];
+        if (state.ExcludedLibraryFilter is not null) ExcludedLibraries = [.. state.ExcludedLibraryFilter];
         if (state.ResolutionFilter is not null) Resolutions = [.. state.ResolutionFilter];
         if (state.ScanTypeFilter is not null) ScanTypes = [.. state.ScanTypeFilter];
         if (state.ContentTypeFilter is not null) ContentTypes = [.. state.ContentTypeFilter];
         if (state.ExcludedContentTypeFilter is not null) ExcludedContentTypes = [.. state.ExcludedContentTypeFilter];
         if (state.CodecFilter is not null) Codecs = new HashSet<string>(state.CodecFilter, StringComparer.OrdinalIgnoreCase);
+        if (state.VrFormatFilter is not null) VrFormats = [.. state.VrFormatFilter];
         if (state.StudioFilter is not null) Studios = new HashSet<string>(state.StudioFilter, StringComparer.OrdinalIgnoreCase);
         if (state.LabelFilter is not null) Labels = [.. state.LabelFilter];
         if (state.SeriesFilter is not null) Series = [.. state.SeriesFilter];
@@ -235,6 +246,7 @@ public sealed class MovieGridFilterState
 /// included: it's an implementation detail of the "random" sort order, not a selected option, so a
 /// fresh session re-shuffles rather than reproducing the exact same order. The property names are
 /// the cookie's JSON, so renaming one drops that part of every saved selection.
+/// <paramref name="LibraryFilter"/> is the one library an older cookie holds; it is read, never written.
 /// <paramref name="BrowseReleases"/> and <paramref name="CatalogFilter"/> are the Movies page's
 /// "All releases (r18.dev)" mode and that browse's own filters; the page sets and
 /// reads them, not <see cref="MovieGridFilterState"/>.</summary>
@@ -270,7 +282,10 @@ public sealed record MoviesViewState(
     List<string>? LabelFilter = null,
     List<string>? SeriesFilter = null,
     List<string>? DirectorFilter = null,
-    WatchedSelection? Watched = null)
+    WatchedSelection? Watched = null,
+    List<string>? VrFormatFilter = null,
+    List<string>? LibrariesFilter = null,
+    List<string>? ExcludedLibraryFilter = null)
 {
     public const string CookieName = "javbuddy-movies-view";
 

@@ -29,6 +29,17 @@ public static partial class VrFormat
     public static readonly string[] All =
         [Vr180Sbs, Vr180Tb, Vr180, Vr360Sbs, Vr360Tb, Vr360, FisheyeSbs, FisheyeTb, Fisheye, Vr, ThreeDHsbs, ThreeDFsbs, ThreeDSbs, ThreeDHtab, ThreeDFtab, ThreeDTab, ThreeDMvc, ThreeD];
 
+    /// <summary>What the movie filter calls a video with no format. Never stored as a VrType, but saved filters
+    /// hold it (see MovieGridFilter.VrFormats), so it can't be renamed.</summary>
+    public const string Flat = "Flat";
+
+    /// <summary>The formats among <paramref name="vrTypes"/>, each once and in the order of <see cref="All"/>.</summary>
+    public static List<string> Present(IEnumerable<string?> vrTypes)
+    {
+        var present = vrTypes.ToHashSet();
+        return All.Where(present.Contains).ToList();
+    }
+
     /// <summary>The VR 2D viewer's projection for a format it can show, or null when it can't: "equirect",
     /// "fisheye" or "equirect360-tb" to unwarp side-by-side 180° or top-bottom 360° video, "flat-tb" or "flat-sbs" for one
     /// eye of a 3D film with both at full size. Half-size 3D, and "3D SBS" and "3D TAB", which don't tell full from half,

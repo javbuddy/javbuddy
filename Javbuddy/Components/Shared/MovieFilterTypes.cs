@@ -5,7 +5,18 @@ using Javbuddy.Services.Playback;
 
 namespace Javbuddy.Components.Shared;
 
-/// <summary>What <see cref="MovieFilterToolbar"/> offers to pick from: the library's names, codecs, studios, labels, series, directors, genres, the
+/// <summary>Where in the Filter menu a <see cref="MovieRangeFilters"/> sits, which decides the sliders it shows.</summary>
+public enum MovieRangeGroup
+{
+    /// <summary>Release year and runtime, at the top level.</summary>
+    General,
+    /// <summary>Bitrate and file size, under "Video".</summary>
+    Video,
+    /// <summary>Cast size, under "Actor".</summary>
+    Cast,
+}
+
+/// <summary>What <see cref="MovieFilterToolbar"/> offers to pick from: the library's names, codecs, VR formats, studios, labels, series, directors, genres, the
 /// actors and actor tags to filter by, and the bounds of the count, range and actress-attribute sliders. A group or
 /// slider with nothing offered is hidden.</summary>
 public sealed record MovieFilterChoices
@@ -14,6 +25,7 @@ public sealed record MovieFilterChoices
 
     public IReadOnlyList<string> LibraryNames { get; init; } = [];
     public IReadOnlyList<string> Codecs { get; init; } = [];
+    public IReadOnlyList<string> VrFormats { get; init; } = [];
     public IReadOnlyList<string> Studios { get; init; } = [];
     public MovieCreditOptions Credits { get; init; } = MovieCreditOptions.None;
     public IReadOnlyList<string> Genres { get; init; } = [];
@@ -30,6 +42,7 @@ public sealed record MovieFilterChoices
     {
         LibraryNames = options.LibraryNames,
         Codecs = options.Codecs,
+        VrFormats = options.VrFormats,
         Studios = options.Studios,
         Genres = options.Genres,
         Actors = options.Actors,
@@ -167,13 +180,14 @@ public static class MovieFilterOptions
         [MovieFeatureFilterOption.LegacyNfoDriftBothChanged] = [NfoDriftKind.BothChanged],
     };
 
-    /// <summary>What the Features group offers; <see cref="MovieFeatureFilterOption.NeverWatched"/> is in the Watched section.</summary>
+    /// <summary>What the Features group offers; <see cref="MovieFeatureFilterOption.NeverWatched"/> is in the Watched section and
+    /// <see cref="MovieFeatureFilterOption.Vr"/> in the VR / 3D format group.</summary>
     public static readonly MovieFeatureFilterOption[] Features =
     [
         MovieFeatureFilterOption.Favorites,
         MovieFeatureFilterOption.HasFavoriteScene,
         .. Enum.GetValues<MovieFeatureFilterOption>()
-            .Where(f => f is not MovieFeatureFilterOption.Favorites and not MovieFeatureFilterOption.HasScenes and not MovieFeatureFilterOption.BrokenBFrames and not MovieFeatureFilterOption.HasFavoriteScene and not MovieFeatureFilterOption.NeverWatched && !LegacyNfoFeatures.ContainsKey(f)),
+            .Where(f => f is not MovieFeatureFilterOption.Favorites and not MovieFeatureFilterOption.HasScenes and not MovieFeatureFilterOption.BrokenBFrames and not MovieFeatureFilterOption.HasFavoriteScene and not MovieFeatureFilterOption.NeverWatched and not MovieFeatureFilterOption.Vr && !LegacyNfoFeatures.ContainsKey(f)),
     ];
 
     /// <summary>Moves a saved "Has scenes" feature (replaced by the Scenes count range) into that range as "at least 1",
@@ -220,7 +234,7 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.MissingCast => "Missing actors / No cast",
         MovieFeatureFilterOption.Favorites => "Favorites",
         MovieFeatureFilterOption.HasFavoriteScene => "Has favorite scene",
-        MovieFeatureFilterOption.Vr => "VR",
+        MovieFeatureFilterOption.Vr => "Any VR / 3D",
         MovieFeatureFilterOption.HasFavoriteActor => "Has favorite actor",
         MovieFeatureFilterOption.HasRetiredActor => "Has retired actor",
         MovieFeatureFilterOption.MetadataIncomplete => "Metadata incomplete",
@@ -237,7 +251,7 @@ public static class MovieFilterOptions
     public static string SortFieldLabel(string field) => field switch
     {
         "code" => "Code",
-        "size" => "Size on disk",
+        "size" => "File size",
         "bitrate" => "Bitrate",
         "status" => "Status",
         "release" => "Release date",

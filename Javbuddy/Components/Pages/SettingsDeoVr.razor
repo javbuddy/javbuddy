@@ -425,7 +425,6 @@ else
             ExcludedContentTypes = null,
             MatchAllGenres = false,
             MatchAllActorTags = false,
-            Library = string.IsNullOrEmpty(Filter.Library) ? null : Filter.Library,
             Text = string.IsNullOrWhiteSpace(Filter.Text) ? null : Filter.Text.Trim(),
         };
 
@@ -444,13 +443,15 @@ else
             var f = input.Filter;
             var state = Filter;
             state.Clear();
-            state.Library = f.Library;
+            state.Libraries.UnionWith(f.Libraries ?? []);
+            state.ExcludedLibraries.UnionWith(f.ExcludedLibraries ?? []);
             state.Text = f.Text ?? string.Empty;
             state.Resolutions.UnionWith(f.Resolutions ?? []);
             state.ScanTypes.UnionWith(f.ScanTypes ?? []);
             state.ContentTypes.UnionWith(f.ContentTypes ?? []);
             state.NfoDriftKinds.UnionWith(f.NfoDriftKinds ?? []);
             state.Codecs.UnionWith(f.Codecs ?? []);
+            state.VrFormats.UnionWith(f.VrFormats ?? []);
             state.Studios.UnionWith(f.Studios ?? []);
             state.Genres.UnionWith(f.Genres ?? []);
             state.Features.UnionWith(f.Features ?? []);

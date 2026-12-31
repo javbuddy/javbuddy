@@ -237,6 +237,7 @@ else
     private long totalFileSizeBytes;
     private List<string> libraryNames = new();
     private List<string> availableCodecs = new();
+    private List<string> availableVrFormats = new();
     private List<string> availableStudios = new();
     private MovieCreditOptions creditOptions = MovieCreditOptions.None;
     private List<string> availableGenres = new();
@@ -368,7 +369,7 @@ else
         applicationState!.PersistAsJson(MoviesPersistedState.Key, new MoviesPersistedState(
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
             totalCount, missingCount, gotCount, downloadingCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
-            availableCodecs, actorAttributeOptions, countOptions,
+            availableCodecs, availableVrFormats, actorAttributeOptions, countOptions,
             ViewState, filters.RandomSortSeed, rangeOptions, watchedOptions, FromCircuit: RendererInfo.IsInteractive, AddressText: Q).ToBytes());
         return Task.CompletedTask;
     }
@@ -386,6 +387,7 @@ else
         libraryNames = state.LibraryNames;
         downloadingCodes = new HashSet<string>(state.DownloadingCodes, StringComparer.OrdinalIgnoreCase);
         availableCodecs = state.AvailableCodecs;
+        availableVrFormats = state.AvailableVrFormats;
         actorAttributeOptions = state.ActorAttributeOptions;
         countOptions = state.CountOptions;
         rangeOptions = state.RangeOptions;
@@ -726,6 +728,7 @@ else
         var options = await GridQueries.GetLibraryOptionsAsync();
         libraryNames = options.LibraryNames;
         availableCodecs = options.Codecs;
+        availableVrFormats = options.VrFormats;
         availableStudios = options.Studios;
         creditOptions = options.Credits;
         availableGenres = options.Genres;
@@ -794,9 +797,8 @@ else
         // A remembered selection the library no longer offers (a cup nobody has, a limit outside the new
         // bounds) is corrected here.
         // A remembered library the library no longer lists (e.g. an old persisted library name) is dropped, not left as an invisible filter.
-        if (!string.IsNullOrEmpty(filters.Library) && !libraryNames.Contains(filters.Library))
+        if (filters.Libraries.RemoveWhere(l => !libraryNames.Contains(l)) + filters.ExcludedLibraries.RemoveWhere(l => !libraryNames.Contains(l)) > 0)
         {
-            filters.Library = null;
             changed = true;
         }
 
@@ -906,6 +908,7 @@ else
     {
         LibraryNames = libraryNames,
         Codecs = availableCodecs,
+        VrFormats = availableVrFormats,
         Studios = availableStudios,
         Credits = creditOptions,
         Genres = availableGenres,

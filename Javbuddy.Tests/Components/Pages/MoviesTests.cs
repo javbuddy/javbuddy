@@ -136,7 +136,7 @@ public class MoviesTests : InteractiveBunitContext
 
     private static MoviesPersistedState StaleState(bool fromCircuit) => new(
         [new MoviesPersistedState.PersistedMovie(1, "OLD-001", MovieStatus.Missing, null, null, null, null, null, null, null)], WindowStart: 60, FilteredCount: 61,
-        TotalCount: 61, MissingCount: 61, GotCount: 0, DownloadingCount: 0, FilesCount: 0, TotalFileSizeBytes: 0, LibraryNames: [], DownloadingCodes: [], AvailableCodecs: [],
+        TotalCount: 61, MissingCount: 61, GotCount: 0, DownloadingCount: 0, FilesCount: 0, TotalFileSizeBytes: 0, LibraryNames: [], DownloadingCodes: [], AvailableCodecs: [], AvailableVrFormats: [],
         ActorAttributeOptions.None, MovieCountOptions.None, new MoviesViewState(SortField: "code", SortDescending: false), RandomSortSeed: 1, MovieRangeOptions.None, WatchedOptions.None,
         FromCircuit: fromCircuit);
 
@@ -582,6 +582,7 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         cut.FindAll(".sort-dropdown-subitem").Single(b => b.TextContent.Contains("HD")).Click();
 
@@ -618,6 +619,7 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Scan Type")).Click();
 
         Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim() == "Progressive");
@@ -637,6 +639,7 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Scan Type")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Interlaced").Click();
 
@@ -650,6 +653,7 @@ public class MoviesTests : InteractiveBunitContext
 
         var progressiveCut = RenderLoaded();
         progressiveCut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        progressiveCut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         progressiveCut.FindAll("button").Single(b => b.TextContent.StartsWith("Scan Type")).Click();
         progressiveCut.FindAll("button").Single(b => b.TextContent.Trim() == "Progressive").Click();
 
@@ -680,6 +684,7 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         // The dropdown (and the expanded Resolution group) deliberately stay open after a toggle
         // (see ToggleResolutionFilter) so several buckets can be picked without re-opening either —
@@ -708,6 +713,7 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "SD").Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("4K")).Click();
@@ -732,6 +738,7 @@ public class MoviesTests : InteractiveBunitContext
         Assert.Contains("Got (1)", cut.Markup);
 
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "SD").Click();
 
@@ -753,10 +760,32 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Codec")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "AVC").Click();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
+    }
+
+    [Fact]
+    public void ClickingVrFormatFilter_NarrowsToThatFormat_AndFlatAddsTheVideosWithoutOne()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(
+            new Movie { Code = "AAA-001", LocalFileSizeBytes = 1, VrType = VrFormat.Vr180Sbs },
+            new Movie { Code = "AAA-002", LocalFileSizeBytes = 1, VrType = VrFormat.ThreeDHsbs },
+            new Movie { Code = "AAA-003", LocalFileSizeBytes = 1 },
+            new Movie { Code = "AAA-004" });
+
+        var cut = RenderLoaded();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("VR / 3D format")).Click();
+        cut.FindAll("button").Single(b => b.TextContent == "VR180 SBS").Click();
+        Assert.Equal(["AAA-001"], RenderedCodes(cut));
+
+        cut.FindAll("button").Single(b => b.TextContent == "Flat").Click();
+        Assert.Equal(["AAA-001", "AAA-003"], RenderedCodes(cut).Order());
     }
 
     [Fact]
@@ -946,6 +975,20 @@ public class MoviesTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void RememberedLibraries_NoMovieIsIn_AreDropped()
+    {
+        using var factory = SetUpServices();
+        factory.AddRange(
+            new Movie { Code = "AAA-001", LocalRootPath = "/a" }, new Movie { Code = "AAA-002", LocalRootPath = "/b" }, new Movie { Code = "AAA-003", LocalRootPath = "/c" });
+        RememberedMoviesState("""{"LibrariesFilter":["/a","/gone"],"ExcludedLibraryFilter":["/b","/gone too"]}""");
+
+        var cut = RenderLoaded();
+
+        Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
+        Assert.Contains("Filter (2)", cut.Markup);
+    }
+
+    [Fact]
     public void VrMovie_ShowsAVrBadgeOnItsPoster_AndItsFormatBesideTheResolution()
     {
         using var factory = SetUpServices();
@@ -981,7 +1024,7 @@ public class MoviesTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void VrFeatureFilter_ShowsOnlyVrAnd3DMovies()
+    public void AnyVrFilter_ShowsOnlyVrAnd3DMovies()
     {
         using var factory = SetUpServices();
         factory.AddRange(
@@ -991,8 +1034,9 @@ public class MoviesTests : InteractiveBunitContext
 
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
-        cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
-        cut.FindAll(".sort-dropdown-subitem").Single(b => b.TextContent.Trim() == "VR").Click();
+        cut.FindAll("button").Single(b => b.TextContent.StartsWith("Video")).Click();
+        cut.FindAll("button").First(b => b.TextContent.StartsWith("VR / 3D format")).Click();
+        cut.FindAll(".sort-dropdown-subitem").Single(b => b.TextContent.Trim() == "Any VR / 3D").Click();
 
         Assert.Equal(new[] { "AAA-001", "AAA-002" }, RenderedCodes(cut).OrderBy(c => c));
     }

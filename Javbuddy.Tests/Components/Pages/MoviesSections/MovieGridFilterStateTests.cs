@@ -10,17 +10,47 @@ public class MovieGridFilterStateTests
     [Fact]
     public void ViewState_RoundTripsTheSelection()
     {
-        var state = new MovieGridFilterState { Status = MovieStatus.Got, Library = "Main", Text = "abc", SortField = "code", SortDescending = false };
+        var state = new MovieGridFilterState { Status = MovieStatus.Got, Text = "abc", SortField = "code", SortDescending = false };
         state.Studios.Add("S1");
         state.Features.Add(MovieFeatureFilterOption.Favorites);
         state.ActorIds.Add(7);
         state.ContentTypes.Add(MovieContentType.Decensored);
+        state.VrFormats.Add("VR180 SBS");
+        state.Libraries.UnionWith(["/a", "/b"]);
+        state.ExcludedLibraries.Add("/c");
 
         var restored = new MovieGridFilterState();
         restored.Apply(state.ToViewState());
 
         Assert.Equal(JsonSerializer.Serialize(state.ToViewState()), JsonSerializer.Serialize(restored.ToViewState()));
         Assert.Equal([MovieContentType.Decensored], restored.ContentTypes);
+        Assert.Equal(["VR180 SBS"], restored.VrFormats);
+        Assert.Equal(["/a", "/b"], restored.Libraries);
+        Assert.Equal(["/c"], restored.ExcludedLibraries);
+    }
+
+    // A view-state cookie from when the Library filter held one library.
+    [Fact]
+    public void ACookieWithOneLibrary_KeepsIt()
+    {
+        var state = new MovieGridFilterState();
+
+        state.Apply(JsonSerializer.Deserialize<MoviesViewState>("""{"LibraryFilter":"/jav"}""")!);
+
+        Assert.Equal(["/jav"], state.Libraries);
+    }
+
+    // A view-state cookie from before the VR / 3D format filter; the cookie stores features as numbers.
+    [Fact]
+    public void ACookieFromBeforeTheVrFormats_KeepsItsVrFeature()
+    {
+        var cookie = JsonSerializer.Deserialize<MoviesViewState>("""{"FeatureFilter":[13]}""")!;
+        var state = new MovieGridFilterState();
+
+        state.Apply(cookie);
+
+        Assert.Equal([MovieFeatureFilterOption.Vr], state.Features);
+        Assert.Empty(state.VrFormats);
     }
 
     // A view-state cookie from before the title sort was removed (#626): the filters stay, the sort is the default one.
@@ -140,10 +170,12 @@ public class MovieGridFilterStateTests
         state.Studios.Add("S1");
         state.Genres.Add("G1");
         state.Codecs.Add("hevc");
+        state.VrFormats.Add("VR180 SBS");
 
         Assert.True(state.ClearBesidesNavigationTargets());
         Assert.Null(state.Status);
         Assert.Empty(state.Codecs);
+        Assert.Empty(state.VrFormats);
         Assert.Equal(("abc", "ABC"), (state.Text, state.CodePrefix));
         Assert.NotEmpty(state.Studios);
         Assert.NotEmpty(state.Genres);
@@ -189,6 +221,19 @@ public class MovieGridFilterStateTests
         Assert.Empty(state.ToFilter().Directors!);
         state.Clear();
         Assert.False(state.HasActiveFilters);
+    }
+
+    [Fact]
+    public void ALibraryTarget_ReplacesTheLibrariesAndClearsTheExcludedOnes()
+    {
+        var state = new MovieGridFilterState();
+        state.Libraries.Add("/a");
+        state.ExcludedLibraries.Add("/b");
+
+        Assert.True(state.ClearBesidesNavigationTargets(new(Library: "/b")));
+
+        Assert.Equal(["/b"], state.Libraries);
+        Assert.Empty(state.ExcludedLibraries);
     }
 
     [Fact]
