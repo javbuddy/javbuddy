@@ -18,6 +18,7 @@ public sealed record WrappedYear(
     IReadOnlyList<WrappedMonth>? Months,
     WrappedMovies? Movies,
     WrappedActors? Actors,
+    WrappedBirthdays? Birthdays,
     WrappedClips? Clips,
     WrappedTaste? Taste,
     WrappedDiscoveries? Discoveries,
@@ -81,6 +82,25 @@ public sealed record WrappedTopActor(ActorStat Actor, WrappedTogether Together);
 /// <param name="MostSeconds">Of the movie watched longest.</param>
 /// <param name="Movies">The ones watched longest, the first of <paramref name="MovieCount"/>.</param>
 public sealed record WrappedTogether(string Who, int MovieCount, double MostSeconds, IReadOnlyList<WrappedMovie> Movies);
+
+/// <param name="Watched">Up to four, the actor watched longest in the year first.</param>
+/// <param name="Favorites">When the actors watched longest were born, to tell whose birthday is next.</param>
+public sealed record WrappedBirthdays(IReadOnlyList<WrappedBirthday> Watched, IReadOnlyList<(string Name, DateTime Born)> Favorites)
+{
+    /// <summary>The birthday in a year; that of 29 February is a day earlier when there is none.</summary>
+    public static DateTime In(int year, DateTime born) => new(year, born.Month, Math.Min(born.Day, DateTime.DaysInMonth(year, born.Month)));
+
+    /// <summary>Whose birthday comes next, <paramref name="today"/> included.</summary>
+    public (string Name, DateTime Day) Next(DateTime today) =>
+        Favorites.Select(f => (f.Name, Day: In(today.Year, f.Born) is var day && day >= today.Date ? day : In(today.Year + 1, f.Born))).MinBy(f => f.Day);
+}
+
+/// <summary>An actor watched on their birthday.</summary>
+/// <param name="Age">The one they turned; null when their date of birth can't be right.</param>
+/// <param name="Movies">Up to four of the <paramref name="MovieCount"/> watched with them that day, in the order they were started in.</param>
+public sealed record WrappedBirthday(ActorStat Actor, DateTime Day, int? Age, double Seconds, int MovieCount, IReadOnlyList<WrappedBirthdayMovie> Movies);
+
+public sealed record WrappedBirthdayMovie(WrappedMovie Movie, DateTime StartedAt);
 
 /// <param name="Parts">Scenes, highlights and apexes, without a kind none was played of.</param>
 public sealed record WrappedClips(IReadOnlyList<WrappedClipPart> Parts, IReadOnlyList<WrappedFact> Extras);

@@ -69,6 +69,7 @@ public sealed partial class LibraryStatisticsService
             WrappedFavorites.Months(input),
             WrappedFavorites.Movies(input),
             WrappedFavorites.Actors(input),
+            WrappedFavorites.Birthdays(input),
             await WrappedClipsAsync(db, input, from, to, ct),
             WrappedFavorites.Taste(input),
             await WrappedDiscoveriesAsync(db, input, ct),

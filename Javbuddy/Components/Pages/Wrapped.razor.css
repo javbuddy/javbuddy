@@ -52,6 +52,7 @@
 .wr-theme-months, .wr-card ::deep .wr-theme-months { --wr-bg: #e3ecf5; --wr-ink: #0c1c2e; --wr-hi: #d6322b; --wr-dim: #4c6076; }
 .wr-theme-movies, .wr-card ::deep .wr-theme-movies { --wr-bg: #e8e1d3; --wr-ink: #1a1712; --wr-hi: #b8324f; --wr-dim: #645c4c; }
 .wr-theme-actors, .wr-card ::deep .wr-theme-actors { --wr-bg: #0d5c46; --wr-ink: #eafff4; --wr-hi: #b7f36b; --wr-dim: #a8d8c4; }
+.wr-theme-birthday, .wr-card ::deep .wr-theme-birthday { --wr-bg: #120c09; --wr-ink: #ffeedd; --wr-hi: #ffb45c; --wr-dim: #b79f8d; }
 .wr-theme-clips, .wr-card ::deep .wr-theme-clips { --wr-bg: #f7b5cd; --wr-ink: #2a0714; --wr-hi: #c2185b; --wr-dim: #7a3350; }
 .wr-theme-taste, .wr-card ::deep .wr-theme-taste { --wr-bg: #ff8c42; --wr-ink: #1f0d00; --wr-hi: #fff3d6; --wr-dim: #6b3200; }
 .wr-theme-discoveries, .wr-card ::deep .wr-theme-discoveries { --wr-bg: #ece4dc; --wr-ink: #1c1315; --wr-hi: #b3263a; --wr-dim: #6d5a56; }
@@ -596,6 +597,101 @@
     from { background-size: 0 3px; }
 }
 
+/* Birthday: a candle that lights up the actor */
+.wr-card ::deep .wr-birthday, .wr-card ::deep .wr-party { display: contents; }
+/* On a layer of its own for good, see .wr-glows. */
+.wr-card ::deep .wr-candle-glow { position: absolute; background: radial-gradient(circle, rgb(255 171 74 / 0.5), rgb(255 138 42 / 0.24) 24%, rgb(255 122 26 / 0.08) 46%, transparent 68%); pointer-events: none; will-change: opacity; transition: opacity 0.7s; }
+.wr-wide ::deep .wr-candle-glow { left: -20px; top: -130px; width: 860px; height: 860px; }
+.wr-tall ::deep .wr-candle-glow { left: -200px; top: -170px; width: 760px; height: 760px; }
+.wr-card ::deep .wr-candle-out .wr-candle-glow { opacity: 0; }
+.wr-card ::deep .wr-candle { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; }
+.wr-wide ::deep .wr-candle { left: 96px; top: 120px; width: 170px; height: 470px; }
+.wr-tall ::deep .wr-candle { left: 22px; top: 84px; width: 104px; height: 287px; }
+.wr-card ::deep .wr-candle:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 2px; border-radius: 8px; }
+.wr-card ::deep .wr-candle svg { overflow: visible; fill: none; stroke: #ffd9a8; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.wr-card ::deep .wr-flame { transition: opacity 0.25s; }
+.wr-card ::deep .wr-candle-out .wr-flame { opacity: 0; }
+.wr-card ::deep .wr-flame path { fill: #ffb347; stroke: #ffd58a; stroke-width: 2.5; }
+.wr-card ::deep .wr-flame path + path { fill: #fff3cf; stroke: none; }
+.wr-card ::deep .wr-smoke { stroke: #cbb9a8; stroke-width: 2.5; opacity: 0; }
+.wr-card ::deep .wr-lit { position: absolute; }
+.wr-wide ::deep .wr-lit { left: 276px; top: 170px; }
+.wr-tall ::deep .wr-lit { left: 146px; top: 112px; }
+/* The light comes from the left. */
+.wr-card ::deep .wr-lit::after { content: ''; position: absolute; inset: -1px; border-radius: 50%; background: linear-gradient(100deg, rgb(255 154 58 / 0.2), transparent 38%, rgb(18 12 9 / 0.65) 96%) rgb(18 12 9 / 0); pointer-events: none; transition: background-color 0.7s; }
+.wr-card ::deep .wr-candle-out .wr-lit::after { background-color: rgb(18 12 9 / 0.8); }
+.wr-card ::deep .wr-party-text { position: absolute; }
+.wr-wide ::deep .wr-party-text { left: 592px; right: 56px; top: 118px; }
+.wr-tall ::deep .wr-party-text { left: 24px; right: 24px; top: 400px; }
+.wr-card ::deep .wr-party-text > b { font-size: 22px; }
+.wr-tall ::deep .wr-party-text > b { font-size: 17px; }
+.wr-card ::deep .wr-party-text h2 { margin: 4px 0 10px; font-size: 62px; }
+.wr-card ::deep .wr-party-text h2.wr-long { font-size: 44px; }
+.wr-tall ::deep .wr-party-text h2 { margin: 2px 0 7px; font-size: 40px; }
+.wr-tall ::deep .wr-party-text h2.wr-long { font-size: 31px; }
+.wr-card ::deep .wr-party-text p { font-size: 20px; }
+.wr-tall ::deep .wr-party-text p { font-size: 15.5px; }
+.wr-card ::deep .wr-party-movies { display: grid; grid-template-columns: repeat(4, 100px); gap: 12px; margin-top: 24px; }
+.wr-tall ::deep .wr-party-movies { grid-template-columns: repeat(4, 78px); gap: 10px; margin-top: 15px; }
+.wr-card ::deep .wr-party-movies span:last-child { display: block; margin-top: 5px; font-size: 14px; }
+.wr-tall ::deep .wr-party-movies span:last-child { margin-top: 3px; font-size: 12px; }
+.wr-card ::deep .wr-candles { position: absolute; display: flex; justify-content: center; }
+.wr-wide ::deep .wr-candles { left: 262px; top: 446px; width: 278px; gap: 6px; }
+.wr-tall ::deep .wr-candles { left: 130px; top: 314px; width: 236px; gap: 4px; }
+.wr-card ::deep .wr-candles button { flex: 0 1 88px; min-width: 0; padding: 0; border: 0; background: none; color: var(--wr-dim); font: inherit; font-size: 13px; line-height: 1.25; text-align: center; cursor: pointer; }
+.wr-tall ::deep .wr-candles button { font-size: 11px; }
+.wr-card ::deep .wr-candles button[aria-pressed=true] { color: var(--wr-ink); font-weight: 700; }
+.wr-card ::deep .wr-candles button:focus-visible { outline: 2px solid var(--wr-ink); outline-offset: 4px; }
+.wr-card ::deep .wr-candles span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.wr-card ::deep .wr-candles svg { width: 16px; height: 44px; margin: 0 auto 5px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.wr-tall ::deep .wr-candles svg { height: 30px; margin-bottom: 3px; }
+.wr-card ::deep .wr-candles path:first-child { fill: #ffb347; fill-opacity: 0.15; stroke: none; transition: fill-opacity 0.3s; }
+.wr-card ::deep .wr-candles button[aria-pressed=true] path:first-child { fill-opacity: 1; }
+.wr-card ::deep .wr-candle-out .wr-candles button[aria-pressed=true] path:first-child { fill-opacity: 0.15; }
+@media (hover: hover) {
+    .wr-card ::deep .wr-candles button:hover { color: var(--wr-ink); }
+    .wr-card ::deep .wr-candles button[aria-pressed=false]:hover path:first-child { fill-opacity: 0.6; }
+}
+.wr-card ::deep .wr-party-next { position: absolute; font-size: 16px; }
+.wr-wide ::deep .wr-party-next { left: 592px; right: 56px; bottom: 40px; }
+.wr-tall ::deep .wr-party-next { left: 24px; right: 24px; bottom: 24px; font-size: 14px; }
+
+/* The candle is drawn, then its light shows the actor, and then the rest. */
+/* Dashed for good: a solid line is drawn a little differently, which would show at the end. */
+.wr-card ::deep .wr-candle-line { stroke-dasharray: 1 2; animation: wrapped-line-is-drawn 1s 0.1s backwards ease-in-out; }
+.wr-card ::deep .wr-flame { animation: wrapped-candle-lights 0.3s 1s backwards; }
+.wr-card ::deep .wr-flame > g { transform-origin: 85px 128px; animation: wrapped-flame-flickers 2.6s 1.3s infinite ease-in-out; }
+.wr-card ::deep .wr-candle-glow { animation: wrapped-candle-lights 0.9s 1.05s backwards; }
+.wr-card ::deep .wr-lit::after { animation: wrapped-actor-is-lit 0.9s 1.05s backwards; }
+.wr-card ::deep .wr-candle-out .wr-smoke { animation: wrapped-smoke-rises 1.8s ease-out; }
+.wr-card ::deep .wr-candles button, .wr-card ::deep .wr-party-text > b { animation: wrapped-color-shows 0.4s 1.4s backwards; }
+.wr-card ::deep .wr-candles path:first-child { animation: wrapped-ice-shows 0.4s 1.4s backwards; }
+.wr-card ::deep .wr-party-text h2 { animation: wrapped-color-shows 0.4s 1.55s backwards; }
+.wr-card ::deep .wr-party-text p { animation: wrapped-color-shows 0.4s 1.75s backwards; }
+.wr-card ::deep .wr-party-movies .wr-cover { animation: wrapped-movie-rises 0.45s calc(1.9s + var(--wr-turn) * 0.12s) backwards ease-out; }
+.wr-card ::deep .wr-party-movies span:last-child { animation: wrapped-color-shows 0.3s calc(2.2s + var(--wr-turn) * 0.12s) backwards; }
+.wr-card ::deep .wr-party-next { animation: wrapped-color-shows 0.4s 2.7s backwards; }
+.wr-card ::deep .wr-entrance-waits *::after { animation-play-state: paused !important; }
+
+@keyframes wrapped-candle-lights {
+    from { opacity: 0; }
+}
+
+@keyframes wrapped-actor-is-lit {
+    from { background-color: #120c09; }
+}
+
+@keyframes wrapped-flame-flickers {
+    30% { transform: scale(0.96, 1.04) rotate(-1.5deg); }
+    65% { transform: scale(1.03, 0.97) rotate(1.5deg); }
+}
+
+@keyframes wrapped-smoke-rises {
+    from { opacity: 0.7; stroke-dasharray: 1 2; stroke-dashoffset: 1; }
+    60% { opacity: 0.5; stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+    to { opacity: 0; stroke-dasharray: 1 2; stroke-dashoffset: 0; }
+}
+
 /* Clips */
 .wr-card ::deep .wr-clips { display: grid; }
 .wr-wide ::deep .wr-clips { position: absolute; left: 56px; right: 56px; top: 156px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
@@ -1087,5 +1183,5 @@
 
 @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
-    .wr-card, .wr-card ::deep *, .wr-card ::deep *::before, .wr-card.wr-turned { animation: none !important; transition: none !important; }
+    .wr-card, .wr-card ::deep *, .wr-card ::deep *::before, .wr-card ::deep *::after, .wr-card.wr-turned { animation: none !important; transition: none !important; }
 }

@@ -73,12 +73,10 @@ public static class WrappedFavorites
         var top = actors.Take(TopCount).ToList();
         var topIds = top.Select(a => a.Id).ToHashSet();
         var topShare = input.Playbacks.Where(p => p.Actors.Overlaps(topIds)).Sum(p => p.Seconds) / input.Seconds;
-        // The card has room for three.
-        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, p => p.Actors.Contains(a.Id))))], [.. WrappedInput.Best(
+        return new WrappedActors([.. top.Select(a => new WrappedTopActor(a, Together(input, a.Name, p => p.Actors.Contains(a.Id))))], WrappedInput.Best(
             Pair(input),
             Climber(input, actors),
-            Birthday(input, actors),
-            actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)).Take(3)]);
+            actors.Count <= TopCount ? null : new WrappedExtra(WrappedText.Count(actors.Count, "actor"), $"your top {top.Count} took {WrappedText.Percent(topShare)} of the time", actors.Count / 20.0)));
     }
 
     // A bigger one is a compilation, which isn't watched for one of them.
@@ -116,26 +114,32 @@ public static class WrappedFavorites
         return new WrappedTogether(who, movies.Count, movies[0].Seconds, [.. movies.Take(Shown).Select(m => m.Movie)]);
     }
 
-    /// <summary>The actor watched longest of those who were watched on their birthday.</summary>
-    private static WrappedExtra? Birthday(WrappedInput input, IReadOnlyList<ActorStat> actors)
+    /// <summary>The actors watched on their birthday, or null when there was none.</summary>
+    public static WrappedBirthdays? Birthdays(WrappedInput input)
     {
-        // Rare enough to come before all others.
-        const double Score = 1000;
-        foreach (var actor in actors)
-        {
-            if (!input.Birthdays.TryGetValue(actor.Id, out var born)) continue;
-            var play = input.Playbacks.FirstOrDefault(p => IsOnIt(p, actor.Id, born));
-            if (play is null) continue;
-            var day = play.StartedAt;
-            return new WrappedExtra(
-                WrappedText.Day(day), $"watched {actor.Name} on their birthday", Score,
-                Together: Together(input, $"{actor.Name}, on {day.Day} {WrappedText.Month(day.Month)}", p => IsOnIt(p, actor.Id, born)));
-        }
-        return null;
+        const int Shown = 4, Movies = 4, Favorites = 10;
+        var actors = input.ActorSeconds(input.Playbacks).Where(a => input.Birthdays.ContainsKey(a.Id)).ToList();
+        var watched = actors.Select(Watched).OfType<WrappedBirthday>().Take(Shown).ToList();
+        return watched.Count == 0 ? null : new WrappedBirthdays(watched, [.. actors.Take(Favorites).Select(a => (a.Name, input.Birthdays[a.Id]))]);
 
-        static bool IsOnIt(WrappedPlayback playback, int actor, DateTime born) =>
-            (playback.StartedAt.Month, playback.StartedAt.Day) == (born.Month, born.Day)
-            && (playback.IsPlay || playback.IsClipPlay) && playback.Actors.Count <= LargestCast && playback.Actors.Contains(actor);
+        WrappedBirthday? Watched(ActorStat actor)
+        {
+            var born = input.Birthdays[actor.Id];
+            var day = WrappedBirthdays.In(input.Year, born);
+            var playbacks = input.Playbacks
+                .Where(p => p.StartedAt.Date == day && (p.IsPlay || p.IsClipPlay) && p.Actors.Count <= LargestCast && p.Actors.Contains(actor.Id))
+                .ToList();
+            if (playbacks.Count == 0) return null;
+            var movies = WrappedInput.ByMovie(playbacks).ToList();
+            var age = input.Year - born.Year;
+            return new WrappedBirthday(
+                actor, day,
+                // Another one is a mistake in the date.
+                age is >= 18 and < 100 ? age : null,
+                playbacks.Sum(p => p.Seconds), movies.Count,
+                [.. movies.OrderByDescending(m => m.Sum(p => p.Seconds)).Take(Movies)
+                    .Select(m => new WrappedBirthdayMovie(WrappedInput.Movie(m), m.First().StartedAt)).OrderBy(m => m.StartedAt)]);
+        }
     }
 
     private static WrappedExtra? Climber(WrappedInput input, IReadOnlyList<ActorStat> actors)
