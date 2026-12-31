@@ -1,18 +1,20 @@
-/* In the colors of the recap's first card, in both themes. */
+/* One of the page's boxes. Only the year has the color of the recap's first card. */
 .wrapped-banner {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem 1.1rem;
-    min-height: 4.25rem;
+    gap: 0.3rem 1rem;
+    min-height: 3.75rem;
     margin-bottom: 0.75rem;
-    padding: 0.75rem 1rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--stats-border);
     border-radius: 4px;
-    background: #ff5a36;
-    color: #1c0a05;
+    background: var(--stats-surface);
 }
 
 .wrapped-banner-year {
+    color: #ff5a36;
     font-size: 2.1rem;
     font-weight: 800;
     letter-spacing: -0.04em;
@@ -20,35 +22,56 @@
 }
 
 .wrapped-banner-text {
-    flex: 1 1 11rem;
+    flex: 1 1 9rem;
+    color: var(--stats-muted);
+}
+
+.wrapped-banner-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0 1rem;
+    margin-left: auto;
 }
 
 .wrapped-banner-other {
+    position: relative;
+    z-index: 1;
     padding: 0.4rem 0.2rem;
-    color: inherit;
+    color: var(--stats-muted);
 }
 
     .wrapped-banner-other:hover {
-        text-decoration-thickness: 2px;
+        color: inherit;
     }
 
 .wrapped-banner-open {
-    padding: 0.45rem 0.85rem;
-    border-radius: 4px;
-    background: #1c0a05;
-    color: #fff1e6;
-    font-weight: 700;
+    padding: 0.4rem 0;
+    font-weight: 600;
     text-decoration: none;
 }
 
-    .wrapped-banner-open:hover {
-        background: #43190d;
+    /* A click anywhere in the box opens it. */
+    .wrapped-banner-open::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 3px;
     }
 
-.wrapped-banner a:focus-visible {
-    outline: 2px solid #1c0a05;
-    outline-offset: 2px;
-}
+    .wrapped-banner-open:hover {
+        text-decoration: underline;
+    }
+
+    .wrapped-banner-open:focus-visible {
+        outline: none;
+    }
+
+        .wrapped-banner-open:focus-visible::after {
+            outline: 2px solid currentColor;
+            outline-offset: 2px;
+        }
 
 .wrapped-banner-slot {
     margin-bottom: 0.75rem;
