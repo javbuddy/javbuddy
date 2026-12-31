@@ -278,6 +278,10 @@ public static class ServiceRegistration
         services.AddSingleton<NfoDriftCheckQueue>();
         services.AddSingleton<INfoDriftCheckQueue>(sp => sp.GetRequiredService<NfoDriftCheckQueue>());
         services.AddHostedService(sp => sp.GetRequiredService<NfoDriftCheckQueue>());
+        services.AddSingleton<NfoAutoResolveQueue>();
+        services.AddSingleton<INfoAutoResolveQueue>(sp => sp.GetRequiredService<NfoAutoResolveQueue>());
+        services.AddHostedService(sp => sp.GetRequiredService<NfoAutoResolveQueue>());
+        services.AddScoped<INfoSettingsService, NfoSettingsService>();
         services.AddScoped<INfoHistoryService, NfoHistoryService>();
         services.AddScoped<ISceneChapterImportService, SceneChapterImportService>();
         services.AddScoped<ISceneMediaService, SceneMediaService>();

@@ -4,6 +4,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Settings;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
@@ -23,6 +24,7 @@ public class LocalLibrarySectionTests : BunitContext
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
+        Services.AddSingleton<INfoSettingsService>(new NfoSettingsService(dbFactory, TestConfig.Of()));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(dbFactory));
         var trickplay = Substitute.For<ITrickplaySettingsService>();
         trickplay.GetStoredAsync(Arg.Any<CancellationToken>()).Returns(new TrickplaySettings());
@@ -36,7 +38,7 @@ public class LocalLibrarySectionTests : BunitContext
         var cut = Render<LocalLibrarySection>();
 
         Assert.Equal(
-            ["Local Library", "MediaInfo", "Trickplay", "New movie artwork"],
+            ["Local Library", ".nfo files", "MediaInfo", "Trickplay", "New movie artwork"],
             cut.FindAll(".card-title").Select(t => t.TextContent));
     }
 
@@ -47,6 +49,7 @@ public class LocalLibrarySectionTests : BunitContext
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
+        Services.AddSingleton<INfoSettingsService>(new NfoSettingsService(dbFactory, TestConfig.Of()));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(dbFactory));
         var trickplay = Substitute.For<ITrickplaySettingsService>();
         trickplay.GetStoredAsync(Arg.Any<CancellationToken>()).Returns(new TrickplaySettings());

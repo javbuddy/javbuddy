@@ -10,7 +10,7 @@ namespace Javbuddy.Services.Mcp;
 
 /// <summary>The library tools that delete records: deleting a movie, an actor or a tag, ignoring tags, and merging
 /// actors or tags (which deletes the merged ones). Each acts through the same shared operation as its REST route. None deletes a file
-/// in the media library or writes an .nfo file: delete_movie always keeps the movie's folder, and merge_actors never rewrites .nfo files;
+/// in the media library or writes an .nfo file itself: delete_movie always keeps the movie's folder, and merge_actors never rewrites .nfo files;
 /// both of those stay REST-only, so a person confirms them. Offered only with <c>Mcp__AllowDestructive=true</c>
 /// (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
 [McpServerToolType]
@@ -50,7 +50,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "delete_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
-    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; no .nfo file is written). Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
+    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always). Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
     public async Task<CallToolResult> DeleteTag(
         [Description("The tag's id (id in list_tags).")] int tagId,
         CancellationToken ct = default) =>
@@ -58,7 +58,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; no .nfo file is written), and metadata naming it no longer adds it. A tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored.")]
+    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; an .nfo file is only written when automatic .nfo drift resolution is set to Always), and metadata naming it no longer adds it. A tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored.")]
     public async Task<CallToolResult> IgnoreTags(
         [Description("The tags' ids (1-500).")] int[] tagIds,
         CancellationToken ct = default) =>
@@ -68,7 +68,7 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Merge one actor into another, as the Merge dialog does: the target keeps its profile and fills in what it lacks from the source, takes the source's names as aliases and their movies, and the source is deleted. No .nfo file is written. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
+    [Description("Merge one actor into another, as the Merge dialog does: the target keeps its profile and fills in what it lacks from the source, takes the source's names as aliases and their movies, and the source is deleted. An .nfo file is only written when automatic .nfo drift resolution is set to Always. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
     public async Task<CallToolResult> MergeActors(
         [Description("The id of the actor to merge away (id in actor results).")] int sourceActorId,
         [Description("The id of the actor to keep (id in actor results).")] int targetActorId,

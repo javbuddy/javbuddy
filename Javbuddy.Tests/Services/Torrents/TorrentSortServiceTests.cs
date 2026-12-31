@@ -5,6 +5,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Torrents;
@@ -46,6 +47,7 @@ public sealed class TorrentSortServiceTests : IDisposable
         TimeProvider? timeProvider = null,
         IMovieAddService? movieAdd = null,
         TorrentSyncMemory? syncMemory = null,
+        INfoSyncService? nfoSync = null,
         params (string Key, string Value)[] pathMapping) =>
         new(
             javinizerClient,
@@ -57,6 +59,7 @@ public sealed class TorrentSortServiceTests : IDisposable
             localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
             localLibraryClient,
             localLibraryClient,
+            nfoSync ?? Substitute.For<INfoSyncService>(),
             new PathMappingService(
                 factory,
                 TestConfig.Of(pathMapping.Select(p => KeyValuePair.Create(p.Key, (string?)p.Value))),
@@ -87,6 +90,31 @@ public sealed class TorrentSortServiceTests : IDisposable
             .Returns(new OperationResult(localMatchFound, localMatchFound ? null : "No local folder found for this code."));
 
         return (javinizerClient, localLibraryClient);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrganizeAsync_ChecksTheNfoDrift_OnceTheMovieWasReadFromTheLibrary(bool localMatchFound)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound);
+        javinizerClient.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(Job(JavinizerJobStatus.Organized));
+        var nfoSync = Substitute.For<INfoSyncService>();
+        MovieStatus? statusThen = null;
+        nfoSync.CheckMovieNfoConflictAsync(movieId, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            statusThen = (await db.Movies.FindAsync(movieId))!.Status;
+            return null!;
+        });
+
+        await CreateService(factory, javinizerClient, localLibraryClient, nfoSync: nfoSync).OrganizeAsync(torrentId, "/media/dest", "job-1");
+
+        await nfoSync.Received(localMatchFound ? 1 : 0).CheckMovieNfoConflictAsync(movieId, Arg.Any<CancellationToken>());
+        // Only a Got movie's drift is recorded.
+        Assert.Equal(localMatchFound ? MovieStatus.Got : null, statusThen);
     }
 
     [Fact]

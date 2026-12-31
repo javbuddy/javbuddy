@@ -33,7 +33,15 @@
     </FormFields>
 </ConnectionSettingsCard>
 
-@* Everything below acts on the movies' local video files. Each part keeps its own Save. *@
+@* Each part below keeps its own Save. *@
+<div class="card mt-4" style="max-width: 640px;">
+    <div class="card-body">
+        <h5 class="card-title">.nfo files</h5>
+        <NfoSection />
+    </div>
+</div>
+
+@* Everything below acts on the movies' local video files. *@
 <div class="card mt-4" style="max-width: 640px;">
     <div class="card-body">
         <h5 class="card-title">MediaInfo</h5>

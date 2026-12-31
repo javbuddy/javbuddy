@@ -13,13 +13,14 @@ public enum NfoWriteStatus
 }
 
 /// <summary>Outcome of an NfoFileWriter write. LastWriteUtc/Size are the written file's
-/// fingerprint and PreviousContent is the text it replaced (for NfoHistoryService), all set only
-/// when Status is Saved.</summary>
+/// fingerprint, PreviousContent is the text it replaced and Content the text written (for NfoHistoryService), all set only
+/// when Status is Saved. A write of what the file already holds is Saved too, without touching it.</summary>
 public sealed record NfoWriteResult(
     NfoWriteStatus Status,
     DateTime? LastWriteUtc = null,
     long? Size = null,
-    string? PreviousContent = null);
+    string? PreviousContent = null,
+    string? Content = null);
 
 /// <summary>The single path for every movie .nfo write. Writes the new content to a
 /// sibling "{nfo}.{guid}.tmp" file (unique per write, flushed to disk), then swaps it into place
@@ -136,6 +137,7 @@ public static class NfoFileWriter
 
         var tempPath = NewTempPath(nfoPath);
         string previousContent;
+        string content;
         try
         {
             await using (var stream = OpenNewTemp(tempPath))
@@ -160,7 +162,16 @@ public static class NfoFileWriter
                 return new NfoWriteResult(NfoWriteStatus.FileChanged);
             }
             previousContent = expectedContent ?? await NfoText.ReadAsync(nfoPath, ct);
-            File.Replace(tempPath, nfoPath, destinationBackupFileName: null);
+            content = await NfoText.ReadAsync(tempPath, ct);
+            if (content == previousContent
+                && (await File.ReadAllBytesAsync(tempPath, ct)).AsSpan().SequenceEqual(await File.ReadAllBytesAsync(nfoPath, ct)))
+            {
+                BestEffortFile.TryDeleteFile(tempPath);
+            }
+            else
+            {
+                File.Replace(tempPath, nfoPath, destinationBackupFileName: null);
+            }
         }
         catch
         {
@@ -169,7 +180,7 @@ public static class NfoFileWriter
         }
 
         var written = new FileInfo(nfoPath);
-        return new NfoWriteResult(NfoWriteStatus.Saved, written.LastWriteTimeUtc, written.Length, previousContent);
+        return new NfoWriteResult(NfoWriteStatus.Saved, written.LastWriteTimeUtc, written.Length, previousContent, content);
     }
 
     /// <summary>A temp name no other write uses: "{nfo}.{guid}.tmp".</summary>

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Javbuddy.Models;
 
 /// <summary>One earlier version of a movie's .nfo: the file's content right before a
@@ -15,6 +17,15 @@ public sealed class NfoGeneration
 
     /// <summary>The write that replaced this version.</summary>
     public NfoWriteTrigger Trigger { get; set; }
+
+    /// <summary>Whether an automatic write (<see cref="NfoWriteTrigger.AutoResolve"/>) made this version, so another one may
+    /// push it out of the history.</summary>
+    public bool MadeAutomatically { get; set; }
+
+    /// <summary>The SHA-256 of what an automatic write replaced this version with, to tell whether the file still holds
+    /// that; null for other writes.</summary>
+    [StringLength(64)]
+    public string? ReplacedByHash { get; set; }
 
     public string Content { get; set; } = "";
 }

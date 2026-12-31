@@ -152,7 +152,7 @@ public sealed class OlderSchemaUpgradeTests : IDisposable
 
         var ex = Assert.Throws<NotSupportedException>(() => schema.ForWritingInto(withoutDefaults));
 
-        Assert.Matches(@"(TorrentDownloads\.(DeleteWhenSeeded|SortByHand)|ProwlarrSettings\.SearchWantedMovies)", ex.Message);
+        Assert.Matches(@"(NfoGenerations\.MadeAutomatically|TorrentDownloads\.(DeleteWhenSeeded|SortByHand)|ProwlarrSettings\.SearchWantedMovies)", ex.Message);
     }
 
     /// <summary>Stands in for migrations that give their columns no default.</summary>

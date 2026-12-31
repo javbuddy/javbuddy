@@ -1,0 +1,89 @@
+@using Javbuddy.Models
+@using Javbuddy.Services.Nfo
+@inject INfoSettingsService SettingsService
+@inject ILogger<NfoSection> Logger
+@inject IServiceProvider ServiceProvider
+@implements IDisposable
+
+@* Settings > Metadata's ".nfo files" card in the Local Library drawer. *@
+<p class="text-muted">
+    A movie's <code>.nfo</code> can differ from its metadata in Javbuddy (.nfo drift). Javbuddy can write its own changes
+    into the file by itself, in the background. A file that was edited outside Javbuddy is never overwritten this way. Each
+    replaced version goes into the history on the movie's .nfo panel, and automatic writes never push the original or a
+    version you saved out of it.
+</p>
+
+@if (settings is not null)
+{
+    <EditForm Model="settings" OnValidSubmit="SaveAsync" FormName="@FormName">
+        <fieldset disabled="@fromEnv">
+            <legend class="form-label fs-6">Resolve .nfo drift automatically</legend>
+            @foreach (var (mode, id, label, help) in Options)
+            {
+                <div class="form-check mb-2" @key="mode">
+                    <input class="form-check-input" type="radio" name="nfo-auto-resolve" id="@id" checked="@(Shown == mode)"
+                           @onchange="() => settings.AutoResolveDrift = mode" />
+                    <label class="form-check-label" for="@id">@label</label>
+                    <div class="form-text">@help</div>
+                </div>
+            }
+        </fieldset>
+        @if (fromEnv)
+        {
+            <div class="form-text settings-env-note mb-2">Set by the <code>Nfo__AutoResolveDrift</code> environment variable.</div>
+        }
+
+        <div class="d-flex gap-2 mt-3">
+            <button class="btn btn-primary" type="submit" disabled="@fromEnv">Save</button>
+        </div>
+        @if (saved)
+        {
+            <div class="alert alert-success mt-3 mb-0">Saved.</div>
+        }
+        @if (error is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@error</div>
+        }
+    </EditForm>
+}
+
+@code {
+    private const string FormName = "nfo-settings";
+
+    private static readonly (NfoAutoResolveMode Mode, string Id, string Label, string Help)[] Options =
+    [
+        (NfoAutoResolveMode.Never, "nfo-auto-resolve-never", "Never",
+            "Drift is only shown. You resolve it on the movie, or for many at once on the Movies page."),
+        (NfoAutoResolveMode.OnImport, "nfo-auto-resolve-import", "On import",
+            "When a sort or a rescan imports a movie, the actor names, genres and runtime are written back the way Javbuddy stores them. The first scan of an existing library can change many files."),
+        (NfoAutoResolveMode.Always, "nfo-auto-resolve-always", "Always",
+            "Also after every later change in Javbuddy. The next library rescan also writes all drift marked \"Javbuddy changed\" that is there already, except ratings, which it never writes to a file."),
+    ];
+
+    private NfoSettings? settings;
+    private NfoAutoResolveMode effective;
+    private UnsavedInput<NfoSettings> unsaved = null!;
+    private bool fromEnv;
+    private bool saved;
+    private string? error;
+
+    private NfoAutoResolveMode Shown => fromEnv ? effective : settings!.AutoResolveDrift;
+
+    protected override async Task OnInitializedAsync()
+    {
+        fromEnv = SettingsService.IsSetByEnvironment(nameof(NfoSettings.AutoResolveDrift));
+        unsaved = new(ServiceProvider, FormName, () => fromEnv ? null : settings);
+        effective = (await SettingsService.GetEffectiveAsync()).AutoResolveDrift;
+        settings = unsaved.Load(await SettingsService.GetStoredAsync());
+    }
+
+    public void Dispose() => unsaved.Dispose();
+
+    private Task SaveAsync() => UiGuard.RunAsync(async () =>
+    {
+        saved = false;
+        await SettingsService.SaveAsync(settings!);
+        unsaved.MarkSaved();
+        saved = true;
+    }, Logger, e => error = e, "Could not save the settings");
+}

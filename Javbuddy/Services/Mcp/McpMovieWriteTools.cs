@@ -162,7 +162,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "update_movie_metadata", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
-    [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file is never written (its drift is re-checked). Returns the movie's state and each edited field's value now.")]
+    [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file isn't written (its drift is re-checked), unless automatic .nfo drift resolution is set to Always. Returns the movie's state and each edited field's value now.")]
     public async Task<CallToolResult> UpdateMovieMetadata(
         [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The display title (shown throughout the app).")] string? title = null,
@@ -220,7 +220,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "apply_movie_metadata", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
-    [Description("Apply chosen fields from a fetch_movie_metadata result to its movie. The fields must be named; there's no apply-all. cast also relinks tracked actors and genres also retags the movie. The .nfo file isn't written. Returns the movie's state and each applied field's value now.")]
+    [Description("Apply chosen fields from a fetch_movie_metadata result to its movie. The fields must be named; there's no apply-all. cast also relinks tracked actors and genres also retags the movie. The .nfo file isn't written, unless automatic .nfo drift resolution is set to Always. Returns the movie's state and each applied field's value now.")]
     public async Task<CallToolResult> ApplyMovieMetadata(
         [Description("The fetchId fetch_movie_metadata returned.")] string fetchId,
         [Description("The fields to apply.")] JavinizerField[] fields,

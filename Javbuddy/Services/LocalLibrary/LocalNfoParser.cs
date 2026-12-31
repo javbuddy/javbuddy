@@ -23,8 +23,12 @@ public static class LocalNfoParser
             // round-trip on a share — called once per movie, that adds up across a few thousand movies
             // enough to starve the thread pool and make *unrelated* concurrent work (e.g. another
             // circuit's SignalR keep-alive) time out.
+            var file = new FileInfo(nfoPath);
+            var (writeUtc, size) = file.Exists ? (file.LastWriteTimeUtc, file.Length) : ((DateTime?)null, (long?)null);
             var nfo = await NfoText.LoadAsync(nfoPath, LoadOptions.None, ct);
-            return new LocalNfoReadResult(Parse(nfo.Xml.Root!), null);
+            var metadata = Parse(nfo.Xml.Root!);
+            (metadata.NfoLastWriteUtc, metadata.NfoSize) = (writeUtc, size);
+            return new LocalNfoReadResult(metadata, null);
         }
         catch (XmlException ex)
         {
@@ -211,7 +215,7 @@ public static class LocalNfoParser
             Director = El("director"),
             Studio = El("studio") ?? El("maker"),
             Label = El("label"),
-            SeriesName = root.Element("set")?.Element("name")?.Value?.Trim() ?? El("set"),
+            SeriesName = NfoDriftDetector.ReadSeries(root),
             RatingScore = rating,
             RatingVotes = ratingVotes,
             RuntimeMinutes = runtimeMinutes,

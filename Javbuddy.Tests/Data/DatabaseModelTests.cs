@@ -67,7 +67,7 @@ public class DatabaseModelTests
             .Where(p => (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateTime) && p.Name.Contains("LastWrite", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Equal(6, fileTimestamps.Count);
+        Assert.Equal(7, fileTimestamps.Count);
         Assert.All(fileTimestamps, p => Assert.Equal("bigint", p.GetColumnType()));
     }
 

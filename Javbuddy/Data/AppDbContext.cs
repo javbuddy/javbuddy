@@ -81,6 +81,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<TagSettings> TagSettings => Set<TagSettings>();
     public DbSet<TrickplaySettings> TrickplaySettings => Set<TrickplaySettings>();
     public DbSet<NewMovieArtworkSettings> NewMovieArtworkSettings => Set<NewMovieArtworkSettings>();
+    public DbSet<NfoSettings> NfoSettings => Set<NfoSettings>();
     public DbSet<AutomaticSortSettings> AutomaticSortSettings => Set<AutomaticSortSettings>();
     public DbSet<BackupSettings> BackupSettings => Set<BackupSettings>();
     public DbSet<ApexPlaybackSettings> ApexPlaybackSettings => Set<ApexPlaybackSettings>();
@@ -149,6 +150,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             FileTimestamp(entity.Property(m => m.MediaVideoFileLastWriteUtc));
             FileTimestamp(entity.Property(m => m.MediaNfoLastWriteUtc));
             FileTimestamp(entity.Property(m => m.NfoBaselineLastWriteUtc));
+            FileTimestamp(entity.Property(m => m.NfoImportedLastWriteUtc));
             // NOCASE so a case-insensitive code lookup is a plain equality the unique index can seek.
             CaseInsensitive(entity.Property(m => m.Code));
             entity.HasIndex(m => m.Code).IsUnique();
@@ -173,6 +175,8 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             entity.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(m => m.NfoDriftKind).HasConversion<string>().HasMaxLength(20);
         });
+
+        modelBuilder.Entity<NfoSettings>().Property(s => s.AutoResolveDrift).HasConversion<string>().HasMaxLength(20);
 
         modelBuilder.Entity<MovieReleaseCheck>(entity =>
         {

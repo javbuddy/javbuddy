@@ -5,6 +5,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Nfo;
 
@@ -61,7 +62,7 @@ public sealed class NfoEncodingTests : IDisposable
         library = TestLocalLibrary.Over(factory, root.Path);
         var gate = new DatabaseMaintenanceGate();
         history = new NfoHistoryService(factory, library, gate, TimeProvider.System);
-        sync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, gate, TimeProvider.System);
+        sync = new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, gate, TimeProvider.System, Substitute.For<INfoAutoResolveQueue>());
         nfoPath = Path.Combine(root.AddMovieFolder("ENC-001"), "ENC-001.nfo");
     }
 

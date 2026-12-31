@@ -82,6 +82,31 @@ public class NfoHistoryServiceTests
             (await service.GetGenerationsAsync(movieId)).Select(g => g.Content));
     }
 
+    /// <summary>Each write by its trigger, on a file that starts as "0" and holds the write's number afterwards.</summary>
+    [Theory]
+    // The original and the version saved by hand (2) stay, however many automatic writes follow.
+    [InlineData("AMAAAAAAAA", "0 2 7 8 9")]
+    // Nothing an automatic write may remove, so there is one more until the next other write.
+    [InlineData("MMMMMA", "0 1 2 3 4 5")]
+    [InlineData("MMMMMAM", "2 3 4 5 6")]
+    // Another write removes the automatic versions first as well.
+    [InlineData("AAAAAM", "0 2 3 4 5")]
+    public async Task AddGenerationAsync_AnAutomaticWrite_OnlyRemovesVersionsMadeAutomatically(string writes, string kept)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        for (var i = 0; i < writes.Length; i++)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            await NfoHistoryService.AddGenerationAsync(db, movieId, $"{i}", $"{i + 1}",
+                writes[i] == 'A' ? NfoWriteTrigger.AutoResolve : NfoWriteTrigger.ManualEdit, new DateTime(2026, 12, 1, 0, i, 0, DateTimeKind.Utc), CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = await factory.CreateDbContextAsync();
+        Assert.Equal(kept, string.Join(' ', read.NfoGenerations.AsEnumerable().OrderBy(g => g.Id).Select(g => g.Content)));
+    }
+
     [Fact]
     public async Task SaveIfUnchangedAsync_WritesAndStoresTheReplacedVersion_WhenTheFileStillHoldsTheExpectedContent()
     {

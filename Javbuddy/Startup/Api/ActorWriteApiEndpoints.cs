@@ -24,7 +24,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPatch("/{id:int}", PatchAsync)
             .WithSummary("Change some of the actor's profile: only the fields sent change, null clears one")
-            .WithDescription("cupSize is a capital letter A–K. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo is rewritten. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor. A new first or last name with a comma or a semicolon is a 422.")
+            .WithDescription("cupSize is a capital letter A–K. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; an .nfo is only rewritten when automatic .nfo drift resolution is set to Always. A name another actor has, as their name or an alias, is a 409 whose actorId names that actor. A new first or last name with a comma or a semicolon is a 422.")
             .Accepts<ActorPatch>("application/json")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()

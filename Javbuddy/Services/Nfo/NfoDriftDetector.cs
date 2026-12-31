@@ -125,7 +125,9 @@ public static class NfoDriftDetector
     /// <summary>Classifies drift between <paramref name="movie"/> and the .nfo's <paramref
     /// name="disk"/> values and returns the advanced baseline. Per field:
     ///
-    /// - Agreeing (no drift message): the field's baseline advances to both current values.
+    /// - Agreeing (no drift message): the field's baseline advances to both current values. Not when only one side has a
+    ///   value and the file's was changed since: the baseline is then kept, so a later change in Javbuddy reads as
+    ///   BothChanged and <see cref="MayWriteUnasked"/> says no.
     /// - Drifting: the baseline is kept, so the direction stays stable until the drift is
     ///   resolved. Javbuddy's value differs from its baseline value and disk's doesn't →
     ///   JavbuddyChanged; the other way round → ExternalEdit; both differ → BothChanged.
@@ -137,13 +139,24 @@ public static class NfoDriftDetector
     /// <paramref name="preWriteDisk"/> is the .nfo's values just before a Javbuddy write that
     /// produced <paramref name="disk"/>: a field that write changed has its baseline disk value
     /// moved to the written one, so Javbuddy's own write to a still-drifting field (e.g. an actor
-    /// sync that fixes one actor but not another) is never mistaken for an outside edit.
+    /// sync that fixes one actor but not another) is never mistaken for an outside edit. Not when that
+    /// field was edited outside before the write: what is left of that edit still is one.
+    ///
+    /// <paramref name="settled"/> is given when it's known what both sides last settled on: each drifting field then reads
+    /// as changed by the side that differs from it, now and at later checks. After an import that is what the file held,
+    /// after a conflict review what Javbuddy had then. A rating is never written, so one that a review leaves different
+    /// says nothing about what the user decided.
+    ///
+    /// <paramref name="editedSinceImport"/>: the file was edited after the movie was imported from it, before any check.
+    /// A field without a baseline then reads as changed by the file, also when it lacks the value now.
     /// </summary>
     public static NfoDriftOutcome Evaluate(
         Movie movie,
         NfoFieldValues disk,
         NfoBaselineState? baseline,
-        NfoFieldValues? preWriteDisk = null)
+        NfoFieldValues? preWriteDisk = null,
+        NfoFieldValues? settled = null,
+        bool editedSinceImport = false)
     {
         var db = ReadMovie(movie);
         var drifts = new List<(NfoField Field, string Message)>();
@@ -167,15 +180,27 @@ public static class NfoDriftDetector
 
             if (preWriteDisk is not null
                 && fields.TryGetValue(field, out var written)
-                && ValueKey(preWriteDisk, field) != diskKey)
+                && ValueKey(preWriteDisk, field) is var preWriteKey
+                && preWriteKey != diskKey
+                && preWriteKey == written.Disk)
             {
                 fields[field] = written with { Disk = diskKey };
             }
 
+            if (editedSinceImport && !fields.ContainsKey(field)) fields[field] = new NfoFieldBaseline(dbKey, dbKey);
+            var settledKey = settled is null ? null : ValueKey(settled, field);
+
             if (!drifts.Any(d => d.Field == field))
             {
-                fields[field] = new NfoFieldBaseline(dbKey, diskKey);
+                fields[field] = IsRating(field) || string.IsNullOrEmpty(dbKey) == string.IsNullOrEmpty(diskKey)
+                    ? new NfoFieldBaseline(dbKey, diskKey)
+                    : OneSidedBaseline(fields.GetValueOrDefault(field), dbKey, diskKey, settledKey, settled is not null);
                 continue;
+            }
+
+            if (settled is not null && !(IsRating(field) && settledKey == dbKey))
+            {
+                fields[field] = new NfoFieldBaseline(settledKey, settledKey);
             }
 
             directions[field] = fields.TryGetValue(field, out var entry)
@@ -192,6 +217,52 @@ public static class NfoDriftDetector
 
         return new NfoDriftOutcome(kind, details, new NfoBaselineState(fields, disk));
     }
+
+    /// <summary>The baseline of a field only one side has a value for, which isn't drift: Javbuddy has nothing to write, or
+    /// the file names no actors at all.</summary>
+    private static NfoFieldBaseline OneSidedBaseline(NfoFieldBaseline? stored, string? dbKey, string? diskKey, string? settledKey, bool settled)
+    {
+        if (!string.IsNullOrEmpty(settledKey)) return new NfoFieldBaseline(settledKey, settledKey);
+        // Kept when the file is as it was, and when it was changed outside, unless the user has settled that.
+        return stored is not null && (stored.Disk == diskKey || !settled) ? stored : new NfoFieldBaseline(dbKey, diskKey);
+    }
+
+    /// <summary><paramref name="baseline"/> with the outside changes to fields only the file has a value for taken as
+    /// known.</summary>
+    public static NfoBaselineState SettleOneSided(Movie movie, NfoBaselineState baseline)
+    {
+        if (baseline.LastDisk is not { } disk) return baseline;
+
+        var db = ReadMovie(movie);
+        return baseline with
+        {
+            Fields = baseline.Fields.ToDictionary(f => f.Key, f =>
+                string.IsNullOrEmpty(ValueKey(db, f.Key)) && f.Value.Disk != ValueKey(disk, f.Key)
+                    ? new NfoFieldBaseline(ValueKey(db, f.Key), ValueKey(disk, f.Key))
+                    : f.Value),
+        };
+    }
+
+    /// <summary>Ratings are compared but never written to the .nfo.</summary>
+    private static bool IsRating(NfoField field) => field is NfoField.Rating or NfoField.RatingVotes;
+
+    /// <summary>Whether the movie's metadata may be written to its .nfo without asking, as far as its fields go: none was
+    /// changed outside Javbuddy, and none holds a value that was never Javbuddy's and would be replaced.
+    /// <paramref name="baseline"/> is that of a check of the file as it is now. Covers what is no drift, which
+    /// <see cref="NfoDriftKind"/> can't tell.</summary>
+    public static bool MayWriteUnasked(Movie movie, NfoBaselineState? baseline)
+    {
+        if (baseline?.LastDisk is not { } disk) return false;
+
+        var db = ReadMovie(movie);
+        return baseline.Fields.Where(f => !IsRating(f.Key)).All(f =>
+            f.Value.Disk == ValueKey(disk, f.Key)
+            && !(string.IsNullOrEmpty(f.Value.Db) && !string.IsNullOrEmpty(f.Value.Disk) && !string.IsNullOrEmpty(ValueKey(db, f.Key))));
+    }
+
+    /// <summary>Whether the .nfo holds the same compared values in both.</summary>
+    public static bool AreSame(NfoFieldValues a, NfoFieldValues b) =>
+        Enum.GetValues<NfoField>().All(field => ValueKey(a, field) == ValueKey(b, field));
 
     private static NfoDriftKind Classify(bool dbChanged, bool diskChanged, string? diskKey) =>
         (dbChanged, diskChanged) switch
@@ -248,11 +319,11 @@ public static class NfoDriftDetector
             a.OtherNames.Select(n => new XElement("alias", n)))));
 
         var linkedActors = LinkedActors(movie);
-        foreach (var actor in linkedActors)
+        var matchers = linkedActors.Select(a => NfoActorMatching.CreateNameMatcher(a, null)).ToList();
+        foreach (var (actor, matcher) in linkedActors.Zip(matchers))
         {
             var canonicalName = actor.DisplayName;
-            var matcher = NfoActorMatching.CreateNameMatcher(actor, null);
-            var matchingNfoElements = NfoActorMatching.FindMatchingActorElements(root, matcher, linkedActors.Count);
+            var matchingNfoElements = NfoActorMatching.FindMatchingActorElements(root, matcher, linkedActors.Count, matchers);
 
             if (matchingNfoElements.Count > 1)
             {
@@ -349,7 +420,7 @@ public static class NfoDriftDetector
     }
 
     // The flat <set>Series</set> form only counts for a <set> without children: with children its text is theirs.
-    private static string? ReadSeries(XElement root) =>
+    internal static string? ReadSeries(XElement root) =>
         root.Element("set")?.Element("name")?.Value?.Trim() is { Length: > 0 } nested
             ? nested
             : root.Element("set") is { HasElements: false } ? ReadScalarElement(root, "set") : null;

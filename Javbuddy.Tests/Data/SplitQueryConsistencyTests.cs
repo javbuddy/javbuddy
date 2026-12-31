@@ -320,7 +320,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
     {
         var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
-        return new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System);
+        return new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate(), TimeProvider.System, Substitute.For<INfoAutoResolveQueue>());
     }
 
     private Movie NewMovieWithCast() => new() { Code = NextCode(), MovieActors = { new MovieActor { Actor = NewActor() } } };

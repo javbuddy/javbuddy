@@ -106,6 +106,8 @@ public static class LocalLibraryMetadataMapper
 
         movie.MetaSourceName = metadata.IsGenerated ? GeneratedSourceName : LocalSourceName;
         movie.MetaFetchedAt = now;
+        movie.NfoImportedLastWriteUtc = metadata.NfoLastWriteUtc;
+        movie.NfoImportedSize = metadata.NfoSize;
     }
 
     /// <summary>Applies just the MediaInfo technical fields, independent of the rest of Apply's
@@ -193,6 +195,8 @@ public static class LocalLibraryMetadataMapper
         movie.MediaHasTrailerFile = false;
         movie.MediaVideoFileLastWriteUtc = null;
         movie.MediaNfoLastWriteUtc = null;
+        movie.NfoImportedLastWriteUtc = null;
+        movie.NfoImportedSize = null;
         movie.MediaImagesSignature = null;
         movie.FileAddedAt = null;
         // When a file comes back, the Jellyfin link sync looks it up at once instead of waiting out an old back-off.

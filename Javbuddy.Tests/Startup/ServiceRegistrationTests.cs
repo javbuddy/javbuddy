@@ -110,6 +110,7 @@ public sealed class ServiceRegistrationTests : IDisposable
     [
         typeof(IClipActorForm),
         typeof(IEnvOverridableSettingsService<NewMovieArtworkSettings>),
+        typeof(IEnvOverridableSettingsService<NfoSettings>),
         typeof(IEnvOverridableSettingsService<TrickplaySettings>),
         typeof(IHasConnectionUrls),
         typeof(IMediaTechnicalInfo),

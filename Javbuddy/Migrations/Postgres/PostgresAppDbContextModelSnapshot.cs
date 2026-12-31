@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230110952_AddMovieReleaseChecks";
+    public override string LastMigrationId => "20261231110255_AddNfoSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1461,6 +1461,12 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<long?>("NfoImportedLastWriteUtc")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("NfoImportedSize")
+                    .HasColumnType("bigint");
+
                 b.Property<string>("Notes")
                     .HasColumnType("text");
 
@@ -2081,11 +2087,17 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<bool>("MadeAutomatically")
+                    .HasColumnType("boolean");
+
                 b.Property<int>("MovieId")
                     .HasColumnType("integer");
 
                 b.Property<DateTime>("ReplacedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ReplacedByHash")
+                    .HasColumnType("text");
 
                 b.Property<string>("Trigger")
                     .IsRequired()
@@ -2096,6 +2108,23 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovieId", "ReplacedAtUtc");
 
                 b.ToTable("NfoGenerations");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.NfoSettings", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("AutoResolveDrift")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.ToTable("NfoSettings");
             });
 
         modelBuilder.Entity("Javbuddy.Models.PathMapping", b =>

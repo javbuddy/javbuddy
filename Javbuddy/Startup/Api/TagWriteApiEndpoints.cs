@@ -6,7 +6,7 @@ namespace Javbuddy.Startup.Api;
 /// <summary>The <c>/api/v1/tags</c> writes: add, rename and nest, approve, ignore, merge and delete (one, or many with
 /// /bulk). Each acts through the same service the Tags page uses and the shared <see cref="ApiTagOperations"/> the MCP
 /// tools use. Ignoring, merging and deleting take the tag off every movie and scene and delete it; the movies' genres are
-/// updated in Javbuddy and no .nfo is rewritten. An unknown tag, or an actor tag (which /tags doesn't list), is a 404; a
+/// updated in Javbuddy; no .nfo is rewritten by the request itself. An unknown tag, or an actor tag (which /tags doesn't list), is a 404; a
 /// name another tag has is a 409 naming that tag, and a service that refuses a 422 with its reason. Each answers with
 /// the tag as it is afterwards (a merge with the tag merged into), except ignore and delete, which answer 204.</summary>
 public static class TagWriteApiEndpoints
@@ -26,7 +26,7 @@ public static class TagWriteApiEndpoints
 
         tags.MapPatch("/{id:int}", PatchAsync)
             .WithSummary("Rename the tag or change its parent: only the fields sent change")
-            .WithDescription("Renaming also approves the tag. parentTagId null makes it a top-level tag; an unknown one, or an actor tag's, is a 404, and nothing changes. The movies carrying the tag get their genres updated in Javbuddy, and their .nfo drift is re-checked in the background; no .nfo is rewritten.")
+            .WithDescription("Renaming also approves the tag. parentTagId null makes it a top-level tag; an unknown one, or an actor tag's, is a 404, and nothing changes. The movies carrying the tag get their genres updated in Javbuddy, and their .nfo drift is re-checked in the background; an .nfo is only rewritten when automatic .nfo drift resolution is set to Always.")
             .Accepts<TagPatch>("application/json")
             .Produces<TagItem>()
             .ProducesValidationProblem()

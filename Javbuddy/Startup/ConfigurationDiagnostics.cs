@@ -4,6 +4,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Mcp;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 
@@ -50,6 +51,8 @@ public static class ConfigurationDiagnostics
             c => BackupEnvConfig.GetDays(c, nameof(BackupSettings.FrequencyDays)) is not null, BackupSettings.MaxDays),
         new("Backup:RetentionDays", $"a whole number of days from 1 to {BackupSettings.MaxDays}",
             c => BackupEnvConfig.GetDays(c, nameof(BackupSettings.RetentionDays)) is not null, BackupSettings.MaxDays),
+        new(NfoEnvConfig.AutoResolveDriftKey, string.Join(", ", Enum.GetNames<NfoAutoResolveMode>()),
+            c => NfoEnvConfig.GetAutoResolveDrift(c) is not null),
         new("ImageCache:Mode", string.Join(", ", Enum.GetNames<ImageCacheMode>()),
             c => EnvConfig.GetEnum<ImageCacheMode>(c, "ImageCache:Mode") is not null),
         new("ImageCache:TtlHours", IntervalHours, c => ImageCacheSettings.GetTtl(c) is not null, MaxIntervalHours),
