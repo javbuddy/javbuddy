@@ -14,7 +14,7 @@ It needs `ffmpeg` on the `PATH`. The first run also makes the demo movies' video
 | `--output <folder>` | Where the pictures go, `docs/assets` by default. |
 | `--work <folder>` | Where the demo library and everything else it writes goes, `.scratch/screenshots` by default. Its videos are used again by the next run; delete the folder to have them made anew. |
 
-`name.png` is the light picture and `name-dark.png` the dark one. What is dark in both themes, such as the full-window player, has only `name.png`.
+`name.png` is the light picture and `name-dark.png` the dark one. What looks the same in both themes, such as the full-window player or the cards of Wrapped, has only `name.png`.
 
 A run also writes `docs/screenshots-light.md`, which is `docs/screenshots.md` with the light pictures.
 
@@ -26,7 +26,7 @@ A run also writes `docs/screenshots-light.md`, which is `docs/screenshots.md` wi
 
 Javinizer-go, Prowlarr, qBittorrent and Jellyfin are the E2E tests' fakes (`DemoServices`), and the browser is kept from reaching anything but the app. Nothing here may come from a real library: movies, people, covers, indexers and addresses are all made up.
 
-Dates count back from today, so the pages look much the same whenever you run it. Look through the pictures and the text of `docs/screenshots.md` afterwards all the same.
+Dates count back from today, so the pages look much the same whenever you run it. Wrapped is of last year, the last one that is whole. Look through the pictures and the text of `docs/screenshots.md` afterwards all the same.
 
 ## Adding a picture
 

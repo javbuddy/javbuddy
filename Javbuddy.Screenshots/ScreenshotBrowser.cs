@@ -25,17 +25,18 @@ internal sealed class ScreenshotBrowser(IBrowser browser, string address, string
     /// <param name="prepare">Brings the page into the state to show. What it returns is the part to show; null for the whole
     /// window.</param>
     /// <param name="whole">Makes the window as high as the page.</param>
-    /// <param name="oneTheme">For what is always dark, whatever the theme: only <c>name.png</c>.</param>
-    public async Task TakeAsync(string name, string path, Func<IPage, Task<Clip?>>? prepare = null, bool whole = false, bool oneTheme = false)
+    /// <param name="oneTheme">For what looks the same in both themes: only <c>name.png</c>.</param>
+    /// <param name="phone">In a phone's window.</param>
+    public async Task TakeAsync(string name, string path, Func<IPage, Task<Clip?>>? prepare = null, bool whole = false, bool oneTheme = false, bool phone = false)
     {
         if (!isWanted(name)) return;
-        await Task.WhenAll((oneTheme ? ["light"] : new[] { "light", "dark" }).Select(theme => TakeAsync(name, theme, path, prepare, whole)));
+        await Task.WhenAll((oneTheme ? ["light"] : new[] { "light", "dark" }).Select(theme => TakeAsync(name, theme, path, prepare, whole, phone)));
     }
 
-    private async Task TakeAsync(string name, string theme, string path, Func<IPage, Task<Clip?>>? prepare, bool whole)
+    private async Task TakeAsync(string name, string theme, string path, Func<IPage, Task<Clip?>>? prepare, bool whole, bool phone)
     {
         var file = Path.Combine(outputFolder, theme == "dark" ? $"{name}-dark.png" : $"{name}.png");
-        await using var context = await OpenAsync(theme);
+        await using var context = await OpenAsync(theme, phone);
         // The Movies page shows only the title under a poster.
         if (path == "/") await context.AddCookiesAsync([new() { Name = MoviePosterOptions.CookieName, Value = Uri.EscapeDataString(TitleOnly.ToJson()), Url = address }]);
         var page = await context.NewPageAsync();
@@ -65,16 +66,20 @@ internal sealed class ScreenshotBrowser(IBrowser browser, string address, string
         }
     }
 
-    private async Task<IBrowserContext> OpenAsync(string theme)
+    private async Task<IBrowserContext> OpenAsync(string theme, bool phone)
     {
         var context = await browser.NewContextAsync(new()
         {
             BaseURL = address,
-            ViewportSize = new() { Width = Width, Height = Height },
+            ViewportSize = phone ? new() { Width = 390, Height = 780 } : new() { Width = Width, Height = Height },
+            DeviceScaleFactor = phone ? 2 : 1,
+            HasTouch = phone,
             ColorScheme = theme == "dark" ? ColorScheme.Dark : ColorScheme.Light,
             Locale = "en-US",
         });
         await context.AddCookiesAsync([new() { Name = "ls-theme", Value = theme, Url = address }]);
+        // Around New Year the sidebar would point out the recap.
+        await context.AddCookiesAsync([new() { Name = "wrapped-opened", Value = $"{DemoData.Today.Year}", Url = address }]);
         // Nothing leaves this machine, and the covers of movies without a folder are drawn here.
         await context.RouteAsync("**/*", async route =>
         {

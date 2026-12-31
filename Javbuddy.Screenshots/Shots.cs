@@ -139,6 +139,9 @@ internal sealed class Shots(ScreenshotBrowser browser, DemoSeeder seeder, DemoSe
             await browser.TakeAsync(tab == "overview" ? "statistics" : $"statistics-{tab}", $"/system/statistics?view={tab}", whole: true);
         }
 
+        foreach (var card in new[] { "opening", "calendar", "months", "actors", "taste", "discoveries", "library", "summary" }) await TakeRecapAsync(card);
+        foreach (var card in new[] { "movies", "birthday", "clips" }) await TakeRecapAsync(card, phone: true);
+
         var duplicate = await seeder.AddDuplicateActorAsync();
         await browser.TakeAsync("merge-dialog", $"/actors/{Uri.EscapeDataString(duplicate)}", async page =>
         {
@@ -152,6 +155,16 @@ internal sealed class Shots(ScreenshotBrowser browser, DemoSeeder seeder, DemoSe
         await browser.TakeAsync("settings-connections", "/settings/connections");
         await browser.TakeAsync("statistics-storage", "/system/statistics?view=storage", whole: true);
     }
+
+    private Task TakeRecapAsync(string card, bool phone = false) =>
+        browser.TakeAsync(phone ? $"wrapped-phone-{card}" : $"wrapped-{card}", $"/system/wrapped/{DemoData.RecapYear}?card={card}", async page =>
+        {
+            // Shows the card as it ends up.
+            await page.EmulateMediaAsync(new() { ReducedMotion = ReducedMotion.Reduce });
+            await Expect(page.Locator($".wr-theme-{card} article.wr-card")).ToBeVisibleAsync();
+            await Expect(page.Locator(".wr-entrance-waits")).ToHaveCountAsync(0);
+            return null;
+        }, oneTheme: true, phone: phone);
 
     private async Task TakeFiltersAsync()
     {

@@ -14,6 +14,7 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Settings;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Trickplay;
@@ -29,6 +30,8 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
 {
     /// <summary>No such host exists; <see cref="ScreenshotBrowser"/> answers for it.</summary>
     public static string CoverUrl(DemoMovie movie) => $"https://covers.example/{movie.Code}.jpg";
+
+    private const int HistoryDays = 400;
 
     private readonly Random random = new(42);
     private Dictionary<string, int> movieIds = [];
@@ -46,6 +49,7 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
         Console.WriteLine("Adding scenes, highlights and apexes");
         await AddClipsAsync();
         await SaveWatchHistoryAsync();
+        await SaveRecapHistoryAsync();
         await SaveSpaceSavingsAsync();
         await SaveDiscoveriesAsync();
         await MakeNfoConflictAsync();
@@ -329,7 +333,7 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
     {
         await using var db = await OpenAsync();
         var scenes = (await db.Scenes.AsNoTracking().ToListAsync()).ToLookup(s => s.MovieId);
-        for (var day = 400; day > 0; day--)
+        for (var day = HistoryDays; day > 0; day--)
         {
             // More on weekends, and more lately.
             var date = DemoData.Today.AddDays(-day);
@@ -343,24 +347,95 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
                 var id = movieIds[movie.Code];
                 var ofMovie = scenes[id].ToList();
                 var scene = ofMovie.Count > 0 && random.Next(2) == 0 ? ofMovie[random.Next(ofMovie.Count)] : null;
-                var length = scene is null ? movie.Seconds : scene.EndSeconds!.Value - scene.StartSeconds;
-                db.MoviePlaybacks.Add(new MoviePlayback
-                {
-                    MovieId = id,
-                    MovieCode = movie.Code,
-                    MovieTitle = movie.Title,
-                    MovieSeconds = movie.Seconds,
-                    Source = PlaybackSource.Browser,
-                    Kind = scene is null ? PlaybackKind.Movie : PlaybackKind.Scene,
-                    SceneId = scene?.Id,
-                    ClipSeconds = scene is null ? null : length,
-                    StartedAt = date.AddHours(17 + random.NextDouble() * 6),
-                    SecondsPlayed = Math.Round(length * (0.25 + 0.75 * random.NextDouble())),
-                });
+                var playback = PlaybackOf(movie, date.AddHours(17 + random.NextDouble() * 6), scene is null ? PlaybackKind.Movie : PlaybackKind.Scene, scene?.EndSeconds!.Value - scene?.StartSeconds);
+                playback.SceneId = scene?.Id;
+                playback.SecondsPlayed = Math.Round((playback.ClipSeconds ?? movie.Seconds) * (0.25 + 0.75 * random.NextDouble()));
+                db.MoviePlaybacks.Add(playback);
             }
         }
         await db.SaveChangesAsync();
     }
+
+    /// <summary>What the recap of last year has to tell beyond that: the rest of the year, highlights and apexes, a birthday, and
+    /// a history before it, in which some of the actors don't appear yet.</summary>
+    private async Task SaveRecapHistoryAsync()
+    {
+        // Its own, so that the other pages stay the same.
+        var random = new Random(586);
+        var newActors = DemoData.Actors.Where((_, i) => i is 4 or 5 or 7 or 9).ToList();
+        var start = new DateTime(DemoData.RecapYear, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await using var db = await OpenAsync();
+        var scenes = (await db.Scenes.AsNoTracking().ToListAsync()).ToLookup(s => s.MovieId);
+        var highlights = (await db.MovieHighlights.AsNoTracking().ToListAsync()).ToLookup(h => h.MovieId);
+        var apexes = (await db.MovieApexes.AsNoTracking().ToListAsync()).ToLookup(a => a.MovieId);
+
+        // The older a movie, the less often; the first few get most of it.
+        DemoMovie? Pick(DateTime date, double favorites, Func<DemoMovie, bool>? with = null)
+        {
+            var choice = DemoData.Owned.Where(m => m.Added < date && (date >= start || !m.Cast.Any(newActors.Contains)) && with?.Invoke(m) != false).ToList();
+            return choice.Count == 0 ? null : choice[(int)(choice.Count * Math.Pow(random.NextDouble(), favorites))];
+        }
+
+        for (var date = start.AddYears(-1); date < DemoData.Today.AddDays(-HistoryDays); date = date.AddDays(1))
+        {
+            var weekend = date.DayOfWeek is DayOfWeek.Friday or DayOfWeek.Saturday or DayOfWeek.Sunday;
+            if (random.NextDouble() > (weekend ? 0.7 : 0.3) * (date < start ? 0.4 : 1)) continue;
+            for (var i = random.Next(1, 4); i > 0; i--)
+            {
+                if (Pick(date, 2) is not { } movie) continue;
+                var ofMovie = scenes[movieIds[movie.Code]].ToList();
+                var scene = ofMovie.Count > 0 && random.Next(3) == 0 ? ofMovie[random.Next(ofMovie.Count)] : null;
+                var hour = weekend && random.Next(5) == 0 ? 9 + random.NextDouble() * 3 : 18 + random.NextDouble() * 5;
+                var playback = PlaybackOf(movie, date.AddHours(hour), scene is null ? PlaybackKind.Movie : PlaybackKind.Scene, scene?.EndSeconds!.Value - scene?.StartSeconds);
+                playback.SceneId = scene?.Id;
+                playback.SecondsPlayed = Math.Round((playback.ClipSeconds ?? movie.Seconds) * (0.4 + 0.6 * random.NextDouble()));
+                db.MoviePlaybacks.Add(playback);
+            }
+        }
+
+        for (var date = start; date < start.AddYears(1); date = date.AddDays(1))
+        {
+            if (random.NextDouble() > 0.25) continue;
+            var at = date.AddHours(20 + random.NextDouble() * 3);
+            if (random.Next(2) == 0)
+            {
+                if (Pick(date, 4, m => highlights[movieIds[m.Code]].Any()) is not { } movie) continue;
+                var highlight = highlights[movieIds[movie.Code]].First();
+                var playback = PlaybackOf(movie, at, PlaybackKind.Highlight, highlight.EndSeconds - highlight.StartSeconds);
+                playback.HighlightId = highlight.Id;
+                db.MoviePlaybacks.Add(playback);
+            }
+            else
+            {
+                if (Pick(date, 4, m => apexes[movieIds[m.Code]].Any()) is not { } movie) continue;
+                var playback = PlaybackOf(movie, at, PlaybackKind.Apex, 15);
+                playback.Apexes.Add(new MoviePlaybackApex { ApexId = apexes[movieIds[movie.Code]].First().Id });
+                db.MoviePlaybacks.Add(playback);
+            }
+        }
+
+        var born = (await db.Actors.AsNoTracking().SingleAsync(a => a.Id == actorIds[DemoData.Hana.Name])).BirthDate!.Value;
+        var birthday = born.AddYears(DemoData.RecapYear - born.Year);
+        foreach (var (movie, i) in DemoData.Owned.Where(m => m.Added < birthday && m.Cast.Contains(DemoData.Hana)).Take(3).Select((m, i) => (m, i)))
+        {
+            db.MoviePlaybacks.Add(PlaybackOf(movie, birthday.AddHours(15 + 2.75 * i), PlaybackKind.Movie, null));
+        }
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>One from beginning to end.</summary>
+    private MoviePlayback PlaybackOf(DemoMovie movie, DateTime at, PlaybackKind kind, double? clipSeconds) => new()
+    {
+        MovieId = movieIds[movie.Code],
+        MovieCode = movie.Code,
+        MovieTitle = movie.Title,
+        MovieSeconds = movie.Seconds,
+        Source = PlaybackSource.Browser,
+        Kind = kind,
+        ClipSeconds = clipSeconds,
+        StartedAt = at,
+        SecondsPlayed = clipSeconds ?? movie.Seconds,
+    };
 
     private async Task SaveSpaceSavingsAsync()
     {
@@ -502,6 +577,15 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
         var scenes = await db.Scenes.Where(c => shown.Contains(c.MovieId)).Select(c => c.Id).ToListAsync();
         var highlights = await db.MovieHighlights.Where(c => shown.Contains(c.MovieId)).Select(c => c.Id).ToListAsync();
         var apexes = await db.MovieApexes.Where(c => shown.Contains(c.MovieId)).Select(c => c.Id).ToListAsync();
+        // The clips on the recap's card.
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var recap = await scope.ServiceProvider.GetRequiredService<ILibraryStatisticsService>().GetWrappedAsync(DemoData.RecapYear);
+            var top = recap!.Clips!.Parts.SelectMany(p => p.Top).ToLookup(c => c.Kind, c => c.Id);
+            scenes = [.. scenes.Union(top[PlaybackKind.Scene])];
+            highlights = [.. highlights.Union(top[PlaybackKind.Highlight])];
+            apexes = [.. apexes.Union(top[PlaybackKind.Apex])];
+        }
         var jobs = scenes.Select(id => (Func<Task>)(() => WithAsync<ISceneMediaService>(media => media.GenerateAsync(id))))
             .Concat(highlights.Select(id => (Func<Task>)(() => WithAsync<IHighlightMediaService>(media => media.GenerateAsync(id)))))
             .Concat(apexes.Select(id => (Func<Task>)(() => WithAsync<IApexMediaService>(media => media.GenerateAsync(id)))))
@@ -512,6 +596,8 @@ internal sealed class DemoSeeder(JavbuddyAppFactory app, DemoLibrary library, De
         {
             await WithAsync<IHighlightTrickplayService>(async trickplay => await trickplay.GenerateAsync(id));
         }
+        // The recap read above knows of no pictures.
+        await app.Services.GetRequiredService<LibraryStatisticsCache>().ResetWatchedAsync(CancellationToken.None);
     }
 
     /// <summary>Puts names a reader would use in place of this run's temporary folders and local ports. The app can't reach its
